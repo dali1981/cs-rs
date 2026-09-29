@@ -1,5 +1,6 @@
 //! Delta hedging configuration arguments
 
+use super::{HedgeDeltaModeArg, HedgeStrategyArg};
 use clap::Args;
 
 /// Delta hedging arguments
@@ -9,9 +10,9 @@ pub struct HedgingArgs {
     #[arg(long)]
     pub hedge: bool,
 
-    /// Hedging strategy: time, delta, gamma
+    /// Hedging strategy
     #[arg(long)]
-    pub hedge_strategy: Option<String>,
+    pub hedge_strategy: Option<HedgeStrategyArg>,
 
     /// For time-based: rehedge interval in hours
     #[arg(long)]
@@ -29,9 +30,9 @@ pub struct HedgingArgs {
     #[arg(long)]
     pub hedge_cost_per_share: Option<f64>,
 
-    /// Delta computation mode: gamma, entry-hv, entry-iv, current-hv, current-iv, historical-iv
+    /// Delta computation mode
     #[arg(long)]
-    pub hedge_delta_mode: Option<String>,
+    pub hedge_delta_mode: Option<HedgeDeltaModeArg>,
 
     /// HV window for HV-based delta modes
     #[arg(long)]

@@ -378,10 +378,10 @@ fn expand_tilde(path: &PathBuf) -> PathBuf {
 
 impl AppConfig {
     /// Convert to BacktestConfig for use by backtest use case
-    pub fn to_backtest_config(&self) -> cs_backtest::BacktestConfig {
+    pub fn to_backtest_config(&self) -> Result<cs_backtest::BacktestConfig> {
         use chrono::NaiveDate;
 
-        cs_backtest::BacktestConfig {
+        Ok(cs_backtest::BacktestConfig {
             // data_source will be set by BacktestConfigBuilder based on CLI args
             data_source: cs_backtest::DataSourceConfig::default(),
             data_dir: Some(self.paths.data_dir.clone()),
@@ -434,7 +434,7 @@ impl AppConfig {
             entry_checks: self.entry_checks.clone(),
             max_entry_price: self.strategy.max_entry_price,
             post_earnings_holding_days: self.strategy.post_earnings_holding_days,
-            hedge_config: self.hedging_to_domain_config(),
+            hedge_config: self.hedging_to_domain_config()?,
             attribution_config: if self.attribution.enabled {
                 Some(self.attribution.clone())
             } else {
@@ -445,61 +445,23 @@ impl AppConfig {
             rules: self.rules.clone(),
             return_basis: self.metrics.return_basis,
             margin: self.margin.clone(),
-        }
+        })
     }
 
-    /// Convert hedging config to domain HedgeConfig
-    fn hedging_to_domain_config(&self) -> cs_domain::HedgeConfig {
-        use chrono::Duration;
-        use cs_domain::{HedgeConfig, HedgeStrategy};
+    /// Convert hedging config to domain HedgeConfig. An unknown strategy or
+    /// delta mode is an error: a typo used to turn hedging off (RS-2.4) or
+    /// hedge with the gamma approximation (RS-2.5).
+    fn hedging_to_domain_config(&self) -> Result<cs_domain::HedgeConfig> {
+        use cs_domain::HedgeConfig;
         use rust_decimal::Decimal;
 
+        let strategy = parse_hedge_strategy(&self.hedging)?;
+        let delta_computation = parse_delta_mode(&self.hedging.delta_mode, self.hedging.hv_window)?;
         if !self.hedging.enabled {
-            return HedgeConfig::default();
+            return Ok(HedgeConfig::default());
         }
 
-        let strategy = match self.hedging.strategy.to_lowercase().as_str() {
-            "time" => HedgeStrategy::TimeBased {
-                interval: Duration::hours(self.hedging.interval_hours as i64),
-            },
-            "delta" => HedgeStrategy::DeltaThreshold {
-                threshold: self.hedging.delta_threshold,
-            },
-            "gamma" => HedgeStrategy::GammaDollar {
-                threshold: self.hedging.delta_threshold * 100.0,
-            },
-            _ => HedgeStrategy::None,
-        };
-
-        // Parse delta computation mode
-        let delta_computation = match self.hedging.delta_mode.to_lowercase().as_str() {
-            "gamma" | "gamma-approximation" => cs_domain::DeltaComputation::GammaApproximation,
-            "entry-hv" => cs_domain::DeltaComputation::EntryHV {
-                window: self.hedging.hv_window,
-            },
-            "entry-iv" => cs_domain::DeltaComputation::EntryIV { _marker: () },
-            "current-hv" => cs_domain::DeltaComputation::CurrentHV {
-                window: self.hedging.hv_window,
-            },
-            "current-iv" | "current-market-iv" => {
-                cs_domain::DeltaComputation::CurrentMarketIV { _marker: () }
-            }
-            "historical-iv" | "historical-average-iv" => {
-                cs_domain::DeltaComputation::HistoricalAverageIV {
-                    lookback_days: self.hedging.hv_window,
-                    _marker: (),
-                }
-            }
-            _ => {
-                tracing::warn!(
-                    "Unknown delta mode '{}', using GammaApproximation",
-                    self.hedging.delta_mode
-                );
-                cs_domain::DeltaComputation::GammaApproximation
-            }
-        };
-
-        HedgeConfig {
+        Ok(HedgeConfig {
             strategy,
             max_rehedges: self.hedging.max_rehedges,
             min_hedge_size: 1,
@@ -510,89 +472,90 @@ impl AppConfig {
             // Auto-enable RV tracking when attribution is enabled (attribution needs vol data)
             track_realized_vol: self.hedging.track_realized_vol || self.attribution.enabled,
             margin_rate: self.hedging.margin_rate.unwrap_or(0.5),
-        }
+        })
     }
 }
 
-/// Build HedgeConfig from CLI arguments (shared by backtest and campaign commands)
-///
-/// Returns None if hedging is not enabled.
-#[allow(dead_code)]
-pub fn build_hedge_config_from_args(
-    enabled: bool,
-    strategy: &str,
-    interval_hours: u64,
-    delta_threshold: f64,
-    max_rehedges: Option<usize>,
-    cost_per_share: f64,
-    delta_mode: &str,
-    hv_window: u32,
-    track_realized_vol: bool,
-    attribution_enabled: bool,
-    margin_rate: Option<f64>,
-) -> Option<cs_domain::HedgeConfig> {
+/// `[hedging] strategy` / `--hedge-strategy`
+fn parse_hedge_strategy(hedging: &HedgingConfig) -> Result<cs_domain::HedgeStrategy> {
     use chrono::Duration;
-    use cs_domain::{HedgeConfig, HedgeStrategy};
-    use rust_decimal::Decimal;
+    use cs_domain::HedgeStrategy;
 
-    if !enabled {
-        return None;
+    match hedging.strategy.to_lowercase().as_str() {
+        "time" => Ok(HedgeStrategy::TimeBased {
+            interval: Duration::hours(hedging.interval_hours as i64),
+        }),
+        "delta" => Ok(HedgeStrategy::DeltaThreshold {
+            threshold: hedging.delta_threshold,
+        }),
+        "gamma" => Ok(HedgeStrategy::GammaDollar {
+            threshold: hedging.delta_threshold * 100.0,
+        }),
+        other => anyhow::bail!("unknown hedging strategy '{other}': use time, delta or gamma"),
     }
+}
 
-    let hedge_strategy = match strategy.to_lowercase().as_str() {
-        "time" => HedgeStrategy::TimeBased {
-            interval: Duration::hours(interval_hours as i64),
-        },
-        "delta" => HedgeStrategy::DeltaThreshold {
-            threshold: delta_threshold,
-        },
-        "gamma" => HedgeStrategy::GammaDollar {
-            threshold: delta_threshold * 100.0,
-        },
-        _ => HedgeStrategy::TimeBased {
-            interval: Duration::hours(interval_hours as i64),
-        },
-    };
+/// `[hedging] delta_mode` / `--hedge-delta-mode`; `hv_window` sizes the HV
+/// modes and the historical-IV lookback
+fn parse_delta_mode(mode: &str, hv_window: u32) -> Result<cs_domain::DeltaComputation> {
+    use cs_domain::DeltaComputation;
 
-    // Parse delta computation mode
-    let delta_computation = match delta_mode.to_lowercase().as_str() {
-        "gamma" | "gamma-approximation" => cs_domain::DeltaComputation::GammaApproximation,
-        "entry-hv" => cs_domain::DeltaComputation::EntryHV { window: hv_window },
-        "entry-iv" => cs_domain::DeltaComputation::EntryIV { _marker: () },
-        "current-hv" => cs_domain::DeltaComputation::CurrentHV { window: hv_window },
-        "current-iv" | "current-market-iv" => {
-            cs_domain::DeltaComputation::CurrentMarketIV { _marker: () }
-        }
-        "historical-iv" | "historical-average-iv" => {
-            cs_domain::DeltaComputation::HistoricalAverageIV {
-                lookback_days: hv_window,
-                _marker: (),
-            }
-        }
-        _ => {
-            tracing::warn!(
-                "Unknown delta mode '{}', using GammaApproximation",
-                delta_mode
-            );
-            cs_domain::DeltaComputation::GammaApproximation
-        }
-    };
-
-    Some(HedgeConfig {
-        strategy: hedge_strategy,
-        max_rehedges,
-        min_hedge_size: 1,
-        transaction_cost_per_share: Decimal::try_from(cost_per_share).unwrap_or(Decimal::ZERO),
-        contract_multiplier: 100,
-        delta_computation,
-        track_realized_vol: track_realized_vol || attribution_enabled,
-        margin_rate: margin_rate.unwrap_or(0.5),
-    })
+    match mode.to_lowercase().replace('_', "-").as_str() {
+        "gamma" | "gamma-approximation" => Ok(DeltaComputation::GammaApproximation),
+        "entry-hv" => Ok(DeltaComputation::EntryHV { window: hv_window }),
+        "entry-iv" => Ok(DeltaComputation::EntryIV { _marker: () }),
+        "current-hv" => Ok(DeltaComputation::CurrentHV { window: hv_window }),
+        "current-iv" | "current-market-iv" => Ok(DeltaComputation::CurrentMarketIV { _marker: () }),
+        "historical-iv" | "historical-average-iv" => Ok(DeltaComputation::HistoricalAverageIV {
+            lookback_days: hv_window,
+            _marker: (),
+        }),
+        other => anyhow::bail!(
+            "unknown hedging delta mode '{other}': use gamma, entry-hv, entry-iv, \
+             current-hv, current-iv or historical-iv"
+        ),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unknown_hedge_strategy_is_an_error() {
+        let mut config = AppConfig::default();
+        config.hedging.enabled = true;
+        config.hedging.strategy = "tme".into();
+
+        let err = config.to_backtest_config().unwrap_err().to_string();
+        assert!(err.contains("'tme'"), "{err}");
+        assert!(err.contains("time, delta or gamma"), "{err}");
+    }
+
+    #[test]
+    fn delta_modes_parse_strictly_with_aliases() {
+        use cs_domain::DeltaComputation as D;
+        assert_eq!(
+            parse_delta_mode("entry_hv", 30).unwrap(),
+            D::EntryHV { window: 30 }
+        );
+        assert_eq!(
+            parse_delta_mode("entry-hv", 30).unwrap(),
+            D::EntryHV { window: 30 }
+        );
+        assert!(matches!(
+            parse_delta_mode("current-market-iv", 20).unwrap(),
+            D::CurrentMarketIV { .. }
+        ));
+        assert!(matches!(
+            parse_delta_mode("historical_iv", 20).unwrap(),
+            D::HistoricalAverageIV {
+                lookback_days: 20,
+                ..
+            }
+        ));
+        assert!(parse_delta_mode("gama", 20).is_err());
+    }
 
     #[test]
     fn hv_attribution_sources_use_the_hv_window() {

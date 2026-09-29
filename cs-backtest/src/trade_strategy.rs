@@ -588,8 +588,8 @@ where
     let sim = match simulate_with_hedging_prepriced(
         &trade,
         &pricer,
-        options_repo.as_ref(),
-        equity_repo.as_ref(),
+        Arc::clone(&options_repo),
+        Arc::clone(&equity_repo),
         entry_time,
         exit_time,
         exec_config.hedge_config.as_ref(),

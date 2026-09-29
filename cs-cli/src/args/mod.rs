@@ -25,6 +25,7 @@ pub mod strategy;
 pub mod timing;
 
 // CLI wrapper types with ValueEnum (convert to domain types)
+pub mod hedge_strategy;
 pub mod iv_ratio_basis;
 pub mod option_type;
 pub mod selection_type;
@@ -51,6 +52,7 @@ pub use strategy::StrategyArgs;
 pub use timing::TimingArgs;
 
 // Re-export wrapper types
+pub use hedge_strategy::{HedgeDeltaModeArg, HedgeStrategyArg};
 pub use iv_ratio_basis::IvRatioBasisArg;
 pub use option_type::OptionTypeArg;
 pub use selection_type::SelectionTypeArg;

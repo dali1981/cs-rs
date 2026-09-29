@@ -84,7 +84,7 @@ impl BacktestConfigBuilder {
             .context("Failed to load configuration")?;
 
         // Convert AppConfig to BacktestConfig
-        let mut config = app_config.to_backtest_config();
+        let mut config = app_config.to_backtest_config()?;
 
         // Handle data source configuration from CLI args
         if let Some(ref args) = self.args {
@@ -413,11 +413,11 @@ impl BacktestConfigBuilder {
             if args.hedging.hedge {
                 overrides.hedging = Some(CliHedging {
                     enabled: Some(true),
-                    strategy: args.hedging.hedge_strategy.clone(),
+                    strategy: args.hedging.hedge_strategy.map(|s| s.to_string()),
                     delta_threshold: args.hedging.delta_threshold,
                     interval_hours: args.hedging.hedge_interval_hours,
                     max_rehedges: args.hedging.max_rehedges,
-                    delta_mode: args.hedging.hedge_delta_mode.clone(),
+                    delta_mode: args.hedging.hedge_delta_mode.map(|m| m.to_string()),
                     hv_window: args.hedging.hv_window,
                     cost_per_share: args.hedging.hedge_cost_per_share,
                     track_realized_vol: None,
@@ -784,6 +784,38 @@ threshold = 1.5
         let err_msg = format!("{:#}", result.unwrap_err());
         assert!(
             err_msg.contains("legacy filter `max_entry_iv` was not migrated"),
+            "unexpected error message: {err_msg}"
+        );
+    }
+
+    #[test]
+    fn build_rejects_unknown_hedge_strategy() {
+        let conf_path = unique_test_path("hedge_typo.toml");
+        fs::write(
+            &conf_path,
+            r#"
+[hedging]
+enabled = true
+strategy = "tme"
+"#,
+        )
+        .unwrap();
+        let args = minimal_backtest_args(vec![conf_path.clone()]);
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+
+        let result = BacktestConfigBuilder::from_args(&args)
+            .with_global(&global)
+            .with_config_files(&args.conf)
+            .unwrap()
+            .build_raw_config();
+        let _ = fs::remove_file(conf_path);
+
+        let err_msg = format!("{:#}", result.unwrap_err());
+        assert!(
+            err_msg.contains("'tme'"),
             "unexpected error message: {err_msg}"
         );
     }
