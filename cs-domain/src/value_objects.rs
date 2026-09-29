@@ -692,11 +692,18 @@ impl Default for TradeDirection {
     }
 }
 
-impl From<&str> for TradeDirection {
-    fn from(s: &str) -> Self {
+/// Strict: an unknown direction is an error. `From<&str>` mapped any
+/// string but "long" to `Short` (RS-2.14).
+impl std::str::FromStr for TradeDirection {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.to_lowercase().as_str() {
-            "long" => TradeDirection::Long,
-            _ => TradeDirection::Short,
+            "long" => Ok(TradeDirection::Long),
+            "short" => Ok(TradeDirection::Short),
+            other => Err(format!(
+                "unknown trade direction '{other}': use long or short"
+            )),
         }
     }
 }
@@ -1271,12 +1278,12 @@ mod tests {
 
     #[test]
     fn test_trade_direction_from_str() {
-        assert_eq!(TradeDirection::from("long"), TradeDirection::Long);
-        assert_eq!(TradeDirection::from("Long"), TradeDirection::Long);
-        assert_eq!(TradeDirection::from("LONG"), TradeDirection::Long);
-        assert_eq!(TradeDirection::from("short"), TradeDirection::Short);
-        assert_eq!(TradeDirection::from("Short"), TradeDirection::Short);
-        assert_eq!(TradeDirection::from("invalid"), TradeDirection::Short);
+        assert_eq!("long".parse::<TradeDirection>(), Ok(TradeDirection::Long));
+        assert_eq!("Long".parse::<TradeDirection>(), Ok(TradeDirection::Long));
+        assert_eq!("LONG".parse::<TradeDirection>(), Ok(TradeDirection::Long));
+        assert_eq!("short".parse::<TradeDirection>(), Ok(TradeDirection::Short));
+        assert_eq!("Short".parse::<TradeDirection>(), Ok(TradeDirection::Short));
+        assert!("invalid".parse::<TradeDirection>().is_err());
     }
 
     #[test]
