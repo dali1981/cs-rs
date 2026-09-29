@@ -16,6 +16,11 @@ impl RuleEvaluator {
         Self { config }
     }
 
+    /// The rules this evaluator applies
+    pub fn config(&self) -> &RulesConfig {
+        &self.config
+    }
+
     /// Check if any rules are configured
     pub fn has_rules(&self) -> bool {
         self.config.has_rules()
@@ -276,22 +281,15 @@ impl RuleEvaluator {
                 Ok(passes)
             }
 
-            MarketRule::IvVsHv {
-                hv_window_days: _,
-                min_ratio: _,
-            } => {
-                // HV computation not yet implemented
-                // For now, pass if HV rule is specified but we can't evaluate
-                tracing::warn!("IV vs HV rule not yet implemented, passing by default");
-                Ok(true)
-            }
+            // Neither rule has its input here. They used to pass every event
+            // with a warning, so a run looked filtered when it was not (RS-1.8).
+            // `BacktestConfig::build_rules_config` rejects both at start-up.
+            MarketRule::IvVsHv { .. } => Err(RuleError::HvProviderRequired),
 
-            MarketRule::MinNotional { threshold: _ } => {
-                // Notional computation requires option volume data
-                // For now, pass if notional rule is specified
-                tracing::warn!("Min notional rule not yet implemented, passing by default");
-                Ok(true)
-            }
+            MarketRule::MinNotional { .. } => Err(RuleError::InvalidConfig {
+                rule: "min_notional",
+                message: "not implemented: market rules have no option-volume input".into(),
+            }),
         }
     }
 }
@@ -418,5 +416,40 @@ mod tests {
         assert!(evaluator.eval_trade_rules(&event, 10.0));
         assert!(!evaluator.eval_trade_rules(&event, 0.25));
         assert!(!evaluator.eval_trade_rules(&event, 75.0));
+    }
+
+    fn empty_market_data() -> PreparedData {
+        let now = chrono::Utc::now();
+        PreparedData {
+            spot: cs_domain::SpotPrice::new(rust_decimal::Decimal::new(100, 0), now),
+            surface: IVSurface::new(
+                Vec::new(),
+                "TEST".to_string(),
+                now,
+                rust_decimal::Decimal::new(100, 0),
+            ),
+            entry_chain: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn unimplemented_market_rule_is_an_error() {
+        let event = mock_event("AAPL", None);
+        let data = empty_market_data();
+
+        for rule in [
+            MarketRule::IvVsHv {
+                hv_window_days: 20,
+                min_ratio: 100.0,
+            },
+            MarketRule::MinNotional {
+                threshold: 100_000.0,
+            },
+        ] {
+            let evaluator = RuleEvaluator::new(RulesConfig::default().with_market_rule(rule));
+            assert!(evaluator
+                .eval_market_rules_with_reason(&event, &data)
+                .is_err());
+        }
     }
 }

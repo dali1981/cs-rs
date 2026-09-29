@@ -23,7 +23,7 @@ use cs_domain::{
     TimingConfig, TradeSelectionCriteria, TradingCostConfig,
 };
 
-use crate::config::{SelectionType, SpreadType};
+use crate::config::{EntryChecks, SelectionType, SpreadType};
 
 // ── Sub-structures ────────────────────────────────────────────────────────────
 
@@ -41,6 +41,8 @@ pub struct StrategySpec {
     pub spread: SpreadType,
     pub selection_strategy: SelectionType,
     pub selection: TradeSelectionCriteria,
+    /// Calendar spreads: calls or puts (None = calls)
+    pub option_type: Option<finq_core::OptionType>,
 
     // Entry/exit timing
     pub timing: TimingConfig,
@@ -84,6 +86,7 @@ pub struct FilterSet {
     pub min_notional: Option<f64>,
     pub min_entry_price: Option<f64>,
     pub max_entry_price: Option<f64>,
+    pub entry_checks: EntryChecks,
     pub rules: FileRulesConfig,
 }
 

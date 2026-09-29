@@ -74,7 +74,7 @@ config = PyBacktestConfig(
     exit_minute=55,
     min_short_dte=0,
     min_long_dte=7,
-    min_iv_ratio=1.05,  # Long IV must be >= 5% higher than short
+    min_iv_ratio=1.05,  # ATM IV at 7 DTE must be >= 1.05x ATM IV at 30 DTE
     parallel=True
 )
 
@@ -161,7 +161,7 @@ print(df.describe())
   - `exit_hour`, `exit_minute`: Exit time
   - `min_short_dte`, `min_long_dte`: DTE filters
   - `target_delta`: Target delta for strike selection
-  - `min_iv_ratio`: Minimum long/short IV ratio
+  - `min_iv_ratio`: Minimum ATM IV(7 DTE) / ATM IV(30 DTE)
   - `symbols`: Optional list of symbols to trade
   - `min_market_cap`: Optional market cap filter
   - `parallel`: Enable parallel processing

@@ -24,6 +24,7 @@ pub fn map_config_to_command(cfg: &BacktestConfig) -> RunBacktestCommand {
             spread: cfg.spread,
             selection_strategy: cfg.selection_strategy,
             selection: cfg.selection.clone(),
+            option_type: cfg.option_type,
             timing: cfg.timing,
             timing_strategy: cfg.timing_strategy.clone(),
             entry_days_before: cfg.entry_days_before,
@@ -53,6 +54,7 @@ pub fn map_config_to_command(cfg: &BacktestConfig) -> RunBacktestCommand {
             min_notional: cfg.min_notional,
             min_entry_price: cfg.min_entry_price,
             max_entry_price: cfg.max_entry_price,
+            entry_checks: cfg.entry_checks.clone(),
             rules: cfg.rules.clone(),
         },
         risk: RiskConfig {

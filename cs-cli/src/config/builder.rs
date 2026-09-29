@@ -58,6 +58,12 @@ impl BacktestConfigBuilder {
         config
             .timing_spec()
             .map_err(|e| anyhow::anyhow!("Invalid timing strategy configuration: {e}"))?;
+        // Stop before any data loads when a legacy filter cannot be migrated,
+        // a rule is not implemented or the structure does not support an
+        // option (RS-1.5, RS-1.6, RS-1.8)
+        config
+            .validate()
+            .context("Invalid backtest configuration")?;
         let data_source = config.data_source.clone();
         let earnings_source = config.earnings_source.clone();
         let command = map_config_to_command(&config);
@@ -159,18 +165,27 @@ impl BacktestConfigBuilder {
                 EarningsSourceConfig::provider(source, dir)
             };
 
-            // Apply CLI rules (override TOML rules if any CLI rule flags are set)
-            if args.rules.has_rules() {
-                config.rules = Self::build_file_rules_from_cli(&args.rules);
+            // CLI rule flags layer over the file's [[rules.market]] like any
+            // other flag: a CLI rule replaces the file's rule of the same
+            // type, and the file's other rules stay. Replacing the whole list
+            // used to drop them silently (found with RS-1.6).
+            let cli_market_rules = Self::market_rules_from_cli(&args.rules);
+            if !cli_market_rules.is_empty() {
+                let mut market = config.rules.market.take().unwrap_or_default();
+                for rule in cli_market_rules {
+                    market.retain(|existing| existing.name() != rule.name());
+                    market.push(rule);
+                }
+                config.rules.market = Some(market);
             }
         }
 
         Ok(config)
     }
 
-    /// Build FileRulesConfig from CLI args
-    fn build_file_rules_from_cli(args: &crate::args::RulesArgs) -> cs_domain::FileRulesConfig {
-        use cs_domain::{FileRulesConfig, MarketRule};
+    /// Market rules requested by CLI flags
+    fn market_rules_from_cli(args: &crate::args::RulesArgs) -> Vec<cs_domain::MarketRule> {
+        use cs_domain::MarketRule;
 
         let mut market_rules = Vec::new();
 
@@ -191,15 +206,7 @@ impl BacktestConfigBuilder {
             });
         }
 
-        FileRulesConfig {
-            event: None, // CLI doesn't override event rules
-            market: if market_rules.is_empty() {
-                None
-            } else {
-                Some(market_rules)
-            },
-            trade: None, // CLI doesn't override trade rules
-        }
+        market_rules
     }
 
     /// Parse date string to NaiveDate
@@ -241,6 +248,12 @@ impl BacktestConfigBuilder {
 
             if let Some(selection) = args.strategy.selection {
                 strategy.selection_type = Some(format!("{}", selection));
+                has_strategy_override = true;
+            }
+
+            // Parsed and never copied before RS-1.4, so puts traded as calls
+            if let Some(option_type) = args.strategy.option_type {
+                strategy.option_type = Some(option_type.into());
                 has_strategy_override = true;
             }
 
@@ -370,6 +383,7 @@ impl BacktestConfigBuilder {
                 max_long_dte: args.selection.max_long_dte,
                 target_delta: args.selection.target_delta,
                 min_iv_ratio: args.selection.min_iv_ratio,
+                min_iv_ratio_basis: args.selection.min_iv_ratio_basis.map(Into::into),
             });
 
             // Symbols and filters
@@ -386,6 +400,11 @@ impl BacktestConfigBuilder {
             if let Some(min_cap) = args.selection.min_market_cap {
                 overrides.min_market_cap = Some(min_cap);
             }
+            // Same situation as --min-market-cap: parsed in SelectionArgs, but
+            // top-level AppConfig fields. Without these two lines both flags were
+            // accepted and dropped (RS-1.3).
+            overrides.max_entry_iv = args.selection.max_entry_iv;
+            overrides.min_notional = args.selection.min_notional;
             if args.no_parallel {
                 overrides.parallel = Some(false);
             }
@@ -491,6 +510,7 @@ mod tests {
                 max_long_dte: None,
                 target_delta: None,
                 min_iv_ratio: None,
+                min_iv_ratio_basis: None,
                 min_market_cap: None,
                 min_notional: None,
                 max_entry_iv: None,
@@ -566,6 +586,206 @@ model = "not_a_real_model"
         );
 
         let _ = fs::remove_file(conf_path);
+    }
+
+    #[test]
+    fn cli_max_entry_iv_reaches_rules() {
+        let mut args = minimal_backtest_args(Vec::new());
+        args.selection.max_entry_iv = Some(0.5);
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+
+        let config = BacktestConfigBuilder::from_args(&args)
+            .with_global(&global)
+            .with_config_files(&args.conf)
+            .unwrap()
+            .build_raw_config()
+            .unwrap();
+
+        assert_eq!(config.max_entry_iv, Some(0.5));
+        let rules = config.build_rules_config().unwrap();
+        assert!(rules
+            .market
+            .contains(&cs_domain::MarketRule::MaxEntryIv { threshold: 0.5 }));
+    }
+
+    #[test]
+    fn cli_option_type_reaches_config() {
+        let mut args = minimal_backtest_args(Vec::new());
+        args.strategy.option_type = Some(crate::args::OptionTypeArg::Put);
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+
+        let config = BacktestConfigBuilder::from_args(&args)
+            .with_global(&global)
+            .with_config_files(&args.conf)
+            .unwrap()
+            .build_raw_config()
+            .unwrap();
+
+        assert_eq!(config.option_type, Some(finq_core::OptionType::Put));
+    }
+
+    #[test]
+    fn cli_min_iv_ratio_basis_reaches_config() {
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+        let build = |basis: Option<crate::args::IvRatioBasisArg>| {
+            let mut args = minimal_backtest_args(Vec::new());
+            args.selection.min_iv_ratio = Some(1.3);
+            args.selection.min_iv_ratio_basis = basis;
+            BacktestConfigBuilder::from_args(&args)
+                .with_global(&global)
+                .with_config_files(&args.conf)
+                .unwrap()
+                .build_raw_config()
+                .unwrap()
+                .selection
+        };
+
+        let default = build(None);
+        assert_eq!(default.min_iv_ratio, Some(1.3));
+        assert_eq!(
+            default.min_iv_ratio_basis,
+            cs_domain::IvRatioBasis::Atm7Over30
+        );
+        let traded = build(Some(crate::args::IvRatioBasisArg::TradedLegs));
+        assert_eq!(
+            traded.min_iv_ratio_basis,
+            cs_domain::IvRatioBasis::TradedLegs
+        );
+    }
+
+    #[test]
+    fn entry_checks_read_from_toml() {
+        let conf_path = unique_test_path("entry_checks.toml");
+        fs::write(
+            &conf_path,
+            r#"
+[entry_checks.min_entry_cost]
+calendar = 0.10
+"#,
+        )
+        .unwrap();
+        let args = minimal_backtest_args(vec![conf_path.clone()]);
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+
+        let config = BacktestConfigBuilder::from_args(&args)
+            .with_global(&global)
+            .with_config_files(&args.conf)
+            .unwrap()
+            .build_raw_config()
+            .unwrap();
+        let _ = fs::remove_file(conf_path);
+
+        let min = &config.entry_checks.min_entry_cost;
+        assert_eq!(min.calendar, rust_decimal::Decimal::new(10, 2));
+        assert_eq!(min.straddle, rust_decimal::Decimal::new(50, 2));
+    }
+
+    #[test]
+    fn cli_min_notional_reaches_config() {
+        let mut args = minimal_backtest_args(Vec::new());
+        args.selection.min_notional = Some(100_000.0);
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+
+        let config = BacktestConfigBuilder::from_args(&args)
+            .with_global(&global)
+            .with_config_files(&args.conf)
+            .unwrap()
+            .build_raw_config()
+            .unwrap();
+
+        assert_eq!(config.min_notional, Some(100_000.0));
+    }
+
+    #[test]
+    fn cli_rule_flags_keep_the_file_rules_of_other_types() {
+        let conf_path = unique_test_path("file_market_rules.toml");
+        fs::write(
+            &conf_path,
+            r#"
+[[rules.market]]
+type = "max_entry_iv"
+threshold = 1.5
+
+[[rules.market]]
+type = "iv_slope"
+short_dte = 7
+long_dte = 30
+threshold_pp = 0.10
+"#,
+        )
+        .unwrap();
+        let mut args = minimal_backtest_args(vec![conf_path.clone()]);
+        args.rules.entry_iv_slope = true;
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+
+        let config = BacktestConfigBuilder::from_args(&args)
+            .with_global(&global)
+            .with_config_files(&args.conf)
+            .unwrap()
+            .build_raw_config()
+            .unwrap();
+        let _ = fs::remove_file(conf_path);
+
+        let market = config.rules.market.unwrap();
+        assert_eq!(market.len(), 2);
+        assert!(market.contains(&cs_domain::MarketRule::MaxEntryIv { threshold: 1.5 }));
+        // The CLI's iv_slope (defaults 7/20/0.05) replaced the file's
+        assert!(market.contains(&cs_domain::MarketRule::IvSlope {
+            short_dte: 7,
+            long_dte: 20,
+            threshold_pp: 0.05,
+        }));
+    }
+
+    #[test]
+    fn build_stops_on_a_legacy_filter_that_cannot_be_migrated() {
+        let conf_path = unique_test_path("conflicting_max_entry_iv.toml");
+        fs::write(
+            &conf_path,
+            r#"
+[[rules.market]]
+type = "max_entry_iv"
+threshold = 1.5
+"#,
+        )
+        .unwrap();
+        let mut args = minimal_backtest_args(vec![conf_path.clone()]);
+        args.selection.max_entry_iv = Some(0.5);
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+
+        let result = BacktestConfigBuilder::from_args(&args)
+            .with_global(&global)
+            .with_config_files(&args.conf)
+            .unwrap()
+            .build();
+        let _ = fs::remove_file(conf_path);
+
+        let err_msg = format!("{:#}", result.unwrap_err());
+        assert!(
+            err_msg.contains("legacy filter `max_entry_iv` was not migrated"),
+            "unexpected error message: {err_msg}"
+        );
     }
 
     #[test]

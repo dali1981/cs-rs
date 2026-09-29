@@ -48,6 +48,9 @@ pub struct AppConfig {
     /// Entry rules configuration
     #[serde(default)]
     pub rules: cs_domain::FileRulesConfig,
+    /// Thresholds a priced trade must clear before it is simulated
+    #[serde(default)]
+    pub entry_checks: cs_backtest::EntryChecks,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -81,6 +84,8 @@ pub struct SelectionConfig {
     pub min_long_dte: i32,
     pub max_long_dte: i32,
     pub min_iv_ratio: Option<f64>,
+    /// What min_iv_ratio compares: "atm-7-30" (default) or "traded-legs"
+    pub min_iv_ratio_basis: cs_domain::IvRatioBasis,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -90,6 +95,8 @@ pub struct StrategyConfig {
     pub spread_type: SpreadType,
     #[serde(default, alias = "selection")]
     pub selection_type: SelectionType,
+    /// Calendar spreads: "call" or "put" (unset = call)
+    pub option_type: Option<finq_core::OptionType>,
     pub target_delta: f64,
     pub delta_range: (f64, f64),
     pub delta_scan_steps: usize,
@@ -155,6 +162,7 @@ impl Default for AppConfig {
             min_notional: None,
             trading_costs: cs_domain::TradingCostConfig::default(),
             rules: cs_domain::FileRulesConfig::default(),
+            entry_checks: cs_backtest::EntryChecks::default(),
         }
     }
 }
@@ -198,6 +206,7 @@ impl Default for SelectionConfig {
             min_long_dte: 14,
             max_long_dte: 90,
             min_iv_ratio: None,
+            min_iv_ratio_basis: cs_domain::IvRatioBasis::default(),
         }
     }
 }
@@ -207,6 +216,7 @@ impl Default for StrategyConfig {
         Self {
             spread_type: SpreadType::default(),
             selection_type: SelectionType::default(),
+            option_type: None,
             target_delta: 0.50,
             delta_range: (0.25, 0.75),
             delta_scan_steps: 5,
@@ -397,10 +407,12 @@ impl AppConfig {
                 max_long_dte: self.selection.max_long_dte,
                 target_delta: Some(self.strategy.target_delta),
                 min_iv_ratio: self.selection.min_iv_ratio,
+                min_iv_ratio_basis: self.selection.min_iv_ratio_basis,
                 max_bid_ask_spread_pct: None,
             },
             spread: self.strategy.spread_type,
             selection_strategy: self.strategy.selection_type,
+            option_type: self.strategy.option_type,
             symbols: self.symbols.clone(),
             min_market_cap: self.min_market_cap,
             parallel: self.parallel,
@@ -417,6 +429,7 @@ impl AppConfig {
             min_notional: self.min_notional,
             min_straddle_dte: self.strategy.min_straddle_dte,
             min_entry_price: self.strategy.min_entry_price,
+            entry_checks: self.entry_checks.clone(),
             max_entry_price: self.strategy.max_entry_price,
             post_earnings_holding_days: self.strategy.post_earnings_holding_days,
             hedge_config: self.hedging_to_domain_config(),

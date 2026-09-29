@@ -8,7 +8,7 @@ use cs_backtest::{
 };
 use cs_domain::{
     infrastructure::{FinqEquityRepository, FinqOptionsRepository, ParquetEarningsRepository},
-    TimingConfig, TradeSelectionCriteria,
+    IvRatioBasis, TimingConfig, TradeSelectionCriteria,
 };
 
 use crate::domain::PyCalendarSpreadResult;
@@ -47,7 +47,7 @@ pub struct PyBacktestConfig {
     /// Target delta (optional)
     #[pyo3(get, set)]
     pub target_delta: Option<f64>,
-    /// Minimum IV ratio (long/short, optional)
+    /// Minimum IV ratio, ATM IV at 7 DTE / ATM IV at 30 DTE (optional)
     #[pyo3(get, set)]
     pub min_iv_ratio: Option<f64>,
     /// Strategy type ("atm")
@@ -222,21 +222,15 @@ impl PyBacktestUseCase {
                 format!("Invalid end date: {}", e)
             ))?;
 
-        // BacktestConfig has no option type yet (RS-1.4): calendars trade calls.
-        // Reject "put" rather than run calls under a put label.
-        match option_type.to_lowercase().as_str() {
-            "call" => {}
-            "put" => {
-                return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
-                    "option_type 'put' is not supported yet: the backtest trades calls (RS-1.4)",
-                ))
-            }
+        let option_type = match option_type.to_lowercase().as_str() {
+            "call" => finq_core::OptionType::Call,
+            "put" => finq_core::OptionType::Put,
             _ => {
                 return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
                     "option_type must be 'call' or 'put'",
                 ))
             }
-        }
+        };
 
         if self.config.strategy.to_lowercase() != "atm" {
             return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
@@ -270,10 +264,12 @@ impl PyBacktestUseCase {
                 max_long_dte: self.config.max_long_dte,
                 target_delta: self.config.target_delta,
                 min_iv_ratio: self.config.min_iv_ratio,
+                min_iv_ratio_basis: IvRatioBasis::default(),
                 max_bid_ask_spread_pct: None,
             },
             spread: SpreadType::Calendar,
             selection_strategy: SelectionType::ATM,
+            option_type: Some(option_type),
             symbols: self.config.symbols.clone(),
             min_market_cap: self.config.min_market_cap,
             parallel: self.config.parallel,

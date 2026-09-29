@@ -57,7 +57,8 @@ This directory contains pre-configured strategy files for common backtest scenar
 
 #### `short_iron_butterfly_iv_filtered.toml`
 - **Spread**: Short Iron Butterfly (sell ATM straddle, buy wings)
-- **Selection**: Delta targeting (0.50 = ATM)
+- **Selection**: Delta targeting (0.50 = ATM). Stops with a configuration
+  error since RS-1.5: only calendars select by delta; set `selection_type = "atm"`
 - **Wing Width**: $10.00
 - **Entry Rules**:
   - IV7 > IV30 + 5pp (elevated short-term volatility)
@@ -69,17 +70,18 @@ This directory contains pre-configured strategy files for common backtest scenar
 
 #### `iron_butterfly_delta.toml`
 - **Spread**: Iron Butterfly (sell ATM straddle, buy wings)
-- **Selection**: Delta targeting (0.50 = ATM)
+- **Selection**: Delta targeting (0.50 = ATM). Stops with a configuration
+  error since RS-1.5: only calendars select by delta; set `selection_type = "atm"`
 - **Wing Width**: $10.00
-- **Min IV Ratio**: 1.5 (back-month IV / front-month IV)
+- **Min IV Ratio**: 1.5 (ATM IV at 7 DTE / ATM IV at 30 DTE)
 - **Use Case**: Profit from time decay in high IV environment
 
 #### `calendar_delta.toml`
 - **Spread**: Calendar (sell near-term, buy far-term)
 - **Selection**: Delta targeting (0.50 = ATM-ish)
-- **Min IV Ratio**: 1.5 (back-month IV / front-month IV)
+- **Min IV Ratio**: 1.5 (ATM IV at 7 DTE / ATM IV at 30 DTE)
 - **Use Case**: Profit from IV term structure and time decay
-- **Note**: Requires `--option-type call` or `--option-type put`
+- **Note**: `--option-type put` trades put calendars; the default is calls
 
 ### Straddle Strategies (Legacy)
 
@@ -151,7 +153,8 @@ cp iron_butterfly_delta.toml my_custom_strategy.toml
 ```toml
 [strategy]
 spread_type = "calendar" | "iron-butterfly" | "straddle"
-selection_type = "atm" | "delta" | "delta_scan"
+selection_type = "atm" | "delta" | "delta-scan"   # delta and delta-scan: calendars only
+option_type = "call" | "put"     # Calendars only; default "call"
 target_delta = 0.50              # For delta/delta_scan strategies
 wing_width = 10.0                # For iron_butterfly only
 
@@ -160,7 +163,8 @@ min_short_dte = 3
 max_short_dte = 45
 min_long_dte = 14
 max_long_dte = 90
-min_iv_ratio = 1.5               # Optional IV ratio filter (legacy)
+min_iv_ratio = 1.5               # Optional: short-dated IV / long-dated IV
+min_iv_ratio_basis = "atm-7-30"  # "atm-7-30" (default) or "traded-legs" (calendars only)
 
 [pricing]
 model = "sticky_strike" | "sticky_moneyness" | "sticky_delta"
@@ -194,7 +198,7 @@ threshold = 1.5                  # Maximum IV (150%)
 type = "min_iv_ratio"
 short_dte = 7
 long_dte = 30
-threshold = 1.0                  # Minimum IV_short / IV_long ratio
+threshold = 1.0                  # Minimum ATM IV(7d) / ATM IV(30d), not the traded legs
 
 # Event-level rules
 [[rules.event]]
@@ -206,4 +210,59 @@ threshold = 1_000_000_000        # $1 billion
 type = "entry_price_range"
 min = 0.50                       # Minimum entry price
 max = 50.0                       # Maximum entry price
+
+# Entry checks: minimum net premium per share (debit paid or credit received)
+# before a priced trade is simulated. These are the defaults.
+[entry_checks.min_entry_cost]
+calendar = 0.05
+calendar_straddle = 0.50
+straddle = 0.50                  # long, short and post-earnings
+iron_butterfly = 0.10            # short and long
 ```
+
+## Filters and rules
+
+Every setting is either applied or the run stops with a configuration error
+before any data loads. Nothing is accepted and then ignored.
+
+**`min_iv_ratio` and its basis.** `min_iv_ratio` is a short-dated IV over a
+long-dated IV. `min_iv_ratio_basis` (`--min-iv-ratio-basis`) says which:
+
+| basis | compares | checked | structures |
+|---|---|---|---|
+| `atm-7-30` (default) | ATM IV at 7 DTE / ATM IV at 30 DTE | before selection, as a market rule | all |
+| `traded-legs` | the calendar's short-leg IV / long-leg IV at entry | after pricing; drops as `IV_RATIO_BELOW_MIN` | calendars only |
+
+The ATM 7/30 basis uses the same maturities for every event, so one threshold
+means the same thing everywhere. The traded legs' maturities vary by event.
+
+**Legacy filter fields become rules.** The top-level filter fields are
+migrated into the rule of their type, whatever the `[rules]` section holds:
+
+| legacy field | rule |
+|---|---|
+| `symbols` | `[[rules.event]] symbols` |
+| `min_market_cap` | `[[rules.event]] min_market_cap` |
+| `max_entry_iv` | `[[rules.market]] max_entry_iv` |
+| `min_iv_ratio` with basis `atm-7-30` | `[[rules.market]] min_iv_ratio`, DTE 7 and 30 |
+| `min_notional` | `[[rules.market]] min_notional` (not implemented: an error) |
+| `min_entry_price`, `max_entry_price` | `[[rules.trade]] entry_price_range` |
+
+The same rule already in `[rules]` counts as migrated. A different rule of the
+same type (say `max_entry_iv = 0.5` with a `max_entry_iv` rule at 1.5) is not
+migrated: the run stops and names both. Before RS-1.6, any rule in a tier
+silently dropped that tier's legacy fields.
+
+**CLI rule flags** (`--entry-iv-slope`, `--entry-iv-vs-hv`) replace the file's
+rule of the same type and keep its other rules.
+
+**Entry checks.** Every priced trade must have its structure's sign (a
+calendar, calendar straddle, long straddle or long iron butterfly is a debit;
+a short straddle or short iron butterfly a credit), a premium of at least
+`[entry_checks.min_entry_cost]` for its structure, and every leg's IV at or
+below `max_entry_iv` when set. A trade that fails is dropped as
+`ENTRY_VALIDATION_FAILED`. Before RS-1.1 the backtest path never ran these
+checks.
+
+**Not implemented.** `iv_vs_hv` and `min_notional` rules stop the run: market
+rules have no historical-volatility or option-volume input yet (RS-1.8).

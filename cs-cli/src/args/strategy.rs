@@ -14,7 +14,7 @@ pub struct StrategyArgs {
     #[arg(long)]
     pub selection: Option<SelectionTypeArg>,
 
-    /// Option type (call/put) - required for calendar spreads only
+    /// Calendar spreads: trade calls or puts (default: call); other structures reject it
     #[arg(long)]
     pub option_type: Option<OptionTypeArg>,
 

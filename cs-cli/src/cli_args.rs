@@ -113,6 +113,8 @@ pub struct CliSelection {
     pub target_delta: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_iv_ratio: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_iv_ratio_basis: Option<cs_domain::IvRatioBasis>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -122,6 +124,8 @@ pub struct CliStrategy {
     pub spread_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selection_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub option_type: Option<finq_core::OptionType>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_delta: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]

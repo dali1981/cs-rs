@@ -6,7 +6,6 @@ use tracing::{debug, info};
 use crate::bpr::HasBprTimeline;
 use crate::config::{BacktestConfig, SelectionType};
 use crate::execution::ExecutionConfig;
-use crate::rules::RuleEvaluator;
 use crate::strike_selection::{ATMStrategy, DeltaStrategy, StrikeSelector};
 use crate::trade_strategy::{StrategyDispatch, TradeExecutionOutcome, TradeStrategy};
 use cs_domain::pnl::{PnlStatistics, ToPnlRecord, TradePnlRecord};
@@ -568,7 +567,11 @@ where
     ///
     /// This is the main entry point that dispatches to the appropriate strategy.
     pub async fn execute(&self) -> Result<UnifiedBacktestResult, BacktestError> {
-        let strategy = StrategyDispatch::from_config(self.config.spread, &self.config);
+        self.config
+            .validate()
+            .map_err(|e| BacktestError::Config(e.to_string()))?;
+        let strategy = StrategyDispatch::from_config(self.config.spread, &self.config)
+            .map_err(|e| BacktestError::Config(e.to_string()))?;
 
         match strategy {
             StrategyDispatch::CalendarSpread(s) => {
@@ -626,9 +629,9 @@ where
         let criteria = self.build_expiration_criteria();
         let exec_config = self.create_execution_config();
 
-        // Build rules evaluator from config
-        let rules_config = self.config.build_rules_config();
-        let rule_evaluator = RuleEvaluator::new(rules_config);
+        // The strategy's evaluator holds the run's rules (file rules plus the
+        // migrated legacy filters, see `BacktestConfig::build_rules_config`)
+        let rule_evaluator = strategy.rule_evaluator();
 
         // ===== NEW TRADE-CENTRIC APPROACH =====
 
@@ -696,8 +699,15 @@ where
         if let Some(ref symbols) = filter_criteria.symbols {
             info!("  - Symbol whitelist: {:?}", symbols);
         }
+        info!(
+            "  - Entry checks: premium >= ${}/share, per-leg IV <= {}",
+            exec_config.min_entry_cost,
+            exec_config
+                .max_entry_iv
+                .map_or("no limit".to_string(), |iv| format!("{:.0}%", iv * 100.0))
+        );
         if rule_evaluator.has_rules() {
-            let rules_config = self.config.build_rules_config();
+            let rules_config = rule_evaluator.config();
             if !rules_config.event.is_empty() {
                 info!("  - Event rules: {} rule(s)", rules_config.event.len());
                 for rule in &rules_config.event {
@@ -792,8 +802,13 @@ where
             )
             .await;
 
-        // 7. Collect and apply post-execution filters
-        let min_iv_ratio = self.config.selection.min_iv_ratio;
+        // 7. Collect and apply post-execution filters. Only the traded-legs
+        // basis of min_iv_ratio is checked here; the ATM 7/30 basis is a
+        // market rule, checked before selection (RS-1.7)
+        let min_iv_ratio = match self.config.selection.min_iv_ratio_basis {
+            IvRatioBasis::TradedLegs => self.config.selection.min_iv_ratio,
+            IvRatioBasis::Atm7Over30 => None,
+        };
         for (outcome, tradable) in batch_results.into_iter().zip(filtered_events.iter()) {
             match outcome {
                 TradeExecutionOutcome::Executed(result) => {
@@ -808,7 +823,6 @@ where
                 TradeExecutionOutcome::Dropped(error) => {
                     dropped_events.push(error);
                 }
-                TradeExecutionOutcome::Skipped => {}
             }
         }
 
@@ -922,8 +936,14 @@ where
             }
         };
 
-        // Add trading costs and hedging config from backtest config
+        // Add entry checks, trading costs and hedging config from backtest config
         let config = base_config
+            .with_min_entry_cost(
+                self.config
+                    .entry_checks
+                    .min_entry_cost
+                    .for_spread(self.config.spread),
+            )
             .with_trading_costs(self.config.trading_costs.clone())
             .with_margin_config(self.config.margin.clone());
 

@@ -110,6 +110,7 @@ impl UseCaseFactory {
             spread: cmd.strategy.spread,
             selection_strategy: cmd.strategy.selection_strategy,
             selection: cmd.strategy.selection,
+            option_type: cmd.strategy.option_type,
             timing: cmd.strategy.timing,
             timing_strategy: cmd.strategy.timing_strategy,
             entry_days_before: cmd.strategy.entry_days_before,
@@ -139,6 +140,7 @@ impl UseCaseFactory {
             min_notional: cmd.filters.min_notional,
             min_entry_price: cmd.filters.min_entry_price,
             max_entry_price: cmd.filters.max_entry_price,
+            entry_checks: cmd.filters.entry_checks,
             rules: cmd.filters.rules,
 
             // Risk

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 /// These rules are evaluated after trade execution to filter based on
 /// actual pricing. While later in the pipeline, they catch cases where
 /// theoretical filtering would be inaccurate.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TradeRule {
     /// Entry price must be within specified range
