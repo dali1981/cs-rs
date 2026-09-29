@@ -699,6 +699,13 @@ where
         if let Some(ref symbols) = filter_criteria.symbols {
             info!("  - Symbol whitelist: {:?}", symbols);
         }
+        info!(
+            "  - Entry checks: premium >= ${}/share, per-leg IV <= {}",
+            exec_config.min_entry_cost,
+            exec_config
+                .max_entry_iv
+                .map_or("no limit".to_string(), |iv| format!("{:.0}%", iv * 100.0))
+        );
         if rule_evaluator.has_rules() {
             let rules_config = rule_evaluator.config();
             if !rules_config.event.is_empty() {
@@ -929,8 +936,14 @@ where
             }
         };
 
-        // Add trading costs and hedging config from backtest config
+        // Add entry checks, trading costs and hedging config from backtest config
         let config = base_config
+            .with_min_entry_cost(
+                self.config
+                    .entry_checks
+                    .min_entry_cost
+                    .for_spread(self.config.spread),
+            )
             .with_trading_costs(self.config.trading_costs.clone())
             .with_margin_config(self.config.margin.clone());
 

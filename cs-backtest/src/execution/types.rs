@@ -1,5 +1,6 @@
 //! Types for generic trade execution
 
+use crate::config::MinEntryCost;
 use crate::spread_pricer::PricingError;
 use chrono::{DateTime, Utc};
 use cs_domain::{
@@ -28,7 +29,8 @@ pub struct ExecutionConfig {
     /// Maximum allowed IV at entry (filters unreliable pricing)
     pub max_entry_iv: Option<f64>,
 
-    /// Minimum entry cost to avoid near-zero pricing
+    /// Minimum net premium per share at entry (`[entry_checks]`; the
+    /// `for_*` constructors use its defaults)
     pub min_entry_cost: Decimal,
 
     /// Minimum credit for credit spreads (optional)
@@ -52,7 +54,7 @@ impl ExecutionConfig {
     pub fn for_straddle(max_entry_iv: Option<f64>) -> Self {
         Self {
             max_entry_iv,
-            min_entry_cost: Decimal::new(50, 2), // $0.50 minimum for straddles
+            min_entry_cost: MinEntryCost::default().straddle,
             min_credit: None,
             trading_costs: TradingCostConfig::default(),
             hedge_config: None,
@@ -65,7 +67,7 @@ impl ExecutionConfig {
     pub fn for_calendar_spread(max_entry_iv: Option<f64>) -> Self {
         Self {
             max_entry_iv,
-            min_entry_cost: Decimal::new(5, 2), // $0.05 minimum for calendar spreads
+            min_entry_cost: MinEntryCost::default().calendar,
             min_credit: None,
             trading_costs: TradingCostConfig::default(),
             hedge_config: None,
@@ -78,7 +80,7 @@ impl ExecutionConfig {
     pub fn for_iron_butterfly(max_entry_iv: Option<f64>) -> Self {
         Self {
             max_entry_iv,
-            min_entry_cost: Decimal::new(10, 2), // $0.10 minimum credit for iron butterflies
+            min_entry_cost: MinEntryCost::default().iron_butterfly,
             min_credit: Some(Decimal::new(10, 2)),
             trading_costs: TradingCostConfig::default(),
             hedge_config: None,
@@ -91,13 +93,19 @@ impl ExecutionConfig {
     pub fn for_calendar_straddle(max_entry_iv: Option<f64>) -> Self {
         Self {
             max_entry_iv,
-            min_entry_cost: Decimal::new(50, 2), // $0.50 minimum for calendar straddles (like straddles)
+            min_entry_cost: MinEntryCost::default().calendar_straddle,
             min_credit: None,
             trading_costs: TradingCostConfig::default(),
             hedge_config: None,
             margin_config: MarginConfig::default(),
             attribution_config: None,
         }
+    }
+
+    /// Set the minimum entry premium (builder pattern)
+    pub fn with_min_entry_cost(mut self, min_entry_cost: Decimal) -> Self {
+        self.min_entry_cost = min_entry_cost;
+        self
     }
 
     /// Enable hedging on this config (builder pattern)

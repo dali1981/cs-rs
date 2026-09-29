@@ -48,6 +48,9 @@ pub struct AppConfig {
     /// Entry rules configuration
     #[serde(default)]
     pub rules: cs_domain::FileRulesConfig,
+    /// Thresholds a priced trade must clear before it is simulated
+    #[serde(default)]
+    pub entry_checks: cs_backtest::EntryChecks,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -159,6 +162,7 @@ impl Default for AppConfig {
             min_notional: None,
             trading_costs: cs_domain::TradingCostConfig::default(),
             rules: cs_domain::FileRulesConfig::default(),
+            entry_checks: cs_backtest::EntryChecks::default(),
         }
     }
 }
@@ -425,6 +429,7 @@ impl AppConfig {
             min_notional: self.min_notional,
             min_straddle_dte: self.strategy.min_straddle_dte,
             min_entry_price: self.strategy.min_entry_price,
+            entry_checks: self.entry_checks.clone(),
             max_entry_price: self.strategy.max_entry_price,
             post_earnings_holding_days: self.strategy.post_earnings_holding_days,
             hedge_config: self.hedging_to_domain_config(),

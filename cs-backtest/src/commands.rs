@@ -23,7 +23,7 @@ use cs_domain::{
     TimingConfig, TradeSelectionCriteria, TradingCostConfig,
 };
 
-use crate::config::{SelectionType, SpreadType};
+use crate::config::{EntryChecks, SelectionType, SpreadType};
 
 // ── Sub-structures ────────────────────────────────────────────────────────────
 
@@ -86,6 +86,7 @@ pub struct FilterSet {
     pub min_notional: Option<f64>,
     pub min_entry_price: Option<f64>,
     pub max_entry_price: Option<f64>,
+    pub entry_checks: EntryChecks,
     pub rules: FileRulesConfig,
 }
 

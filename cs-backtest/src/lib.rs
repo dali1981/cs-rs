@@ -47,7 +47,7 @@ pub use commands::{
 pub use campaign_config::CampaignConfig;
 pub use config::{
     BacktestConfig, ConfigError, DataSourceConfig, EarningsProvider, EarningsSourceConfig,
-    SelectionType, SpreadType,
+    EntryChecks, MinEntryCost, SelectionType, SpreadType,
 };
 
 // Use cases

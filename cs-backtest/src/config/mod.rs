@@ -12,10 +12,12 @@ use thiserror::Error;
 // Infrastructure config types (separated into submodules)
 mod data_source;
 mod earnings_source;
+mod entry_checks;
 mod execution;
 
 pub use data_source::DataSourceConfig;
 pub use earnings_source::{EarningsProvider, EarningsSourceConfig};
+pub use entry_checks::{EntryChecks, MinEntryCost};
 pub use execution::ExecutionConfig;
 
 /// A configuration the backtest refuses to run. Checked before any data is
@@ -37,6 +39,13 @@ pub enum ConfigError {
     #[error("rule `{rule}` is not implemented: {reason}")]
     RuleNotImplemented {
         rule: &'static str,
+        reason: &'static str,
+    },
+    /// A value outside its allowed range
+    #[error("{field} = {value} is invalid: {reason}")]
+    InvalidValue {
+        field: &'static str,
+        value: String,
         reason: &'static str,
     },
     /// An option the chosen structure does not support. It used to be
@@ -151,6 +160,9 @@ pub struct BacktestConfig {
     /// Straddle: Minimum entry price (total debit paid for call + put)
     #[serde(default)]
     pub min_entry_price: Option<f64>,
+    /// Thresholds a priced trade must clear before it is simulated
+    #[serde(default)]
+    pub entry_checks: EntryChecks,
     /// Straddle: Maximum entry price (caps max loss exposure)
     #[serde(default)]
     pub max_entry_price: Option<f64>,
@@ -314,6 +326,7 @@ impl Default for BacktestConfig {
             min_notional: None, // No filtering by default
             min_straddle_dte: default_min_straddle_dte(),
             min_entry_price: None, // No filtering by default
+            entry_checks: EntryChecks::default(),
             max_entry_price: None, // No filtering by default
             post_earnings_holding_days: default_post_earnings_holding_days(),
             hedge_config: HedgeConfig::default(), // No hedging by default
@@ -362,6 +375,16 @@ impl BacktestConfig {
     /// trading), so a setting is either applied or the run stops.
     pub fn validate(&self) -> Result<(), ConfigError> {
         self.build_rules_config()?;
+
+        for (key, min) in self.entry_checks.min_entry_cost.entries() {
+            if min.is_sign_negative() {
+                return Err(ConfigError::InvalidValue {
+                    field: "entry_checks.min_entry_cost",
+                    value: format!("{key} = {min}"),
+                    reason: "a minimum premium cannot be negative",
+                });
+            }
+        }
 
         // Only calendars select strikes by delta: every other structure's
         // selector falls back to ATM, and a straddle run with
@@ -842,6 +865,19 @@ mod tests {
                 })
             ));
         }
+    }
+
+    #[test]
+    fn negative_min_entry_cost_is_rejected() {
+        let mut config = BacktestConfig::default();
+        config.entry_checks.min_entry_cost.calendar = rust_decimal::Decimal::new(-1, 2);
+        assert!(matches!(
+            config.validate(),
+            Err(ConfigError::InvalidValue {
+                field: "entry_checks.min_entry_cost",
+                ..
+            })
+        ));
     }
 
     #[test]

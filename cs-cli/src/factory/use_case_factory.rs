@@ -140,6 +140,7 @@ impl UseCaseFactory {
             min_notional: cmd.filters.min_notional,
             min_entry_price: cmd.filters.min_entry_price,
             max_entry_price: cmd.filters.max_entry_price,
+            entry_checks: cmd.filters.entry_checks,
             rules: cmd.filters.rules,
 
             // Risk

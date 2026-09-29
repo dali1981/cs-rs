@@ -663,6 +663,36 @@ model = "not_a_real_model"
     }
 
     #[test]
+    fn entry_checks_read_from_toml() {
+        let conf_path = unique_test_path("entry_checks.toml");
+        fs::write(
+            &conf_path,
+            r#"
+[entry_checks.min_entry_cost]
+calendar = 0.10
+"#,
+        )
+        .unwrap();
+        let args = minimal_backtest_args(vec![conf_path.clone()]);
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+
+        let config = BacktestConfigBuilder::from_args(&args)
+            .with_global(&global)
+            .with_config_files(&args.conf)
+            .unwrap()
+            .build_raw_config()
+            .unwrap();
+        let _ = fs::remove_file(conf_path);
+
+        let min = &config.entry_checks.min_entry_cost;
+        assert_eq!(min.calendar, rust_decimal::Decimal::new(10, 2));
+        assert_eq!(min.straddle, rust_decimal::Decimal::new(50, 2));
+    }
+
+    #[test]
     fn cli_min_notional_reaches_config() {
         let mut args = minimal_backtest_args(Vec::new());
         args.selection.min_notional = Some(100_000.0);

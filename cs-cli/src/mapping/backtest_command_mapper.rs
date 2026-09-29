@@ -54,6 +54,7 @@ pub fn map_config_to_command(cfg: &BacktestConfig) -> RunBacktestCommand {
             min_notional: cfg.min_notional,
             min_entry_price: cfg.min_entry_price,
             max_entry_price: cfg.max_entry_price,
+            entry_checks: cfg.entry_checks.clone(),
             rules: cfg.rules.clone(),
         },
         risk: RiskConfig {

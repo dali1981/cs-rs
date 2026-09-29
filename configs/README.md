@@ -210,6 +210,14 @@ threshold = 1_000_000_000        # $1 billion
 type = "entry_price_range"
 min = 0.50                       # Minimum entry price
 max = 50.0                       # Maximum entry price
+
+# Entry checks: minimum net premium per share (debit paid or credit received)
+# before a priced trade is simulated. These are the defaults.
+[entry_checks.min_entry_cost]
+calendar = 0.05
+calendar_straddle = 0.50
+straddle = 0.50                  # long, short and post-earnings
+iron_butterfly = 0.10            # short and long
 ```
 
 ## Filters and rules
@@ -247,6 +255,14 @@ silently dropped that tier's legacy fields.
 
 **CLI rule flags** (`--entry-iv-slope`, `--entry-iv-vs-hv`) replace the file's
 rule of the same type and keep its other rules.
+
+**Entry checks.** Every priced trade must have its structure's sign (a
+calendar, calendar straddle, long straddle or long iron butterfly is a debit;
+a short straddle or short iron butterfly a credit), a premium of at least
+`[entry_checks.min_entry_cost]` for its structure, and every leg's IV at or
+below `max_entry_iv` when set. A trade that fails is dropped as
+`ENTRY_VALIDATION_FAILED`. Before RS-1.1 the backtest path never ran these
+checks.
 
 **Not implemented.** `iv_vs_hv` and `min_notional` rules stop the run: market
 rules have no historical-volatility or option-volume input yet (RS-1.8).

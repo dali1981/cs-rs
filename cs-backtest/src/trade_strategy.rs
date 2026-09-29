@@ -554,13 +554,26 @@ where
         }
     };
 
-    // 2. Check trade-level rules
+    // 2. Entry checks ([entry_checks] and max_entry_iv): the structure's
+    // debit or credit sign, its minimum premium, per-leg max IV. The backtest
+    // path never called validate_entry, so credit calendars and $0.01
+    // spreads were traded (RS-1.1)
+    if let Err(err) = T::validate_entry(&entry_pricing, exec_config) {
+        return TradeExecutionOutcome::Dropped(drop_error(
+            event,
+            "ENTRY_VALIDATION_FAILED",
+            err.to_string(),
+            "entry",
+        ));
+    }
+
+    // 3. Check trade-level rules
     let entry_price = entry_price_per_contract(&entry_pricing);
     if let Err(error) = passes_trade_rules(rule_evaluator, event, entry_price) {
         return TradeExecutionOutcome::Dropped(error);
     }
 
-    // 3. Simulate WITH HEDGING
+    // 4. Simulate WITH HEDGING
     let bpr_entry_context = BprPricingContext {
         ts: entry_time,
         spot: data.spot.value,
@@ -594,7 +607,7 @@ where
         }
     };
 
-    // 4. Build result
+    // 5. Build result
     let bpr_contexts = build_bpr_contexts(bpr_entry_context, &sim);
     let mut result = trade.to_result(
         sim.entry_pricing.clone(),
@@ -610,7 +623,7 @@ where
         Some(event),
     );
 
-    // 5. APPLY TRADING COSTS (the fix!)
+    // 6. APPLY TRADING COSTS (the fix!)
     if exec_config.has_trading_costs() {
         apply_costs_to_result(
             &mut result,
@@ -626,7 +639,7 @@ where
         );
     }
 
-    // 6. Attach BPR timeline
+    // 7. Attach BPR timeline
     maybe_attach_bpr_timeline(
         &mut result,
         &trade,
@@ -642,12 +655,12 @@ where
     )
     .await;
 
-    // 7. Apply hedge results and compute attribution if present
+    // 8. Apply hedge results and compute attribution if present
     if let Some(pos) = sim.hedge_position {
         let hedge_pnl = pos.calculate_pnl(sim.exit_spot);
         let total_pnl = TradeResult::pnl(&result) + hedge_pnl - pos.total_cost;
 
-        // 8. Compute P&L attribution if configured AND hedges occurred
+        // 9. Compute P&L attribution if configured AND hedges occurred
         let attribution = match exec_config.attribution_config.as_ref() {
             Some(attr_config) if attr_config.enabled && !pos.hedges.is_empty() => {
                 match crate::attribution::compute_position_attribution(
@@ -1489,6 +1502,100 @@ mod tests {
 
         assert_eq!(reason, "SELECTION_FAILED");
         assert!(!details.is_empty());
+    }
+
+    /// Call and put bars at strike 100 for (expiration, close) pairs
+    fn chain(entry: DateTime<Utc>, closes: &[(NaiveDate, f64)]) -> Vec<OptionBar> {
+        closes
+            .iter()
+            .flat_map(|&(expiration, close)| {
+                [CallPut::Call, CallPut::Put].map(|option_type| OptionBar {
+                    strike: 100.0,
+                    expiration,
+                    option_type,
+                    close: Some(close),
+                    timestamp: Some(entry),
+                })
+            })
+            .collect()
+    }
+
+    fn execute_calendar_with(
+        market: FixedMarket,
+        exec_config: ExecutionConfig,
+    ) -> TradeExecutionOutcome<CalendarSpreadResult> {
+        let market = Arc::new(market);
+        let strategy = calendar_strategy();
+        let selector = crate::strike_selection::ATMStrategy::default();
+        let criteria = ExpirationCriteria::new(3, 45, 14, 90);
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 1, 28),
+            EarningsTime::BeforeMarketOpen,
+        );
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let exit = ymd(2025, 1, 28).and_hms_opt(20, 45, 0).unwrap().and_utc();
+
+        tokio_test::block_on(strategy.execute_trade(
+            market.clone(),
+            market,
+            &selector,
+            &criteria,
+            &exec_config,
+            &event,
+            entry,
+            exit,
+        ))
+    }
+
+    #[test]
+    fn execute_common_drops_credit_calendar() {
+        // CL 2025-01-27: short Feb-07 at 5.37, long Feb-21 at 2.54, a $2.83 credit.
+        // Here the short Jan-31 (DTE 4) and the long Feb-14 (DTE 18).
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let market = FixedMarket {
+            chain: chain(entry, &[(ymd(2025, 1, 31), 5.37), (ymd(2025, 2, 14), 2.54)]),
+            spot: Some(Decimal::new(100, 0)),
+        };
+
+        let (reason, details) = dropped_reason(execute_calendar_with(
+            market,
+            ExecutionConfig::for_calendar_spread(None),
+        ));
+
+        assert_eq!(reason, "ENTRY_VALIDATION_FAILED");
+        assert!(details.contains("Negative entry cost"), "{details}");
+    }
+
+    #[test]
+    fn min_entry_cost_comes_from_the_config() {
+        // NOK 2025-01-27: 0.18 / 0.19, a $0.01 debit (here at strike 100)
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let market = || FixedMarket {
+            chain: chain(entry, &[(ymd(2025, 1, 31), 0.18), (ymd(2025, 2, 14), 0.19)]),
+            spot: Some(Decimal::new(100, 0)),
+        };
+        let with_min =
+            |min: Decimal| ExecutionConfig::for_calendar_spread(None).with_min_entry_cost(min);
+
+        let (reason, details) = dropped_reason(execute_calendar_with(
+            market(),
+            with_min(Decimal::new(5, 2)),
+        ));
+        assert_eq!(reason, "ENTRY_VALIDATION_FAILED");
+        assert!(details.contains("Entry cost too small"), "{details}");
+
+        // At a zero minimum the entry passes; the trade then fails on the
+        // missing exit data, as an executed-and-failed result
+        match execute_calendar_with(market(), with_min(Decimal::ZERO)) {
+            TradeExecutionOutcome::Executed(result) => assert!(!result.success),
+            TradeExecutionOutcome::Dropped(error) => {
+                panic!(
+                    "dropped at a zero minimum: {} {:?}",
+                    error.reason, error.details
+                )
+            }
+        }
     }
 
     #[test]
