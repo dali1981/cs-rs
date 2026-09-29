@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use super::validation::validate_run_input;
 use crate::args::{BacktestArgs, GlobalArgs};
 use crate::cli_args::CliOverrides;
-use crate::config::load_config;
+use crate::config::{load_config, load_config_with_system};
 use crate::mapping::map_config_to_command;
 use cs_backtest::{BacktestConfig, DataSourceConfig, EarningsSourceConfig, RunBacktestCommand};
 
@@ -16,6 +16,8 @@ pub struct BacktestConfigBuilder {
     config_files: Vec<PathBuf>,
     global: Option<GlobalArgs>,
     args: Option<BacktestArgs>,
+    /// Read the machine's system.toml (off in tests)
+    read_system_config: bool,
 }
 
 impl BacktestConfigBuilder {
@@ -25,6 +27,7 @@ impl BacktestConfigBuilder {
             config_files: Vec::new(),
             global: None,
             args: None,
+            read_system_config: true,
         }
     }
 
@@ -34,12 +37,21 @@ impl BacktestConfigBuilder {
             config_files: Vec::new(),
             global: None,
             args: Some(args.clone()),
+            read_system_config: true,
         }
     }
 
     /// Apply global args
     pub fn with_global(mut self, global: &GlobalArgs) -> Self {
         self.global = Some(global.clone());
+        self
+    }
+
+    /// Ignore the machine's system.toml, so a test build depends only on
+    /// its inputs
+    #[cfg(test)]
+    pub fn without_system_config(mut self) -> Self {
+        self.read_system_config = false;
         self
     }
 
@@ -80,8 +92,12 @@ impl BacktestConfigBuilder {
         let cli_overrides = self.build_cli_overrides()?;
 
         // Load config using figment (merges defaults, system config, strategy configs, CLI)
-        let app_config = load_config(&self.config_files, cli_overrides)
-            .context("Failed to load configuration")?;
+        let app_config = if self.read_system_config {
+            load_config(&self.config_files, cli_overrides)
+        } else {
+            load_config_with_system(None, &self.config_files, cli_overrides)
+        }
+        .context("Failed to load configuration")?;
 
         // A hedge or attribution sub-flag with the feature still off would be
         // ignored; stop instead (RS-2.6)
@@ -567,6 +583,7 @@ model = "not_a_real_model"
         };
 
         let result = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
@@ -594,6 +611,7 @@ model = "not_a_real_model"
         };
 
         let config = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
@@ -617,6 +635,7 @@ model = "not_a_real_model"
         };
 
         let config = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
@@ -637,6 +656,7 @@ model = "not_a_real_model"
             args.selection.min_iv_ratio = Some(1.3);
             args.selection.min_iv_ratio_basis = basis;
             BacktestConfigBuilder::from_args(&args)
+                .without_system_config()
                 .with_global(&global)
                 .with_config_files(&args.conf)
                 .unwrap()
@@ -676,6 +696,7 @@ calendar = 0.10
         };
 
         let config = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
@@ -698,6 +719,7 @@ calendar = 0.10
         };
 
         let config = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
@@ -733,6 +755,7 @@ threshold_pp = 0.10
         };
 
         let config = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
@@ -771,6 +794,7 @@ threshold = 1.5
         };
 
         let result = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
@@ -793,6 +817,7 @@ threshold = 1.5
 
     fn build_with(args: &BacktestArgs) -> anyhow::Result<cs_backtest::BacktestConfig> {
         BacktestConfigBuilder::from_args(args)
+            .without_system_config()
             .with_global(&global())
             .with_config_files(&args.conf)
             .unwrap()
@@ -886,6 +911,7 @@ earnings_dir = "/scratch/rs-2.8/earnings"
             verbose: false,
         };
         let config = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
@@ -916,6 +942,7 @@ strategy = "tme"
         };
 
         let result = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
@@ -940,6 +967,7 @@ strategy = "tme"
         };
 
         let result = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()

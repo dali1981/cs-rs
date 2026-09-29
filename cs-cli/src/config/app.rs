@@ -3,7 +3,8 @@
 //! Configuration priority (highest to lowest):
 //! 1. CLI arguments
 //! 2. Strategy config file (--conf)
-//! 3. System config (~/.config/cs/system.toml)
+//! 3. System config (~/.config/cs/system.toml, or the platform config directory;
+//!    two different copies are an error, and the file used is logged)
 //! 4. Code defaults
 
 use anyhow::Result;
@@ -12,7 +13,7 @@ use figment::{
     Figment,
 };
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::cli_args::CliOverrides;
 use cs_analytics::{InterpolationMode, PricingModel};
@@ -266,10 +267,25 @@ impl Default for HedgingConfig {
 }
 
 /// Load configuration with full layering
-pub fn load_config(conf_files: &[PathBuf], mut cli_overrides: CliOverrides) -> Result<AppConfig> {
-    let system_config = dirs::config_dir()
-        .map(|p| p.join("cs/system.toml"))
-        .unwrap_or_else(|| PathBuf::from("~/.config/cs/system.toml"));
+pub fn load_config(conf_files: &[PathBuf], cli_overrides: CliOverrides) -> Result<AppConfig> {
+    let system_config = match dirs::home_dir() {
+        Some(home) => find_system_config(&home, dirs::config_dir().as_deref())?,
+        None => None,
+    };
+    load_config_with_system(system_config.as_deref(), conf_files, cli_overrides)
+}
+
+/// Load configuration over an explicit system config (None = no system
+/// config), so tests do not depend on the machine's files
+pub fn load_config_with_system(
+    system_config: Option<&Path>,
+    conf_files: &[PathBuf],
+    mut cli_overrides: CliOverrides,
+) -> Result<AppConfig> {
+    match system_config {
+        Some(path) => tracing::info!("System config: {}", path.display()),
+        None => tracing::info!("System config: none (~/.config/cs/system.toml not found)"),
+    }
 
     // Extract and store attribution CLI overrides before removing them from figment merge
     let cli_attribution = cli_overrides.attribution.take();
@@ -279,8 +295,8 @@ pub fn load_config(conf_files: &[PathBuf], mut cli_overrides: CliOverrides) -> R
         .merge(Serialized::defaults(AppConfig::default()));
 
     // 2. System config (if exists)
-    if system_config.exists() {
-        figment = figment.merge(Toml::file(&system_config));
+    if let Some(system_config) = system_config {
+        figment = figment.merge(Toml::file(system_config));
     }
 
     // 3. Strategy config files (in order, each merges on top)
@@ -321,6 +337,36 @@ pub fn load_config(conf_files: &[PathBuf], mut cli_overrides: CliOverrides) -> R
     config.paths.earnings_dir = expand_tilde(&config.paths.earnings_dir);
 
     Ok(config)
+}
+
+/// The system config: `~/.config/cs/system.toml`, the documented path, or the
+/// platform config directory (`~/Library/Application Support/cs/` on macOS).
+///
+/// Only the platform directory used to be read, so on macOS the documented
+/// file was dead and no log said which file applied (RS-2.9). Two files
+/// with different contents are an error: keep one.
+fn find_system_config(home: &Path, config_dir: Option<&Path>) -> Result<Option<PathBuf>> {
+    let documented = home.join(".config/cs/system.toml");
+    let platform = config_dir.map(|dir| dir.join("cs/system.toml"));
+
+    let mut found: Vec<PathBuf> = Vec::new();
+    for candidate in std::iter::once(documented).chain(platform) {
+        if candidate.is_file() && !found.contains(&candidate) {
+            found.push(candidate);
+        }
+    }
+
+    if let [first, second] = found.as_slice() {
+        if std::fs::read(first)? != std::fs::read(second)? {
+            anyhow::bail!(
+                "two different system configs: {} and {}; keep one ({} is the documented path)",
+                first.display(),
+                second.display(),
+                first.display()
+            );
+        }
+    }
+    Ok(found.into_iter().next())
 }
 
 /// Parse volatility source from CLI string. The HV sources use `hv_window`
@@ -555,6 +601,59 @@ mod tests {
             }
         ));
         assert!(parse_delta_mode("gama", 20).is_err());
+    }
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("rs29_{name}_{nanos}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_system_config(dir: &Path, contents: &str) -> PathBuf {
+        let path = dir.join("cs/system.toml");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, contents).unwrap();
+        path
+    }
+
+    #[test]
+    fn load_config_rejects_two_system_configs() {
+        let home = scratch_dir("home");
+        let library = home.join("Library/Application Support");
+        write_system_config(&home.join(".config"), "[timing]\nentry_hour = 10\n");
+        write_system_config(&library, "[timing]\nentry_hour = 9\n");
+
+        let err = find_system_config(&home, Some(&library)).unwrap_err();
+        assert!(
+            err.to_string().contains("two different system configs"),
+            "{err}"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn system_config_prefers_the_documented_path() {
+        let home = scratch_dir("home");
+        let library = home.join("Library/Application Support");
+        assert_eq!(find_system_config(&home, Some(&library)).unwrap(), None);
+
+        let platform = write_system_config(&library, "[timing]\nentry_hour = 9\n");
+        assert_eq!(
+            find_system_config(&home, Some(&library)).unwrap(),
+            Some(platform)
+        );
+
+        let documented = write_system_config(&home.join(".config"), "[timing]\nentry_hour = 9\n");
+        // Identical copies are not a conflict; the documented one is used
+        assert_eq!(
+            find_system_config(&home, Some(&library)).unwrap(),
+            Some(documented)
+        );
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
