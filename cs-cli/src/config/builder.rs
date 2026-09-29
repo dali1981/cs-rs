@@ -386,6 +386,11 @@ impl BacktestConfigBuilder {
             if let Some(min_cap) = args.selection.min_market_cap {
                 overrides.min_market_cap = Some(min_cap);
             }
+            // Same situation as --min-market-cap: parsed in SelectionArgs, but
+            // top-level AppConfig fields. Without these two lines both flags were
+            // accepted and dropped (RS-1.3).
+            overrides.max_entry_iv = args.selection.max_entry_iv;
+            overrides.min_notional = args.selection.min_notional;
             if args.no_parallel {
                 overrides.parallel = Some(false);
             }
@@ -566,6 +571,48 @@ model = "not_a_real_model"
         );
 
         let _ = fs::remove_file(conf_path);
+    }
+
+    #[test]
+    fn cli_max_entry_iv_reaches_rules() {
+        let mut args = minimal_backtest_args(Vec::new());
+        args.selection.max_entry_iv = Some(0.5);
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+
+        let config = BacktestConfigBuilder::from_args(&args)
+            .with_global(&global)
+            .with_config_files(&args.conf)
+            .unwrap()
+            .build_raw_config()
+            .unwrap();
+
+        assert_eq!(config.max_entry_iv, Some(0.5));
+        let rules = config.build_rules_config();
+        assert!(rules.market.iter().any(
+            |r| matches!(r, cs_domain::MarketRule::MaxEntryIv { threshold } if *threshold == 0.5)
+        ));
+    }
+
+    #[test]
+    fn cli_min_notional_reaches_config() {
+        let mut args = minimal_backtest_args(Vec::new());
+        args.selection.min_notional = Some(100_000.0);
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+
+        let config = BacktestConfigBuilder::from_args(&args)
+            .with_global(&global)
+            .with_config_files(&args.conf)
+            .unwrap()
+            .build_raw_config()
+            .unwrap();
+
+        assert_eq!(config.min_notional, Some(100_000.0));
     }
 
     #[test]
