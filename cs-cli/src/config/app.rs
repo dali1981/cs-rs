@@ -608,7 +608,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("rs29_{name}_{nanos}"));
+        let pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("rs29_{name}_{pid}_{nanos}"));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -622,7 +623,7 @@ mod tests {
 
     #[test]
     fn load_config_rejects_two_system_configs() {
-        let home = scratch_dir("home");
+        let home = scratch_dir("two_configs");
         let library = home.join("Library/Application Support");
         write_system_config(&home.join(".config"), "[timing]\nentry_hour = 10\n");
         write_system_config(&library, "[timing]\nentry_hour = 9\n");
@@ -637,7 +638,7 @@ mod tests {
 
     #[test]
     fn system_config_prefers_the_documented_path() {
-        let home = scratch_dir("home");
+        let home = scratch_dir("documented_path");
         let library = home.join("Library/Application Support");
         assert_eq!(find_system_config(&home, Some(&library)).unwrap(), None);
 
