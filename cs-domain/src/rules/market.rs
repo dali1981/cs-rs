@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// These rules are evaluated after market data is loaded but before
 /// trade execution, allowing early filtering of unpromising opportunities.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum MarketRule {
     /// IV term structure slope: iv_short > iv_long + threshold_pp

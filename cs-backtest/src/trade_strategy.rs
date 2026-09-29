@@ -34,7 +34,7 @@ use crate::composite_pricer::{
     CalendarSpreadPricer, CalendarStraddleCompositePricer, CompositePricer, CompositePricing,
     IronButterflyCompositePricer, LongIronButterflyCompositePricer, ShortStraddlePricer,
 };
-use crate::config::BacktestConfig;
+use crate::config::{BacktestConfig, ConfigError};
 use crate::execution::cost_helpers::apply_costs_to_result;
 use crate::execution::{ExecutableTrade, ExecutionConfig, TradePricer};
 use crate::hedging_simulator::{
@@ -630,15 +630,14 @@ pub struct CalendarSpreadStrategy {
 }
 
 impl CalendarSpreadStrategy {
-    pub fn new(config: &BacktestConfig) -> Self {
+    pub fn new(config: &BacktestConfig) -> Result<Self, ConfigError> {
         let timing = TimingStrategy::for_earnings(config.timing);
-        let rules_config = config.build_rules_config();
-        let rule_evaluator = RuleEvaluator::new(rules_config);
-        Self {
+        let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
+        Ok(Self {
             timing,
             option_type: finq_core::OptionType::Call, // Default to calls
             rule_evaluator,
-        }
+        })
     }
 
     pub fn with_option_type(mut self, option_type: finq_core::OptionType) -> Self {
@@ -684,16 +683,15 @@ pub struct IronButterflyStrategy {
 }
 
 impl IronButterflyStrategy {
-    pub fn new(config: &BacktestConfig) -> Self {
+    pub fn new(config: &BacktestConfig) -> Result<Self, ConfigError> {
         let timing = TimingStrategy::for_earnings(config.timing);
-        let rules_config = config.build_rules_config();
-        let rule_evaluator = RuleEvaluator::new(rules_config);
-        Self {
+        let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
+        Ok(Self {
             timing,
             wing_width: Decimal::from_f64_retain(config.wing_width)
                 .unwrap_or_else(|| Decimal::new(5, 0)),
             rule_evaluator,
-        }
+        })
     }
 
     pub fn with_wing_width(mut self, wing_width: Decimal) -> Self {
@@ -740,16 +738,15 @@ pub struct LongIronButterflyStrategy {
 }
 
 impl LongIronButterflyStrategy {
-    pub fn new(config: &BacktestConfig) -> Self {
+    pub fn new(config: &BacktestConfig) -> Result<Self, ConfigError> {
         let timing = TimingStrategy::for_earnings(config.timing);
-        let rules_config = config.build_rules_config();
-        let rule_evaluator = RuleEvaluator::new(rules_config);
-        Self {
+        let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
+        Ok(Self {
             timing,
             wing_width: Decimal::from_f64_retain(config.wing_width)
                 .unwrap_or_else(|| Decimal::new(5, 0)),
             rule_evaluator,
-        }
+        })
     }
 
     pub fn with_wing_width(mut self, wing_width: Decimal) -> Self {
@@ -798,20 +795,19 @@ pub struct LongStraddleStrategy {
 }
 
 impl LongStraddleStrategy {
-    pub fn new(config: &BacktestConfig) -> Self {
+    pub fn new(config: &BacktestConfig) -> Result<Self, ConfigError> {
         let timing = TimingStrategy::for_straddle(
             config.timing,
             config.straddle_entry_days,
             config.straddle_exit_days,
         );
-        let rules_config = config.build_rules_config();
-        let rule_evaluator = RuleEvaluator::new(rules_config);
+        let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
 
-        Self {
+        Ok(Self {
             timing,
             rule_evaluator,
             min_straddle_dte: config.min_straddle_dte,
-        }
+        })
     }
 }
 
@@ -868,20 +864,19 @@ pub struct ShortStraddleStrategy {
 }
 
 impl ShortStraddleStrategy {
-    pub fn new(config: &BacktestConfig) -> Self {
+    pub fn new(config: &BacktestConfig) -> Result<Self, ConfigError> {
         let timing = TimingStrategy::for_straddle(
             config.timing,
             config.straddle_entry_days,
             config.straddle_exit_days,
         );
-        let rules_config = config.build_rules_config();
-        let rule_evaluator = RuleEvaluator::new(rules_config);
+        let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
 
-        Self {
+        Ok(Self {
             timing,
             rule_evaluator,
             min_straddle_dte: config.min_straddle_dte,
-        }
+        })
     }
 }
 
@@ -937,16 +932,15 @@ pub struct PostEarningsStraddleStrategy {
 }
 
 impl PostEarningsStraddleStrategy {
-    pub fn new(config: &BacktestConfig) -> Self {
+    pub fn new(config: &BacktestConfig) -> Result<Self, ConfigError> {
         let timing =
             TimingStrategy::for_post_earnings(config.timing, config.post_earnings_holding_days);
-        let rules_config = config.build_rules_config();
-        let rule_evaluator = RuleEvaluator::new(rules_config);
-        Self {
+        let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
+        Ok(Self {
             timing,
             rule_evaluator,
             min_straddle_dte: config.min_straddle_dte,
-        }
+        })
     }
 }
 
@@ -1000,14 +994,13 @@ pub struct CalendarStraddleStrategy {
 }
 
 impl CalendarStraddleStrategy {
-    pub fn new(config: &BacktestConfig) -> Self {
+    pub fn new(config: &BacktestConfig) -> Result<Self, ConfigError> {
         let timing = TimingStrategy::for_earnings(config.timing);
-        let rules_config = config.build_rules_config();
-        let rule_evaluator = RuleEvaluator::new(rules_config);
-        Self {
+        let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
+        Ok(Self {
             timing,
             rule_evaluator,
-        }
+        })
     }
 }
 
@@ -1057,30 +1050,33 @@ pub enum StrategyDispatch {
 
 impl StrategyDispatch {
     /// Create a strategy from SpreadType and config
-    pub fn from_config(spread_type: SpreadType, config: &BacktestConfig) -> Self {
-        match spread_type {
+    pub fn from_config(
+        spread_type: SpreadType,
+        config: &BacktestConfig,
+    ) -> Result<Self, ConfigError> {
+        Ok(match spread_type {
             SpreadType::Calendar => {
-                StrategyDispatch::CalendarSpread(CalendarSpreadStrategy::new(config))
+                StrategyDispatch::CalendarSpread(CalendarSpreadStrategy::new(config)?)
             }
             SpreadType::IronButterfly => {
-                StrategyDispatch::IronButterfly(IronButterflyStrategy::new(config))
+                StrategyDispatch::IronButterfly(IronButterflyStrategy::new(config)?)
             }
             SpreadType::LongIronButterfly => {
-                StrategyDispatch::LongIronButterfly(LongIronButterflyStrategy::new(config))
+                StrategyDispatch::LongIronButterfly(LongIronButterflyStrategy::new(config)?)
             }
             SpreadType::Straddle => {
-                StrategyDispatch::LongStraddle(LongStraddleStrategy::new(config))
+                StrategyDispatch::LongStraddle(LongStraddleStrategy::new(config)?)
             }
             SpreadType::ShortStraddle => {
-                StrategyDispatch::ShortStraddle(ShortStraddleStrategy::new(config))
+                StrategyDispatch::ShortStraddle(ShortStraddleStrategy::new(config)?)
             }
             SpreadType::PostEarningsStraddle => {
-                StrategyDispatch::PostEarningsStraddle(PostEarningsStraddleStrategy::new(config))
+                StrategyDispatch::PostEarningsStraddle(PostEarningsStraddleStrategy::new(config)?)
             }
             SpreadType::CalendarStraddle => {
-                StrategyDispatch::CalendarStraddle(CalendarStraddleStrategy::new(config))
+                StrategyDispatch::CalendarStraddle(CalendarStraddleStrategy::new(config)?)
             }
-        }
+        })
     }
 }
 
@@ -1093,13 +1089,13 @@ mod tests {
     fn test_strategy_factory() {
         let config = BacktestConfig::default();
 
-        let strategy = StrategyDispatch::from_config(SpreadType::Calendar, &config);
+        let strategy = StrategyDispatch::from_config(SpreadType::Calendar, &config).unwrap();
         assert!(matches!(strategy, StrategyDispatch::CalendarSpread(_)));
 
-        let strategy = StrategyDispatch::from_config(SpreadType::Straddle, &config);
+        let strategy = StrategyDispatch::from_config(SpreadType::Straddle, &config).unwrap();
         assert!(matches!(strategy, StrategyDispatch::LongStraddle(_)));
 
-        let strategy = StrategyDispatch::from_config(SpreadType::ShortStraddle, &config);
+        let strategy = StrategyDispatch::from_config(SpreadType::ShortStraddle, &config).unwrap();
         assert!(matches!(strategy, StrategyDispatch::ShortStraddle(_)));
     }
 
@@ -1142,7 +1138,7 @@ mod tests {
             ..BacktestConfig::default()
         };
         assert_eq!(config.selection.min_short_dte, 3);
-        let strategy = LongStraddleStrategy::new(&config);
+        let strategy = LongStraddleStrategy::new(&config).unwrap();
 
         // Entry Monday 2025-01-27: Jan-31 is DTE 4, Feb-07 is DTE 11.
         let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();

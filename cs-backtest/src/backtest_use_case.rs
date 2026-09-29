@@ -6,7 +6,6 @@ use tracing::{debug, info};
 use crate::bpr::HasBprTimeline;
 use crate::config::{BacktestConfig, SelectionType};
 use crate::execution::ExecutionConfig;
-use crate::rules::RuleEvaluator;
 use crate::strike_selection::{ATMStrategy, DeltaStrategy, StrikeSelector};
 use crate::trade_strategy::{StrategyDispatch, TradeExecutionOutcome, TradeStrategy};
 use cs_domain::pnl::{PnlStatistics, ToPnlRecord, TradePnlRecord};
@@ -568,7 +567,8 @@ where
     ///
     /// This is the main entry point that dispatches to the appropriate strategy.
     pub async fn execute(&self) -> Result<UnifiedBacktestResult, BacktestError> {
-        let strategy = StrategyDispatch::from_config(self.config.spread, &self.config);
+        let strategy = StrategyDispatch::from_config(self.config.spread, &self.config)
+            .map_err(|e| BacktestError::Config(e.to_string()))?;
 
         match strategy {
             StrategyDispatch::CalendarSpread(s) => {
@@ -626,9 +626,9 @@ where
         let criteria = self.build_expiration_criteria();
         let exec_config = self.create_execution_config();
 
-        // Build rules evaluator from config
-        let rules_config = self.config.build_rules_config();
-        let rule_evaluator = RuleEvaluator::new(rules_config);
+        // The strategy's evaluator holds the run's rules (file rules plus the
+        // migrated legacy filters, see `BacktestConfig::build_rules_config`)
+        let rule_evaluator = strategy.rule_evaluator();
 
         // ===== NEW TRADE-CENTRIC APPROACH =====
 
@@ -697,7 +697,7 @@ where
             info!("  - Symbol whitelist: {:?}", symbols);
         }
         if rule_evaluator.has_rules() {
-            let rules_config = self.config.build_rules_config();
+            let rules_config = rule_evaluator.config();
             if !rules_config.event.is_empty() {
                 info!("  - Event rules: {} rule(s)", rules_config.event.len());
                 for rule in &rules_config.event {

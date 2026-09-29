@@ -18,6 +18,29 @@ pub use data_source::DataSourceConfig;
 pub use earnings_source::{EarningsProvider, EarningsSourceConfig};
 pub use execution::ExecutionConfig;
 
+/// A configuration the backtest refuses to run. Checked before any data is
+/// loaded, so a run either does what its configuration says or stops.
+#[derive(Debug, Error, PartialEq)]
+pub enum ConfigError {
+    /// A legacy filter field could not become a rule because the `[rules]`
+    /// section holds a different rule of the same type (RS-1.6).
+    #[error(
+        "legacy filter `{field}` was not migrated: it asks for {legacy}, but the \
+         [rules] section already has {existing}. Remove one of the two."
+    )]
+    LegacyFilterNotMigrated {
+        field: &'static str,
+        legacy: String,
+        existing: String,
+    },
+    /// A rule type the engine cannot evaluate (RS-1.8).
+    #[error("rule `{rule}` is not implemented: {reason}")]
+    RuleNotImplemented {
+        rule: &'static str,
+        reason: &'static str,
+    },
+}
+
 #[derive(Debug, Error)]
 pub enum TimingSpecError {
     #[error("Invalid {field} time: {hour:02}:{minute:02}")]
@@ -320,67 +343,81 @@ impl BacktestConfig {
         }
     }
 
-    /// Build RulesConfig from file config + legacy filters
+    /// Build the run's rules: the `[rules]` section plus every legacy filter
+    /// field, migrated into a rule of its type.
     ///
-    /// If new-style rules are defined in `[rules]` section, uses those.
-    /// Otherwise, falls back to legacy filter fields for backward compatibility.
-    pub fn build_rules_config(&self) -> cs_domain::RulesConfig {
+    /// RS-1.6: migration used to run only for a tier with no `[rules]` entries,
+    /// so a single `[[rules.market]]` entry silently dropped `min_iv_ratio`,
+    /// `max_entry_iv` and `min_notional` (and a `[[rules.event]]` or
+    /// `[[rules.trade]]` entry did the same to its tier). Keep this invariant
+    /// when adding or migrating a legacy field: every legacy filter becomes a
+    /// rule, or the run stops with [`ConfigError::LegacyFilterNotMigrated`].
+    /// Never skip one silently.
+    ///
+    /// | legacy field | rule |
+    /// |---|---|
+    /// | `symbols` | event `symbols` |
+    /// | `min_market_cap` | event `min_market_cap` |
+    /// | `max_entry_iv` | market `max_entry_iv` |
+    /// | `selection.min_iv_ratio` | market `min_iv_ratio`, ATM 7 and 30 DTE |
+    /// | `min_notional` | market `min_notional` (not implemented: an error) |
+    /// | `min_entry_price`, `max_entry_price` | trade `entry_price_range` |
+    ///
+    /// The same rule already in `[rules]` counts as migrated; a different rule
+    /// of the same type is not migrated and is an error.
+    pub fn build_rules_config(&self) -> Result<cs_domain::RulesConfig, ConfigError> {
         use cs_domain::{EventRule, MarketRule, RulesConfig, TradeRule};
 
-        // Start with defaults (empty)
-        let mut config = RulesConfig::default();
+        let mut config = RulesConfig::default().apply_file(self.rules.clone());
 
-        // Apply file-based rules if any
-        config = config.apply_file(self.rules.clone());
-
-        // If no event rules from file, migrate legacy filters
-        if config.event.is_empty() {
-            if let Some(ref symbols) = self.symbols {
-                if !symbols.is_empty() {
-                    config.event.push(EventRule::Symbols {
-                        include: symbols.clone(),
-                    });
-                }
-            }
-            if let Some(min_cap) = self.min_market_cap {
-                config
-                    .event
-                    .push(EventRule::MinMarketCap { threshold: min_cap });
-            }
+        // Event tier
+        if let Some(symbols) = self.symbols.as_ref().filter(|s| !s.is_empty()) {
+            let rule = EventRule::Symbols {
+                include: symbols.clone(),
+            };
+            migrate_rule(&mut config.event, "symbols", rule, EventRule::name)?;
+        }
+        if let Some(min_cap) = self.min_market_cap {
+            let rule = EventRule::MinMarketCap { threshold: min_cap };
+            migrate_rule(&mut config.event, "min_market_cap", rule, EventRule::name)?;
         }
 
-        // If no market rules from file, migrate legacy filters
-        if config.market.is_empty() {
-            if let Some(max_iv) = self.max_entry_iv {
-                config
-                    .market
-                    .push(MarketRule::MaxEntryIv { threshold: max_iv });
-            }
-            if let Some(min_ratio) = self.selection.min_iv_ratio {
-                config.market.push(MarketRule::MinIvRatio {
-                    short_dte: 7,
-                    long_dte: 30,
-                    threshold: min_ratio,
-                });
-            }
-            if let Some(min_notional) = self.min_notional {
-                config.market.push(MarketRule::MinNotional {
-                    threshold: min_notional,
-                });
-            }
+        // Market tier
+        if let Some(max_iv) = self.max_entry_iv {
+            let rule = MarketRule::MaxEntryIv { threshold: max_iv };
+            migrate_rule(&mut config.market, "max_entry_iv", rule, MarketRule::name)?;
+        }
+        if let Some(min_ratio) = self.selection.min_iv_ratio {
+            let rule = MarketRule::MinIvRatio {
+                short_dte: 7,
+                long_dte: 30,
+                threshold: min_ratio,
+            };
+            migrate_rule(&mut config.market, "min_iv_ratio", rule, MarketRule::name)?;
+        }
+        if let Some(min_notional) = self.min_notional {
+            let rule = MarketRule::MinNotional {
+                threshold: min_notional,
+            };
+            migrate_rule(&mut config.market, "min_notional", rule, MarketRule::name)?;
         }
 
-        // If no trade rules from file, migrate legacy filters
-        if config.trade.is_empty() {
-            if self.min_entry_price.is_some() || self.max_entry_price.is_some() {
-                config.trade.push(TradeRule::EntryPriceRange {
-                    min: self.min_entry_price,
-                    max: self.max_entry_price,
-                });
-            }
+        // Trade tier
+        if self.min_entry_price.is_some() || self.max_entry_price.is_some() {
+            let rule = TradeRule::EntryPriceRange {
+                min: self.min_entry_price,
+                max: self.max_entry_price,
+            };
+            migrate_rule(
+                &mut config.trade,
+                "min_entry_price/max_entry_price",
+                rule,
+                TradeRule::name,
+            )?;
         }
 
-        config
+        reject_unimplemented_rules(&config)?;
+        Ok(config)
     }
 
     /// Build TradingPeriodSpec based on config
@@ -465,6 +502,56 @@ impl BacktestConfig {
     }
 }
 
+/// Add a rule migrated from the legacy field `field`, unless the tier already
+/// holds that exact rule. A different rule of the same type is a conflict the
+/// run must not resolve silently (RS-1.6).
+fn migrate_rule<R: PartialEq + std::fmt::Debug>(
+    rules: &mut Vec<R>,
+    field: &'static str,
+    rule: R,
+    name: fn(&R) -> &'static str,
+) -> Result<(), ConfigError> {
+    match rules.iter().find(|r| name(r) == name(&rule)) {
+        None => {
+            rules.push(rule);
+            Ok(())
+        }
+        Some(existing) if *existing == rule => Ok(()),
+        Some(existing) => Err(ConfigError::LegacyFilterNotMigrated {
+            field,
+            legacy: format!("{rule:?}"),
+            existing: format!("{existing:?}"),
+        }),
+    }
+}
+
+/// Market rules the evaluator cannot compute stop the run at start-up instead
+/// of passing every event (RS-1.8).
+fn reject_unimplemented_rules(config: &cs_domain::RulesConfig) -> Result<(), ConfigError> {
+    use cs_domain::MarketRule;
+
+    for rule in &config.market {
+        match rule {
+            MarketRule::IvVsHv { .. } => {
+                return Err(ConfigError::RuleNotImplemented {
+                    rule: "iv_vs_hv",
+                    reason: "market rules have no historical-volatility input",
+                })
+            }
+            MarketRule::MinNotional { .. } => {
+                return Err(ConfigError::RuleNotImplemented {
+                    rule: "min_notional",
+                    reason: "market rules have no option-volume input",
+                })
+            }
+            MarketRule::IvSlope { .. }
+            | MarketRule::MaxEntryIv { .. }
+            | MarketRule::MinIvRatio { .. } => {}
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,5 +574,123 @@ mod tests {
 
         assert_eq!(config.parallel, deserialized.parallel);
         assert!(!deserialized.earnings_source.is_file());
+    }
+
+    fn with_file_market_rules(rules: Vec<cs_domain::MarketRule>) -> BacktestConfig {
+        BacktestConfig {
+            rules: FileRulesConfig {
+                market: Some(rules),
+                ..FileRulesConfig::default()
+            },
+            ..BacktestConfig::default()
+        }
+    }
+
+    fn iv_slope() -> cs_domain::MarketRule {
+        cs_domain::MarketRule::IvSlope {
+            short_dte: 7,
+            long_dte: 20,
+            threshold_pp: 0.05,
+        }
+    }
+
+    #[test]
+    fn legacy_min_iv_ratio_survives_file_rules() {
+        let mut config = with_file_market_rules(vec![iv_slope()]);
+        config.selection.min_iv_ratio = Some(1.5);
+
+        let rules = config.build_rules_config().unwrap();
+
+        assert_eq!(rules.market.len(), 2);
+        assert!(rules.market.contains(&cs_domain::MarketRule::MinIvRatio {
+            short_dte: 7,
+            long_dte: 30,
+            threshold: 1.5,
+        }));
+    }
+
+    #[test]
+    fn legacy_event_and_trade_filters_survive_file_rules() {
+        let mut config = BacktestConfig {
+            rules: FileRulesConfig {
+                event: Some(vec![cs_domain::EventRule::Symbols {
+                    include: vec!["AAPL".into()],
+                }]),
+                trade: Some(Vec::new()),
+                market: None,
+            },
+            ..BacktestConfig::default()
+        };
+        config.min_market_cap = Some(5_000_000_000);
+        config.min_entry_price = Some(0.5);
+
+        let rules = config.build_rules_config().unwrap();
+
+        assert_eq!(rules.event.len(), 2);
+        assert!(rules.event.contains(&cs_domain::EventRule::MinMarketCap {
+            threshold: 5_000_000_000
+        }));
+        assert_eq!(
+            rules.trade,
+            vec![cs_domain::TradeRule::EntryPriceRange {
+                min: Some(0.5),
+                max: None
+            }]
+        );
+    }
+
+    #[test]
+    fn legacy_filter_equal_to_file_rule_is_migrated_once() {
+        let mut config =
+            with_file_market_rules(vec![cs_domain::MarketRule::MaxEntryIv { threshold: 1.5 }]);
+        config.max_entry_iv = Some(1.5);
+
+        let rules = config.build_rules_config().unwrap();
+
+        assert_eq!(rules.market.len(), 1);
+    }
+
+    #[test]
+    fn legacy_filter_conflicting_with_file_rule_is_not_migrated() {
+        let mut config =
+            with_file_market_rules(vec![cs_domain::MarketRule::MaxEntryIv { threshold: 1.5 }]);
+        config.max_entry_iv = Some(0.5);
+
+        let err = config.build_rules_config().unwrap_err();
+
+        assert!(matches!(
+            err,
+            ConfigError::LegacyFilterNotMigrated {
+                field: "max_entry_iv",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn unimplemented_market_rules_stop_the_run() {
+        let config = with_file_market_rules(vec![cs_domain::MarketRule::IvVsHv {
+            hv_window_days: 20,
+            min_ratio: 100.0,
+        }]);
+        assert!(matches!(
+            config.build_rules_config(),
+            Err(ConfigError::RuleNotImplemented {
+                rule: "iv_vs_hv",
+                ..
+            })
+        ));
+
+        let config = BacktestConfig {
+            min_notional: Some(100_000.0),
+            ..BacktestConfig::default()
+        };
+        assert!(matches!(
+            config.build_rules_config(),
+            Err(ConfigError::RuleNotImplemented {
+                rule: "min_notional",
+                ..
+            })
+        ));
     }
 }
