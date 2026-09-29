@@ -368,7 +368,9 @@ pub fn delta_to_strike_with_iv(
     risk_free_rate: f64,
     is_call: bool,
 ) -> Option<f64> {
-    if iv <= 0.0 || tte <= 0.0 || spot <= 0.0 {
+    // Written so that NaN fails too: `iv <= 0.0` is false for a NaN IV,
+    // which then reached strike selection and panicked (RS-5.4)
+    if !(iv.is_finite() && iv > 0.0 && tte > 0.0 && spot > 0.0) {
         return None;
     }
 
@@ -387,12 +389,30 @@ pub fn delta_to_strike_with_iv(
     let sqrt_t = tte.sqrt();
     let exponent = -(d1 * iv * sqrt_t - (risk_free_rate + 0.5 * iv * iv) * tte);
 
-    Some(spot * exponent.exp())
+    let strike = spot * exponent.exp();
+    strike.is_finite().then_some(strike)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delta_to_strike_rejects_nan_iv() {
+        assert_eq!(
+            delta_to_strike_with_iv(0.5, f64::NAN, 100.0, 0.1, 0.05, true),
+            None
+        );
+        assert_eq!(
+            delta_to_strike_with_iv(0.5, f64::INFINITY, 100.0, 0.1, 0.05, true),
+            None
+        );
+        assert_eq!(
+            delta_to_strike_with_iv(f64::NAN, 0.40, 100.0, 0.1, 0.05, true),
+            None
+        );
+        assert!(delta_to_strike_with_iv(0.5, 0.40, 100.0, 0.1, 0.05, true).is_some());
+    }
     use approx::assert_relative_eq;
 
     fn create_test_slice() -> VolSlice {

@@ -196,7 +196,7 @@ impl StrikeSelector for ATMStrategy {
                     .min_by(|a, b| {
                         let a_diff = (f64::from(**a) - theoretical_long_strike).abs();
                         let b_diff = (f64::from(**b) - theoretical_long_strike).abs();
-                        a_diff.partial_cmp(&b_diff).unwrap()
+                        a_diff.total_cmp(&b_diff)
                     })
                     .copied()
                     .ok_or(SelectionError::NoStrikes)?

@@ -274,7 +274,7 @@ impl StraddlePriceComputer {
 
         // Get unique strikes
         let mut strikes: Vec<f64> = options.iter().map(|(s, _, _)| *s).collect();
-        strikes.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        strikes.sort_by(|a, b| a.total_cmp(b));
         strikes.dedup();
 
         match method {
@@ -283,18 +283,18 @@ impl StraddlePriceComputer {
                 .min_by(|a, b| {
                     let diff_a = (spot - **a).abs();
                     let diff_b = (spot - **b).abs();
-                    diff_a.partial_cmp(&diff_b).unwrap()
+                    diff_a.total_cmp(&diff_b)
                 })
                 .copied(),
             AtmMethod::BelowSpot => strikes
                 .iter()
                 .filter(|&&s| s <= spot)
-                .max_by(|a, b| a.partial_cmp(b).unwrap())
+                .max_by(|a, b| a.total_cmp(b))
                 .copied(),
             AtmMethod::AboveSpot => strikes
                 .iter()
                 .filter(|&&s| s >= spot)
-                .min_by(|a, b| a.partial_cmp(b).unwrap())
+                .min_by(|a, b| a.total_cmp(b))
                 .copied(),
         }
     }
