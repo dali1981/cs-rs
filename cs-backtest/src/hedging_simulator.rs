@@ -48,6 +48,7 @@ use crate::delta_providers::{
     GammaApproximationProvider, HistoricalAverageIVProvider,
 };
 use crate::execution::{ExecutableTrade, ExecutionError, TradePricer};
+use crate::historical_volatility::historical_volatility;
 use crate::iv_surface_builder::build_iv_surface_minute_aligned;
 use crate::timing_strategy::TimingStrategy;
 use std::sync::Arc;
@@ -287,9 +288,15 @@ where
 
                 DeltaComputation::EntryHV { window } => {
                     // Compute HV at entry
-                    let entry_hv = compute_hv_at_time(equity_repo, symbol, entry_time, *window)
+                    let entry_hv = historical_volatility(equity_repo, symbol, entry_time, *window)
                         .await
                         .unwrap_or(0.25); // Default 25% if computation fails
+                    tracing::debug!(
+                        symbol = %symbol,
+                        entry_hv = entry_hv,
+                        window = window,
+                        "Using EntryHV delta provider"
+                    );
 
                     let provider =
                         EntryVolatilityProvider::new_entry_hv(trade.clone(), entry_hv, 0.05);
@@ -534,28 +541,6 @@ async fn run_hedge_loop<P: cs_domain::DeltaProvider>(
     let exit_iv: Option<f64> = None;
 
     Ok(state.finalize(exit_spot, entry_iv, exit_iv))
-}
-
-/// Compute historical volatility at a specific time using intraday minute bars
-async fn compute_hv_at_time(
-    equity_repo: &dyn EquityDataRepository,
-    symbol: &str,
-    time: DateTime<Utc>,
-    window: u32,
-) -> Result<f64, String> {
-    use cs_analytics::realized_volatility;
-
-    let date = time.date_naive();
-
-    let bars = equity_repo
-        .get_bars(symbol, date)
-        .await
-        .map_err(|e| format!("Failed to get bars: {}", e))?;
-
-    let closes: Vec<f64> = bars.iter().map(|b| b.close).collect();
-
-    realized_volatility(&closes, window as usize, 252.0)
-        .ok_or_else(|| "Insufficient data for HV computation".to_string())
 }
 
 // =============================================================================

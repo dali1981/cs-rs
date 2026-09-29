@@ -2,7 +2,9 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use thiserror::Error;
 
+use crate::datetime::{MarketTime, EASTERN};
 use crate::entities::*;
+use crate::timing::TradingCalendar;
 use crate::value_objects::*;
 
 #[derive(Error, Debug)]
@@ -102,6 +104,48 @@ pub trait EquityDataRepository: Send + Sync {
         symbol: &str,
         date: NaiveDate,
     ) -> Result<Vec<EquityBar>, RepositoryError>;
+
+    /// Daily closes for the `count` trading days before `before` (an ET
+    /// date), oldest first. Each is the day's last regular-session minute
+    /// bar: opening at or after 09:30 and before 16:00 ET.
+    ///
+    /// A day with no such bar (a holiday, missing data) is skipped. The walk
+    /// back stops after `2 * count + 10` weekdays, so fewer than `count`
+    /// closes can come back; callers check the length.
+    async fn get_daily_closes(
+        &self,
+        symbol: &str,
+        before: NaiveDate,
+        count: usize,
+    ) -> Result<Vec<EquityBar>, RepositoryError> {
+        let open = MarketTime::MARKET_OPEN.to_naive_time();
+        let close = MarketTime::MARKET_CLOSE.to_naive_time();
+        let mut closes = Vec::with_capacity(count);
+        let mut date = before;
+        for _ in 0..(2 * count + 10) {
+            if closes.len() == count {
+                break;
+            }
+            date = TradingCalendar::previous_trading_day(date);
+            let bars = match self.get_bars(symbol, date).await {
+                Ok(bars) => bars,
+                Err(RepositoryError::NotFound(_)) => continue,
+                Err(e) => return Err(e),
+            };
+            let session_close = bars
+                .into_iter()
+                .filter(|bar| {
+                    let et = bar.timestamp.with_timezone(&EASTERN);
+                    et.date_naive() == date && et.time() >= open && et.time() < close
+                })
+                .max_by_key(|bar| bar.timestamp);
+            if let Some(bar) = session_close {
+                closes.push(bar);
+            }
+        }
+        closes.reverse();
+        Ok(closes)
+    }
 }
 
 /// Results persistence repository
