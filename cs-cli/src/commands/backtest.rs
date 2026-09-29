@@ -6,7 +6,7 @@ use console::style;
 
 use super::CommandHandler;
 use crate::args::{BacktestArgs, GlobalArgs};
-use crate::config::BacktestConfigBuilder;
+use crate::config::{BacktestConfigBuilder, PathsConfig};
 use crate::factory::UseCaseFactory;
 use crate::output::BacktestOutputHandler;
 use cs_backtest::{DataSourceConfig, EarningsSourceConfig, RunBacktestCommand};
@@ -50,13 +50,19 @@ impl CommandHandler for BacktestCommand {
         // 1. Parse CLI args + TOML → explicit command + infra config
         let (command, data_source, earnings_source) = self.build_command()?;
 
-        // Log configuration
-        let data_dir_source = if self.global.data_dir.is_some() {
-            "CLI argument"
-        } else if std::env::var("FINQ_DATA_DIR").is_ok() {
-            "FINQ_DATA_DIR env"
-        } else {
-            "default (~/polygon/data)"
+        // Log configuration, naming the layer the data directory came from:
+        // the label used to say "default" when [paths] set it (RS-2.8)
+        let data_dir_source = match &data_source {
+            DataSourceConfig::Ib { .. } => "--ib-data-dir or IB_DATA_DIR",
+            DataSourceConfig::Finq { data_dir } => {
+                if self.global.data_dir.is_some() {
+                    "--data-dir or FINQ_DATA_DIR"
+                } else if *data_dir == PathsConfig::default().data_dir {
+                    "default (~/polygon/data)"
+                } else {
+                    "[paths] data_dir in a config file"
+                }
+            }
         };
 
         println!("  Data source: {:?}", data_source);

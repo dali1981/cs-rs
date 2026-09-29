@@ -127,24 +127,11 @@ impl BacktestConfigBuilder {
                     };
                 }
                 "finq" => {
-                    // Default to Finq - use global data_dir or FINQ_DATA_DIR
-                    let finq_data_dir = if let Some(ref global) = self.global {
-                        global.data_dir.clone()
-                    } else {
-                        None
-                    }
-                    .or_else(|| {
-                        std::env::var("FINQ_DATA_DIR")
-                            .ok()
-                            .map(std::path::PathBuf::from)
-                    })
-                    .unwrap_or_else(|| {
-                        dirs::home_dir()
-                            .unwrap_or_else(|| std::path::PathBuf::from("."))
-                            .join("polygon/data")
-                    });
+                    // --data-dir (or FINQ_DATA_DIR) is already layered over
+                    // [paths] data_dir; rebuilding it here from CLI, env and
+                    // home ignored the TOML (RS-2.8)
                     config.data_source = DataSourceConfig::Finq {
-                        data_dir: finq_data_dir,
+                        data_dir: app_config.paths.data_dir.clone(),
                     };
                 }
                 unknown => {
@@ -168,15 +155,8 @@ impl BacktestConfigBuilder {
             config.earnings_source = if let Some(ref earnings_file) = args.earnings_file {
                 EarningsSourceConfig::file(earnings_file.clone())
             } else {
-                let dir = args
-                    .earnings_dir
-                    .clone()
-                    .or_else(|| std::env::var("EARNINGS_DATA_DIR").ok().map(PathBuf::from))
-                    .unwrap_or_else(|| {
-                        dirs::home_dir()
-                            .unwrap_or_else(|| PathBuf::from("."))
-                            .join("trading_project/nasdaq_earnings/data")
-                    });
+                // --earnings-dir (or EARNINGS_DATA_DIR) over [paths] earnings_dir
+                let dir = app_config.paths.earnings_dir.clone();
                 let source = EarningsProvider::from_str(&args.earnings_source)
                     .map_err(|e| anyhow::anyhow!("{}", e))?;
                 EarningsSourceConfig::provider(source, dir)
@@ -242,14 +222,15 @@ impl BacktestConfigBuilder {
 
         let mut overrides = CliOverrides::default();
 
-        // Apply global args - paths
-        if let Some(ref global) = self.global {
-            if let Some(ref data_dir) = global.data_dir {
-                overrides.paths = Some(CliPaths {
-                    data_dir: Some(data_dir.clone()),
-                    earnings_dir: None,
-                });
-            }
+        // Paths: --data-dir (clap reads FINQ_DATA_DIR) and --earnings-dir
+        // (EARNINGS_DATA_DIR) layer over [paths] like any other override
+        let data_dir = self.global.as_ref().and_then(|g| g.data_dir.clone());
+        let earnings_dir = self.args.as_ref().and_then(|a| a.earnings_dir.clone());
+        if data_dir.is_some() || earnings_dir.is_some() {
+            overrides.paths = Some(CliPaths {
+                data_dir,
+                earnings_dir,
+            });
         }
 
         // Apply backtest args
@@ -866,6 +847,54 @@ interval_hours = 24
         args.attribution.attribution_vol_source = Some("entry_iv".into());
         let err = format!("{:#}", build_with(&args).unwrap_err());
         assert!(err.contains("attribution is off"), "{err}");
+    }
+
+    #[test]
+    fn toml_paths_reach_data_and_earnings_sources() {
+        let conf_path = unique_test_path("paths.toml");
+        fs::write(
+            &conf_path,
+            r#"
+[paths]
+data_dir = "/scratch/rs-2.8/data"
+earnings_dir = "/scratch/rs-2.8/earnings"
+"#,
+        )
+        .unwrap();
+        let args = minimal_backtest_args(vec![conf_path.clone()]);
+
+        let config = build_with(&args);
+        let _ = fs::remove_file(conf_path);
+        let config = config.unwrap();
+
+        assert_eq!(
+            config.data_source.data_dir(),
+            &PathBuf::from("/scratch/rs-2.8/data")
+        );
+        assert!(
+            format!("{}", config.earnings_source).contains("/scratch/rs-2.8/earnings"),
+            "{}",
+            config.earnings_source
+        );
+
+        // --data-dir still wins over [paths]
+        let conf_path = unique_test_path("paths_cli.toml");
+        fs::write(&conf_path, "[paths]\ndata_dir = \"/scratch/rs-2.8/data\"\n").unwrap();
+        let args = minimal_backtest_args(vec![conf_path.clone()]);
+        let global = GlobalArgs {
+            data_dir: Some(PathBuf::from("/scratch/rs-2.8/cli")),
+            verbose: false,
+        };
+        let config = BacktestConfigBuilder::from_args(&args)
+            .with_global(&global)
+            .with_config_files(&args.conf)
+            .unwrap()
+            .build_raw_config();
+        let _ = fs::remove_file(conf_path);
+        assert_eq!(
+            config.unwrap().data_source.data_dir(),
+            &PathBuf::from("/scratch/rs-2.8/cli")
+        );
     }
 
     #[test]
