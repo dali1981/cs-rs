@@ -1,4 +1,4 @@
-use cs_domain::StraddleResult;
+use cs_domain::{per_trade_sharpe, StraddleResult};
 use rust_decimal::Decimal;
 
 /// Compare hedged vs unhedged performance for a single trade
@@ -104,43 +104,13 @@ impl HedgingStats {
         }
     }
 
-    /// Calculate Sharpe ratio from P&L series
+    /// Per-trade Sharpe of dollar P&Ls (not annualised; see `per_trade_sharpe`)
     fn calculate_sharpe(pnls: &[Decimal]) -> Option<f64> {
-        if pnls.len() < 2 {
-            return None;
-        }
-
-        // Convert to f64
         let pnls_f64: Vec<f64> = pnls
             .iter()
             .filter_map(|d| TryInto::<f64>::try_into(*d).ok())
             .collect();
-
-        if pnls_f64.len() < 2 {
-            return None;
-        }
-
-        // Calculate mean
-        let mean = pnls_f64.iter().sum::<f64>() / pnls_f64.len() as f64;
-
-        // Calculate standard deviation
-        let variance = pnls_f64
-            .iter()
-            .map(|x| {
-                let diff = x - mean;
-                diff * diff
-            })
-            .sum::<f64>()
-            / pnls_f64.len() as f64;
-
-        let std_dev = variance.sqrt();
-
-        if std_dev == 0.0 {
-            return None;
-        }
-
-        // Sharpe ratio (assuming risk-free rate = 0 for simplicity)
-        Some(mean / std_dev)
+        per_trade_sharpe(&pnls_f64)
     }
 }
 

@@ -10,6 +10,32 @@ use super::TradePnlRecord;
 /// Annualization factor: sqrt(252 trading days)
 const SQRT_252: f64 = 15.874507866387544; // sqrt(252)
 
+/// Sample standard deviation (n - 1). `None` for fewer than two values.
+pub fn sample_std(values: &[f64]) -> Option<f64> {
+    let n = values.len();
+    if n < 2 {
+        return None;
+    }
+    let mean = values.iter().sum::<f64>() / n as f64;
+    let variance = values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1) as f64;
+    Some(variance.sqrt())
+}
+
+/// Per-trade Sharpe: the mean of per-trade values over their sample standard
+/// deviation.
+///
+/// Not annualised: trades overlap and last days, so they are not a daily
+/// series and sqrt(252) does not apply. `PnlStatistics::sharpe_ratio` is the
+/// one annualised Sharpe. `None` for fewer than two values or no dispersion.
+pub fn per_trade_sharpe(values: &[f64]) -> Option<f64> {
+    let std = sample_std(values)?;
+    if std == 0.0 {
+        return None;
+    }
+    let mean = values.iter().sum::<f64>() / values.len() as f64;
+    Some(mean / std)
+}
+
 /// Strategy-level PnL statistics computed from a collection of trades.
 ///
 /// All metrics use daily-normalized returns for cross-strategy comparability.
@@ -30,7 +56,8 @@ pub struct PnlStatistics {
     /// Standard deviation of daily-normalized returns
     pub std_daily_return: f64,
 
-    /// Annualized Sharpe ratio (spec section 6)
+    /// Annualized Sharpe ratio (spec section 6), the only annualised Sharpe;
+    /// every other one is per trade (`per_trade_sharpe`).
     /// `Sharpe = mean(r_i_daily) / std(r_i_daily) × sqrt(252)`
     pub sharpe_ratio: f64,
 
@@ -69,16 +96,7 @@ impl PnlStatistics {
         let mean_daily_return = daily_returns.iter().sum::<f64>() / n as f64;
 
         // Standard deviation of daily returns (sample std dev, n-1)
-        let std_daily_return = if n > 1 {
-            let variance: f64 = daily_returns
-                .iter()
-                .map(|r| (r - mean_daily_return).powi(2))
-                .sum::<f64>()
-                / (n - 1) as f64;
-            variance.sqrt()
-        } else {
-            0.0
-        };
+        let std_daily_return = sample_std(&daily_returns).unwrap_or(0.0);
 
         // Sharpe ratio (annualized)
         let sharpe_ratio = if std_daily_return > 0.0 {
@@ -177,6 +195,20 @@ mod tests {
             peak_capital,
             duration_days,
         )
+    }
+
+    #[test]
+    fn per_trade_sharpe_is_not_annualized() {
+        // mean 0.0833, sample std 0.1258
+        let sharpe = per_trade_sharpe(&[0.10, -0.05, 0.20]).unwrap();
+        assert!((sharpe - 0.662).abs() < 0.001, "got {sharpe}");
+    }
+
+    #[test]
+    fn per_trade_sharpe_needs_two_values_and_dispersion() {
+        assert_eq!(per_trade_sharpe(&[0.10]), None);
+        assert_eq!(per_trade_sharpe(&[0.10, 0.10]), None);
+        assert_eq!(sample_std(&[0.10]), None);
     }
 
     #[test]

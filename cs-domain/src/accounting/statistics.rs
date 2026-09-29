@@ -8,6 +8,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use super::{ReturnBasis, TradeAccounting};
+use crate::pnl::{per_trade_sharpe, sample_std};
 
 /// Comprehensive trade statistics
 ///
@@ -48,10 +49,10 @@ pub struct TradeStatistics {
     pub time_weighted_return: f64,
 
     // === Risk Metrics ===
-    /// Standard deviation of returns
+    /// Sample standard deviation of per-trade returns
     pub std_deviation: f64,
-    /// Sharpe ratio (annualized, using sqrt(252))
-    pub sharpe_ratio: f64,
+    /// Per-trade Sharpe of the returns (not annualised; see `per_trade_sharpe`)
+    pub per_trade_sharpe: f64,
     /// Maximum drawdown (in dollars)
     pub max_drawdown: Decimal,
     /// Win rate (percentage of profitable trades)
@@ -183,22 +184,9 @@ impl TradeStatistics {
             0.0
         };
 
-        // Standard deviation
-        let std_deviation = if returns.len() > 1 {
-            let mean = capital_weighted_return;
-            let variance = returns.iter().map(|r| (r - mean).powi(2)).sum::<f64>()
-                / (returns.len() - 1) as f64;
-            variance.sqrt()
-        } else {
-            0.0
-        };
-
-        // Sharpe ratio (annualized)
-        let sharpe_ratio = if std_deviation > 0.0 {
-            capital_weighted_return / std_deviation * 16.0 // sqrt(252) ≈ 16
-        } else {
-            0.0
-        };
+        // Dispersion and Sharpe of the per-trade returns, about their own mean
+        let std_deviation = sample_std(&returns).unwrap_or(0.0);
+        let per_trade_sharpe = per_trade_sharpe(&returns).unwrap_or(0.0);
 
         // Win rate
         let win_rate = winning_trades as f64 / total_trades as f64;
@@ -310,7 +298,7 @@ impl TradeStatistics {
             capital_weighted_return,
             time_weighted_return,
             std_deviation,
-            sharpe_ratio,
+            per_trade_sharpe,
             max_drawdown,
             win_rate,
             avg_winner_dollars,

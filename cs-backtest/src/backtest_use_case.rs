@@ -8,7 +8,7 @@ use crate::config::{BacktestConfig, SelectionType};
 use crate::execution::ExecutionConfig;
 use crate::strike_selection::{ATMStrategy, DeltaStrategy, StrikeSelector};
 use crate::trade_strategy::{StrategyDispatch, TradeExecutionOutcome, TradeStrategy};
-use cs_domain::pnl::{PnlStatistics, ToPnlRecord, TradePnlRecord};
+use cs_domain::pnl::{per_trade_sharpe, sample_std, PnlStatistics, ToPnlRecord, TradePnlRecord};
 use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::*;
 
@@ -204,27 +204,16 @@ impl<R: TradeResultMethods> BacktestResult<R> {
         }
     }
 
-    /// Standard deviation of returns
+    /// Sample standard deviation of returns
     pub fn std_return(&self) -> f64 {
-        let returns = self.pnl_pcts();
-        if returns.len() < 2 {
-            return 0.0;
-        }
-        let mean = self.mean_return();
-        let variance =
-            returns.iter().map(|r| (r - mean).powi(2)).sum::<f64>() / (returns.len() - 1) as f64;
-        variance.sqrt()
+        sample_std(&self.pnl_pcts()).unwrap_or(0.0)
     }
 
-    /// Sharpe ratio (annualized, assuming ~252 trading days)
-    pub fn sharpe_ratio(&self) -> f64 {
-        let std = self.std_return();
-        if std == 0.0 {
-            0.0
-        } else {
-            let mean = self.mean_return();
-            (mean / std) * 16.0 // sqrt(252) ≈ 16
-        }
+    /// Per-trade Sharpe of the returns: mean / sample std, not annualised.
+    /// Trades overlap and last days, so sqrt(252) does not apply; the one
+    /// annualised Sharpe is `pnl_statistics().sharpe_ratio`.
+    pub fn per_trade_sharpe(&self) -> f64 {
+        per_trade_sharpe(&self.pnl_pcts()).unwrap_or(0.0)
     }
 
     /// Average winning trade (in dollars)
@@ -383,30 +372,6 @@ impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
             }
         } else {
             (gross_profit / gross_loss).to_f64().unwrap_or(0.0)
-        }
-    }
-
-    /// Sharpe ratio using capital-weighted returns (more accurate)
-    pub fn capital_weighted_sharpe(&self) -> f64 {
-        let returns: Vec<f64> = self
-            .results
-            .iter()
-            .filter_map(|r| r.return_on_basis(self.return_basis))
-            .collect();
-
-        if returns.len() < 2 {
-            return 0.0;
-        }
-
-        let mean = self.capital_weighted_return();
-        let variance =
-            returns.iter().map(|r| (r - mean).powi(2)).sum::<f64>() / (returns.len() - 1) as f64;
-        let std = variance.sqrt();
-
-        if std > 0.0 {
-            mean / std * 16.0 // sqrt(252)
-        } else {
-            0.0
         }
     }
 
@@ -973,6 +938,47 @@ mod execution_config_tests {
             ..AttributionConfig::default()
         });
         assert!(trade_execution_config(&config).attribution_config.is_some());
+    }
+}
+
+#[cfg(test)]
+mod statistics_tests {
+    use super::*;
+
+    /// A result that carries only its percentage return.
+    struct PctResult(Decimal);
+
+    impl TradeResultMethods for PctResult {
+        fn is_winner(&self) -> bool {
+            self.0 > Decimal::ZERO
+        }
+        fn pnl(&self) -> Decimal {
+            self.0
+        }
+        fn pnl_pct(&self) -> Decimal {
+            self.0
+        }
+    }
+
+    fn backtest(pcts: &[Decimal]) -> BacktestResult<PctResult> {
+        BacktestResult {
+            results: pcts.iter().copied().map(PctResult).collect(),
+            sessions_processed: 1,
+            total_entries: pcts.len(),
+            total_opportunities: pcts.len(),
+            dropped_events: Vec::new(),
+            return_basis: ReturnBasis::Premium,
+            margin_config: MarginConfig::default(),
+        }
+    }
+
+    #[test]
+    fn per_trade_sharpe_is_not_annualized() {
+        // +10%, -5%, +20%: mean 8.33%, sample std 12.58%
+        let result = backtest(&[Decimal::from(10), Decimal::from(-5), Decimal::from(20)]);
+
+        assert!((result.std_return() - 0.12583).abs() < 1e-4);
+        assert!((result.per_trade_sharpe() - 0.662).abs() < 1e-3);
     }
 }
 
