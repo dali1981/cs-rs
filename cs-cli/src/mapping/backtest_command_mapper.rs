@@ -24,6 +24,7 @@ pub fn map_config_to_command(cfg: &BacktestConfig) -> RunBacktestCommand {
             spread: cfg.spread,
             selection_strategy: cfg.selection_strategy,
             selection: cfg.selection.clone(),
+            option_type: cfg.option_type,
             timing: cfg.timing,
             timing_strategy: cfg.timing_strategy.clone(),
             entry_days_before: cfg.entry_days_before,

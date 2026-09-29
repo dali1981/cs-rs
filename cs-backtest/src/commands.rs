@@ -41,6 +41,8 @@ pub struct StrategySpec {
     pub spread: SpreadType,
     pub selection_strategy: SelectionType,
     pub selection: TradeSelectionCriteria,
+    /// Calendar spreads: calls or puts (None = calls)
+    pub option_type: Option<finq_core::OptionType>,
 
     // Entry/exit timing
     pub timing: TimingConfig,

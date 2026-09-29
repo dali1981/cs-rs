@@ -251,6 +251,12 @@ impl BacktestConfigBuilder {
                 has_strategy_override = true;
             }
 
+            // Parsed and never copied before RS-1.4, so puts traded as calls
+            if let Some(option_type) = args.strategy.option_type {
+                strategy.option_type = Some(option_type.into());
+                has_strategy_override = true;
+            }
+
             if let Some(delta) = args.selection.target_delta {
                 strategy.target_delta = Some(delta);
                 has_strategy_override = true;
@@ -601,6 +607,25 @@ model = "not_a_real_model"
         assert!(rules
             .market
             .contains(&cs_domain::MarketRule::MaxEntryIv { threshold: 0.5 }));
+    }
+
+    #[test]
+    fn cli_option_type_reaches_config() {
+        let mut args = minimal_backtest_args(Vec::new());
+        args.strategy.option_type = Some(crate::args::OptionTypeArg::Put);
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+
+        let config = BacktestConfigBuilder::from_args(&args)
+            .with_global(&global)
+            .with_config_files(&args.conf)
+            .unwrap()
+            .build_raw_config()
+            .unwrap();
+
+        assert_eq!(config.option_type, Some(finq_core::OptionType::Put));
     }
 
     #[test]

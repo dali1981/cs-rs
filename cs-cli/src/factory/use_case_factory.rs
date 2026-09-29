@@ -110,6 +110,7 @@ impl UseCaseFactory {
             spread: cmd.strategy.spread,
             selection_strategy: cmd.strategy.selection_strategy,
             selection: cmd.strategy.selection,
+            option_type: cmd.strategy.option_type,
             timing: cmd.strategy.timing,
             timing_strategy: cmd.strategy.timing_strategy,
             entry_days_before: cmd.strategy.entry_days_before,

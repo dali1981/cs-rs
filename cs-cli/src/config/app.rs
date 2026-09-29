@@ -90,6 +90,8 @@ pub struct StrategyConfig {
     pub spread_type: SpreadType,
     #[serde(default, alias = "selection")]
     pub selection_type: SelectionType,
+    /// Calendar spreads: "call" or "put" (unset = call)
+    pub option_type: Option<finq_core::OptionType>,
     pub target_delta: f64,
     pub delta_range: (f64, f64),
     pub delta_scan_steps: usize,
@@ -207,6 +209,7 @@ impl Default for StrategyConfig {
         Self {
             spread_type: SpreadType::default(),
             selection_type: SelectionType::default(),
+            option_type: None,
             target_delta: 0.50,
             delta_range: (0.25, 0.75),
             delta_scan_steps: 5,
@@ -401,6 +404,7 @@ impl AppConfig {
             },
             spread: self.strategy.spread_type,
             selection_strategy: self.strategy.selection_type,
+            option_type: self.strategy.option_type,
             symbols: self.symbols.clone(),
             min_market_cap: self.min_market_cap,
             parallel: self.parallel,

@@ -102,6 +102,10 @@ pub struct BacktestConfig {
     pub selection: TradeSelectionCriteria,
     pub spread: SpreadType,
     pub selection_strategy: SelectionType,
+    /// Calendar spreads: trade calls or puts (None = calls). Other structures
+    /// fix their own legs and reject it.
+    #[serde(default)]
+    pub option_type: Option<finq_core::OptionType>,
     pub symbols: Option<Vec<String>>,
     pub min_market_cap: Option<u64>,
     pub parallel: bool,
@@ -293,6 +297,7 @@ impl Default for BacktestConfig {
             selection: TradeSelectionCriteria::default(),
             spread: SpreadType::Calendar,
             selection_strategy: SelectionType::ATM,
+            option_type: None,
             symbols: None,
             min_market_cap: None,
             parallel: true,
@@ -369,6 +374,20 @@ impl BacktestConfig {
                 reason: "only calendar spreads select strikes by delta; \
                          the other structures always trade the ATM strike",
             });
+        }
+
+        // --option-type used to be parsed and never read (RS-1.4); a calendar
+        // now trades it, and a structure that fixes its own legs rejects it
+        if let Some(option_type) = self.option_type {
+            if self.spread != SpreadType::Calendar {
+                return Err(ConfigError::UnsupportedForSpread {
+                    field: "option_type",
+                    value: format!("{option_type:?}"),
+                    spread: self.spread,
+                    reason: "only calendar spreads trade a single option type; \
+                             the other structures fix their own legs",
+                });
+            }
         }
 
         Ok(())
@@ -722,6 +741,28 @@ mod tests {
         let config = BacktestConfig {
             spread: SpreadType::Calendar,
             selection_strategy: SelectionType::Delta,
+            ..BacktestConfig::default()
+        };
+        assert_eq!(config.validate(), Ok(()));
+    }
+
+    #[test]
+    fn option_type_rejected_outside_calendars() {
+        let config = BacktestConfig {
+            spread: SpreadType::IronButterfly,
+            option_type: Some(finq_core::OptionType::Put),
+            ..BacktestConfig::default()
+        };
+        assert!(matches!(
+            config.validate(),
+            Err(ConfigError::UnsupportedForSpread {
+                field: "option_type",
+                ..
+            })
+        ));
+
+        let config = BacktestConfig {
+            option_type: Some(finq_core::OptionType::Put),
             ..BacktestConfig::default()
         };
         assert_eq!(config.validate(), Ok(()));

@@ -123,6 +123,8 @@ pub struct CliStrategy {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selection_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub option_type: Option<finq_core::OptionType>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub target_delta: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delta_range: Option<(f64, f64)>,

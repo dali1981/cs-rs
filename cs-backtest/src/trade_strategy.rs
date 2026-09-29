@@ -635,7 +635,7 @@ impl CalendarSpreadStrategy {
         let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
         Ok(Self {
             timing,
-            option_type: finq_core::OptionType::Call, // Default to calls
+            option_type: config.option_type.unwrap_or(finq_core::OptionType::Call),
             rule_evaluator,
         })
     }
@@ -1128,6 +1128,44 @@ mod tests {
                 Decimal::new(100, 0),
             ),
             entry_chain: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn calendar_strategy_uses_configured_option_type() {
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        // Short leg: first expiry at DTE >= 3; long leg: first at DTE >= 14
+        let data = prepared_data(entry, &[ymd(2025, 1, 31), ymd(2025, 2, 14)]);
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 1, 28),
+            EarningsTime::BeforeMarketOpen,
+        );
+        let criteria = ExpirationCriteria::new(3, 45, 14, 90);
+        let selector = crate::strike_selection::ATMStrategy::default();
+        let ctx = SelectionContext {
+            selector: &selector,
+            data: &data,
+            criteria: &criteria,
+            event: &event,
+            entry_time: entry,
+        };
+
+        for (configured, traded) in [
+            (None, finq_core::OptionType::Call),
+            (Some(finq_core::OptionType::Put), finq_core::OptionType::Put),
+        ] {
+            let config = BacktestConfig {
+                option_type: configured,
+                ..BacktestConfig::default()
+            };
+            let spread = CalendarSpreadStrategy::new(&config)
+                .unwrap()
+                .select_trade(&ctx)
+                .expect("a calendar");
+
+            assert_eq!(spread.short_leg.option_type, traded);
+            assert_eq!(spread.long_leg.option_type, traded);
         }
     }
 
