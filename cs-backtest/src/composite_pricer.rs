@@ -1,7 +1,7 @@
 //! Generic pricer for any CompositeTrade
 
 use chrono::{DateTime, Utc};
-use cs_analytics::IVSurface;
+use cs_analytics::{IVSurface, PricingModel};
 use cs_domain::trade::{CompositeTrade, LegPosition};
 use cs_domain::{LegContext, TradeType, TradingContext};
 use polars::prelude::DataFrame;
@@ -180,6 +180,11 @@ impl CompositePricer {
     /// Create a new CompositePricer wrapping a SpreadPricer
     pub fn new(inner: SpreadPricer) -> Self {
         Self { inner }
+    }
+
+    /// A pricer that interpolates missing legs with `pricing_model`
+    pub fn with_pricing_model(pricing_model: PricingModel) -> Self {
+        Self::new(SpreadPricer::new().with_pricing_model(pricing_model))
     }
 
     /// Price any composite trade

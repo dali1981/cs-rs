@@ -44,6 +44,7 @@ use crate::rules::RuleEvaluator;
 use crate::strike_selection::StrikeSelector;
 use crate::timing_strategy::TimingStrategy;
 use chrono::{DateTime, NaiveDate, Utc};
+use cs_analytics::PricingModel;
 use cs_domain::strike_selection::{ExpirationCriteria, SelectionError};
 use cs_domain::*;
 use rust_decimal::prelude::ToPrimitive;
@@ -587,8 +588,8 @@ where
     let sim = match simulate_with_hedging_prepriced(
         &trade,
         &pricer,
-        options_repo.as_ref(),
-        equity_repo.as_ref(),
+        Arc::clone(&options_repo),
+        Arc::clone(&equity_repo),
         entry_time,
         exit_time,
         exec_config.hedge_config.as_ref(),
@@ -699,6 +700,8 @@ where
 /// Calendar Spread Strategy
 pub struct CalendarSpreadStrategy {
     timing: TimingStrategy,
+    /// How a leg without a market price is interpolated off the surface
+    pricing_model: PricingModel,
     option_type: finq_core::OptionType,
     rule_evaluator: RuleEvaluator,
 }
@@ -709,6 +712,7 @@ impl CalendarSpreadStrategy {
         let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
         Ok(Self {
             timing,
+            pricing_model: config.pricing_model,
             option_type: config.option_type.unwrap_or(finq_core::OptionType::Call),
             rule_evaluator,
         })
@@ -733,7 +737,7 @@ impl TradeStrategy<CalendarSpreadResult> for CalendarSpreadStrategy {
     }
 
     fn create_pricer(&self) -> Self::Pricer {
-        CalendarSpreadPricer::new()
+        CalendarSpreadPricer(CompositePricer::with_pricing_model(self.pricing_model))
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
@@ -763,6 +767,8 @@ impl TradeStrategy<CalendarSpreadResult> for CalendarSpreadStrategy {
 /// Iron Butterfly Strategy
 pub struct IronButterflyStrategy {
     timing: TimingStrategy,
+    /// How a leg without a market price is interpolated off the surface
+    pricing_model: PricingModel,
     wing_width: Decimal,
     rule_evaluator: RuleEvaluator,
 }
@@ -773,6 +779,7 @@ impl IronButterflyStrategy {
         let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
         Ok(Self {
             timing,
+            pricing_model: config.pricing_model,
             wing_width: Decimal::from_f64_retain(config.wing_width)
                 .unwrap_or_else(|| Decimal::new(5, 0)),
             rule_evaluator,
@@ -798,7 +805,7 @@ impl TradeStrategy<IronButterflyResult> for IronButterflyStrategy {
     }
 
     fn create_pricer(&self) -> Self::Pricer {
-        IronButterflyCompositePricer::new()
+        IronButterflyCompositePricer(CompositePricer::with_pricing_model(self.pricing_model))
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
@@ -816,6 +823,8 @@ impl TradeStrategy<IronButterflyResult> for IronButterflyStrategy {
 /// Long Iron Butterfly Strategy (buy ATM straddle, sell wings - profits from volatility)
 pub struct LongIronButterflyStrategy {
     timing: TimingStrategy,
+    /// How a leg without a market price is interpolated off the surface
+    pricing_model: PricingModel,
     wing_width: Decimal,
     rule_evaluator: RuleEvaluator,
 }
@@ -826,6 +835,7 @@ impl LongIronButterflyStrategy {
         let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
         Ok(Self {
             timing,
+            pricing_model: config.pricing_model,
             wing_width: Decimal::from_f64_retain(config.wing_width)
                 .unwrap_or_else(|| Decimal::new(5, 0)),
             rule_evaluator,
@@ -851,7 +861,7 @@ impl TradeStrategy<IronButterflyResult> for LongIronButterflyStrategy {
     }
 
     fn create_pricer(&self) -> Self::Pricer {
-        LongIronButterflyCompositePricer::new()
+        LongIronButterflyCompositePricer(CompositePricer::with_pricing_model(self.pricing_model))
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
@@ -869,6 +879,8 @@ impl TradeStrategy<IronButterflyResult> for LongIronButterflyStrategy {
 /// Long Straddle Strategy (pre-earnings)
 pub struct LongStraddleStrategy {
     timing: TimingStrategy,
+    /// How a leg without a market price is interpolated off the surface
+    pricing_model: PricingModel,
     /// Entry rules evaluator (checks IV slope, etc.)
     rule_evaluator: RuleEvaluator,
     /// Minimum days from entry to expiration
@@ -886,6 +898,7 @@ impl LongStraddleStrategy {
 
         Ok(Self {
             timing,
+            pricing_model: config.pricing_model,
             rule_evaluator,
             min_straddle_dte: config.min_straddle_dte,
         })
@@ -905,7 +918,7 @@ impl TradeStrategy<StraddleResult> for LongStraddleStrategy {
     }
 
     fn create_pricer(&self) -> Self::Pricer {
-        CompositePricer::default()
+        CompositePricer::with_pricing_model(self.pricing_model)
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
@@ -937,6 +950,8 @@ impl TradeStrategy<StraddleResult> for LongStraddleStrategy {
 /// Short Straddle Strategy (pre-earnings)
 pub struct ShortStraddleStrategy {
     timing: TimingStrategy,
+    /// How a leg without a market price is interpolated off the surface
+    pricing_model: PricingModel,
     /// Entry rules evaluator (checks IV slope, etc.)
     rule_evaluator: RuleEvaluator,
     /// Minimum days from entry to expiration
@@ -954,6 +969,7 @@ impl ShortStraddleStrategy {
 
         Ok(Self {
             timing,
+            pricing_model: config.pricing_model,
             rule_evaluator,
             min_straddle_dte: config.min_straddle_dte,
         })
@@ -973,7 +989,7 @@ impl TradeStrategy<StraddleResult> for ShortStraddleStrategy {
     }
 
     fn create_pricer(&self) -> Self::Pricer {
-        ShortStraddlePricer::default()
+        ShortStraddlePricer(CompositePricer::with_pricing_model(self.pricing_model))
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
@@ -1005,6 +1021,8 @@ impl TradeStrategy<StraddleResult> for ShortStraddleStrategy {
 /// Post-Earnings Straddle Strategy
 pub struct PostEarningsStraddleStrategy {
     timing: TimingStrategy,
+    /// How a leg without a market price is interpolated off the surface
+    pricing_model: PricingModel,
     rule_evaluator: RuleEvaluator,
     /// Minimum days from entry to expiration
     min_straddle_dte: i32,
@@ -1017,6 +1035,7 @@ impl PostEarningsStraddleStrategy {
         let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
         Ok(Self {
             timing,
+            pricing_model: config.pricing_model,
             rule_evaluator,
             min_straddle_dte: config.min_straddle_dte,
         })
@@ -1036,7 +1055,7 @@ impl TradeStrategy<StraddleResult> for PostEarningsStraddleStrategy {
     }
 
     fn create_pricer(&self) -> Self::Pricer {
-        CompositePricer::default()
+        CompositePricer::with_pricing_model(self.pricing_model)
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
@@ -1068,6 +1087,8 @@ impl TradeStrategy<StraddleResult> for PostEarningsStraddleStrategy {
 /// Calendar Straddle Strategy
 pub struct CalendarStraddleStrategy {
     timing: TimingStrategy,
+    /// How a leg without a market price is interpolated off the surface
+    pricing_model: PricingModel,
     rule_evaluator: RuleEvaluator,
 }
 
@@ -1077,6 +1098,7 @@ impl CalendarStraddleStrategy {
         let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
         Ok(Self {
             timing,
+            pricing_model: config.pricing_model,
             rule_evaluator,
         })
     }
@@ -1095,7 +1117,7 @@ impl TradeStrategy<CalendarStraddleResult> for CalendarStraddleStrategy {
     }
 
     fn create_pricer(&self) -> Self::Pricer {
-        CalendarStraddleCompositePricer::new()
+        CalendarStraddleCompositePricer(CompositePricer::with_pricing_model(self.pricing_model))
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
@@ -1596,6 +1618,31 @@ mod tests {
                 )
             }
         }
+    }
+
+    #[test]
+    fn pricer_uses_configured_model() {
+        let config = BacktestConfig {
+            pricing_model: PricingModel::StickyDelta,
+            ..BacktestConfig::default()
+        };
+
+        let calendar = CalendarSpreadStrategy::new(&config)
+            .unwrap()
+            .create_pricer();
+        assert_eq!(
+            calendar.0.inner().pricing_model(),
+            PricingModel::StickyDelta
+        );
+        let straddle = LongStraddleStrategy::new(&config).unwrap().create_pricer();
+        assert_eq!(straddle.inner().pricing_model(), PricingModel::StickyDelta);
+        let short = ShortStraddleStrategy::new(&config).unwrap().create_pricer();
+        assert_eq!(short.0.inner().pricing_model(), PricingModel::StickyDelta);
+        let butterfly = IronButterflyStrategy::new(&config).unwrap().create_pricer();
+        assert_eq!(
+            butterfly.0.inner().pricing_model(),
+            PricingModel::StickyDelta
+        );
     }
 
     #[test]

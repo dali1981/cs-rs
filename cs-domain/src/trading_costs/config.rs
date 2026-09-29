@@ -47,7 +47,7 @@ use super::TradingCostCalculator;
 /// per_contract = "0.65"
 /// ```
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(tag = "model", rename_all = "snake_case")]
+#[serde(tag = "model", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TradingCostConfig {
     /// No costs
     None,

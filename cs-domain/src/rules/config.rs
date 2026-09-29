@@ -89,6 +89,7 @@ impl RulesConfig {
 /// This is the type for TOML/JSON deserialization. Missing fields
 /// mean "use defaults from RulesConfig::default()".
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct FileRulesConfig {
     /// Event-level rules (None = use default, which is empty)
     #[serde(default, skip_serializing_if = "Option::is_none")]

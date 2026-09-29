@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 /// actual pricing. While later in the pipeline, they catch cases where
 /// theoretical filtering would be inaccurate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TradeRule {
     /// Entry price must be within specified range
     ///

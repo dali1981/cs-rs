@@ -53,12 +53,4 @@ pub struct StrategyArgs {
     /// Post-earnings straddle: holding period in trading days
     #[arg(long)]
     pub post_earnings_holding_days: Option<usize>,
-
-    /// Rolling strategy (weekly, monthly, or days:N)
-    #[arg(long)]
-    pub roll_strategy: Option<String>,
-
-    /// Day of week for weekly rolls (monday, tuesday, ..., friday)
-    #[arg(long)]
-    pub roll_day: Option<String>,
 }

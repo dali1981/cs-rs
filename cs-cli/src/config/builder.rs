@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use super::validation::validate_run_input;
 use crate::args::{BacktestArgs, GlobalArgs};
 use crate::cli_args::CliOverrides;
-use crate::config::load_config;
+use crate::config::{load_config, load_config_with_system};
 use crate::mapping::map_config_to_command;
 use cs_backtest::{BacktestConfig, DataSourceConfig, EarningsSourceConfig, RunBacktestCommand};
 
@@ -16,6 +16,8 @@ pub struct BacktestConfigBuilder {
     config_files: Vec<PathBuf>,
     global: Option<GlobalArgs>,
     args: Option<BacktestArgs>,
+    /// Read the machine's system.toml (off in tests)
+    read_system_config: bool,
 }
 
 impl BacktestConfigBuilder {
@@ -25,6 +27,7 @@ impl BacktestConfigBuilder {
             config_files: Vec::new(),
             global: None,
             args: None,
+            read_system_config: true,
         }
     }
 
@@ -34,12 +37,21 @@ impl BacktestConfigBuilder {
             config_files: Vec::new(),
             global: None,
             args: Some(args.clone()),
+            read_system_config: true,
         }
     }
 
     /// Apply global args
     pub fn with_global(mut self, global: &GlobalArgs) -> Self {
         self.global = Some(global.clone());
+        self
+    }
+
+    /// Ignore the machine's system.toml, so a test build depends only on
+    /// its inputs
+    #[cfg(test)]
+    pub fn without_system_config(mut self) -> Self {
+        self.read_system_config = false;
         self
     }
 
@@ -80,11 +92,32 @@ impl BacktestConfigBuilder {
         let cli_overrides = self.build_cli_overrides()?;
 
         // Load config using figment (merges defaults, system config, strategy configs, CLI)
-        let app_config = load_config(&self.config_files, cli_overrides)
-            .context("Failed to load configuration")?;
+        let app_config = if self.read_system_config {
+            load_config(&self.config_files, cli_overrides)
+        } else {
+            load_config_with_system(None, &self.config_files, cli_overrides)
+        }
+        .context("Failed to load configuration")?;
+
+        // A hedge or attribution sub-flag with the feature still off would be
+        // ignored; stop instead (RS-2.6)
+        if let Some(ref args) = self.args {
+            if args.hedging.sub_flags_given() && !app_config.hedging.enabled {
+                anyhow::bail!(
+                    "hedging flags were given but hedging is off: \
+                     add --hedge or set [hedging] enabled = true"
+                );
+            }
+            if args.attribution.sub_flags_given() && !app_config.attribution.enabled {
+                anyhow::bail!(
+                    "attribution flags were given but attribution is off: \
+                     add --attribution or set [attribution] enabled = true"
+                );
+            }
+        }
 
         // Convert AppConfig to BacktestConfig
-        let mut config = app_config.to_backtest_config();
+        let mut config = app_config.to_backtest_config()?;
 
         // Handle data source configuration from CLI args
         if let Some(ref args) = self.args {
@@ -110,24 +143,11 @@ impl BacktestConfigBuilder {
                     };
                 }
                 "finq" => {
-                    // Default to Finq - use global data_dir or FINQ_DATA_DIR
-                    let finq_data_dir = if let Some(ref global) = self.global {
-                        global.data_dir.clone()
-                    } else {
-                        None
-                    }
-                    .or_else(|| {
-                        std::env::var("FINQ_DATA_DIR")
-                            .ok()
-                            .map(std::path::PathBuf::from)
-                    })
-                    .unwrap_or_else(|| {
-                        dirs::home_dir()
-                            .unwrap_or_else(|| std::path::PathBuf::from("."))
-                            .join("polygon/data")
-                    });
+                    // --data-dir (or FINQ_DATA_DIR) is already layered over
+                    // [paths] data_dir; rebuilding it here from CLI, env and
+                    // home ignored the TOML (RS-2.8)
                     config.data_source = DataSourceConfig::Finq {
-                        data_dir: finq_data_dir,
+                        data_dir: app_config.paths.data_dir.clone(),
                     };
                 }
                 unknown => {
@@ -151,15 +171,8 @@ impl BacktestConfigBuilder {
             config.earnings_source = if let Some(ref earnings_file) = args.earnings_file {
                 EarningsSourceConfig::file(earnings_file.clone())
             } else {
-                let dir = args
-                    .earnings_dir
-                    .clone()
-                    .or_else(|| std::env::var("EARNINGS_DATA_DIR").ok().map(PathBuf::from))
-                    .unwrap_or_else(|| {
-                        dirs::home_dir()
-                            .unwrap_or_else(|| PathBuf::from("."))
-                            .join("trading_project/nasdaq_earnings/data")
-                    });
+                // --earnings-dir (or EARNINGS_DATA_DIR) over [paths] earnings_dir
+                let dir = app_config.paths.earnings_dir.clone();
                 let source = EarningsProvider::from_str(&args.earnings_source)
                     .map_err(|e| anyhow::anyhow!("{}", e))?;
                 EarningsSourceConfig::provider(source, dir)
@@ -225,14 +238,15 @@ impl BacktestConfigBuilder {
 
         let mut overrides = CliOverrides::default();
 
-        // Apply global args - paths
-        if let Some(ref global) = self.global {
-            if let Some(ref data_dir) = global.data_dir {
-                overrides.paths = Some(CliPaths {
-                    data_dir: Some(data_dir.clone()),
-                    earnings_dir: None,
-                });
-            }
+        // Paths: --data-dir (clap reads FINQ_DATA_DIR) and --earnings-dir
+        // (EARNINGS_DATA_DIR) layer over [paths] like any other override
+        let data_dir = self.global.as_ref().and_then(|g| g.data_dir.clone());
+        let earnings_dir = self.args.as_ref().and_then(|a| a.earnings_dir.clone());
+        if data_dir.is_some() || earnings_dir.is_some() {
+            overrides.paths = Some(CliPaths {
+                data_dir,
+                earnings_dir,
+            });
         }
 
         // Apply backtest args
@@ -325,7 +339,7 @@ impl BacktestConfigBuilder {
                 timing.exit_minute = minute;
             }
             // Populate generic timing fields from CLI args
-            timing.timing_strategy = args.timing.timing_strategy.clone();
+            timing.timing_strategy = args.timing.timing_strategy.map(|t| t.to_string());
             timing.entry_days_before = args.timing.entry_days_before;
             timing.exit_days_before = args.timing.exit_days_before;
             timing.entry_offset = args.timing.entry_offset;
@@ -347,8 +361,8 @@ impl BacktestConfigBuilder {
             // Metrics
             let mut metrics = CliMetrics::default();
             let mut has_metrics_override = false;
-            if let Some(ref return_basis) = args.metrics.return_basis {
-                metrics.return_basis = Some(return_basis.clone());
+            if let Some(return_basis) = args.metrics.return_basis {
+                metrics.return_basis = Some(return_basis.into());
                 has_metrics_override = true;
             }
             if has_metrics_override {
@@ -358,12 +372,12 @@ impl BacktestConfigBuilder {
             // Pricing
             let mut pricing = CliPricing::default();
             let mut has_pricing_override = false;
-            if let Some(ref pricing_model) = args.pricing_model {
-                pricing.model = Some(pricing_model.clone());
+            if let Some(pricing_model) = args.pricing_model {
+                pricing.model = Some(pricing_model.into());
                 has_pricing_override = true;
             }
-            if let Some(ref vol_model) = args.vol_model {
-                pricing.vol_model = Some(vol_model.clone());
+            if let Some(vol_model) = args.vol_model {
+                pricing.vol_model = Some(vol_model.into());
                 has_pricing_override = true;
             }
             if has_pricing_override {
@@ -371,8 +385,8 @@ impl BacktestConfigBuilder {
             }
 
             // Strike matching
-            if let Some(ref strike_match_mode) = args.strike_match_mode {
-                overrides.strike_match_mode = Some(strike_match_mode.clone());
+            if let Some(strike_match_mode) = args.strike_match_mode {
+                overrides.strike_match_mode = Some(strike_match_mode.into());
             }
 
             // Selection criteria
@@ -381,7 +395,6 @@ impl BacktestConfigBuilder {
                 max_short_dte: args.selection.max_short_dte,
                 min_long_dte: args.selection.min_long_dte,
                 max_long_dte: args.selection.max_long_dte,
-                target_delta: args.selection.target_delta,
                 min_iv_ratio: args.selection.min_iv_ratio,
                 min_iv_ratio_basis: args.selection.min_iv_ratio_basis.map(Into::into),
             });
@@ -409,29 +422,29 @@ impl BacktestConfigBuilder {
                 overrides.parallel = Some(false);
             }
 
-            // Hedging
-            if args.hedging.hedge {
-                overrides.hedging = Some(CliHedging {
-                    enabled: Some(true),
-                    strategy: args.hedging.hedge_strategy.clone(),
-                    delta_threshold: args.hedging.delta_threshold,
-                    interval_hours: args.hedging.hedge_interval_hours,
-                    max_rehedges: args.hedging.max_rehedges,
-                    delta_mode: args.hedging.hedge_delta_mode.clone(),
-                    hv_window: args.hedging.hv_window,
-                    cost_per_share: args.hedging.hedge_cost_per_share,
-                    track_realized_vol: None,
-                });
-            }
+            // Hedging: every flag overrides its [hedging] key and only --hedge
+            // turns hedging on. The flags used to be read only with --hedge,
+            // so a TOML-enabled hedge ignored them (RS-2.6), and
+            // --track-realized-vol was never read at all (RS-2.3).
+            let hedging = &args.hedging;
+            overrides.hedging = Some(CliHedging {
+                enabled: hedging.hedge.then_some(true),
+                strategy: hedging.hedge_strategy.map(|s| s.to_string()),
+                delta_threshold: hedging.delta_threshold,
+                interval_hours: hedging.hedge_interval_hours,
+                max_rehedges: hedging.max_rehedges,
+                delta_mode: hedging.hedge_delta_mode.map(|m| m.to_string()),
+                hv_window: hedging.hv_window,
+                cost_per_share: hedging.hedge_cost_per_share,
+                track_realized_vol: hedging.track_realized_vol.then_some(true),
+            });
 
-            // Attribution
-            if args.attribution.attribution {
-                overrides.attribution = Some(CliAttribution {
-                    enabled: Some(true),
-                    vol_source: args.attribution.attribution_vol_source.clone(),
-                    snapshot_times: args.attribution.attribution_snapshots.clone(),
-                });
-            }
+            // Attribution: the same rule as hedging (RS-2.6)
+            overrides.attribution = Some(CliAttribution {
+                enabled: args.attribution.attribution.then_some(true),
+                vol_source: args.attribution.attribution_vol_source.clone(),
+                snapshot_times: args.attribution.attribution_snapshots.clone(),
+            });
 
             // Rules - only populate if any rule flags are set
             if args.rules.has_rules() {
@@ -528,8 +541,6 @@ mod tests {
                 min_entry_price: None,
                 max_entry_price: None,
                 post_earnings_holding_days: None,
-                roll_strategy: None,
-                roll_day: None,
             },
             hedging: HedgingArgs {
                 hedge: false,
@@ -571,6 +582,7 @@ model = "not_a_real_model"
         };
 
         let result = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
@@ -598,6 +610,7 @@ model = "not_a_real_model"
         };
 
         let config = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
@@ -621,6 +634,7 @@ model = "not_a_real_model"
         };
 
         let config = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
@@ -641,6 +655,7 @@ model = "not_a_real_model"
             args.selection.min_iv_ratio = Some(1.3);
             args.selection.min_iv_ratio_basis = basis;
             BacktestConfigBuilder::from_args(&args)
+                .without_system_config()
                 .with_global(&global)
                 .with_config_files(&args.conf)
                 .unwrap()
@@ -680,6 +695,7 @@ calendar = 0.10
         };
 
         let config = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
@@ -702,6 +718,7 @@ calendar = 0.10
         };
 
         let config = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
@@ -737,6 +754,7 @@ threshold_pp = 0.10
         };
 
         let config = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
@@ -775,6 +793,7 @@ threshold = 1.5
         };
 
         let result = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
@@ -788,21 +807,315 @@ threshold = 1.5
         );
     }
 
-    #[test]
-    fn build_rejects_unknown_timing_strategy() {
-        let mut args = minimal_backtest_args(Vec::new());
-        args.timing.timing_strategy = Some("NotARealStrategy".to_string());
+    fn global() -> GlobalArgs {
+        GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        }
+    }
 
+    fn build_with(args: &BacktestArgs) -> anyhow::Result<cs_backtest::BacktestConfig> {
+        BacktestConfigBuilder::from_args(args)
+            .without_system_config()
+            .with_global(&global())
+            .with_config_files(&args.conf)
+            .unwrap()
+            .build_raw_config()
+    }
+
+    #[test]
+    fn track_realized_vol_flag_reaches_hedge_config() {
+        let mut args = minimal_backtest_args(Vec::new());
+        args.hedging.hedge = true;
+        let config = build_with(&args).unwrap();
+        assert!(!config.hedge_config.track_realized_vol);
+
+        args.hedging.track_realized_vol = true;
+        let config = build_with(&args).unwrap();
+        assert!(config.hedge_config.track_realized_vol);
+    }
+
+    #[test]
+    fn hedge_interval_applies_when_toml_enables_hedging() {
+        let conf_path = unique_test_path("toml_hedging.toml");
+        fs::write(
+            &conf_path,
+            r#"
+[hedging]
+enabled = true
+strategy = "time"
+interval_hours = 24
+"#,
+        )
+        .unwrap();
+        let mut args = minimal_backtest_args(vec![conf_path.clone()]);
+        args.hedging.hedge_interval_hours = Some(4);
+
+        let config = build_with(&args);
+        let _ = fs::remove_file(conf_path);
+
+        assert!(matches!(
+            config.unwrap().hedge_config.strategy,
+            cs_domain::HedgeStrategy::TimeBased { interval } if interval == chrono::Duration::hours(4)
+        ));
+    }
+
+    #[test]
+    fn hedge_sub_flag_without_hedging_is_an_error() {
+        let mut args = minimal_backtest_args(Vec::new());
+        args.hedging.hedge_interval_hours = Some(4);
+        let err = format!("{:#}", build_with(&args).unwrap_err());
+        assert!(err.contains("hedging is off"), "{err}");
+
+        let mut args = minimal_backtest_args(Vec::new());
+        args.attribution.attribution_vol_source = Some("entry_iv".into());
+        let err = format!("{:#}", build_with(&args).unwrap_err());
+        assert!(err.contains("attribution is off"), "{err}");
+    }
+
+    #[test]
+    fn toml_paths_reach_data_and_earnings_sources() {
+        let conf_path = unique_test_path("paths.toml");
+        fs::write(
+            &conf_path,
+            r#"
+[paths]
+data_dir = "/scratch/rs-2.8/data"
+earnings_dir = "/scratch/rs-2.8/earnings"
+"#,
+        )
+        .unwrap();
+        let args = minimal_backtest_args(vec![conf_path.clone()]);
+
+        let config = build_with(&args);
+        let _ = fs::remove_file(conf_path);
+        let config = config.unwrap();
+
+        assert_eq!(
+            config.data_source.data_dir(),
+            &PathBuf::from("/scratch/rs-2.8/data")
+        );
+        assert!(
+            format!("{}", config.earnings_source).contains("/scratch/rs-2.8/earnings"),
+            "{}",
+            config.earnings_source
+        );
+
+        // --data-dir still wins over [paths]
+        let conf_path = unique_test_path("paths_cli.toml");
+        fs::write(&conf_path, "[paths]\ndata_dir = \"/scratch/rs-2.8/data\"\n").unwrap();
+        let args = minimal_backtest_args(vec![conf_path.clone()]);
+        let global = GlobalArgs {
+            data_dir: Some(PathBuf::from("/scratch/rs-2.8/cli")),
+            verbose: false,
+        };
+        let config = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
+            .with_global(&global)
+            .with_config_files(&args.conf)
+            .unwrap()
+            .build_raw_config();
+        let _ = fs::remove_file(conf_path);
+        assert_eq!(
+            config.unwrap().data_source.data_dir(),
+            &PathBuf::from("/scratch/rs-2.8/cli")
+        );
+    }
+
+    #[test]
+    fn load_config_rejects_unknown_keys() {
+        for (name, toml, key) in [
+            ("strategy_type", "[strategy]\ntype = \"delta\"\n", "type"),
+            ("hedging_typo", "[hedging]\nstratgy = \"time\"\n", "stratgy"),
+            // After a table header a key belongs to that table
+            ("misplaced", "[timing]\nstraddle_entry_days = 20\n", "straddle_entry_days"),
+            ("rule_typo", "[[rules.market]]\ntype = \"iv_slope\"\nshrt_dte = 5\nlong_dte = 30\nthreshold_pp = 0.05\n", "shrt_dte"),
+        ] {
+            let conf_path = unique_test_path(name);
+            fs::write(&conf_path, toml).unwrap();
+            let args = minimal_backtest_args(vec![conf_path.clone()]);
+
+            let result = build_with(&args);
+            let _ = fs::remove_file(conf_path);
+
+            let err = format!("{:#}", result.unwrap_err());
+            assert!(err.contains(key), "{name}: {err}");
+        }
+    }
+
+    #[test]
+    fn cli_accepts_help_spellings() {
+        use crate::cli::{Cli, Commands};
+        use clap::Parser;
+
+        let cli = Cli::try_parse_from([
+            "cs",
+            "backtest",
+            "--start",
+            "2025-01-02",
+            "--end",
+            "2025-01-31",
+            "--pricing-model",
+            "sticky-delta",
+            "--vol-model",
+            "linear",
+            "--strike-match-mode",
+            "same-delta",
+            "--return-basis",
+            "bpr-peak",
+            "--timing-strategy",
+            "cross-earnings",
+        ])
+        .unwrap();
+        let Commands::Backtest(args) = cli.command else {
+            panic!("expected the backtest command")
+        };
+
+        let config = build_with(&args).unwrap();
+        assert_eq!(
+            config.pricing_model,
+            cs_analytics::PricingModel::StickyDelta
+        );
+        assert_eq!(
+            config.strike_match_mode,
+            cs_domain::StrikeMatchMode::SameDelta
+        );
+        assert_eq!(config.return_basis, cs_domain::ReturnBasis::BprPeak);
+        assert_eq!(config.timing_strategy.as_deref(), Some("CrossEarnings"));
+
+        // The snake_case and CamelCase spellings still parse
+        assert!(Cli::try_parse_from([
+            "cs",
+            "backtest",
+            "--start",
+            "2025-01-02",
+            "--end",
+            "2025-01-31",
+            "--pricing-model",
+            "sticky_delta",
+            "--timing-strategy",
+            "CrossEarnings",
+        ])
+        .is_ok());
+        // An unknown value is a parse error that lists the valid ones
+        let err = Cli::try_parse_from([
+            "cs",
+            "backtest",
+            "--start",
+            "2025-01-02",
+            "--end",
+            "2025-01-31",
+            "--pricing-model",
+            "sticky",
+        ])
+        .err()
+        .unwrap()
+        .to_string();
+        assert!(err.contains("sticky-strike"), "{err}");
+    }
+
+    #[test]
+    fn symbols_accepts_comma_list() {
+        use crate::cli::{Cli, Commands};
+        use clap::Parser;
+
+        let parse = |extra: &[&str]| {
+            let mut argv = vec![
+                "cs",
+                "backtest",
+                "--start",
+                "2025-01-02",
+                "--end",
+                "2025-01-31",
+            ];
+            argv.extend_from_slice(extra);
+            match Cli::try_parse_from(argv).unwrap().command {
+                Commands::Backtest(args) => args.symbols,
+                #[allow(unreachable_patterns)]
+                _ => panic!("expected the backtest command"),
+            }
+        };
+        let both = Some(vec!["AAPL".to_string(), "MSFT".to_string()]);
+
+        assert_eq!(parse(&["--symbols", "AAPL,MSFT"]), both);
+        assert_eq!(parse(&["--symbols", "AAPL", "--symbols", "MSFT"]), both);
+    }
+
+    #[test]
+    fn help_defaults_match_market_time() {
+        use crate::cli::Cli;
+        use clap::CommandFactory;
+
+        let mut command = Cli::command();
+        let help = command
+            .find_subcommand_mut("backtest")
+            .unwrap()
+            .render_long_help()
+            .to_string();
+        let hhmm = |t: cs_domain::MarketTime| format!("{:02}:{:02}", t.hour, t.minute);
+
+        assert!(
+            help.contains(&hhmm(cs_domain::MarketTime::DEFAULT_ENTRY)),
+            "{help}"
+        );
+        assert!(
+            help.contains(&hhmm(cs_domain::MarketTime::DEFAULT_HEDGE_CHECK)),
+            "{help}"
+        );
+        assert!(!help.contains("09:35") && !help.contains("15:55"), "{help}");
+    }
+
+    #[test]
+    fn build_rejects_unknown_hedge_strategy() {
+        let conf_path = unique_test_path("hedge_typo.toml");
+        fs::write(
+            &conf_path,
+            r#"
+[hedging]
+enabled = true
+strategy = "tme"
+"#,
+        )
+        .unwrap();
+        let args = minimal_backtest_args(vec![conf_path.clone()]);
         let global = GlobalArgs {
             data_dir: None,
             verbose: false,
         };
 
         let result = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
             .with_global(&global)
             .with_config_files(&args.conf)
             .unwrap()
+            .build_raw_config();
+        let _ = fs::remove_file(conf_path);
+
+        let err_msg = format!("{:#}", result.unwrap_err());
+        assert!(
+            err_msg.contains("'tme'"),
+            "unexpected error message: {err_msg}"
+        );
+    }
+
+    #[test]
+    fn build_rejects_unknown_timing_strategy() {
+        // The flag is a ValueEnum now; the TOML key is still a free string
+        let conf_path = unique_test_path("timing_strategy.toml");
+        fs::write(
+            &conf_path,
+            "[timing]\ntiming_strategy = \"NotARealStrategy\"\n",
+        )
+        .unwrap();
+        let args = minimal_backtest_args(vec![conf_path.clone()]);
+
+        let result = BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
+            .with_global(&global())
+            .with_config_files(&args.conf)
+            .unwrap()
             .build();
+        let _ = fs::remove_file(conf_path);
 
         assert!(result.is_err(), "expected unknown timing strategy to fail");
         let err_msg = format!("{:#}", result.unwrap_err());

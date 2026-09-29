@@ -1,5 +1,6 @@
 //! Delta hedging configuration arguments
 
+use super::{HedgeDeltaModeArg, HedgeStrategyArg};
 use clap::Args;
 
 /// Delta hedging arguments
@@ -9,9 +10,9 @@ pub struct HedgingArgs {
     #[arg(long)]
     pub hedge: bool,
 
-    /// Hedging strategy: time, delta, gamma
+    /// Hedging strategy
     #[arg(long)]
-    pub hedge_strategy: Option<String>,
+    pub hedge_strategy: Option<HedgeStrategyArg>,
 
     /// For time-based: rehedge interval in hours
     #[arg(long)]
@@ -29,9 +30,9 @@ pub struct HedgingArgs {
     #[arg(long)]
     pub hedge_cost_per_share: Option<f64>,
 
-    /// Delta computation mode: gamma, entry-hv, entry-iv, current-hv, current-iv, historical-iv
+    /// Delta computation mode
     #[arg(long)]
-    pub hedge_delta_mode: Option<String>,
+    pub hedge_delta_mode: Option<HedgeDeltaModeArg>,
 
     /// HV window for HV-based delta modes
     #[arg(long)]
@@ -40,4 +41,18 @@ pub struct HedgingArgs {
     /// Enable realized volatility tracking during hedging
     #[arg(long)]
     pub track_realized_vol: bool,
+}
+
+impl HedgingArgs {
+    /// Whether any flag other than --hedge was given
+    pub fn sub_flags_given(&self) -> bool {
+        self.hedge_strategy.is_some()
+            || self.hedge_interval_hours.is_some()
+            || self.delta_threshold.is_some()
+            || self.max_rehedges.is_some()
+            || self.hedge_cost_per_share.is_some()
+            || self.hedge_delta_mode.is_some()
+            || self.hv_window.is_some()
+            || self.track_realized_vol
+    }
 }

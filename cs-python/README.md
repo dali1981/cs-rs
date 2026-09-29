@@ -165,6 +165,8 @@ print(df.describe())
   - `symbols`: Optional list of symbols to trade
   - `min_market_cap`: Optional market cap filter
   - `parallel`: Enable parallel processing
+  - `earnings_dir`: Earnings calendar directory (default `~/trading_project/nasdaq_earnings/data`)
+  - `earnings_source`: Earnings calendar source, `"nasdaq"` (default), `"tradingview"` or `"yahoo"`
 
 - **`PyBacktestUseCase`**: Main backtest executor
   - `execute(start_date, end_date, option_type)`: Run backtest

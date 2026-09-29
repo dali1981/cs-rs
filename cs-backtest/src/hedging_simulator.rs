@@ -43,10 +43,14 @@ use cs_domain::{
     HedgePosition, OptionsDataRepository,
 };
 
-use crate::delta_providers::{EntryVolatilityProvider, GammaApproximationProvider};
+use crate::delta_providers::{
+    CurrentHVProvider, CurrentMarketIVProvider, EntryVolatilityProvider,
+    GammaApproximationProvider, HistoricalAverageIVProvider,
+};
 use crate::execution::{ExecutableTrade, ExecutionError, TradePricer};
 use crate::iv_surface_builder::build_iv_surface_minute_aligned;
 use crate::timing_strategy::TimingStrategy;
+use std::sync::Arc;
 
 /// Output from simulation with integrated hedging
 #[derive(Debug)]
@@ -133,8 +137,8 @@ impl<P> HedgedSimulationOutput<P> {
 pub async fn simulate_with_hedging<T, Pr>(
     trade: &T,
     pricer: &Pr,
-    options_repo: &dyn OptionsDataRepository,
-    equity_repo: &dyn EquityDataRepository,
+    options: Arc<dyn OptionsDataRepository>,
+    equity: Arc<dyn EquityDataRepository>,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
     hedge_config: Option<&HedgeConfig>,
@@ -147,6 +151,8 @@ where
 {
     // Use fully qualified syntax to disambiguate - prefer ExecutableTrade::symbol
     let symbol = ExecutableTrade::symbol(trade);
+    let options_repo = options.as_ref();
+    let equity_repo = equity.as_ref();
 
     // =========================================================================
     // PHASE 1: ENTRY
@@ -182,8 +188,8 @@ where
     simulate_with_hedging_prepriced(
         trade,
         pricer,
-        options_repo,
-        equity_repo,
+        Arc::clone(&options),
+        Arc::clone(&equity),
         entry_time,
         exit_time,
         hedge_config,
@@ -197,8 +203,8 @@ where
 pub async fn simulate_with_hedging_prepriced<T, Pr>(
     trade: &T,
     pricer: &Pr,
-    options_repo: &dyn OptionsDataRepository,
-    equity_repo: &dyn EquityDataRepository,
+    options: Arc<dyn OptionsDataRepository>,
+    equity: Arc<dyn EquityDataRepository>,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
     hedge_config: Option<&HedgeConfig>,
@@ -211,6 +217,8 @@ where
     Pr::Pricing: HasDelta + HasGamma + HasIV + Clone,
 {
     let symbol = ExecutableTrade::symbol(trade);
+    let options_repo = options.as_ref();
+    let equity_repo = equity.as_ref();
     let EntryPricingContext {
         pricing: entry_pricing,
         spot: entry_spot_f64,
@@ -299,15 +307,63 @@ where
                     .await
                 }
 
-                // CurrentHV, CurrentMarketIV, HistoricalAverageIV - fall back to gamma approx
-                _ => {
-                    tracing::warn!(
-                        symbol = %symbol,
-                        mode = ?config.delta_computation,
-                        "Delta mode requires Arc repos, falling back to GammaApproximation"
+                // These three read market data at every rehedge. They used to
+                // fall back to the gamma approximation because this function
+                // held plain references, not the Arc repositories the
+                // providers need (RS-2.5).
+                DeltaComputation::CurrentHV { window } => {
+                    let provider = CurrentHVProvider::new(
+                        trade.clone(),
+                        Arc::clone(&equity),
+                        symbol.to_string(),
+                        *window,
+                        0.05,
                     );
-                    let provider =
-                        GammaApproximationProvider::new(entry_delta, entry_gamma, entry_spot_f64);
+                    run_hedge_loop(
+                        config,
+                        provider,
+                        equity_repo,
+                        symbol,
+                        entry_time,
+                        exit_time,
+                        entry_spot_f64,
+                        timing,
+                        entry_iv,
+                    )
+                    .await
+                }
+
+                DeltaComputation::CurrentMarketIV { .. } => {
+                    let provider = CurrentMarketIVProvider::new(
+                        trade.clone(),
+                        Arc::clone(&options),
+                        Arc::clone(&equity),
+                        symbol.to_string(),
+                        0.05,
+                    );
+                    run_hedge_loop(
+                        config,
+                        provider,
+                        equity_repo,
+                        symbol,
+                        entry_time,
+                        exit_time,
+                        entry_spot_f64,
+                        timing,
+                        entry_iv,
+                    )
+                    .await
+                }
+
+                DeltaComputation::HistoricalAverageIV { lookback_days, .. } => {
+                    let provider = HistoricalAverageIVProvider::new(
+                        trade.clone(),
+                        Arc::clone(&options),
+                        Arc::clone(&equity),
+                        symbol.to_string(),
+                        *lookback_days,
+                        0.05,
+                    );
                     run_hedge_loop(
                         config,
                         provider,

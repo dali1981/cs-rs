@@ -892,7 +892,8 @@ where
             ),
             SelectionType::Delta => Box::new(
                 DeltaStrategy::fixed(self.config.target_delta, self.config.selection.clone())
-                    .with_strike_match_mode(self.config.strike_match_mode),
+                    .with_strike_match_mode(self.config.strike_match_mode)
+                    .with_vol_model(self.config.vol_model),
             ),
             SelectionType::DeltaScan => Box::new(
                 DeltaStrategy::scanning(
@@ -900,7 +901,8 @@ where
                     self.config.delta_scan_steps,
                     self.config.selection.clone(),
                 )
-                .with_strike_match_mode(self.config.strike_match_mode),
+                .with_strike_match_mode(self.config.strike_match_mode)
+                .with_vol_model(self.config.vol_model),
             ),
         }
     }
@@ -917,42 +919,60 @@ where
 
     /// Create execution config based on spread type
     fn create_execution_config(&self) -> ExecutionConfig {
-        use crate::config::SpreadType;
-        let base_config = match self.config.spread {
-            SpreadType::Calendar => ExecutionConfig::for_calendar_spread(self.config.max_entry_iv),
-            SpreadType::IronButterfly => {
-                ExecutionConfig::for_iron_butterfly(self.config.max_entry_iv)
-            }
-            SpreadType::LongIronButterfly => {
-                ExecutionConfig::for_iron_butterfly(self.config.max_entry_iv)
-            }
-            SpreadType::Straddle => ExecutionConfig::for_straddle(self.config.max_entry_iv),
-            SpreadType::ShortStraddle => ExecutionConfig::for_straddle(self.config.max_entry_iv),
-            SpreadType::CalendarStraddle => {
-                ExecutionConfig::for_calendar_straddle(self.config.max_entry_iv)
-            }
-            SpreadType::PostEarningsStraddle => {
-                ExecutionConfig::for_straddle(self.config.max_entry_iv)
-            }
-        };
+        trade_execution_config(&self.config)
+    }
+}
 
-        // Add entry checks, trading costs and hedging config from backtest config
-        let config = base_config
-            .with_min_entry_cost(
-                self.config
-                    .entry_checks
-                    .min_entry_cost
-                    .for_spread(self.config.spread),
-            )
-            .with_trading_costs(self.config.trading_costs.clone())
-            .with_margin_config(self.config.margin.clone());
-
-        // Add hedging if enabled
-        if self.config.hedge_config.is_enabled() {
-            config.with_hedging(self.config.hedge_config.clone())
-        } else {
-            config
+/// The execution config a run's trades use: entry checks, costs, margin,
+/// and hedging and attribution when enabled
+fn trade_execution_config(config: &BacktestConfig) -> ExecutionConfig {
+    use crate::config::SpreadType;
+    let base_config = match config.spread {
+        SpreadType::Calendar => ExecutionConfig::for_calendar_spread(config.max_entry_iv),
+        SpreadType::IronButterfly | SpreadType::LongIronButterfly => {
+            ExecutionConfig::for_iron_butterfly(config.max_entry_iv)
         }
+        SpreadType::Straddle | SpreadType::ShortStraddle | SpreadType::PostEarningsStraddle => {
+            ExecutionConfig::for_straddle(config.max_entry_iv)
+        }
+        SpreadType::CalendarStraddle => ExecutionConfig::for_calendar_straddle(config.max_entry_iv),
+    };
+
+    let exec_config = base_config
+        .with_min_entry_cost(config.entry_checks.min_entry_cost.for_spread(config.spread))
+        .with_trading_costs(config.trading_costs.clone())
+        .with_margin_config(config.margin.clone());
+
+    let exec_config = if config.hedge_config.is_enabled() {
+        exec_config.with_hedging(config.hedge_config.clone())
+    } else {
+        exec_config
+    };
+
+    // --attribution used to stop here: execute_common always saw no
+    // attribution config, so no trade got an attribution block (RS-2.2)
+    match &config.attribution_config {
+        Some(attribution) if attribution.enabled => {
+            exec_config.with_attribution(attribution.clone())
+        }
+        _ => exec_config,
+    }
+}
+
+#[cfg(test)]
+mod execution_config_tests {
+    use super::*;
+
+    #[test]
+    fn execution_config_carries_attribution() {
+        let mut config = BacktestConfig::default();
+        assert!(trade_execution_config(&config).attribution_config.is_none());
+
+        config.attribution_config = Some(AttributionConfig {
+            enabled: true,
+            ..AttributionConfig::default()
+        });
+        assert!(trade_execution_config(&config).attribution_config.is_some());
     }
 }
 

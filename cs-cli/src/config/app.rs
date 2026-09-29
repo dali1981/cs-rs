@@ -3,7 +3,8 @@
 //! Configuration priority (highest to lowest):
 //! 1. CLI arguments
 //! 2. Strategy config file (--conf)
-//! 3. System config (~/.config/cs/system.toml)
+//! 3. System config (~/.config/cs/system.toml, or the platform config directory;
+//!    two different copies are an error, and the file used is logged)
 //! 4. Code defaults
 
 use anyhow::Result;
@@ -12,7 +13,7 @@ use figment::{
     Figment,
 };
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::cli_args::CliOverrides;
 use cs_analytics::{InterpolationMode, PricingModel};
@@ -23,7 +24,7 @@ use cs_domain::{
 
 /// Full layered configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct AppConfig {
     pub paths: PathsConfig,
     pub timing: TimingConfig,
@@ -54,14 +55,14 @@ pub struct AppConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct PathsConfig {
     pub data_dir: PathBuf,
     pub earnings_dir: PathBuf,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct TimingConfig {
     pub entry_hour: u32,
     pub entry_minute: u32,
@@ -77,7 +78,7 @@ pub struct TimingConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct SelectionConfig {
     pub min_short_dte: i32,
     pub max_short_dte: i32,
@@ -89,7 +90,7 @@ pub struct SelectionConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct StrategyConfig {
     #[serde(default, alias = "spread")]
     pub spread_type: SpreadType,
@@ -110,7 +111,7 @@ pub struct StrategyConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct PricingConfig {
     #[serde(default)]
     pub model: PricingModel,
@@ -119,13 +120,13 @@ pub struct PricingConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct MetricsConfig {
     pub return_basis: ReturnBasis,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct HedgingConfig {
     pub enabled: bool,
     pub strategy: String, // "time", "delta", "gamma"
@@ -266,10 +267,25 @@ impl Default for HedgingConfig {
 }
 
 /// Load configuration with full layering
-pub fn load_config(conf_files: &[PathBuf], mut cli_overrides: CliOverrides) -> Result<AppConfig> {
-    let system_config = dirs::config_dir()
-        .map(|p| p.join("cs/system.toml"))
-        .unwrap_or_else(|| PathBuf::from("~/.config/cs/system.toml"));
+pub fn load_config(conf_files: &[PathBuf], cli_overrides: CliOverrides) -> Result<AppConfig> {
+    let system_config = match dirs::home_dir() {
+        Some(home) => find_system_config(&home, dirs::config_dir().as_deref())?,
+        None => None,
+    };
+    load_config_with_system(system_config.as_deref(), conf_files, cli_overrides)
+}
+
+/// Load configuration over an explicit system config (None = no system
+/// config), so tests do not depend on the machine's files
+pub fn load_config_with_system(
+    system_config: Option<&Path>,
+    conf_files: &[PathBuf],
+    mut cli_overrides: CliOverrides,
+) -> Result<AppConfig> {
+    match system_config {
+        Some(path) => tracing::info!("System config: {}", path.display()),
+        None => tracing::info!("System config: none (~/.config/cs/system.toml not found)"),
+    }
 
     // Extract and store attribution CLI overrides before removing them from figment merge
     let cli_attribution = cli_overrides.attribution.take();
@@ -279,8 +295,8 @@ pub fn load_config(conf_files: &[PathBuf], mut cli_overrides: CliOverrides) -> R
         .merge(Serialized::defaults(AppConfig::default()));
 
     // 2. System config (if exists)
-    if system_config.exists() {
-        figment = figment.merge(Toml::file(&system_config));
+    if let Some(system_config) = system_config {
+        figment = figment.merge(Toml::file(system_config));
     }
 
     // 3. Strategy config files (in order, each merges on top)
@@ -308,7 +324,8 @@ pub fn load_config(conf_files: &[PathBuf], mut cli_overrides: CliOverrides) -> R
             config.attribution.enabled = enabled;
         }
         if let Some(vol_source_str) = cli_attr.vol_source {
-            config.attribution.vol_source = parse_volatility_source(&vol_source_str)?;
+            config.attribution.vol_source =
+                parse_volatility_source(&vol_source_str, config.hedging.hv_window)?;
         }
         if let Some(snapshot_times_str) = cli_attr.snapshot_times {
             config.attribution.snapshot_times = parse_snapshot_times(&snapshot_times_str)?;
@@ -322,15 +339,46 @@ pub fn load_config(conf_files: &[PathBuf], mut cli_overrides: CliOverrides) -> R
     Ok(config)
 }
 
-/// Parse volatility source from CLI string
-fn parse_volatility_source(s: &str) -> Result<VolatilitySource> {
+/// The system config: `~/.config/cs/system.toml`, the documented path, or the
+/// platform config directory (`~/Library/Application Support/cs/` on macOS).
+///
+/// Only the platform directory used to be read, so on macOS the documented
+/// file was dead and no log said which file applied (RS-2.9). Two files
+/// with different contents are an error: keep one.
+fn find_system_config(home: &Path, config_dir: Option<&Path>) -> Result<Option<PathBuf>> {
+    let documented = home.join(".config/cs/system.toml");
+    let platform = config_dir.map(|dir| dir.join("cs/system.toml"));
+
+    let mut found: Vec<PathBuf> = Vec::new();
+    for candidate in std::iter::once(documented).chain(platform) {
+        if candidate.is_file() && !found.contains(&candidate) {
+            found.push(candidate);
+        }
+    }
+
+    if let [first, second] = found.as_slice() {
+        if std::fs::read(first)? != std::fs::read(second)? {
+            anyhow::bail!(
+                "two different system configs: {} and {}; keep one ({} is the documented path)",
+                first.display(),
+                second.display(),
+                first.display()
+            );
+        }
+    }
+    Ok(found.into_iter().next())
+}
+
+/// Parse volatility source from CLI string. The HV sources use `hv_window`
+/// (`--hv-window`, `[hedging] hv_window`); they hard-coded 20 days (RS-2.2).
+fn parse_volatility_source(s: &str, hv_window: u32) -> Result<VolatilitySource> {
     match s.to_lowercase().as_str() {
         "entry_iv" | "entry-iv" => Ok(VolatilitySource::EntryIV),
-        "entry_hv" | "entry-hv" => Ok(VolatilitySource::EntryHV { window: 20 }),
+        "entry_hv" | "entry-hv" => Ok(VolatilitySource::EntryHV { window: hv_window }),
         "current_market_iv" | "current-market-iv" | "current_iv" | "current-iv" => {
             Ok(VolatilitySource::CurrentMarketIV)
         }
-        "current_hv" | "current-hv" => Ok(VolatilitySource::CurrentHV { window: 20 }),
+        "current_hv" | "current-hv" => Ok(VolatilitySource::CurrentHV { window: hv_window }),
         "historical_average_iv" | "historical-average-iv" => {
             Ok(VolatilitySource::HistoricalAverageIV { lookback_days: 30 })
         }
@@ -376,10 +424,10 @@ fn expand_tilde(path: &PathBuf) -> PathBuf {
 
 impl AppConfig {
     /// Convert to BacktestConfig for use by backtest use case
-    pub fn to_backtest_config(&self) -> cs_backtest::BacktestConfig {
+    pub fn to_backtest_config(&self) -> Result<cs_backtest::BacktestConfig> {
         use chrono::NaiveDate;
 
-        cs_backtest::BacktestConfig {
+        Ok(cs_backtest::BacktestConfig {
             // data_source will be set by BacktestConfigBuilder based on CLI args
             data_source: cs_backtest::DataSourceConfig::default(),
             data_dir: Some(self.paths.data_dir.clone()),
@@ -432,7 +480,7 @@ impl AppConfig {
             entry_checks: self.entry_checks.clone(),
             max_entry_price: self.strategy.max_entry_price,
             post_earnings_holding_days: self.strategy.post_earnings_holding_days,
-            hedge_config: self.hedging_to_domain_config(),
+            hedge_config: self.hedging_to_domain_config()?,
             attribution_config: if self.attribution.enabled {
                 Some(self.attribution.clone())
             } else {
@@ -443,61 +491,23 @@ impl AppConfig {
             rules: self.rules.clone(),
             return_basis: self.metrics.return_basis,
             margin: self.margin.clone(),
-        }
+        })
     }
 
-    /// Convert hedging config to domain HedgeConfig
-    fn hedging_to_domain_config(&self) -> cs_domain::HedgeConfig {
-        use chrono::Duration;
-        use cs_domain::{HedgeConfig, HedgeStrategy};
+    /// Convert hedging config to domain HedgeConfig. An unknown strategy or
+    /// delta mode is an error: a typo used to turn hedging off (RS-2.4) or
+    /// hedge with the gamma approximation (RS-2.5).
+    fn hedging_to_domain_config(&self) -> Result<cs_domain::HedgeConfig> {
+        use cs_domain::HedgeConfig;
         use rust_decimal::Decimal;
 
+        let strategy = parse_hedge_strategy(&self.hedging)?;
+        let delta_computation = parse_delta_mode(&self.hedging.delta_mode, self.hedging.hv_window)?;
         if !self.hedging.enabled {
-            return HedgeConfig::default();
+            return Ok(HedgeConfig::default());
         }
 
-        let strategy = match self.hedging.strategy.to_lowercase().as_str() {
-            "time" => HedgeStrategy::TimeBased {
-                interval: Duration::hours(self.hedging.interval_hours as i64),
-            },
-            "delta" => HedgeStrategy::DeltaThreshold {
-                threshold: self.hedging.delta_threshold,
-            },
-            "gamma" => HedgeStrategy::GammaDollar {
-                threshold: self.hedging.delta_threshold * 100.0,
-            },
-            _ => HedgeStrategy::None,
-        };
-
-        // Parse delta computation mode
-        let delta_computation = match self.hedging.delta_mode.to_lowercase().as_str() {
-            "gamma" | "gamma-approximation" => cs_domain::DeltaComputation::GammaApproximation,
-            "entry-hv" => cs_domain::DeltaComputation::EntryHV {
-                window: self.hedging.hv_window,
-            },
-            "entry-iv" => cs_domain::DeltaComputation::EntryIV { _marker: () },
-            "current-hv" => cs_domain::DeltaComputation::CurrentHV {
-                window: self.hedging.hv_window,
-            },
-            "current-iv" | "current-market-iv" => {
-                cs_domain::DeltaComputation::CurrentMarketIV { _marker: () }
-            }
-            "historical-iv" | "historical-average-iv" => {
-                cs_domain::DeltaComputation::HistoricalAverageIV {
-                    lookback_days: self.hedging.hv_window,
-                    _marker: (),
-                }
-            }
-            _ => {
-                tracing::warn!(
-                    "Unknown delta mode '{}', using GammaApproximation",
-                    self.hedging.delta_mode
-                );
-                cs_domain::DeltaComputation::GammaApproximation
-            }
-        };
-
-        HedgeConfig {
+        Ok(HedgeConfig {
             strategy,
             max_rehedges: self.hedging.max_rehedges,
             min_hedge_size: 1,
@@ -508,82 +518,154 @@ impl AppConfig {
             // Auto-enable RV tracking when attribution is enabled (attribution needs vol data)
             track_realized_vol: self.hedging.track_realized_vol || self.attribution.enabled,
             margin_rate: self.hedging.margin_rate.unwrap_or(0.5),
-        }
+        })
     }
 }
 
-/// Build HedgeConfig from CLI arguments (shared by backtest and campaign commands)
-///
-/// Returns None if hedging is not enabled.
-#[allow(dead_code)]
-pub fn build_hedge_config_from_args(
-    enabled: bool,
-    strategy: &str,
-    interval_hours: u64,
-    delta_threshold: f64,
-    max_rehedges: Option<usize>,
-    cost_per_share: f64,
-    delta_mode: &str,
-    hv_window: u32,
-    track_realized_vol: bool,
-    attribution_enabled: bool,
-    margin_rate: Option<f64>,
-) -> Option<cs_domain::HedgeConfig> {
+/// `[hedging] strategy` / `--hedge-strategy`
+fn parse_hedge_strategy(hedging: &HedgingConfig) -> Result<cs_domain::HedgeStrategy> {
     use chrono::Duration;
-    use cs_domain::{HedgeConfig, HedgeStrategy};
-    use rust_decimal::Decimal;
+    use cs_domain::HedgeStrategy;
 
-    if !enabled {
-        return None;
+    match hedging.strategy.to_lowercase().as_str() {
+        "time" => Ok(HedgeStrategy::TimeBased {
+            interval: Duration::hours(hedging.interval_hours as i64),
+        }),
+        "delta" => Ok(HedgeStrategy::DeltaThreshold {
+            threshold: hedging.delta_threshold,
+        }),
+        "gamma" => Ok(HedgeStrategy::GammaDollar {
+            threshold: hedging.delta_threshold * 100.0,
+        }),
+        other => anyhow::bail!("unknown hedging strategy '{other}': use time, delta or gamma"),
+    }
+}
+
+/// `[hedging] delta_mode` / `--hedge-delta-mode`; `hv_window` sizes the HV
+/// modes and the historical-IV lookback
+fn parse_delta_mode(mode: &str, hv_window: u32) -> Result<cs_domain::DeltaComputation> {
+    use cs_domain::DeltaComputation;
+
+    match mode.to_lowercase().replace('_', "-").as_str() {
+        "gamma" | "gamma-approximation" => Ok(DeltaComputation::GammaApproximation),
+        "entry-hv" => Ok(DeltaComputation::EntryHV { window: hv_window }),
+        "entry-iv" => Ok(DeltaComputation::EntryIV { _marker: () }),
+        "current-hv" => Ok(DeltaComputation::CurrentHV { window: hv_window }),
+        "current-iv" | "current-market-iv" => Ok(DeltaComputation::CurrentMarketIV { _marker: () }),
+        "historical-iv" | "historical-average-iv" => Ok(DeltaComputation::HistoricalAverageIV {
+            lookback_days: hv_window,
+            _marker: (),
+        }),
+        other => anyhow::bail!(
+            "unknown hedging delta mode '{other}': use gamma, entry-hv, entry-iv, \
+             current-hv, current-iv or historical-iv"
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_hedge_strategy_is_an_error() {
+        let mut config = AppConfig::default();
+        config.hedging.enabled = true;
+        config.hedging.strategy = "tme".into();
+
+        let err = config.to_backtest_config().unwrap_err().to_string();
+        assert!(err.contains("'tme'"), "{err}");
+        assert!(err.contains("time, delta or gamma"), "{err}");
     }
 
-    let hedge_strategy = match strategy.to_lowercase().as_str() {
-        "time" => HedgeStrategy::TimeBased {
-            interval: Duration::hours(interval_hours as i64),
-        },
-        "delta" => HedgeStrategy::DeltaThreshold {
-            threshold: delta_threshold,
-        },
-        "gamma" => HedgeStrategy::GammaDollar {
-            threshold: delta_threshold * 100.0,
-        },
-        _ => HedgeStrategy::TimeBased {
-            interval: Duration::hours(interval_hours as i64),
-        },
-    };
-
-    // Parse delta computation mode
-    let delta_computation = match delta_mode.to_lowercase().as_str() {
-        "gamma" | "gamma-approximation" => cs_domain::DeltaComputation::GammaApproximation,
-        "entry-hv" => cs_domain::DeltaComputation::EntryHV { window: hv_window },
-        "entry-iv" => cs_domain::DeltaComputation::EntryIV { _marker: () },
-        "current-hv" => cs_domain::DeltaComputation::CurrentHV { window: hv_window },
-        "current-iv" | "current-market-iv" => {
-            cs_domain::DeltaComputation::CurrentMarketIV { _marker: () }
-        }
-        "historical-iv" | "historical-average-iv" => {
-            cs_domain::DeltaComputation::HistoricalAverageIV {
-                lookback_days: hv_window,
-                _marker: (),
+    #[test]
+    fn delta_modes_parse_strictly_with_aliases() {
+        use cs_domain::DeltaComputation as D;
+        assert_eq!(
+            parse_delta_mode("entry_hv", 30).unwrap(),
+            D::EntryHV { window: 30 }
+        );
+        assert_eq!(
+            parse_delta_mode("entry-hv", 30).unwrap(),
+            D::EntryHV { window: 30 }
+        );
+        assert!(matches!(
+            parse_delta_mode("current-market-iv", 20).unwrap(),
+            D::CurrentMarketIV { .. }
+        ));
+        assert!(matches!(
+            parse_delta_mode("historical_iv", 20).unwrap(),
+            D::HistoricalAverageIV {
+                lookback_days: 20,
+                ..
             }
-        }
-        _ => {
-            tracing::warn!(
-                "Unknown delta mode '{}', using GammaApproximation",
-                delta_mode
-            );
-            cs_domain::DeltaComputation::GammaApproximation
-        }
-    };
+        ));
+        assert!(parse_delta_mode("gama", 20).is_err());
+    }
 
-    Some(HedgeConfig {
-        strategy: hedge_strategy,
-        max_rehedges,
-        min_hedge_size: 1,
-        transaction_cost_per_share: Decimal::try_from(cost_per_share).unwrap_or(Decimal::ZERO),
-        contract_multiplier: 100,
-        delta_computation,
-        track_realized_vol: track_realized_vol || attribution_enabled,
-        margin_rate: margin_rate.unwrap_or(0.5),
-    })
+    fn scratch_dir(name: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("rs29_{name}_{pid}_{nanos}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_system_config(dir: &Path, contents: &str) -> PathBuf {
+        let path = dir.join("cs/system.toml");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, contents).unwrap();
+        path
+    }
+
+    #[test]
+    fn load_config_rejects_two_system_configs() {
+        let home = scratch_dir("two_configs");
+        let library = home.join("Library/Application Support");
+        write_system_config(&home.join(".config"), "[timing]\nentry_hour = 10\n");
+        write_system_config(&library, "[timing]\nentry_hour = 9\n");
+
+        let err = find_system_config(&home, Some(&library)).unwrap_err();
+        assert!(
+            err.to_string().contains("two different system configs"),
+            "{err}"
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn system_config_prefers_the_documented_path() {
+        let home = scratch_dir("documented_path");
+        let library = home.join("Library/Application Support");
+        assert_eq!(find_system_config(&home, Some(&library)).unwrap(), None);
+
+        let platform = write_system_config(&library, "[timing]\nentry_hour = 9\n");
+        assert_eq!(
+            find_system_config(&home, Some(&library)).unwrap(),
+            Some(platform)
+        );
+
+        let documented = write_system_config(&home.join(".config"), "[timing]\nentry_hour = 9\n");
+        // Identical copies are not a conflict; the documented one is used
+        assert_eq!(
+            find_system_config(&home, Some(&library)).unwrap(),
+            Some(documented)
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn hv_attribution_sources_use_the_hv_window() {
+        assert_eq!(
+            parse_volatility_source("entry_hv", 30).unwrap(),
+            VolatilitySource::EntryHV { window: 30 }
+        );
+        assert_eq!(
+            parse_volatility_source("current-hv", 10).unwrap(),
+            VolatilitySource::CurrentHV { window: 10 }
+        );
+    }
 }

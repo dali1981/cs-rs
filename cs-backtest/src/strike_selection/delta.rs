@@ -1,7 +1,8 @@
 use super::{ATMStrategy, StrikeSelector};
 use chrono::NaiveDate;
 use cs_analytics::{
-    linspace, DeltaVolSurface, IVSurface, OpportunityAnalyzer, OpportunityAnalyzerConfig,
+    linspace, DeltaVolSurface, IVSurface, InterpolationMode, OpportunityAnalyzer,
+    OpportunityAnalyzerConfig,
 };
 use cs_domain::entities::{
     CalendarSpread, CalendarStraddle, IronButterfly, LongIronButterfly, LongStraddle, OptionLeg,
@@ -46,6 +47,8 @@ pub struct DeltaStrategy {
     pub scan_mode: DeltaScanMode,
     pub delta_range: (f64, f64),
     pub strike_match_mode: StrikeMatchMode,
+    /// How a delta slice is read between quotes: linear, or an SVI fit
+    pub vol_model: InterpolationMode,
 }
 
 impl Default for DeltaStrategy {
@@ -57,6 +60,7 @@ impl Default for DeltaStrategy {
             scan_mode: DeltaScanMode::Fixed,
             delta_range: (0.25, 0.75),
             strike_match_mode: StrikeMatchMode::default(),
+            vol_model: InterpolationMode::default(),
         }
     }
 }
@@ -70,6 +74,7 @@ impl DeltaStrategy {
             scan_mode: DeltaScanMode::Fixed,
             delta_range: (0.25, 0.75),
             strike_match_mode: StrikeMatchMode::default(),
+            vol_model: InterpolationMode::default(),
         }
     }
 
@@ -85,6 +90,7 @@ impl DeltaStrategy {
             scan_mode: DeltaScanMode::Scan { steps },
             delta_range,
             strike_match_mode: StrikeMatchMode::default(),
+            vol_model: InterpolationMode::default(),
         }
     }
 
@@ -95,6 +101,11 @@ impl DeltaStrategy {
 
     pub fn with_strike_match_mode(mut self, mode: StrikeMatchMode) -> Self {
         self.strike_match_mode = mode;
+        self
+    }
+
+    pub fn with_vol_model(mut self, vol_model: InterpolationMode) -> Self {
+        self.vol_model = vol_model;
         self
     }
 }
@@ -115,7 +126,7 @@ impl StrikeSelector for DeltaStrategy {
             "Delta selection: starting calendar spread selection"
         );
 
-        let delta_surface = DeltaVolSurface::from_iv_surface(surface, self.risk_free_rate);
+        let mut delta_surface = DeltaVolSurface::from_iv_surface(surface, self.risk_free_rate);
         let expirations = surface.expirations();
 
         let (short_exp, long_exp) = select_expirations(
@@ -137,6 +148,17 @@ impl StrikeSelector for DeltaStrategy {
             long_exp = %long_exp,
             "Delta selection: selected expirations"
         );
+
+        // --vol-model svi fits the two traded slices. It used to be parsed and
+        // never read (RS-2.1); a slice that cannot be fitted fails the
+        // selection instead of falling back to linear.
+        if self.vol_model == InterpolationMode::SVI {
+            for expiration in [short_exp, long_exp] {
+                delta_surface
+                    .fit_svi(expiration)
+                    .map_err(|e| SelectionError::VolFit(format!("{expiration}: {e}")))?;
+            }
+        }
 
         let target_delta = match self.scan_mode {
             DeltaScanMode::Fixed => self.target_delta,
@@ -252,5 +274,73 @@ impl StrikeSelector for DeltaStrategy {
             min_dte,
             max_dte,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{DateTime, Utc};
+    use cs_analytics::IVPoint;
+
+    fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    /// Calls and puts at `strikes` for two expiries, on a smile around 100
+    fn surface(as_of: DateTime<Utc>, strikes: &[i64]) -> IVSurface {
+        let mut points = Vec::new();
+        for expiration in [ymd(2025, 1, 31), ymd(2025, 2, 14)] {
+            for &strike in strikes {
+                let log_moneyness = (strike as f64 / 100.0).ln();
+                for is_call in [true, false] {
+                    points.push(IVPoint {
+                        strike: Decimal::new(strike, 0),
+                        expiration,
+                        iv: 0.30 + 0.8 * log_moneyness * log_moneyness,
+                        timestamp: as_of,
+                        underlying_price: Decimal::new(100, 0),
+                        is_call,
+                        contract_ticker: format!("TEST{expiration}{strike}{is_call}"),
+                    });
+                }
+            }
+        }
+        IVSurface::new(points, "TEST".to_string(), as_of, Decimal::new(100, 0))
+    }
+
+    fn select(
+        vol_model: InterpolationMode,
+        strikes: &[i64],
+    ) -> Result<CalendarSpread, SelectionError> {
+        let as_of = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let spot = SpotPrice::new(Decimal::new(100, 0), as_of);
+        DeltaStrategy::fixed(0.50, TradeSelectionCriteria::default())
+            .with_vol_model(vol_model)
+            .select_calendar_spread(
+                &spot,
+                &surface(as_of, strikes),
+                OptionType::Call,
+                &ExpirationCriteria::new(3, 45, 14, 90),
+            )
+    }
+
+    #[test]
+    fn svi_vol_model_fails_a_slice_it_cannot_fit() {
+        // Two strikes, a call and a put each: 4 points, SVI needs 5
+        let sparse = [95, 100];
+        assert!(select(InterpolationMode::Linear, &sparse).is_ok());
+        assert!(matches!(
+            select(InterpolationMode::SVI, &sparse),
+            Err(SelectionError::VolFit(_))
+        ));
+    }
+
+    #[test]
+    fn svi_vol_model_selects_on_a_full_smile() {
+        let full = [80, 85, 90, 95, 100, 105, 110, 115, 120];
+        let spread = select(InterpolationMode::SVI, &full).unwrap();
+        assert_eq!(spread.short_leg.expiration, ymd(2025, 1, 31));
+        assert_eq!(spread.long_leg.expiration, ymd(2025, 2, 14));
     }
 }
