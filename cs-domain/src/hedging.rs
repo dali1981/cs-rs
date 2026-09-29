@@ -674,11 +674,10 @@ impl<P: DeltaProvider> GenericHedgeState<P> {
             last_delta: 0.0,
             last_gamma: None,
             position: HedgePosition::new(),
-            spot_history: if track_rv {
-                vec![(Utc::now(), initial_spot)]
-            } else {
-                vec![]
-            },
+            // No seed: the first check runs at entry_time and update() records
+            // the entry spot. A (Utc::now(), initial_spot) seed stamped every
+            // run with the wall clock and added a zero return (RS-3.4).
+            spot_history: Vec::new(),
             track_rv,
             attribution_enabled,
             entry_hv: None,
@@ -1105,7 +1104,10 @@ mod tests {
         let path = hourly_path();
         let rv = realized_vol_over_sessions(&path).unwrap();
         // 139 returns over 20 sessions: 0.40 × sqrt(139 / 140)
-        assert!((rv - 0.40 * (139.0f64 / 140.0).sqrt()).abs() < 1e-12, "got {rv}");
+        assert!(
+            (rv - 0.40 * (139.0f64 / 140.0).sqrt()).abs() < 1e-12,
+            "got {rv}"
+        );
         assert!((0.32..=0.48).contains(&rv));
 
         let metrics = RealizedVolatilityMetrics::from_spot_history(&path, None, Some(0.40), None);
@@ -1114,6 +1116,39 @@ mod tests {
 
         let last = path.last().unwrap().0;
         assert_eq!(HedgeTradeDetail::compute_rv_to_date(&path, last), Some(rv));
+    }
+
+    /// A position whose delta never moves
+    struct FlatDelta;
+
+    #[async_trait]
+    impl DeltaProvider for FlatDelta {
+        async fn compute_delta(&mut self, _: f64, _: DateTime<Utc>) -> Result<f64, String> {
+            Ok(0.0)
+        }
+
+        fn name(&self) -> &'static str {
+            "flat"
+        }
+    }
+
+    #[tokio::test]
+    async fn spot_history_has_no_wall_clock_entry() {
+        let config = HedgeConfig {
+            strategy: HedgeStrategy::DeltaThreshold { threshold: 0.10 },
+            track_realized_vol: true,
+            ..HedgeConfig::default()
+        };
+        let mut state = GenericHedgeState::new(config, FlatDelta, 210.0, false);
+        let entry = NaiveDate::from_ymd_opt(2025, 7, 15)
+            .unwrap()
+            .and_hms_opt(14, 0, 0)
+            .unwrap()
+            .and_utc();
+        state.update(entry, 210.0).await.unwrap();
+
+        let position = state.finalize(211.0, None, None);
+        assert_eq!(position.spot_history, vec![(entry, 210.0)]);
     }
 
     #[test]
