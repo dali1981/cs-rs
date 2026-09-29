@@ -1,5 +1,6 @@
 //! Strike selection and filtering arguments
 
+use super::IvRatioBasisArg;
 use clap::Args;
 
 /// Strike selection and filtering arguments
@@ -25,9 +26,13 @@ pub struct SelectionArgs {
     #[arg(long)]
     pub target_delta: Option<f64>,
 
-    /// Minimum IV ratio (long/short)
+    /// Minimum IV ratio, short-dated IV / long-dated IV; see --min-iv-ratio-basis
     #[arg(long)]
     pub min_iv_ratio: Option<f64>,
+
+    /// What --min-iv-ratio compares [default: atm-7-30]
+    #[arg(long)]
+    pub min_iv_ratio_basis: Option<IvRatioBasisArg>,
 
     /// Minimum market cap filter
     #[arg(long)]

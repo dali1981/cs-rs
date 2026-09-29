@@ -378,6 +378,44 @@ fn ensure_straddle_max_dte(
     }
 }
 
+/// `min_iv_ratio` on the traded-legs basis: the calendar's entry IV ratio,
+/// short leg over long leg (RS-1.7). A failed trade passes so it keeps its
+/// own failure reason; a priced trade without a ratio (a leg IV is missing)
+/// cannot be checked and fails.
+fn passes_min_iv_ratio(
+    success: bool,
+    iv_ratio_entry: Option<f64>,
+    min_iv_ratio: Option<f64>,
+) -> bool {
+    match (min_iv_ratio, iv_ratio_entry) {
+        (None, _) => true,
+        _ if !success => true,
+        (Some(min), Some(ratio)) => ratio >= min,
+        (Some(_), None) => false,
+    }
+}
+
+fn iv_ratio_drop_error(event: &EarningsEvent, iv_ratio_entry: Option<f64>) -> TradeGenerationError {
+    let (reason, details) = match iv_ratio_entry {
+        Some(ratio) => (
+            "IV_RATIO_BELOW_MIN",
+            format!("iv_ratio_entry: {:.3}", ratio),
+        ),
+        None => (
+            "IV_RATIO_UNAVAILABLE",
+            "iv_ratio_entry: missing leg IV".to_string(),
+        ),
+    };
+    TradeGenerationError {
+        symbol: event.symbol.clone(),
+        earnings_date: event.earnings_date,
+        earnings_time: event.earnings_time,
+        reason: reason.into(),
+        details: Some(details),
+        phase: "filter".into(),
+    }
+}
+
 /// First expiration a straddle may use. `min_straddle_dte` (default 7) is a
 /// floor on top of `min_short_dte`; it used to be validated and then never
 /// read (RS-1.9).
@@ -671,6 +709,19 @@ impl TradeStrategy<CalendarSpreadResult> for CalendarSpreadStrategy {
                 ctx.criteria,
             )
             .ok()
+    }
+
+    /// Receives `min_iv_ratio` only on the traded-legs basis
+    fn apply_filter(&self, result: &CalendarSpreadResult, min_iv_ratio: Option<f64>) -> bool {
+        passes_min_iv_ratio(result.success, result.iv_ratio_entry, min_iv_ratio)
+    }
+
+    fn create_filter_error(
+        &self,
+        result: &CalendarSpreadResult,
+        event: &EarningsEvent,
+    ) -> Option<TradeGenerationError> {
+        Some(iv_ratio_drop_error(event, result.iv_ratio_entry))
     }
     // Uses default execute_trade implementation
 }
@@ -1167,6 +1218,114 @@ mod tests {
             assert_eq!(spread.short_leg.option_type, traded);
             assert_eq!(spread.long_leg.option_type, traded);
         }
+    }
+
+    fn lvs_event() -> EarningsEvent {
+        EarningsEvent::new(
+            "LVS".into(),
+            ymd(2025, 1, 29),
+            EarningsTime::AfterMarketClose,
+        )
+    }
+
+    /// LVS 2025-01: short Jan-31 at IV 73.87%, long Feb-14 at 79.07%.
+    fn lvs_calendar(iv_ratio_entry: Option<f64>, success: bool) -> CalendarSpreadResult {
+        let entry_time = ymd(2025, 1, 29).and_hms_opt(15, 0, 0).unwrap().and_utc();
+        let exit_time = ymd(2025, 1, 30).and_hms_opt(15, 0, 0).unwrap().and_utc();
+        CalendarSpreadResult {
+            symbol: "LVS".into(),
+            earnings_date: Some(ymd(2025, 1, 29)),
+            earnings_time: Some(EarningsTime::AfterMarketClose),
+            strike: Strike::new(Decimal::new(45, 0)).unwrap(),
+            long_strike: None,
+            option_type: finq_core::OptionType::Call,
+            short_expiry: ymd(2025, 1, 31),
+            long_expiry: ymd(2025, 2, 14),
+            entry_time,
+            short_entry_price: Decimal::new(150, 2),
+            long_entry_price: Decimal::new(250, 2),
+            entry_cost: Decimal::new(100, 2),
+            exit_time,
+            short_exit_price: Decimal::new(50, 2),
+            long_exit_price: Decimal::new(150, 2),
+            exit_value: Decimal::new(100, 2),
+            entry_surface_time: None,
+            exit_surface_time: None,
+            pnl: Decimal::ZERO,
+            pnl_per_contract: Decimal::ZERO,
+            pnl_pct: Decimal::ZERO,
+            short_delta: None,
+            short_gamma: None,
+            short_theta: None,
+            short_vega: None,
+            long_delta: None,
+            long_gamma: None,
+            long_theta: None,
+            long_vega: None,
+            iv_short_entry: iv_ratio_entry.map(|_| 0.7387),
+            iv_long_entry: iv_ratio_entry.map(|_| 0.7907),
+            iv_short_exit: None,
+            iv_long_exit: None,
+            iv_ratio_entry,
+            delta_pnl: None,
+            gamma_pnl: None,
+            theta_pnl: None,
+            vega_pnl: None,
+            unexplained_pnl: None,
+            spot_at_entry: 45.0,
+            spot_at_exit: 45.0,
+            success,
+            failure_reason: None,
+            hedge_position: None,
+            hedge_pnl: None,
+            total_pnl_with_hedge: None,
+            position_attribution: None,
+            cost_summary: None,
+            bpr_timeline: None,
+        }
+    }
+
+    fn calendar_strategy() -> CalendarSpreadStrategy {
+        CalendarSpreadStrategy::new(&BacktestConfig::default()).unwrap()
+    }
+
+    #[test]
+    fn calendar_filter_rejects_low_leg_ratio() {
+        let result = lvs_calendar(Some(0.934), true);
+        let strategy = calendar_strategy();
+
+        assert!(!strategy.apply_filter(&result, Some(1.2)));
+
+        let error = strategy
+            .create_filter_error(&result, &lvs_event())
+            .expect("a filtered calendar reports why");
+        assert_eq!(error.reason, "IV_RATIO_BELOW_MIN");
+        assert_eq!(error.details.as_deref(), Some("iv_ratio_entry: 0.934"));
+    }
+
+    #[test]
+    fn calendar_filter_accepts_leg_ratio_at_or_above_min() {
+        let strategy = calendar_strategy();
+
+        assert!(strategy.apply_filter(&lvs_calendar(Some(1.2), true), Some(1.2)));
+        assert!(strategy.apply_filter(&lvs_calendar(Some(1.35), true), Some(1.2)));
+        // The ATM 7/30 basis passes no threshold here: the filter is off
+        assert!(strategy.apply_filter(&lvs_calendar(Some(0.934), true), None));
+    }
+
+    #[test]
+    fn calendar_filter_drops_trade_without_leg_ratio() {
+        let strategy = calendar_strategy();
+        let result = lvs_calendar(None, true);
+
+        assert!(!strategy.apply_filter(&result, Some(1.2)));
+        let error = strategy.create_filter_error(&result, &lvs_event()).unwrap();
+        assert_eq!(error.reason, "IV_RATIO_UNAVAILABLE");
+    }
+
+    #[test]
+    fn calendar_filter_keeps_failed_trade_for_its_own_reason() {
+        assert!(calendar_strategy().apply_filter(&lvs_calendar(None, false), Some(1.2)));
     }
 
     #[test]

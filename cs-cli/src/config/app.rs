@@ -81,6 +81,8 @@ pub struct SelectionConfig {
     pub min_long_dte: i32,
     pub max_long_dte: i32,
     pub min_iv_ratio: Option<f64>,
+    /// What min_iv_ratio compares: "atm-7-30" (default) or "traded-legs"
+    pub min_iv_ratio_basis: cs_domain::IvRatioBasis,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -200,6 +202,7 @@ impl Default for SelectionConfig {
             min_long_dte: 14,
             max_long_dte: 90,
             min_iv_ratio: None,
+            min_iv_ratio_basis: cs_domain::IvRatioBasis::default(),
         }
     }
 }
@@ -400,6 +403,7 @@ impl AppConfig {
                 max_long_dte: self.selection.max_long_dte,
                 target_delta: Some(self.strategy.target_delta),
                 min_iv_ratio: self.selection.min_iv_ratio,
+                min_iv_ratio_basis: self.selection.min_iv_ratio_basis,
                 max_bid_ask_spread_pct: None,
             },
             spread: self.strategy.spread_type,

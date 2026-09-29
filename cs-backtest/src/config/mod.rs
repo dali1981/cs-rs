@@ -1,9 +1,9 @@
 use chrono::NaiveDate;
 use cs_analytics::{InterpolationMode, PricingModel};
 use cs_domain::{
-    AttributionConfig, FileRulesConfig, FilterCriteria, HedgeConfig, MarginConfig, ReturnBasis,
-    StrikeMatchMode, TimingConfig, TradeSelectionCriteria, TradingCostConfig, TradingPeriodSpec,
-    TradingRange,
+    AttributionConfig, FileRulesConfig, FilterCriteria, HedgeConfig, IvRatioBasis, MarginConfig,
+    ReturnBasis, StrikeMatchMode, TimingConfig, TradeSelectionCriteria, TradingCostConfig,
+    TradingPeriodSpec, TradingRange,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -376,6 +376,20 @@ impl BacktestConfig {
             });
         }
 
+        // The traded legs' ratio exists for calendars only; the ATM 7/30
+        // basis applies to every structure (RS-1.7)
+        if self.selection.min_iv_ratio_basis == IvRatioBasis::TradedLegs
+            && self.spread != SpreadType::Calendar
+        {
+            return Err(ConfigError::UnsupportedForSpread {
+                field: "min_iv_ratio_basis",
+                value: "traded-legs".into(),
+                spread: self.spread,
+                reason: "only calendar spreads test min_iv_ratio on the traded legs; \
+                         use atm-7-30",
+            });
+        }
+
         // --option-type used to be parsed and never read (RS-1.4); a calendar
         // now trades it, and a structure that fixes its own legs rejects it
         if let Some(option_type) = self.option_type {
@@ -409,7 +423,8 @@ impl BacktestConfig {
     /// | `symbols` | event `symbols` |
     /// | `min_market_cap` | event `min_market_cap` |
     /// | `max_entry_iv` | market `max_entry_iv` |
-    /// | `selection.min_iv_ratio` | market `min_iv_ratio`, ATM 7 and 30 DTE |
+    /// | `selection.min_iv_ratio`, basis `atm-7-30` | market `min_iv_ratio`, ATM 7 and 30 DTE |
+    /// | `selection.min_iv_ratio`, basis `traded-legs` | none: the calendar's post-trade filter |
     /// | `min_notional` | market `min_notional` (not implemented: an error) |
     /// | `min_entry_price`, `max_entry_price` | trade `entry_price_range` |
     ///
@@ -437,7 +452,13 @@ impl BacktestConfig {
             let rule = MarketRule::MaxEntryIv { threshold: max_iv };
             migrate_rule(&mut config.market, "max_entry_iv", rule, MarketRule::name)?;
         }
-        if let Some(min_ratio) = self.selection.min_iv_ratio {
+        // The traded-legs basis is not a market rule: calendars apply it to
+        // the priced trade (`TradeStrategy::apply_filter`, RS-1.7)
+        let min_iv_ratio = match self.selection.min_iv_ratio_basis {
+            IvRatioBasis::Atm7Over30 => self.selection.min_iv_ratio,
+            IvRatioBasis::TradedLegs => None,
+        };
+        if let Some(min_ratio) = min_iv_ratio {
             let rule = MarketRule::MinIvRatio {
                 short_dte: 7,
                 long_dte: 30,
@@ -766,6 +787,61 @@ mod tests {
             ..BacktestConfig::default()
         };
         assert_eq!(config.validate(), Ok(()));
+    }
+
+    fn with_min_iv_ratio(spread: SpreadType, basis: IvRatioBasis) -> BacktestConfig {
+        let mut config = BacktestConfig {
+            spread,
+            ..BacktestConfig::default()
+        };
+        config.selection.min_iv_ratio = Some(1.3);
+        config.selection.min_iv_ratio_basis = basis;
+        config
+    }
+
+    #[test]
+    fn atm_7_30_basis_is_the_default_and_a_market_rule() {
+        assert_eq!(
+            TradeSelectionCriteria::default().min_iv_ratio_basis,
+            IvRatioBasis::Atm7Over30
+        );
+        for spread in [SpreadType::Calendar, SpreadType::Straddle] {
+            let config = with_min_iv_ratio(spread, IvRatioBasis::Atm7Over30);
+            assert_eq!(config.validate(), Ok(()));
+            assert_eq!(
+                config.build_rules_config().unwrap().market,
+                vec![cs_domain::MarketRule::MinIvRatio {
+                    short_dte: 7,
+                    long_dte: 30,
+                    threshold: 1.3,
+                }]
+            );
+        }
+    }
+
+    #[test]
+    fn traded_legs_basis_is_not_a_market_rule() {
+        let config = with_min_iv_ratio(SpreadType::Calendar, IvRatioBasis::TradedLegs);
+        assert_eq!(config.validate(), Ok(()));
+        assert!(config.build_rules_config().unwrap().market.is_empty());
+    }
+
+    #[test]
+    fn traded_legs_basis_rejected_outside_calendars() {
+        for spread in [
+            SpreadType::Straddle,
+            SpreadType::IronButterfly,
+            SpreadType::CalendarStraddle,
+        ] {
+            let config = with_min_iv_ratio(spread, IvRatioBasis::TradedLegs);
+            assert!(matches!(
+                config.validate(),
+                Err(ConfigError::UnsupportedForSpread {
+                    field: "min_iv_ratio_basis",
+                    ..
+                })
+            ));
+        }
     }
 
     #[test]

@@ -795,8 +795,13 @@ where
             )
             .await;
 
-        // 7. Collect and apply post-execution filters
-        let min_iv_ratio = self.config.selection.min_iv_ratio;
+        // 7. Collect and apply post-execution filters. Only the traded-legs
+        // basis of min_iv_ratio is checked here; the ATM 7/30 basis is a
+        // market rule, checked before selection (RS-1.7)
+        let min_iv_ratio = match self.config.selection.min_iv_ratio_basis {
+            IvRatioBasis::TradedLegs => self.config.selection.min_iv_ratio,
+            IvRatioBasis::Atm7Over30 => None,
+        };
         for (outcome, tradable) in batch_results.into_iter().zip(filtered_events.iter()) {
             match outcome {
                 TradeExecutionOutcome::Executed(result) => {

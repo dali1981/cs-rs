@@ -383,6 +383,7 @@ impl BacktestConfigBuilder {
                 max_long_dte: args.selection.max_long_dte,
                 target_delta: args.selection.target_delta,
                 min_iv_ratio: args.selection.min_iv_ratio,
+                min_iv_ratio_basis: args.selection.min_iv_ratio_basis.map(Into::into),
             });
 
             // Symbols and filters
@@ -509,6 +510,7 @@ mod tests {
                 max_long_dte: None,
                 target_delta: None,
                 min_iv_ratio: None,
+                min_iv_ratio_basis: None,
                 min_market_cap: None,
                 min_notional: None,
                 max_entry_iv: None,
@@ -626,6 +628,38 @@ model = "not_a_real_model"
             .unwrap();
 
         assert_eq!(config.option_type, Some(finq_core::OptionType::Put));
+    }
+
+    #[test]
+    fn cli_min_iv_ratio_basis_reaches_config() {
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+        let build = |basis: Option<crate::args::IvRatioBasisArg>| {
+            let mut args = minimal_backtest_args(Vec::new());
+            args.selection.min_iv_ratio = Some(1.3);
+            args.selection.min_iv_ratio_basis = basis;
+            BacktestConfigBuilder::from_args(&args)
+                .with_global(&global)
+                .with_config_files(&args.conf)
+                .unwrap()
+                .build_raw_config()
+                .unwrap()
+                .selection
+        };
+
+        let default = build(None);
+        assert_eq!(default.min_iv_ratio, Some(1.3));
+        assert_eq!(
+            default.min_iv_ratio_basis,
+            cs_domain::IvRatioBasis::Atm7Over30
+        );
+        let traded = build(Some(crate::args::IvRatioBasisArg::TradedLegs));
+        assert_eq!(
+            traded.min_iv_ratio_basis,
+            cs_domain::IvRatioBasis::TradedLegs
+        );
     }
 
     #[test]

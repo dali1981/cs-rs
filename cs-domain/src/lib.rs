@@ -32,7 +32,7 @@ pub mod value_objects;
 pub use datetime::{eastern_to_utc, MarketTime, TradingDate, TradingTimestamp};
 pub use entities::*;
 pub use strike_selection::{
-    OptionStrategy, StrategyError, StrikeMatchMode, TradeSelectionCriteria,
+    IvRatioBasis, OptionStrategy, StrategyError, StrikeMatchMode, TradeSelectionCriteria,
 };
 pub use value_objects::*;
 

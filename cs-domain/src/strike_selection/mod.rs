@@ -58,6 +58,23 @@ pub enum StrategyError {
     UnsupportedStrategy(String),
 }
 
+/// What `min_iv_ratio` compares: a short-dated IV over a long-dated IV (RS-1.7)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IvRatioBasis {
+    /// ATM IV at 7 DTE over ATM IV at 30 DTE, read off the entry surface
+    /// before selection. The same maturities for every event, so one
+    /// threshold means the same thing across events and structures.
+    #[default]
+    #[serde(rename = "atm-7-30")]
+    Atm7Over30,
+    /// The traded calendar's short-leg IV over its long-leg IV at entry
+    /// (`iv_ratio_entry`), checked once the trade is priced. Calendar spreads
+    /// only. The legs' maturities vary by event, from (3, 17) to (25, 80) DTE
+    /// in the 2025-01-27 week.
+    TradedLegs,
+}
+
 /// Trade selection criteria
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct TradeSelectionCriteria {
@@ -67,6 +84,9 @@ pub struct TradeSelectionCriteria {
     pub max_long_dte: i32,
     pub target_delta: Option<f64>,
     pub min_iv_ratio: Option<f64>,
+    /// What `min_iv_ratio` is tested against
+    #[serde(default)]
+    pub min_iv_ratio_basis: IvRatioBasis,
     pub max_bid_ask_spread_pct: Option<f64>,
 }
 
@@ -79,6 +99,7 @@ impl Default for TradeSelectionCriteria {
             max_long_dte: 90,
             target_delta: None,
             min_iv_ratio: None,
+            min_iv_ratio_basis: IvRatioBasis::default(),
             max_bid_ask_spread_pct: None,
         }
     }
@@ -232,4 +253,37 @@ pub fn find_closest_strike(strikes: &[Strike], target: f64) -> Result<Strike, St
         })
         .copied()
         .ok_or(StrategyError::NoStrikes)
+}
+
+#[cfg(test)]
+mod iv_ratio_basis_tests {
+    use super::*;
+
+    #[test]
+    fn min_iv_ratio_basis_reads_from_toml() {
+        let selection: TradeSelectionCriteria = toml::from_str(
+            r#"
+min_short_dte = 3
+max_short_dte = 45
+min_long_dte = 14
+max_long_dte = 90
+min_iv_ratio = 1.3
+min_iv_ratio_basis = "traded-legs"
+"#,
+        )
+        .unwrap();
+        assert_eq!(selection.min_iv_ratio_basis, IvRatioBasis::TradedLegs);
+
+        let selection: TradeSelectionCriteria = toml::from_str(
+            r#"
+min_short_dte = 3
+max_short_dte = 45
+min_long_dte = 14
+max_long_dte = 90
+min_iv_ratio_basis = "atm-7-30"
+"#,
+        )
+        .unwrap();
+        assert_eq!(selection.min_iv_ratio_basis, IvRatioBasis::Atm7Over30);
+    }
 }

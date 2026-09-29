@@ -8,7 +8,7 @@ use cs_backtest::{
 };
 use cs_domain::{
     infrastructure::{FinqEquityRepository, FinqOptionsRepository, ParquetEarningsRepository},
-    TimingConfig, TradeSelectionCriteria,
+    IvRatioBasis, TimingConfig, TradeSelectionCriteria,
 };
 
 use crate::domain::PyCalendarSpreadResult;
@@ -47,7 +47,7 @@ pub struct PyBacktestConfig {
     /// Target delta (optional)
     #[pyo3(get, set)]
     pub target_delta: Option<f64>,
-    /// Minimum IV ratio (long/short, optional)
+    /// Minimum IV ratio, ATM IV at 7 DTE / ATM IV at 30 DTE (optional)
     #[pyo3(get, set)]
     pub min_iv_ratio: Option<f64>,
     /// Strategy type ("atm")
@@ -264,6 +264,7 @@ impl PyBacktestUseCase {
                 max_long_dte: self.config.max_long_dte,
                 target_delta: self.config.target_delta,
                 min_iv_ratio: self.config.min_iv_ratio,
+                min_iv_ratio_basis: IvRatioBasis::default(),
                 max_bid_ask_spread_pct: None,
             },
             spread: SpreadType::Calendar,
