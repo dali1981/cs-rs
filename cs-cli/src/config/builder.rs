@@ -83,6 +83,23 @@ impl BacktestConfigBuilder {
         let app_config = load_config(&self.config_files, cli_overrides)
             .context("Failed to load configuration")?;
 
+        // A hedge or attribution sub-flag with the feature still off would be
+        // ignored; stop instead (RS-2.6)
+        if let Some(ref args) = self.args {
+            if args.hedging.sub_flags_given() && !app_config.hedging.enabled {
+                anyhow::bail!(
+                    "hedging flags were given but hedging is off: \
+                     add --hedge or set [hedging] enabled = true"
+                );
+            }
+            if args.attribution.sub_flags_given() && !app_config.attribution.enabled {
+                anyhow::bail!(
+                    "attribution flags were given but attribution is off: \
+                     add --attribution or set [attribution] enabled = true"
+                );
+            }
+        }
+
         // Convert AppConfig to BacktestConfig
         let mut config = app_config.to_backtest_config()?;
 
@@ -409,29 +426,29 @@ impl BacktestConfigBuilder {
                 overrides.parallel = Some(false);
             }
 
-            // Hedging
-            if args.hedging.hedge {
-                overrides.hedging = Some(CliHedging {
-                    enabled: Some(true),
-                    strategy: args.hedging.hedge_strategy.map(|s| s.to_string()),
-                    delta_threshold: args.hedging.delta_threshold,
-                    interval_hours: args.hedging.hedge_interval_hours,
-                    max_rehedges: args.hedging.max_rehedges,
-                    delta_mode: args.hedging.hedge_delta_mode.map(|m| m.to_string()),
-                    hv_window: args.hedging.hv_window,
-                    cost_per_share: args.hedging.hedge_cost_per_share,
-                    track_realized_vol: None,
-                });
-            }
+            // Hedging: every flag overrides its [hedging] key and only --hedge
+            // turns hedging on. The flags used to be read only with --hedge,
+            // so a TOML-enabled hedge ignored them (RS-2.6), and
+            // --track-realized-vol was never read at all (RS-2.3).
+            let hedging = &args.hedging;
+            overrides.hedging = Some(CliHedging {
+                enabled: hedging.hedge.then_some(true),
+                strategy: hedging.hedge_strategy.map(|s| s.to_string()),
+                delta_threshold: hedging.delta_threshold,
+                interval_hours: hedging.hedge_interval_hours,
+                max_rehedges: hedging.max_rehedges,
+                delta_mode: hedging.hedge_delta_mode.map(|m| m.to_string()),
+                hv_window: hedging.hv_window,
+                cost_per_share: hedging.hedge_cost_per_share,
+                track_realized_vol: hedging.track_realized_vol.then_some(true),
+            });
 
-            // Attribution
-            if args.attribution.attribution {
-                overrides.attribution = Some(CliAttribution {
-                    enabled: Some(true),
-                    vol_source: args.attribution.attribution_vol_source.clone(),
-                    snapshot_times: args.attribution.attribution_snapshots.clone(),
-                });
-            }
+            // Attribution: the same rule as hedging (RS-2.6)
+            overrides.attribution = Some(CliAttribution {
+                enabled: args.attribution.attribution.then_some(true),
+                vol_source: args.attribution.attribution_vol_source.clone(),
+                snapshot_times: args.attribution.attribution_snapshots.clone(),
+            });
 
             // Rules - only populate if any rule flags are set
             if args.rules.has_rules() {
@@ -528,8 +545,6 @@ mod tests {
                 min_entry_price: None,
                 max_entry_price: None,
                 post_earnings_holding_days: None,
-                roll_strategy: None,
-                roll_day: None,
             },
             hedging: HedgingArgs {
                 hedge: false,
@@ -786,6 +801,71 @@ threshold = 1.5
             err_msg.contains("legacy filter `max_entry_iv` was not migrated"),
             "unexpected error message: {err_msg}"
         );
+    }
+
+    fn global() -> GlobalArgs {
+        GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        }
+    }
+
+    fn build_with(args: &BacktestArgs) -> anyhow::Result<cs_backtest::BacktestConfig> {
+        BacktestConfigBuilder::from_args(args)
+            .with_global(&global())
+            .with_config_files(&args.conf)
+            .unwrap()
+            .build_raw_config()
+    }
+
+    #[test]
+    fn track_realized_vol_flag_reaches_hedge_config() {
+        let mut args = minimal_backtest_args(Vec::new());
+        args.hedging.hedge = true;
+        let config = build_with(&args).unwrap();
+        assert!(!config.hedge_config.track_realized_vol);
+
+        args.hedging.track_realized_vol = true;
+        let config = build_with(&args).unwrap();
+        assert!(config.hedge_config.track_realized_vol);
+    }
+
+    #[test]
+    fn hedge_interval_applies_when_toml_enables_hedging() {
+        let conf_path = unique_test_path("toml_hedging.toml");
+        fs::write(
+            &conf_path,
+            r#"
+[hedging]
+enabled = true
+strategy = "time"
+interval_hours = 24
+"#,
+        )
+        .unwrap();
+        let mut args = minimal_backtest_args(vec![conf_path.clone()]);
+        args.hedging.hedge_interval_hours = Some(4);
+
+        let config = build_with(&args);
+        let _ = fs::remove_file(conf_path);
+
+        assert!(matches!(
+            config.unwrap().hedge_config.strategy,
+            cs_domain::HedgeStrategy::TimeBased { interval } if interval == chrono::Duration::hours(4)
+        ));
+    }
+
+    #[test]
+    fn hedge_sub_flag_without_hedging_is_an_error() {
+        let mut args = minimal_backtest_args(Vec::new());
+        args.hedging.hedge_interval_hours = Some(4);
+        let err = format!("{:#}", build_with(&args).unwrap_err());
+        assert!(err.contains("hedging is off"), "{err}");
+
+        let mut args = minimal_backtest_args(Vec::new());
+        args.attribution.attribution_vol_source = Some("entry_iv".into());
+        let err = format!("{:#}", build_with(&args).unwrap_err());
+        assert!(err.contains("attribution is off"), "{err}");
     }
 
     #[test]

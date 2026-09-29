@@ -421,6 +421,18 @@ impl BacktestConfig {
             });
         }
 
+        // Attribution decomposes the hedged P&L: execute_common computes it
+        // only on a hedge position, so without hedging it silently did nothing
+        if self.attribution_config.as_ref().is_some_and(|a| a.enabled)
+            && !self.hedge_config.is_enabled()
+        {
+            return Err(ConfigError::InvalidValue {
+                field: "attribution",
+                value: "enabled".into(),
+                reason: "attribution decomposes hedged P&L; enable hedging too",
+            });
+        }
+
         // Only the delta selectors read a vol slice between quotes (RS-2.1)
         if self.vol_model == InterpolationMode::SVI && self.selection_strategy == SelectionType::ATM
         {
@@ -920,6 +932,24 @@ mod tests {
             ..BacktestConfig::default()
         };
         assert_eq!(config.validate(), Ok(()));
+    }
+
+    #[test]
+    fn attribution_without_hedging_is_rejected() {
+        let config = BacktestConfig {
+            attribution_config: Some(AttributionConfig {
+                enabled: true,
+                ..AttributionConfig::default()
+            }),
+            ..BacktestConfig::default()
+        };
+        assert!(matches!(
+            config.validate(),
+            Err(ConfigError::InvalidValue {
+                field: "attribution",
+                ..
+            })
+        ));
     }
 
     #[test]

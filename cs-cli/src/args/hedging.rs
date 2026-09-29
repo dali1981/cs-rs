@@ -42,3 +42,17 @@ pub struct HedgingArgs {
     #[arg(long)]
     pub track_realized_vol: bool,
 }
+
+impl HedgingArgs {
+    /// Whether any flag other than --hedge was given
+    pub fn sub_flags_given(&self) -> bool {
+        self.hedge_strategy.is_some()
+            || self.hedge_interval_hours.is_some()
+            || self.delta_threshold.is_some()
+            || self.max_rehedges.is_some()
+            || self.hedge_cost_per_share.is_some()
+            || self.hedge_delta_mode.is_some()
+            || self.hv_window.is_some()
+            || self.track_realized_vol
+    }
+}

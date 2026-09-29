@@ -17,3 +17,10 @@ pub struct AttributionArgs {
     #[arg(long)]
     pub attribution_snapshots: Option<String>,
 }
+
+impl AttributionArgs {
+    /// Whether any flag other than --attribution was given
+    pub fn sub_flags_given(&self) -> bool {
+        self.attribution_vol_source.is_some() || self.attribution_snapshots.is_some()
+    }
+}
