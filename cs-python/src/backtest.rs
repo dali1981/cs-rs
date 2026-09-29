@@ -7,7 +7,7 @@ use cs_backtest::{
     SelectionType, SpreadType, UnifiedBacktestResult,
 };
 use cs_domain::{
-    infrastructure::{FinqEquityRepository, FinqOptionsRepository, ParquetEarningsRepository},
+    infrastructure::{EarningsReaderAdapter, FinqEquityRepository, FinqOptionsRepository},
     IvRatioBasis, TimingConfig, TradeSelectionCriteria,
 };
 
@@ -65,6 +65,12 @@ pub struct PyBacktestConfig {
     /// Wing width for iron butterfly (distance from ATM to wings)
     #[pyo3(get, set)]
     pub wing_width: f64,
+    /// Earnings calendar directory (None = ~/trading_project/nasdaq_earnings/data)
+    #[pyo3(get, set)]
+    pub earnings_dir: Option<String>,
+    /// Earnings calendar source: "nasdaq", "tradingview" or "yahoo"
+    #[pyo3(get, set)]
+    pub earnings_source: String,
 }
 
 #[pymethods]
@@ -86,7 +92,9 @@ impl PyBacktestConfig {
         symbols=None,
         min_market_cap=None,
         parallel=true,
-        wing_width=10.0
+        wing_width=10.0,
+        earnings_dir=None,
+        earnings_source="nasdaq".to_string()
     ))]
     fn new(
         data_dir: String,
@@ -105,6 +113,8 @@ impl PyBacktestConfig {
         min_market_cap: Option<u64>,
         parallel: bool,
         wing_width: f64,
+        earnings_dir: Option<String>,
+        earnings_source: String,
     ) -> Self {
         Self {
             data_dir,
@@ -123,6 +133,8 @@ impl PyBacktestConfig {
             min_market_cap,
             parallel,
             wing_width,
+            earnings_dir,
+            earnings_source,
         }
     }
 
@@ -238,17 +250,30 @@ impl PyBacktestUseCase {
             ));
         }
 
+        // Earnings come from an earnings calendar directory and a named source,
+        // as in the CLI. They were read from the market-data directory, which
+        // holds no earnings calendar, so every run found 0 events.
+        let earnings_provider = EarningsProvider::from_str(&self.config.earnings_source)
+            .map_err(PyErr::new::<pyo3::exceptions::PyValueError, _>)?;
+        let earnings_dir = match &self.config.earnings_dir {
+            Some(dir) => PathBuf::from(dir),
+            None => std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .ok_or_else(|| {
+                    PyErr::new::<pyo3::exceptions::PyValueError, _>(
+                        "earnings_dir is not set and HOME is unknown",
+                    )
+                })?
+                .join("trading_project/nasdaq_earnings/data"),
+        };
+
         // Python sets these fields; everything else keeps the backtest defaults.
         let data_dir = PathBuf::from(&self.config.data_dir);
         let rust_config = BacktestConfig {
             data_source: DataSourceConfig::Finq {
                 data_dir: data_dir.clone(),
             },
-            // Earnings are read from the data directory, as before
-            earnings_source: EarningsSourceConfig::Provider {
-                dir: data_dir.clone(),
-                source: EarningsProvider::default(),
-            },
+            earnings_source: EarningsSourceConfig::provider(earnings_provider, earnings_dir.clone()),
             start_date: start,
             end_date: end,
             timing: TimingConfig {
@@ -279,7 +304,10 @@ impl PyBacktestUseCase {
         };
 
         // Create repositories
-        let earnings_repo = Box::new(ParquetEarningsRepository::new(data_dir.clone()));
+        let earnings_repo = Box::new(EarningsReaderAdapter::with_source(
+            earnings_dir,
+            earnings_provider.to_earnings_rs(),
+        ));
         let options_repo = FinqOptionsRepository::new(data_dir.clone());
         let equity_repo = FinqEquityRepository::new(data_dir);
 
