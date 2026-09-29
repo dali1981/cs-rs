@@ -8,7 +8,8 @@ use tabled::{Table, Tabled};
 use cs_backtest::bpr::{build_portfolio_bpr_timeline, HasBprTimeline};
 use cs_backtest::{BacktestResult, TradeResultMethods, UnifiedBacktestResult};
 use cs_domain::{
-    HasAccounting, HasTradingCost, ReturnBasis, ToPnlRecord, TradeResult as TradeResultTrait,
+    per_trade_sharpe, sample_std, HasAccounting, HasTradingCost, ReturnBasis, ToPnlRecord,
+    TradeResult as TradeResultTrait,
 };
 use rust_decimal::Decimal;
 
@@ -58,7 +59,7 @@ impl BacktestOutputHandler {
         let total_pnl = result.total_pnl();
         let mean_return = result.mean_return() * 100.0;
         let std_return = result.std_return() * 100.0;
-        let sharpe = result.sharpe_ratio();
+        let sharpe = result.per_trade_sharpe();
         let avg_winner = result.avg_winner();
         let avg_winner_pct = result.avg_winner_pct() * 100.0;
         let avg_loser = result.avg_loser();
@@ -156,7 +157,7 @@ impl BacktestOutputHandler {
                 value: format!("{:.2}%", std_return),
             },
             ResultRow {
-                metric: "Sharpe Ratio (simple)".into(),
+                metric: "Sharpe (per trade)".into(),
                 value: format!("{:.2}", sharpe),
             },
             ResultRow {
@@ -213,7 +214,7 @@ impl BacktestOutputHandler {
             weighted_return: String,
             mean_return: String,
             std_return: String,
-            sharpe: String,
+            sharpe_per_trade: String,
             total_basis: String,
             coverage: String,
         }
@@ -234,7 +235,7 @@ impl BacktestOutputHandler {
                 weighted_return: format!("{:.2}%", metrics.weighted_return * 100.0),
                 mean_return: format!("{:.2}%", metrics.mean_return * 100.0),
                 std_return: format!("{:.2}%", metrics.std_return * 100.0),
-                sharpe: format!("{:.2}", metrics.sharpe),
+                sharpe_per_trade: format!("{:.2}", metrics.per_trade_sharpe),
                 total_basis: format!("${:.2}", metrics.total_basis),
                 coverage: format!("{}/{}", metrics.coverage_supported, metrics.coverage_total),
             }
@@ -259,7 +260,7 @@ impl BacktestOutputHandler {
 
         let mut rows = vec![
             ResultRow {
-                metric: "Daily-Normalized Sharpe".into(),
+                metric: "Daily-Normalized Sharpe (annualized)".into(),
                 value: format!("{:.2}", stats.sharpe_ratio),
             },
             ResultRow {
@@ -471,20 +472,8 @@ impl BacktestOutputHandler {
         }
 
         let mean_roc = trade_rocs.iter().sum::<f64>() / trade_rocs.len() as f64;
-        let variance = trade_rocs
-            .iter()
-            .map(|r| {
-                let diff = r - mean_roc;
-                diff * diff
-            })
-            .sum::<f64>()
-            / trade_rocs.len() as f64;
-        let std_roc = variance.sqrt();
-        let sharpe = if std_roc > 0.0 {
-            mean_roc / std_roc
-        } else {
-            0.0
-        };
+        let std_roc = sample_std(&trade_rocs).unwrap_or(0.0);
+        let sharpe = per_trade_sharpe(&trade_rocs).unwrap_or(0.0);
 
         let total_pnl = if result.has_hedging() {
             result.total_pnl_with_hedge()
@@ -532,7 +521,7 @@ impl BacktestOutputHandler {
                 value: format!("{:.2}%", std_roc * 100.0),
             },
             ResultRow {
-                metric: "Trade ROC Sharpe".into(),
+                metric: "Trade ROC Sharpe (per trade)".into(),
                 value: format!("{:.2}", sharpe),
             },
             ResultRow {
@@ -672,7 +661,7 @@ struct BasisMetrics {
     weighted_return: f64,
     mean_return: f64,
     std_return: f64,
-    sharpe: f64,
+    per_trade_sharpe: f64,
     total_basis: Decimal,
     coverage_supported: usize,
     coverage_total: usize,
@@ -781,29 +770,15 @@ where
         returns.iter().sum::<f64>() / returns.len() as f64
     };
 
-    let std_return = if returns.len() < 2 {
-        0.0
-    } else {
-        let variance = returns
-            .iter()
-            .map(|r| (r - mean_return).powi(2))
-            .sum::<f64>()
-            / (returns.len() - 1) as f64;
-        variance.sqrt()
-    };
-
-    let sharpe = if std_return > 0.0 {
-        mean_return / std_return * 16.0
-    } else {
-        0.0
-    };
+    let std_return = sample_std(&returns).unwrap_or(0.0);
+    let sharpe = per_trade_sharpe(&returns).unwrap_or(0.0);
 
     BasisMetrics {
         return_on_basis,
         weighted_return,
         mean_return,
         std_return,
-        sharpe,
+        per_trade_sharpe: sharpe,
         total_basis,
         coverage_supported: supported,
         coverage_total: result.results.len(),

@@ -14,4 +14,4 @@ mod statistics;
 
 pub use convert::ToPnlRecord;
 pub use record::TradePnlRecord;
-pub use statistics::PnlStatistics;
+pub use statistics::{per_trade_sharpe, sample_std, PnlStatistics};

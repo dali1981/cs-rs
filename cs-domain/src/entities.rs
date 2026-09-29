@@ -39,6 +39,10 @@ pub mod accounting_impls;
 // HasTradingCost trait implementations for trade results
 pub mod cost_impls;
 
+// Result fixtures shared by unit tests across the crate
+#[cfg(test)]
+pub(crate) mod test_fixtures;
+
 /// Earnings event for a symbol
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EarningsEvent {

@@ -49,7 +49,7 @@ pub use campaign::{
 pub use config::{FilterCriteria, PositionSpec, PositionStructure, StrikeSelection};
 pub use expiration::{ExpirationCycle, ExpirationPolicy};
 pub use hedging::*;
-pub use pnl::{PnlStatistics, ToPnlRecord, TradePnlRecord};
+pub use pnl::{per_trade_sharpe, sample_std, PnlStatistics, ToPnlRecord, TradePnlRecord};
 pub use ports::{TradeFactory, TradeFactoryError};
 pub use position::{DailyAttribution, PositionAttribution, PositionGreeks, PositionSnapshot};
 pub use repositories::*;
