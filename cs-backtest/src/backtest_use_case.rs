@@ -892,7 +892,8 @@ where
             ),
             SelectionType::Delta => Box::new(
                 DeltaStrategy::fixed(self.config.target_delta, self.config.selection.clone())
-                    .with_strike_match_mode(self.config.strike_match_mode),
+                    .with_strike_match_mode(self.config.strike_match_mode)
+                    .with_vol_model(self.config.vol_model),
             ),
             SelectionType::DeltaScan => Box::new(
                 DeltaStrategy::scanning(
@@ -900,7 +901,8 @@ where
                     self.config.delta_scan_steps,
                     self.config.selection.clone(),
                 )
-                .with_strike_match_mode(self.config.strike_match_mode),
+                .with_strike_match_mode(self.config.strike_match_mode)
+                .with_vol_model(self.config.vol_model),
             ),
         }
     }

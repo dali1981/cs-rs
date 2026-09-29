@@ -15,6 +15,8 @@ pub enum SelectionError {
     InsufficientExpirations { needed: usize, available: usize },
     #[error("No IV surface for delta-based selection")]
     NoIVSurface,
+    #[error("Volatility fit failed: {0}")]
+    VolFit(String),
     #[error("Spread creation failed: {0}")]
     SpreadCreation(#[from] ValidationError),
     #[error("Unsupported strategy: {0}")]

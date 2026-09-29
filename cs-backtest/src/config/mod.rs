@@ -48,6 +48,14 @@ pub enum ConfigError {
         value: String,
         reason: &'static str,
     },
+    /// An option the chosen strike selection does not read (RS-2.1)
+    #[error("{field} = {value} does nothing with {selection:?} selection: {reason}")]
+    UnsupportedForSelection {
+        field: &'static str,
+        value: String,
+        selection: SelectionType,
+        reason: &'static str,
+    },
     /// An option the chosen structure does not support. It used to be
     /// accepted and ignored (RS-1.5).
     #[error("{field} = {value} is not supported for {spread:?}: {reason}")]
@@ -410,6 +418,18 @@ impl BacktestConfig {
                 spread: self.spread,
                 reason: "only calendar spreads test min_iv_ratio on the traded legs; \
                          use atm-7-30",
+            });
+        }
+
+        // Only the delta selectors read a vol slice between quotes (RS-2.1)
+        if self.vol_model == InterpolationMode::SVI && self.selection_strategy == SelectionType::ATM
+        {
+            return Err(ConfigError::UnsupportedForSelection {
+                field: "vol_model",
+                value: "svi".into(),
+                selection: self.selection_strategy,
+                reason: "vol_model applies to delta and delta-scan selection; \
+                         ATM selection reads no vol slice",
             });
         }
 
@@ -878,6 +898,28 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn svi_vol_model_needs_delta_selection() {
+        let config = BacktestConfig {
+            vol_model: InterpolationMode::SVI,
+            ..BacktestConfig::default()
+        };
+        assert!(matches!(
+            config.validate(),
+            Err(ConfigError::UnsupportedForSelection {
+                field: "vol_model",
+                ..
+            })
+        ));
+
+        let config = BacktestConfig {
+            vol_model: InterpolationMode::SVI,
+            selection_strategy: SelectionType::Delta,
+            ..BacktestConfig::default()
+        };
+        assert_eq!(config.validate(), Ok(()));
     }
 
     #[test]

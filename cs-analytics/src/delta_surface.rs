@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, NaiveDate, Utc};
 
 use crate::iv_surface::IVSurface;
+use crate::svi::SVIError;
 use crate::vol_slice::{delta_to_strike_with_iv, VolSlice};
 
 /// Multi-expiry volatility surface in delta-space.
@@ -104,6 +105,15 @@ impl DeltaVolSurface {
     /// Get a specific slice by expiration
     pub fn slice(&self, expiration: NaiveDate) -> Option<&VolSlice> {
         self.slices.get(&expiration)
+    }
+
+    /// Fit SVI to the slice at `expiration`; later reads of that slice use
+    /// the fit. Fails when there is no slice there or too few points.
+    pub fn fit_svi(&mut self, expiration: NaiveDate) -> Result<(), SVIError> {
+        self.slices
+            .get_mut(&expiration)
+            .ok_or(SVIError::InsufficientData(0))?
+            .fit_svi()
     }
 
     /// Time to expiry in years for a given date
