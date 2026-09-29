@@ -308,7 +308,8 @@ pub fn load_config(conf_files: &[PathBuf], mut cli_overrides: CliOverrides) -> R
             config.attribution.enabled = enabled;
         }
         if let Some(vol_source_str) = cli_attr.vol_source {
-            config.attribution.vol_source = parse_volatility_source(&vol_source_str)?;
+            config.attribution.vol_source =
+                parse_volatility_source(&vol_source_str, config.hedging.hv_window)?;
         }
         if let Some(snapshot_times_str) = cli_attr.snapshot_times {
             config.attribution.snapshot_times = parse_snapshot_times(&snapshot_times_str)?;
@@ -322,15 +323,16 @@ pub fn load_config(conf_files: &[PathBuf], mut cli_overrides: CliOverrides) -> R
     Ok(config)
 }
 
-/// Parse volatility source from CLI string
-fn parse_volatility_source(s: &str) -> Result<VolatilitySource> {
+/// Parse volatility source from CLI string. The HV sources use `hv_window`
+/// (`--hv-window`, `[hedging] hv_window`); they hard-coded 20 days (RS-2.2).
+fn parse_volatility_source(s: &str, hv_window: u32) -> Result<VolatilitySource> {
     match s.to_lowercase().as_str() {
         "entry_iv" | "entry-iv" => Ok(VolatilitySource::EntryIV),
-        "entry_hv" | "entry-hv" => Ok(VolatilitySource::EntryHV { window: 20 }),
+        "entry_hv" | "entry-hv" => Ok(VolatilitySource::EntryHV { window: hv_window }),
         "current_market_iv" | "current-market-iv" | "current_iv" | "current-iv" => {
             Ok(VolatilitySource::CurrentMarketIV)
         }
-        "current_hv" | "current-hv" => Ok(VolatilitySource::CurrentHV { window: 20 }),
+        "current_hv" | "current-hv" => Ok(VolatilitySource::CurrentHV { window: hv_window }),
         "historical_average_iv" | "historical-average-iv" => {
             Ok(VolatilitySource::HistoricalAverageIV { lookback_days: 30 })
         }
@@ -586,4 +588,21 @@ pub fn build_hedge_config_from_args(
         track_realized_vol: track_realized_vol || attribution_enabled,
         margin_rate: margin_rate.unwrap_or(0.5),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hv_attribution_sources_use_the_hv_window() {
+        assert_eq!(
+            parse_volatility_source("entry_hv", 30).unwrap(),
+            VolatilitySource::EntryHV { window: 30 }
+        );
+        assert_eq!(
+            parse_volatility_source("current-hv", 10).unwrap(),
+            VolatilitySource::CurrentHV { window: 10 }
+        );
+    }
 }
