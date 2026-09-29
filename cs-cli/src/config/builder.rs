@@ -339,7 +339,7 @@ impl BacktestConfigBuilder {
                 timing.exit_minute = minute;
             }
             // Populate generic timing fields from CLI args
-            timing.timing_strategy = args.timing.timing_strategy.clone();
+            timing.timing_strategy = args.timing.timing_strategy.map(|t| t.to_string());
             timing.entry_days_before = args.timing.entry_days_before;
             timing.exit_days_before = args.timing.exit_days_before;
             timing.entry_offset = args.timing.entry_offset;
@@ -361,8 +361,8 @@ impl BacktestConfigBuilder {
             // Metrics
             let mut metrics = CliMetrics::default();
             let mut has_metrics_override = false;
-            if let Some(ref return_basis) = args.metrics.return_basis {
-                metrics.return_basis = Some(return_basis.clone());
+            if let Some(return_basis) = args.metrics.return_basis {
+                metrics.return_basis = Some(return_basis.into());
                 has_metrics_override = true;
             }
             if has_metrics_override {
@@ -372,12 +372,12 @@ impl BacktestConfigBuilder {
             // Pricing
             let mut pricing = CliPricing::default();
             let mut has_pricing_override = false;
-            if let Some(ref pricing_model) = args.pricing_model {
-                pricing.model = Some(pricing_model.clone());
+            if let Some(pricing_model) = args.pricing_model {
+                pricing.model = Some(pricing_model.into());
                 has_pricing_override = true;
             }
-            if let Some(ref vol_model) = args.vol_model {
-                pricing.vol_model = Some(vol_model.clone());
+            if let Some(vol_model) = args.vol_model {
+                pricing.vol_model = Some(vol_model.into());
                 has_pricing_override = true;
             }
             if has_pricing_override {
@@ -385,8 +385,8 @@ impl BacktestConfigBuilder {
             }
 
             // Strike matching
-            if let Some(ref strike_match_mode) = args.strike_match_mode {
-                overrides.strike_match_mode = Some(strike_match_mode.clone());
+            if let Some(strike_match_mode) = args.strike_match_mode {
+                overrides.strike_match_mode = Some(strike_match_mode.into());
             }
 
             // Selection criteria
@@ -944,6 +944,77 @@ earnings_dir = "/scratch/rs-2.8/earnings"
     }
 
     #[test]
+    fn cli_accepts_help_spellings() {
+        use crate::cli::{Cli, Commands};
+        use clap::Parser;
+
+        let cli = Cli::try_parse_from([
+            "cs",
+            "backtest",
+            "--start",
+            "2025-01-02",
+            "--end",
+            "2025-01-31",
+            "--pricing-model",
+            "sticky-delta",
+            "--vol-model",
+            "linear",
+            "--strike-match-mode",
+            "same-delta",
+            "--return-basis",
+            "bpr-peak",
+            "--timing-strategy",
+            "cross-earnings",
+        ])
+        .unwrap();
+        let Commands::Backtest(args) = cli.command else {
+            panic!("expected the backtest command")
+        };
+
+        let config = build_with(&args).unwrap();
+        assert_eq!(
+            config.pricing_model,
+            cs_analytics::PricingModel::StickyDelta
+        );
+        assert_eq!(
+            config.strike_match_mode,
+            cs_domain::StrikeMatchMode::SameDelta
+        );
+        assert_eq!(config.return_basis, cs_domain::ReturnBasis::BprPeak);
+        assert_eq!(config.timing_strategy.as_deref(), Some("CrossEarnings"));
+
+        // The snake_case and CamelCase spellings still parse
+        assert!(Cli::try_parse_from([
+            "cs",
+            "backtest",
+            "--start",
+            "2025-01-02",
+            "--end",
+            "2025-01-31",
+            "--pricing-model",
+            "sticky_delta",
+            "--timing-strategy",
+            "CrossEarnings",
+        ])
+        .is_ok());
+        // An unknown value is a parse error that lists the valid ones
+        let err = Cli::try_parse_from([
+            "cs",
+            "backtest",
+            "--start",
+            "2025-01-02",
+            "--end",
+            "2025-01-31",
+            "--pricing-model",
+            "sticky",
+        ])
+        .err()
+        .unwrap()
+        .to_string();
+        assert!(err.contains("sticky-strike"), "{err}");
+    }
+
+    #[test]
     fn build_rejects_unknown_hedge_strategy() {
         let conf_path = unique_test_path("hedge_typo.toml");
         fs::write(
@@ -978,20 +1049,22 @@ strategy = "tme"
 
     #[test]
     fn build_rejects_unknown_timing_strategy() {
-        let mut args = minimal_backtest_args(Vec::new());
-        args.timing.timing_strategy = Some("NotARealStrategy".to_string());
-
-        let global = GlobalArgs {
-            data_dir: None,
-            verbose: false,
-        };
+        // The flag is a ValueEnum now; the TOML key is still a free string
+        let conf_path = unique_test_path("timing_strategy.toml");
+        fs::write(
+            &conf_path,
+            "[timing]\ntiming_strategy = \"NotARealStrategy\"\n",
+        )
+        .unwrap();
+        let args = minimal_backtest_args(vec![conf_path.clone()]);
 
         let result = BacktestConfigBuilder::from_args(&args)
             .without_system_config()
-            .with_global(&global)
+            .with_global(&global())
             .with_config_files(&args.conf)
             .unwrap()
             .build();
+        let _ = fs::remove_file(conf_path);
 
         assert!(result.is_err(), "expected unknown timing strategy to fail");
         let err_msg = format!("{:#}", result.unwrap_err());

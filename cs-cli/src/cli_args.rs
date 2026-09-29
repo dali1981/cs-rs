@@ -27,7 +27,7 @@ pub struct CliOverrides {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metrics: Option<CliMetrics>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub strike_match_mode: Option<String>,
+    pub strike_match_mode: Option<cs_domain::StrikeMatchMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub symbols: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -150,9 +150,9 @@ pub struct CliStrategy {
 #[serde(default)]
 pub struct CliPricing {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
+    pub model: Option<cs_analytics::PricingModel>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub vol_model: Option<String>,
+    pub vol_model: Option<cs_analytics::InterpolationMode>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -199,5 +199,5 @@ pub struct CliAttribution {
 #[serde(default)]
 pub struct CliMetrics {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub return_basis: Option<String>,
+    pub return_basis: Option<cs_domain::ReturnBasis>,
 }

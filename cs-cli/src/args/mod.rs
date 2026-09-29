@@ -28,8 +28,12 @@ pub mod timing;
 pub mod hedge_strategy;
 pub mod iv_ratio_basis;
 pub mod option_type;
+pub mod pricing_model;
+pub mod return_basis;
 pub mod selection_type;
 pub mod spread_type;
+pub mod strike_match_mode;
+pub mod timing_strategy;
 
 #[cfg(feature = "experimental-cli")]
 pub use analyze::AnalyzeArgs;
@@ -55,5 +59,9 @@ pub use timing::TimingArgs;
 pub use hedge_strategy::{HedgeDeltaModeArg, HedgeStrategyArg};
 pub use iv_ratio_basis::IvRatioBasisArg;
 pub use option_type::OptionTypeArg;
+pub use pricing_model::{PricingModelArg, VolModelArg};
+pub use return_basis::ReturnBasisArg;
 pub use selection_type::SelectionTypeArg;
 pub use spread_type::SpreadTypeArg;
+pub use strike_match_mode::StrikeMatchModeArg;
+pub use timing_strategy::TimingStrategyArg;

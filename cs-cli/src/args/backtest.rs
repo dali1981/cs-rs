@@ -1,7 +1,8 @@
 //! Backtest command arguments
 
 use super::{
-    AttributionArgs, HedgingArgs, MetricsArgs, RulesArgs, SelectionArgs, StrategyArgs, TimingArgs,
+    AttributionArgs, HedgingArgs, MetricsArgs, PricingModelArg, RulesArgs, SelectionArgs,
+    StrategyArgs, StrikeMatchModeArg, TimingArgs, VolModelArg,
 };
 use clap::Args;
 use std::path::PathBuf;
@@ -49,17 +50,17 @@ pub struct BacktestArgs {
     #[arg(long)]
     pub output: Option<PathBuf>,
 
-    /// Pricing IV interpolation model (sticky-strike, sticky-moneyness, sticky-delta)
+    /// Pricing IV interpolation model
     #[arg(long)]
-    pub pricing_model: Option<String>,
+    pub pricing_model: Option<PricingModelArg>,
 
-    /// Volatility interpolation mode (linear, svi)
+    /// Volatility interpolation mode for delta selection
     #[arg(long)]
-    pub vol_model: Option<String>,
+    pub vol_model: Option<VolModelArg>,
 
-    /// Strike matching mode (same-strike, same-delta)
+    /// Strike matching mode for calendar legs
     #[arg(long)]
-    pub strike_match_mode: Option<String>,
+    pub strike_match_mode: Option<StrikeMatchModeArg>,
 
     /// Disable parallel processing
     #[arg(long)]

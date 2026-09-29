@@ -1,5 +1,6 @@
 //! Timing-related arguments
 
+use super::TimingStrategyArg;
 use clap::Args;
 
 /// Timing configuration arguments
@@ -13,9 +14,9 @@ pub struct TimingArgs {
     #[arg(long)]
     pub exit_time: Option<String>,
 
-    /// Timing strategy: PreEarnings, PostEarnings, CrossEarnings
+    /// Timing strategy
     #[arg(long)]
-    pub timing_strategy: Option<String>,
+    pub timing_strategy: Option<TimingStrategyArg>,
 
     /// Entry days before event (for PreEarnings/CrossEarnings)
     #[arg(long)]
