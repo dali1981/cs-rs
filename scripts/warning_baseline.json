@@ -1,6 +1,8 @@
 {
-  "cs-domain": 8,
-  "cs-backtest": 10,
-  "cs-cli": 19,
-  "_note": "Baseline captured on 2026-04-08. Update by running: bash scripts/update_warning_baseline.sh"
+  "cs-analytics": 0,
+  "cs-domain": 3,
+  "cs-backtest": 0,
+  "cs-cli": 0,
+  "cs-python": 0,
+  "_note": "Per-crate compiler warnings allowed. Refresh after removing warnings: python3 scripts/check_warning_budget.py --update"
 }

@@ -1,0 +1,14 @@
+[package]
+name = "api-purity"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Fails when a public cs-domain item exposes a polars type"
+
+# Standalone: builds without the workspace's sibling path dependencies,
+# so the CI check needs neither ../finq-rs nor ../trading_project.
+[workspace]
+
+[dependencies]
+syn = { version = "2", features = ["full", "visit"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
