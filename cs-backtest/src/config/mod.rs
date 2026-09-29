@@ -39,6 +39,15 @@ pub enum ConfigError {
         rule: &'static str,
         reason: &'static str,
     },
+    /// An option the chosen structure does not support. It used to be
+    /// accepted and ignored (RS-1.5).
+    #[error("{field} = {value} is not supported for {spread:?}: {reason}")]
+    UnsupportedForSpread {
+        field: &'static str,
+        value: String,
+        spread: SpreadType,
+        reason: &'static str,
+    },
 }
 
 #[derive(Debug, Error)]
@@ -341,6 +350,28 @@ impl BacktestConfig {
             max_entry_price: self.max_entry_price,
             min_iv_ratio: self.selection.min_iv_ratio,
         }
+    }
+
+    /// Check the configuration before a run. Every entry point calls this
+    /// (the CLI before loading data, `BacktestUseCase::execute` before
+    /// trading), so a setting is either applied or the run stops.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        self.build_rules_config()?;
+
+        // Only calendars select strikes by delta: every other structure's
+        // selector falls back to ATM, and a straddle run with
+        // --selection delta returned the ATM run unchanged (RS-1.5)
+        if self.spread != SpreadType::Calendar && self.selection_strategy != SelectionType::ATM {
+            return Err(ConfigError::UnsupportedForSpread {
+                field: "selection_type",
+                value: format!("{:?}", self.selection_strategy),
+                spread: self.spread,
+                reason: "only calendar spreads select strikes by delta; \
+                         the other structures always trade the ATM strike",
+            });
+        }
+
+        Ok(())
     }
 
     /// Build the run's rules: the `[rules]` section plus every legacy filter
@@ -665,6 +696,35 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn delta_selection_rejected_for_straddle() {
+        for selection_strategy in [SelectionType::Delta, SelectionType::DeltaScan] {
+            let config = BacktestConfig {
+                spread: SpreadType::Straddle,
+                selection_strategy,
+                ..BacktestConfig::default()
+            };
+            assert!(matches!(
+                config.validate(),
+                Err(ConfigError::UnsupportedForSpread {
+                    field: "selection_type",
+                    spread: SpreadType::Straddle,
+                    ..
+                })
+            ));
+        }
+    }
+
+    #[test]
+    fn delta_selection_accepted_for_calendar() {
+        let config = BacktestConfig {
+            spread: SpreadType::Calendar,
+            selection_strategy: SelectionType::Delta,
+            ..BacktestConfig::default()
+        };
+        assert_eq!(config.validate(), Ok(()));
     }
 
     #[test]

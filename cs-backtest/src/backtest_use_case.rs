@@ -567,6 +567,9 @@ where
     ///
     /// This is the main entry point that dispatches to the appropriate strategy.
     pub async fn execute(&self) -> Result<UnifiedBacktestResult, BacktestError> {
+        self.config
+            .validate()
+            .map_err(|e| BacktestError::Config(e.to_string()))?;
         let strategy = StrategyDispatch::from_config(self.config.spread, &self.config)
             .map_err(|e| BacktestError::Config(e.to_string()))?;
 

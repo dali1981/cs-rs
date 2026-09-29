@@ -58,11 +58,12 @@ impl BacktestConfigBuilder {
         config
             .timing_spec()
             .map_err(|e| anyhow::anyhow!("Invalid timing strategy configuration: {e}"))?;
-        // Stop before any data loads when a legacy filter cannot be migrated
-        // or a rule is not implemented (RS-1.6, RS-1.8)
+        // Stop before any data loads when a legacy filter cannot be migrated,
+        // a rule is not implemented or the structure does not support an
+        // option (RS-1.5, RS-1.6, RS-1.8)
         config
-            .build_rules_config()
-            .context("Invalid rules configuration")?;
+            .validate()
+            .context("Invalid backtest configuration")?;
         let data_source = config.data_source.clone();
         let earnings_source = config.earnings_source.clone();
         let command = map_config_to_command(&config);
