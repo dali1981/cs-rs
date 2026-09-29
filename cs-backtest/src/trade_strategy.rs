@@ -378,6 +378,18 @@ fn ensure_straddle_max_dte(
     }
 }
 
+/// First expiration a straddle may use. `min_straddle_dte` (default 7) is a
+/// floor on top of `min_short_dte`; it used to be validated and then never
+/// read (RS-1.9).
+fn straddle_min_expiration(
+    entry_date: NaiveDate,
+    min_short_dte: i32,
+    min_straddle_dte: i32,
+) -> NaiveDate {
+    let min_dte = min_short_dte.max(min_straddle_dte).max(0);
+    entry_date + chrono::Duration::days(min_dte as i64)
+}
+
 async fn maybe_attach_bpr_timeline<T, Pr, R>(
     result: &mut R,
     trade: &T,
@@ -781,6 +793,8 @@ pub struct LongStraddleStrategy {
     timing: TimingStrategy,
     /// Entry rules evaluator (checks IV slope, etc.)
     rule_evaluator: RuleEvaluator,
+    /// Minimum days from entry to expiration
+    min_straddle_dte: i32,
 }
 
 impl LongStraddleStrategy {
@@ -796,6 +810,7 @@ impl LongStraddleStrategy {
         Self {
             timing,
             rule_evaluator,
+            min_straddle_dte: config.min_straddle_dte,
         }
     }
 }
@@ -817,10 +832,11 @@ impl TradeStrategy<StraddleResult> for LongStraddleStrategy {
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Option<Self::Trade> {
-        let entry_date = ctx.entry_time.date_naive();
-        let min_expiration = (entry_date
-            + chrono::Duration::days(ctx.criteria.min_short_dte as i64))
-        .max(entry_date);
+        let min_expiration = straddle_min_expiration(
+            ctx.entry_time.date_naive(),
+            ctx.criteria.min_short_dte,
+            self.min_straddle_dte,
+        );
         ctx.selector
             .select_long_straddle(&ctx.data.spot, &ctx.data.surface, min_expiration)
             .ok()
@@ -847,6 +863,8 @@ pub struct ShortStraddleStrategy {
     timing: TimingStrategy,
     /// Entry rules evaluator (checks IV slope, etc.)
     rule_evaluator: RuleEvaluator,
+    /// Minimum days from entry to expiration
+    min_straddle_dte: i32,
 }
 
 impl ShortStraddleStrategy {
@@ -862,6 +880,7 @@ impl ShortStraddleStrategy {
         Self {
             timing,
             rule_evaluator,
+            min_straddle_dte: config.min_straddle_dte,
         }
     }
 }
@@ -883,10 +902,11 @@ impl TradeStrategy<StraddleResult> for ShortStraddleStrategy {
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Option<Self::Trade> {
-        let entry_date = ctx.entry_time.date_naive();
-        let min_expiration = (entry_date
-            + chrono::Duration::days(ctx.criteria.min_short_dte as i64))
-        .max(entry_date);
+        let min_expiration = straddle_min_expiration(
+            ctx.entry_time.date_naive(),
+            ctx.criteria.min_short_dte,
+            self.min_straddle_dte,
+        );
         ctx.selector
             .select_short_straddle(&ctx.data.spot, &ctx.data.surface, min_expiration)
             .ok()
@@ -912,6 +932,8 @@ impl TradeStrategy<StraddleResult> for ShortStraddleStrategy {
 pub struct PostEarningsStraddleStrategy {
     timing: TimingStrategy,
     rule_evaluator: RuleEvaluator,
+    /// Minimum days from entry to expiration
+    min_straddle_dte: i32,
 }
 
 impl PostEarningsStraddleStrategy {
@@ -923,6 +945,7 @@ impl PostEarningsStraddleStrategy {
         Self {
             timing,
             rule_evaluator,
+            min_straddle_dte: config.min_straddle_dte,
         }
     }
 }
@@ -944,10 +967,11 @@ impl TradeStrategy<StraddleResult> for PostEarningsStraddleStrategy {
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Option<Self::Trade> {
-        let entry_date = ctx.entry_time.date_naive();
-        let min_expiration = (entry_date
-            + chrono::Duration::days(ctx.criteria.min_short_dte as i64))
-        .max(entry_date);
+        let min_expiration = straddle_min_expiration(
+            ctx.entry_time.date_naive(),
+            ctx.criteria.min_short_dte,
+            self.min_straddle_dte,
+        );
         ctx.selector
             .select_long_straddle(&ctx.data.spot, &ctx.data.surface, min_expiration)
             .ok()
@@ -1077,5 +1101,69 @@ mod tests {
 
         let strategy = StrategyDispatch::from_config(SpreadType::ShortStraddle, &config);
         assert!(matches!(strategy, StrategyDispatch::ShortStraddle(_)));
+    }
+
+    fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    /// Market data at `entry` with ATM calls and puts at strike 100, spot 100.
+    fn prepared_data(entry: DateTime<Utc>, expirations: &[NaiveDate]) -> PreparedData {
+        let points = expirations
+            .iter()
+            .flat_map(|&expiration| {
+                [true, false].map(|is_call| cs_analytics::IVPoint {
+                    strike: Decimal::new(100, 0),
+                    expiration,
+                    iv: 0.40,
+                    timestamp: entry,
+                    underlying_price: Decimal::new(100, 0),
+                    is_call,
+                    contract_ticker: format!("TEST{expiration}{is_call}"),
+                })
+            })
+            .collect();
+        PreparedData {
+            spot: SpotPrice::new(Decimal::new(100, 0), entry),
+            surface: cs_analytics::IVSurface::new(
+                points,
+                "TEST".to_string(),
+                entry,
+                Decimal::new(100, 0),
+            ),
+            entry_chain: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn straddle_respects_min_straddle_dte() {
+        let config = BacktestConfig {
+            min_straddle_dte: 7,
+            ..BacktestConfig::default()
+        };
+        assert_eq!(config.selection.min_short_dte, 3);
+        let strategy = LongStraddleStrategy::new(&config);
+
+        // Entry Monday 2025-01-27: Jan-31 is DTE 4, Feb-07 is DTE 11.
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let data = prepared_data(entry, &[ymd(2025, 1, 31), ymd(2025, 2, 7)]);
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 1, 28),
+            EarningsTime::BeforeMarketOpen,
+        );
+        let criteria = ExpirationCriteria::new(3, 45, 14, 90);
+        let selector = crate::strike_selection::ATMStrategy::default();
+        let ctx = SelectionContext {
+            selector: &selector,
+            data: &data,
+            criteria: &criteria,
+            event: &event,
+            entry_time: entry,
+        };
+
+        let straddle = strategy.select_trade(&ctx).expect("a straddle");
+
+        assert_eq!(straddle.expiration(), ymd(2025, 2, 7));
     }
 }
