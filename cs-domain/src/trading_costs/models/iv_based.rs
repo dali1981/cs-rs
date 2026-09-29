@@ -194,8 +194,8 @@ mod tests {
         let entry = calc.entry_cost(&ctx);
         // spread_pct = 2% + 5% * 0.80 = 6%
         // half_spread = 3%
-        // $5.00 * 3% * 100 = $15.00
-        assert_eq!(entry.total, dec!(15.00));
+        // $5.00 * 3% * 100 = $15.00 (the f64 spread leaves noise past the cent)
+        assert_eq!(entry.total.round_dp(2), dec!(15.00));
     }
 
     #[test]
@@ -240,7 +240,7 @@ mod tests {
         // Leg 1: 2% + 5%*0.40 = 4% -> half = 2% -> $3.00 * 2% = $0.06
         // Leg 2: 2% + 5%*0.80 = 6% -> half = 3% -> $2.00 * 3% = $0.06
         // Total per share = $0.12
-        // * 100 = $12.00
-        assert_eq!(entry.total, dec!(12.00));
+        // * 100 = $12.00 (the f64 spread leaves noise past the cent)
+        assert_eq!(entry.total.round_dp(2), dec!(12.00));
     }
 }

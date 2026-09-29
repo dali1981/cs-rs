@@ -152,8 +152,8 @@ mod tests {
         let entry_dt = timing.entry_datetime(&event);
 
         // Entry is 5 days before Nov 3 = Oct 27 (still in EDT, UTC-4)
-        // Config: 09:35 ET → should be 13:35 UTC (EDT = UTC-4)
-        assert_eq!(entry_dt.time().hour(), 13);
-        assert_eq!(entry_dt.time().minute(), 35);
+        // Default entry 10:00 ET → 14:00 UTC (EDT = UTC-4)
+        assert_eq!(entry_dt.time().hour(), 14);
+        assert_eq!(entry_dt.time().minute(), 0);
     }
 }

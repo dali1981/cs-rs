@@ -250,7 +250,7 @@ mod tests {
         df.with_column(cast_col).unwrap();
 
         // Write to temp parquet
-        let temp_file = NamedTempFile::new().unwrap();
+        let temp_file = NamedTempFile::with_suffix(".parquet").unwrap();
         let file = std::fs::File::create(temp_file.path()).unwrap();
         ParquetWriter::new(file).finish(&mut df).unwrap();
 
