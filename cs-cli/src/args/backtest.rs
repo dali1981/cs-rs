@@ -42,8 +42,8 @@ pub struct BacktestArgs {
     #[arg(long)]
     pub end: String,
 
-    /// Filter to specific symbols
-    #[arg(long)]
+    /// Filter to specific symbols (comma-separated or repeated)
+    #[arg(long, value_delimiter = ',', num_args = 1..)]
     pub symbols: Option<Vec<String>>,
 
     /// Output file path

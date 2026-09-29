@@ -1015,6 +1015,57 @@ earnings_dir = "/scratch/rs-2.8/earnings"
     }
 
     #[test]
+    fn symbols_accepts_comma_list() {
+        use crate::cli::{Cli, Commands};
+        use clap::Parser;
+
+        let parse = |extra: &[&str]| {
+            let mut argv = vec![
+                "cs",
+                "backtest",
+                "--start",
+                "2025-01-02",
+                "--end",
+                "2025-01-31",
+            ];
+            argv.extend_from_slice(extra);
+            match Cli::try_parse_from(argv).unwrap().command {
+                Commands::Backtest(args) => args.symbols,
+                #[allow(unreachable_patterns)]
+                _ => panic!("expected the backtest command"),
+            }
+        };
+        let both = Some(vec!["AAPL".to_string(), "MSFT".to_string()]);
+
+        assert_eq!(parse(&["--symbols", "AAPL,MSFT"]), both);
+        assert_eq!(parse(&["--symbols", "AAPL", "--symbols", "MSFT"]), both);
+    }
+
+    #[test]
+    fn help_defaults_match_market_time() {
+        use crate::cli::Cli;
+        use clap::CommandFactory;
+
+        let mut command = Cli::command();
+        let help = command
+            .find_subcommand_mut("backtest")
+            .unwrap()
+            .render_long_help()
+            .to_string();
+        let hhmm = |t: cs_domain::MarketTime| format!("{:02}:{:02}", t.hour, t.minute);
+
+        assert!(
+            help.contains(&hhmm(cs_domain::MarketTime::DEFAULT_ENTRY)),
+            "{help}"
+        );
+        assert!(
+            help.contains(&hhmm(cs_domain::MarketTime::DEFAULT_HEDGE_CHECK)),
+            "{help}"
+        );
+        assert!(!help.contains("09:35") && !help.contains("15:55"), "{help}");
+    }
+
+    #[test]
     fn build_rejects_unknown_hedge_strategy() {
         let conf_path = unique_test_path("hedge_typo.toml");
         fs::write(
