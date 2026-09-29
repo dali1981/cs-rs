@@ -167,35 +167,22 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
     }
 }
 
-// QUARANTINED 2026-09-12 -- does not compile, see _archive/QUARANTINED-TESTS.md
-//
-// This module imports `cs_domain::Position` and `cs_domain::PositionType`, neither of which still exists.
-//
-// It is disabled rather than deleted because the behaviour it covers is still worth
-// covering. The reason to disable rather than leave it broken: a crate whose test target
-// does not compile blocks `cargo test` for the WHOLE workspace, so these five modules were
-// preventing every other test in the repository from running at all.
-#[cfg(disabled_test)]
+#[cfg(test)]
 mod tests {
     use super::*;
     use chrono::Utc;
-    use cs_analytics::Greeks;
-    use cs_domain::{OptionLeg, Position, PositionType, Strike};
+    use cs_domain::{LegPosition, OptionLeg, Strike};
     use finq_core::OptionType;
     use rust_decimal::Decimal;
 
     // Mock trade for testing
     struct MockTrade {
-        legs: Vec<(OptionLeg, PositionType)>,
+        legs: Vec<(OptionLeg, LegPosition)>,
     }
 
     impl CompositeTrade for MockTrade {
-        fn legs(&self) -> &[(OptionLeg, PositionType)] {
-            &self.legs
-        }
-
-        fn symbol(&self) -> &str {
-            "SPY"
+        fn legs(&self) -> Vec<(&OptionLeg, LegPosition)> {
+            self.legs.iter().map(|(leg, pos)| (leg, *pos)).collect()
         }
     }
 
@@ -206,12 +193,12 @@ mod tests {
         let leg = OptionLeg {
             symbol: "SPY".to_string(),
             expiration,
-            strike: Strike::new(Decimal::new(500, 0)),
+            strike: Strike::new(Decimal::new(500, 0)).unwrap(),
             option_type: OptionType::Call,
         };
 
         let trade = MockTrade {
-            legs: vec![(leg, PositionType::Long)],
+            legs: vec![(leg, LegPosition::Long)],
         };
 
         let computer = GreeksComputer::new(&trade, 100, 0.05);
@@ -234,25 +221,26 @@ mod tests {
         let call = OptionLeg {
             symbol: "SPY".to_string(),
             expiration,
-            strike: Strike::new(Decimal::new(500, 0)),
+            strike: Strike::new(Decimal::new(500, 0)).unwrap(),
             option_type: OptionType::Call,
         };
         let put = OptionLeg {
             symbol: "SPY".to_string(),
             expiration,
-            strike: Strike::new(Decimal::new(500, 0)),
+            strike: Strike::new(Decimal::new(500, 0)).unwrap(),
             option_type: OptionType::Put,
         };
 
         let trade = MockTrade {
-            legs: vec![(call, PositionType::Long), (put, PositionType::Long)],
+            legs: vec![(call, LegPosition::Long), (put, LegPosition::Long)],
         };
 
         let computer = GreeksComputer::new(&trade, 100, 0.05);
         let greeks = computer.compute_with_flat_vol(500.0, 0.25, Utc::now());
 
-        // For ATM straddle, delta should be near zero
-        assert!(greeks.delta.abs() < 5.0);
+        // ATM-spot straddle is not delta-neutral: the r drift puts d1 above zero, so
+        // net delta = 100 * (2 N(d1) - 1) = +7.42 at T = 30/365, vol 0.25, r 0.05.
+        assert!((greeks.delta - 7.42).abs() < 0.05, "delta {}", greeks.delta);
         // Gamma should be positive (long gamma)
         assert!(greeks.gamma > 0.0);
         // Theta should be negative (time decay)
@@ -268,12 +256,12 @@ mod tests {
         let leg = OptionLeg {
             symbol: "SPY".to_string(),
             expiration,
-            strike: Strike::new(Decimal::new(500, 0)),
+            strike: Strike::new(Decimal::new(500, 0)).unwrap(),
             option_type: OptionType::Call,
         };
 
         let trade = MockTrade {
-            legs: vec![(leg, PositionType::Short)],
+            legs: vec![(leg, LegPosition::Short)],
         };
 
         let computer = GreeksComputer::new(&trade, 100, 0.05);

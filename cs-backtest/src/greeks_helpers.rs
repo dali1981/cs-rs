@@ -141,15 +141,7 @@ pub fn average_iv(iv1: Option<f64>, iv2: Option<f64>) -> Option<f64> {
     }
 }
 
-// QUARANTINED 2026-09-12 -- does not compile, see _archive/QUARANTINED-TESTS.md
-//
-// This module builds a `cs_analytics::Greeks` without the `rho` field the struct has since gained.
-//
-// It is disabled rather than deleted because the behaviour it covers is still worth
-// covering. The reason to disable rather than leave it broken: a crate whose test target
-// does not compile blocks `cargo test` for the WHOLE workspace, so these five modules were
-// preventing every other test in the repository from running at all.
-#[cfg(disabled_test)]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -160,12 +152,14 @@ mod tests {
             gamma: 0.1,
             theta: -0.01,
             vega: 0.3,
+            rho: 0.0,
         };
         let put = Greeks {
             delta: -0.5,
             gamma: 0.1,
             theta: -0.01,
             vega: 0.3,
+            rho: 0.0,
         };
 
         let (delta, gamma, theta, vega) = compute_straddle_greeks(Some(call), Some(put));
@@ -191,19 +185,21 @@ mod tests {
             gamma: 0.05,
             theta: -0.005,
             vega: 0.1,
+            rho: 0.0,
         };
         let long = Greeks {
             delta: 0.7,
             gamma: 0.15,
             theta: -0.015,
             vega: 0.3,
+            rho: 0.0,
         };
 
         let (delta, gamma, theta, vega) = compute_spread_net_greeks(Some(short), Some(long));
-        assert_eq!(delta, Some(0.4));
-        assert_eq!(gamma, Some(0.1));
-        assert_eq!(theta, Some(-0.01));
-        assert_eq!(vega, Some(0.2));
+        assert_close(delta, 0.4);
+        assert_close(gamma, 0.1);
+        assert_close(theta, -0.01);
+        assert_close(vega, 0.2);
     }
 
     #[test]
@@ -211,7 +207,13 @@ mod tests {
         let (entry, exit, change) = compute_iv_change(Some(0.25), Some(0.30));
         assert_eq!(entry, Some(0.25));
         assert_eq!(exit, Some(0.30));
-        assert_eq!(change, Some(0.05));
+        assert_close(change, 0.05);
+    }
+
+    /// Differences of f64 inputs carry rounding noise (0.30 - 0.25 = 0.04999...).
+    fn assert_close(actual: Option<f64>, expected: f64) {
+        let actual = actual.expect("value present");
+        assert!((actual - expected).abs() < 1e-12, "{actual} != {expected}");
     }
 
     #[test]

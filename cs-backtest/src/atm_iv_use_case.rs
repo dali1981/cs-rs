@@ -483,8 +483,7 @@ where
     }
 }
 
-// TEMPORARILY DISABLED - mock repositories need updating for new trait methods
-#[cfg(disabled_test)]
+#[cfg(test)]
 mod tests {
     use super::*;
     use async_trait::async_trait;
