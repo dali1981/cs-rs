@@ -816,7 +816,6 @@ where
                 TradeExecutionOutcome::Dropped(error) => {
                     dropped_events.push(error);
                 }
-                TradeExecutionOutcome::Skipped => {}
             }
         }
 

@@ -44,7 +44,7 @@ use crate::rules::RuleEvaluator;
 use crate::strike_selection::StrikeSelector;
 use crate::timing_strategy::TimingStrategy;
 use chrono::{DateTime, NaiveDate, Utc};
-use cs_domain::strike_selection::ExpirationCriteria;
+use cs_domain::strike_selection::{ExpirationCriteria, SelectionError};
 use cs_domain::*;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
@@ -116,8 +116,9 @@ where
 
     /// Select a trade using strategy-specific logic
     ///
-    /// Returns `None` if no valid trade can be selected.
-    fn select_trade(&self, ctx: &SelectionContext<'_>) -> Option<Self::Trade>;
+    /// Returns the selector's error when no valid trade can be selected; the
+    /// caller reports it as a `SELECTION_FAILED` drop (RS-1.2).
+    fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError>;
 
     // ========================================================================
     // Optional methods with defaults
@@ -211,10 +212,18 @@ where
                 exec_config,
             );
 
-            // 1. Prepare market data
+            // 1. Prepare market data. A failure is a reported drop, not a
+            // silent skip (RS-1.2)
             let data = match simulator.prepare().await {
-                Some(data) => data,
-                None => return TradeExecutionOutcome::Skipped,
+                Ok(data) => data,
+                Err(err) => {
+                    return TradeExecutionOutcome::Dropped(drop_error(
+                        event,
+                        "NO_MARKET_DATA",
+                        err.to_string(),
+                        "data",
+                    ))
+                }
             };
 
             // 2. Check market-level entry rules
@@ -231,16 +240,17 @@ where
                 entry_time,
             };
 
-            // 4. Select trade (strategy-specific)
+            // 4. Select trade (strategy-specific). The selector's error used
+            // to be thrown away with `.ok()` (RS-1.2)
             let trade = match self.select_trade(&ctx) {
-                Some(trade) => trade,
-                None => {
-                    tracing::warn!(
-                        symbol = event.symbol,
-                        entry_time = %entry_time,
-                        "Trade selection failed - no suitable trade found"
-                    );
-                    return TradeExecutionOutcome::Skipped;
+                Ok(trade) => trade,
+                Err(err) => {
+                    return TradeExecutionOutcome::Dropped(drop_error(
+                        event,
+                        "SELECTION_FAILED",
+                        err.to_string(),
+                        "selection",
+                    ))
                 }
             };
 
@@ -269,10 +279,27 @@ where
     }
 }
 
+/// What happened to one event. Every event that reaches execution is either
+/// executed or dropped with a reason; nothing disappears (RS-1.2).
 pub enum TradeExecutionOutcome<R> {
     Executed(R),
     Dropped(TradeGenerationError),
-    Skipped,
+}
+
+fn drop_error(
+    event: &EarningsEvent,
+    reason: &str,
+    details: String,
+    phase: &str,
+) -> TradeGenerationError {
+    TradeGenerationError {
+        symbol: event.symbol.clone(),
+        earnings_date: event.earnings_date,
+        earnings_time: event.earnings_time,
+        reason: reason.into(),
+        details: Some(details),
+        phase: phase.into(),
+    }
 }
 
 fn passes_market_rules(
@@ -396,23 +423,19 @@ fn passes_min_iv_ratio(
 }
 
 fn iv_ratio_drop_error(event: &EarningsEvent, iv_ratio_entry: Option<f64>) -> TradeGenerationError {
-    let (reason, details) = match iv_ratio_entry {
-        Some(ratio) => (
+    match iv_ratio_entry {
+        Some(ratio) => drop_error(
+            event,
             "IV_RATIO_BELOW_MIN",
             format!("iv_ratio_entry: {:.3}", ratio),
+            "filter",
         ),
-        None => (
+        None => drop_error(
+            event,
             "IV_RATIO_UNAVAILABLE",
             "iv_ratio_entry: missing leg IV".to_string(),
+            "filter",
         ),
-    };
-    TradeGenerationError {
-        symbol: event.symbol.clone(),
-        earnings_date: event.earnings_date,
-        earnings_time: event.earnings_time,
-        reason: reason.into(),
-        details: Some(details),
-        phase: "filter".into(),
     }
 }
 
@@ -700,15 +723,13 @@ impl TradeStrategy<CalendarSpreadResult> for CalendarSpreadStrategy {
         CalendarSpreadPricer::new()
     }
 
-    fn select_trade(&self, ctx: &SelectionContext<'_>) -> Option<Self::Trade> {
-        ctx.selector
-            .select_calendar_spread(
-                &ctx.data.spot,
-                &ctx.data.surface,
-                self.option_type,
-                ctx.criteria,
-            )
-            .ok()
+    fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
+        ctx.selector.select_calendar_spread(
+            &ctx.data.spot,
+            &ctx.data.surface,
+            self.option_type,
+            ctx.criteria,
+        )
     }
 
     /// Receives `min_iv_ratio` only on the traded-legs basis
@@ -767,16 +788,14 @@ impl TradeStrategy<IronButterflyResult> for IronButterflyStrategy {
         IronButterflyCompositePricer::new()
     }
 
-    fn select_trade(&self, ctx: &SelectionContext<'_>) -> Option<Self::Trade> {
-        ctx.selector
-            .select_iron_butterfly(
-                &ctx.data.spot,
-                &ctx.data.surface,
-                self.wing_width,
-                ctx.criteria.min_short_dte,
-                ctx.criteria.max_short_dte,
-            )
-            .ok()
+    fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
+        ctx.selector.select_iron_butterfly(
+            &ctx.data.spot,
+            &ctx.data.surface,
+            self.wing_width,
+            ctx.criteria.min_short_dte,
+            ctx.criteria.max_short_dte,
+        )
     }
     // Uses default execute_trade implementation
 }
@@ -822,16 +841,14 @@ impl TradeStrategy<IronButterflyResult> for LongIronButterflyStrategy {
         LongIronButterflyCompositePricer::new()
     }
 
-    fn select_trade(&self, ctx: &SelectionContext<'_>) -> Option<Self::Trade> {
-        ctx.selector
-            .select_long_iron_butterfly(
-                &ctx.data.spot,
-                &ctx.data.surface,
-                self.wing_width,
-                ctx.criteria.min_short_dte,
-                ctx.criteria.max_short_dte,
-            )
-            .ok()
+    fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
+        ctx.selector.select_long_iron_butterfly(
+            &ctx.data.spot,
+            &ctx.data.surface,
+            self.wing_width,
+            ctx.criteria.min_short_dte,
+            ctx.criteria.max_short_dte,
+        )
     }
     // Uses default execute_trade implementation
 }
@@ -878,7 +895,7 @@ impl TradeStrategy<StraddleResult> for LongStraddleStrategy {
         CompositePricer::default()
     }
 
-    fn select_trade(&self, ctx: &SelectionContext<'_>) -> Option<Self::Trade> {
+    fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
         let min_expiration = straddle_min_expiration(
             ctx.entry_time.date_naive(),
             ctx.criteria.min_short_dte,
@@ -886,7 +903,6 @@ impl TradeStrategy<StraddleResult> for LongStraddleStrategy {
         );
         ctx.selector
             .select_long_straddle(&ctx.data.spot, &ctx.data.surface, min_expiration)
-            .ok()
     }
 
     fn validate_selection(
@@ -947,7 +963,7 @@ impl TradeStrategy<StraddleResult> for ShortStraddleStrategy {
         ShortStraddlePricer::default()
     }
 
-    fn select_trade(&self, ctx: &SelectionContext<'_>) -> Option<Self::Trade> {
+    fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
         let min_expiration = straddle_min_expiration(
             ctx.entry_time.date_naive(),
             ctx.criteria.min_short_dte,
@@ -955,7 +971,6 @@ impl TradeStrategy<StraddleResult> for ShortStraddleStrategy {
         );
         ctx.selector
             .select_short_straddle(&ctx.data.spot, &ctx.data.surface, min_expiration)
-            .ok()
     }
 
     fn validate_selection(
@@ -1011,7 +1026,7 @@ impl TradeStrategy<StraddleResult> for PostEarningsStraddleStrategy {
         CompositePricer::default()
     }
 
-    fn select_trade(&self, ctx: &SelectionContext<'_>) -> Option<Self::Trade> {
+    fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
         let min_expiration = straddle_min_expiration(
             ctx.entry_time.date_naive(),
             ctx.criteria.min_short_dte,
@@ -1019,7 +1034,6 @@ impl TradeStrategy<StraddleResult> for PostEarningsStraddleStrategy {
         );
         ctx.selector
             .select_long_straddle(&ctx.data.spot, &ctx.data.surface, min_expiration)
-            .ok()
     }
 
     fn validate_selection(
@@ -1071,10 +1085,9 @@ impl TradeStrategy<CalendarStraddleResult> for CalendarStraddleStrategy {
         CalendarStraddleCompositePricer::new()
     }
 
-    fn select_trade(&self, ctx: &SelectionContext<'_>) -> Option<Self::Trade> {
+    fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
         ctx.selector
             .select_calendar_straddle(&ctx.data.spot, &ctx.data.surface, ctx.criteria)
-            .ok()
     }
     // Uses default execute_trade implementation
 }
@@ -1326,6 +1339,156 @@ mod tests {
     #[test]
     fn calendar_filter_keeps_failed_trade_for_its_own_reason() {
         assert!(calendar_strategy().apply_filter(&lvs_calendar(None, false), Some(1.2)));
+    }
+
+    /// One option chain and one spot price, served at every time. An empty
+    /// chain or no spot reads as missing data.
+    struct FixedMarket {
+        chain: Vec<OptionBar>,
+        spot: Option<Decimal>,
+    }
+
+    fn not_found<T>() -> Result<T, RepositoryError> {
+        Err(RepositoryError::NotFound("fixed market".into()))
+    }
+
+    #[async_trait::async_trait]
+    impl OptionsDataRepository for FixedMarket {
+        async fn get_option_bars(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            not_found()
+        }
+        async fn get_option_minute_bars(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            not_found()
+        }
+        async fn get_option_bars_at_time(
+            &self,
+            _: &str,
+            _: DateTime<Utc>,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            if self.chain.is_empty() {
+                not_found()
+            } else {
+                Ok(self.chain.clone())
+            }
+        }
+        async fn get_option_bars_at_or_after_time(
+            &self,
+            _: &str,
+            _: DateTime<Utc>,
+            _: u32,
+        ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
+            not_found()
+        }
+        async fn get_available_expirations(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<NaiveDate>, RepositoryError> {
+            not_found()
+        }
+        async fn get_available_strikes(
+            &self,
+            _: &str,
+            _: NaiveDate,
+            _: NaiveDate,
+        ) -> Result<Vec<Strike>, RepositoryError> {
+            not_found()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl EquityDataRepository for FixedMarket {
+        async fn get_spot_price(
+            &self,
+            _: &str,
+            time: DateTime<Utc>,
+        ) -> Result<SpotPrice, RepositoryError> {
+            match self.spot {
+                Some(value) => Ok(SpotPrice::new(value, time)),
+                None => not_found(),
+            }
+        }
+        async fn get_bars(&self, _: &str, _: NaiveDate) -> Result<Vec<EquityBar>, RepositoryError> {
+            not_found()
+        }
+    }
+
+    /// Execute one calendar on `market`; entry Monday 2025-01-27 15:55 ET
+    fn execute_calendar(market: FixedMarket) -> TradeExecutionOutcome<CalendarSpreadResult> {
+        let market = Arc::new(market);
+        let strategy = calendar_strategy();
+        let selector = crate::strike_selection::ATMStrategy::default();
+        let criteria = ExpirationCriteria::new(3, 45, 14, 90);
+        let exec_config = ExecutionConfig::for_calendar_spread(None);
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 1, 28),
+            EarningsTime::BeforeMarketOpen,
+        );
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let exit = ymd(2025, 1, 28).and_hms_opt(20, 45, 0).unwrap().and_utc();
+
+        tokio_test::block_on(strategy.execute_trade(
+            market.clone(),
+            market,
+            &selector,
+            &criteria,
+            &exec_config,
+            &event,
+            entry,
+            exit,
+        ))
+    }
+
+    fn dropped_reason(outcome: TradeExecutionOutcome<CalendarSpreadResult>) -> (String, String) {
+        match outcome {
+            TradeExecutionOutcome::Dropped(error) => {
+                (error.reason, error.details.unwrap_or_default())
+            }
+            TradeExecutionOutcome::Executed(_) => panic!("expected a drop, the trade executed"),
+        }
+    }
+
+    #[test]
+    fn missing_market_data_is_reported_as_dropped() {
+        let (reason, details) = dropped_reason(execute_calendar(FixedMarket {
+            chain: Vec::new(),
+            spot: Some(Decimal::new(100, 0)),
+        }));
+
+        assert_eq!(reason, "NO_MARKET_DATA");
+        assert!(details.contains("no option chain"), "{details}");
+    }
+
+    #[test]
+    fn unselectable_event_is_reported_as_dropped() {
+        // A chain with one expiry, Jan-31 (DTE 4): no long leg at 14-90 DTE
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let chain = [CallPut::Call, CallPut::Put]
+            .map(|option_type| OptionBar {
+                strike: 100.0,
+                expiration: ymd(2025, 1, 31),
+                option_type,
+                close: Some(2.50),
+                timestamp: Some(entry),
+            })
+            .to_vec();
+
+        let (reason, details) = dropped_reason(execute_calendar(FixedMarket {
+            chain,
+            spot: Some(Decimal::new(100, 0)),
+        }));
+
+        assert_eq!(reason, "SELECTION_FAILED");
+        assert!(!details.is_empty());
     }
 
     #[test]

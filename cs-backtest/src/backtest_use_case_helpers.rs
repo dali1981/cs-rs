@@ -15,7 +15,17 @@ use crate::iv_surface_builder::build_iv_surface_minute_aligned;
 use chrono::{DateTime, Utc};
 use cs_analytics::IVSurface;
 use cs_domain::*;
-use tracing::warn;
+
+/// Why the market data for a trade could not be prepared
+#[derive(Debug, thiserror::Error)]
+pub enum PrepareError {
+    #[error("no option chain at {time}: {detail}")]
+    NoOptionChain { time: DateTime<Utc>, detail: String },
+    #[error("no IV surface could be built from the chain at {time}")]
+    NoSurface { time: DateTime<Utc> },
+    #[error("no spot price at {time}: {detail}")]
+    NoSpot { time: DateTime<Utc>, detail: String },
+}
 
 /// Prepared market data for trade selection
 pub struct PreparedData {
@@ -79,58 +89,32 @@ impl<'a> TradeSimulator<'a> {
     ///
     /// Fetches option chain, builds IV surface, and gets spot price.
     /// This is the common setup needed by all trade types.
-    pub async fn prepare(&self) -> Option<PreparedData> {
-        // Get option chain at entry time
-        let entry_chain = match self
+    pub async fn prepare(&self) -> Result<PreparedData, PrepareError> {
+        let entry_chain = self
             .options_repo
             .get_option_bars_at_time(self.symbol, self.entry_time)
             .await
-        {
-            Ok(chain) => chain,
-            Err(e) => {
-                warn!(
-                    "Skipping {}: No option chain data at {} - {}",
-                    self.symbol, self.entry_time, e
-                );
-                return None;
-            }
-        };
+            .map_err(|e| PrepareError::NoOptionChain {
+                time: self.entry_time,
+                detail: e.to_string(),
+            })?;
 
-        // Build IV surface from chain
-        let surface = match build_iv_surface_minute_aligned(
-            &entry_chain,
-            self.equity_repo,
-            self.symbol,
-        )
-        .await
-        {
-            Some(surf) => surf,
-            None => {
-                warn!(
-                    "Skipping {}: Failed to build IV surface at {}",
-                    self.symbol, self.entry_time
-                );
-                return None;
-            }
-        };
+        let surface = build_iv_surface_minute_aligned(&entry_chain, self.equity_repo, self.symbol)
+            .await
+            .ok_or(PrepareError::NoSurface {
+                time: self.entry_time,
+            })?;
 
-        // Get spot price at entry time
-        let spot = match self
+        let spot = self
             .equity_repo
             .get_spot_price(self.symbol, self.entry_time)
             .await
-        {
-            Ok(price) => price,
-            Err(e) => {
-                warn!(
-                    "Skipping {}: No equity/spot data at {} - {}",
-                    self.symbol, self.entry_time, e
-                );
-                return None;
-            }
-        };
+            .map_err(|e| PrepareError::NoSpot {
+                time: self.entry_time,
+                detail: e.to_string(),
+            })?;
 
-        Some(PreparedData {
+        Ok(PreparedData {
             spot,
             surface,
             entry_chain,
