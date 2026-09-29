@@ -77,6 +77,12 @@ pub enum TimingSpecError {
     },
     #[error("Unknown timing strategy: {0}")]
     UnknownStrategy(String),
+    #[error("{field} does not apply to {spec} timing, which reads {reads}")]
+    UnusedField {
+        field: &'static str,
+        spec: &'static str,
+        reads: &'static str,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -570,61 +576,105 @@ impl BacktestConfig {
                 minute: self.timing.exit_minute,
             })?;
 
-        // 1. NEW PATH: Use generic timing_strategy if provided
-        if let Some(strategy) = &self.timing_strategy {
-            return match strategy.as_str() {
-                "PreEarnings" => Ok(TradingPeriodSpec::PreEarnings {
-                    entry_days_before: self.entry_days_before.unwrap_or(5),
-                    exit_days_before: self.exit_days_before.unwrap_or(1),
+        // The timing kind: named by timing_strategy, or implied by the spread.
+        // The day fields apply with or without a named strategy; they used to
+        // be read only with one, and the fallback hard-coded 1, 1 and 0
+        // (RS-2.7). A field the kind does not read stops the run.
+        let kind = match self.timing_strategy.as_deref() {
+            Some("PreEarnings") => "PreEarnings",
+            Some("PostEarnings") => "PostEarnings",
+            Some("CrossEarnings") => "CrossEarnings",
+            Some(other) => return Err(TimingSpecError::UnknownStrategy(other.to_string())),
+            None => match self.spread {
+                SpreadType::Straddle | SpreadType::ShortStraddle => "PreEarnings",
+                SpreadType::PostEarningsStraddle => "PostEarnings",
+                SpreadType::Calendar
+                | SpreadType::IronButterfly
+                | SpreadType::LongIronButterfly
+                | SpreadType::CalendarStraddle => "CrossEarnings",
+            },
+        };
+        let named = self.timing_strategy.is_some();
+
+        Ok(match kind {
+            "PreEarnings" => {
+                self.reject_unused_timing_fields(
+                    kind,
+                    "entry_days_before and exit_days_before",
+                    &["entry_offset", "holding_days", "exit_days_after"],
+                )?;
+                // Without a named strategy the straddle's own day counts are
+                // the defaults
+                let (entry_default, exit_default) = if named {
+                    (5, 1)
+                } else {
+                    (
+                        self.straddle_entry_days as u16,
+                        self.straddle_exit_days as u16,
+                    )
+                };
+                TradingPeriodSpec::PreEarnings {
+                    entry_days_before: self.entry_days_before.unwrap_or(entry_default),
+                    exit_days_before: self.exit_days_before.unwrap_or(exit_default),
                     entry_time,
                     exit_time,
-                }),
-                "PostEarnings" => Ok(TradingPeriodSpec::PostEarnings {
+                }
+            }
+            "PostEarnings" => {
+                self.reject_unused_timing_fields(
+                    kind,
+                    "entry_offset and holding_days",
+                    &["entry_days_before", "exit_days_before", "exit_days_after"],
+                )?;
+                let holding_default = if named {
+                    5
+                } else {
+                    self.post_earnings_holding_days as u16
+                };
+                TradingPeriodSpec::PostEarnings {
                     entry_offset: self.entry_offset.unwrap_or(0),
-                    holding_days: self.holding_days.unwrap_or(5),
+                    holding_days: self.holding_days.unwrap_or(holding_default),
                     entry_time,
                     exit_time,
-                }),
-                "CrossEarnings" => Ok(TradingPeriodSpec::CrossEarnings {
+                }
+            }
+            _ => {
+                self.reject_unused_timing_fields(
+                    kind,
+                    "entry_days_before and exit_days_after",
+                    &["exit_days_before", "entry_offset", "holding_days"],
+                )?;
+                TradingPeriodSpec::CrossEarnings {
                     entry_days_before: self.entry_days_before.unwrap_or(1),
                     exit_days_after: self.exit_days_after.unwrap_or(1),
                     entry_time,
                     exit_time,
-                }),
-                _ => Err(TimingSpecError::UnknownStrategy(strategy.clone())),
-            };
-        }
-
-        // 2. LEGACY PATH: Convert spread-specific params (backward compatible)
-        Ok(match self.spread {
-            SpreadType::Straddle | SpreadType::ShortStraddle => {
-                // Pre-earnings straddle (long or short)
-                TradingPeriodSpec::PreEarnings {
-                    entry_days_before: self.straddle_entry_days as u16,
-                    exit_days_before: self.straddle_exit_days as u16,
-                    entry_time,
-                    exit_time,
                 }
             }
-
-            SpreadType::PostEarningsStraddle => {
-                // Post-earnings straddle
-                TradingPeriodSpec::PostEarnings {
-                    entry_offset: 0,
-                    holding_days: self.post_earnings_holding_days as u16,
-                    entry_time,
-                    exit_time,
-                }
-            }
-
-            // Calendar, IronButterfly, CalendarStraddle - all cross earnings
-            _ => TradingPeriodSpec::CrossEarnings {
-                entry_days_before: 1,
-                exit_days_after: 1,
-                entry_time,
-                exit_time,
-            },
         })
+    }
+
+    /// The generic day fields that `spec` does not read must be unset
+    fn reject_unused_timing_fields(
+        &self,
+        spec: &'static str,
+        reads: &'static str,
+        unused: &[&'static str],
+    ) -> Result<(), TimingSpecError> {
+        for &field in unused {
+            let set = match field {
+                "entry_days_before" => self.entry_days_before.is_some(),
+                "exit_days_before" => self.exit_days_before.is_some(),
+                "entry_offset" => self.entry_offset.is_some(),
+                "holding_days" => self.holding_days.is_some(),
+                "exit_days_after" => self.exit_days_after.is_some(),
+                _ => false,
+            };
+            if set {
+                return Err(TimingSpecError::UnusedField { field, spec, reads });
+            }
+        }
+        Ok(())
     }
 }
 
@@ -947,6 +997,66 @@ mod tests {
             config.validate(),
             Err(ConfigError::InvalidValue {
                 field: "attribution",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn timing_spec_honours_entry_days_before_without_strategy() {
+        let config = BacktestConfig {
+            entry_days_before: Some(3),
+            exit_days_after: Some(4),
+            ..BacktestConfig::default()
+        };
+        assert!(matches!(
+            config.timing_spec().unwrap(),
+            TradingPeriodSpec::CrossEarnings {
+                entry_days_before: 3,
+                exit_days_after: 4,
+                ..
+            }
+        ));
+
+        let config = BacktestConfig {
+            spread: SpreadType::PostEarningsStraddle,
+            entry_offset: Some(2),
+            ..BacktestConfig::default()
+        };
+        assert!(matches!(
+            config.timing_spec().unwrap(),
+            TradingPeriodSpec::PostEarnings {
+                entry_offset: 2,
+                holding_days: 5,
+                ..
+            }
+        ));
+
+        let config = BacktestConfig {
+            spread: SpreadType::Straddle,
+            ..BacktestConfig::default()
+        };
+        assert!(matches!(
+            config.timing_spec().unwrap(),
+            TradingPeriodSpec::PreEarnings {
+                entry_days_before: 5,
+                exit_days_before: 1,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn timing_field_the_spec_does_not_read_is_an_error() {
+        let config = BacktestConfig {
+            exit_days_before: Some(2),
+            ..BacktestConfig::default()
+        };
+        assert!(matches!(
+            config.timing_spec(),
+            Err(TimingSpecError::UnusedField {
+                field: "exit_days_before",
+                spec: "CrossEarnings",
                 ..
             })
         ));
