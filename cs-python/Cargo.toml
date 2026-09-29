@@ -6,11 +6,15 @@ edition.workspace = true
 [lib]
 name = "cs_rust"
 crate-type = ["cdylib"]
+# No Rust tests here, and pyo3's extension-module leaves libpython symbols
+# unresolved in a test harness; CI compiles the bindings with `cargo check -p cs-python`.
+test = false
+doctest = false
 
 [dependencies]
 cs-analytics = { workspace = true }
-cs-domain = { workspace = true }
-cs-backtest = { workspace = true }
+cs-domain = { workspace = true, features = ["full"] }
+cs-backtest = { workspace = true, features = ["full"] }
 pyo3 = { workspace = true }
 tokio = { workspace = true }
 rust_decimal = { workspace = true }

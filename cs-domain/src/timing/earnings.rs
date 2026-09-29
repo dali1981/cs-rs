@@ -215,13 +215,13 @@ mod tests {
 
         let entry_dt = timing.entry_datetime(&event);
 
-        // Config: 09:35 ET → should be 14:35 UTC (EST = UTC-5)
+        // Default entry 10:00 ET → 15:00 UTC (EST = UTC-5)
         assert_eq!(
             entry_dt.date_naive(),
             NaiveDate::from_ymd_opt(2025, 11, 3).unwrap()
         );
-        assert_eq!(entry_dt.time().hour(), 14); // 09:35 ET = 14:35 UTC
-        assert_eq!(entry_dt.time().minute(), 35);
+        assert_eq!(entry_dt.time().hour(), 15);
+        assert_eq!(entry_dt.time().minute(), 0);
     }
 
     #[test]
@@ -235,13 +235,13 @@ mod tests {
 
         let exit_dt = timing.exit_datetime(&event);
 
-        // Config: 10:00 ET on Nov 4 → should be 15:00 UTC (EST = UTC-5)
+        // Default exit 15:45 ET on Nov 4 → 20:45 UTC (EST = UTC-5)
         assert_eq!(
             exit_dt.date_naive(),
             NaiveDate::from_ymd_opt(2025, 11, 4).unwrap()
         );
-        assert_eq!(exit_dt.time().hour(), 15); // 10:00 ET = 15:00 UTC
-        assert_eq!(exit_dt.time().minute(), 0);
+        assert_eq!(exit_dt.time().hour(), 20);
+        assert_eq!(exit_dt.time().minute(), 45);
     }
 
     #[test]

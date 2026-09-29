@@ -29,7 +29,7 @@ pub fn iv_percentile(current_iv: f64, historical_ivs: &[f64]) -> f64 {
 ///
 /// let historical = vec![0.10, 0.20, 0.30, 0.40, 0.50];
 /// let rank = iv_rank(0.30, &historical);
-/// assert_eq!(rank, 50.0); // At midpoint of range [0.10, 0.50]
+/// assert!((rank - 50.0).abs() < 1e-9); // At midpoint of range [0.10, 0.50]
 /// ```
 pub fn iv_rank(current_iv: f64, historical_ivs: &[f64]) -> f64 {
     if historical_ivs.is_empty() {

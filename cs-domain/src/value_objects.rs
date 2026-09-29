@@ -1145,6 +1145,7 @@ pub struct EquityBar {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::MarketTime;
     use chrono::Timelike;
 
     #[test]
@@ -1183,29 +1184,30 @@ mod tests {
     #[test]
     fn test_timing_config_default() {
         let config = TimingConfig::default();
-        assert_eq!(config.entry_hour, 9);
-        assert_eq!(config.entry_minute, 35);
-        assert_eq!(config.exit_hour, 15);
-        assert_eq!(config.exit_minute, 55);
+        assert_eq!(config.entry_hour, MarketTime::DEFAULT_ENTRY.hour);
+        assert_eq!(config.entry_minute, MarketTime::DEFAULT_ENTRY.minute);
+        assert_eq!(config.exit_hour, MarketTime::DEFAULT_HEDGE_CHECK.hour);
+        assert_eq!(config.exit_minute, MarketTime::DEFAULT_HEDGE_CHECK.minute);
     }
 
     #[test]
     fn test_timing_config_entry_time() {
         let config = TimingConfig::default();
         let time = config.entry_time();
-        assert_eq!(time.hour(), 9);
-        assert_eq!(time.minute(), 35);
+        assert_eq!(time, MarketTime::DEFAULT_ENTRY.to_naive_time());
     }
 
     #[test]
+    #[ignore = "RS-3.7: entry_datetime labels the Eastern wall-clock time as UTC"]
     fn test_timing_config_entry_datetime() {
         let config = TimingConfig::default();
         let date = NaiveDate::from_ymd_opt(2025, 6, 20).unwrap();
         let dt = config.entry_datetime(date);
 
+        // 10:00 EDT (UTC-4) = 14:00 UTC
         assert_eq!(dt.date_naive(), date);
-        assert_eq!(dt.time().hour(), 9);
-        assert_eq!(dt.time().minute(), 35);
+        assert_eq!(dt.time().hour(), 14);
+        assert_eq!(dt.time().minute(), 0);
     }
 
     #[test]

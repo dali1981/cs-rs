@@ -328,130 +328,151 @@ impl<T: CompositeTrade + Clone> SnapshotCollector<T> {
     }
 }
 
-// QUARANTINED 2026-09-12 -- does not compile, see _archive/QUARANTINED-TESTS.md
-//
-// This module references `crate::test_mocks` (absent from the crate), `cs_domain::PositionType` and
-// `cs_domain::Position` (both gone), and its local `MockTrade` no longer satisfies the
-// `Clone` bound `SnapshotCollector` now requires.
-//
-// It is disabled rather than deleted because the behaviour it covers is still worth
-// covering. The reason to disable rather than leave it broken: a crate whose test target
-// does not compile blocks `cargo test` for the WHOLE workspace, so these five modules were
-// preventing every other test in the repository from running at all.
-#[cfg(disabled_test)]
+#[cfg(test)]
 mod tests {
     use super::*;
+    use async_trait::async_trait;
+    use chrono::{TimeZone, Timelike};
+    use cs_domain::{
+        EquityBar, LegPosition, OptionBar, OptionLeg, RepositoryError, SpotPrice, Strike,
+    };
 
-    #[test]
-    #[ignore] // TODO: Need mock repos
-    fn test_hedge_timeline() {
-        use cs_domain::{OptionLeg, PositionType, Strike};
-        use finq_core::OptionType;
-        use rust_decimal::Decimal;
+    /// Trade with no legs: these tests exercise timing and hedge bookkeeping only.
+    #[derive(Clone)]
+    struct MockTrade {
+        legs: Vec<(OptionLeg, LegPosition)>,
+    }
 
-        // Mock trade
-        struct MockTrade {
-            legs: Vec<(OptionLeg, PositionType)>,
+    impl CompositeTrade for MockTrade {
+        fn legs(&self) -> Vec<(&OptionLeg, LegPosition)> {
+            self.legs.iter().map(|(leg, pos)| (leg, *pos)).collect()
         }
+    }
 
-        impl CompositeTrade for MockTrade {
-            fn legs(&self) -> &[(OptionLeg, PositionType)] {
-                &self.legs
-            }
+    /// Repository stub: every read reports missing data.
+    struct NoData;
 
-            fn symbol(&self) -> &str {
-                "SPY"
-            }
+    fn no_data<T>() -> Result<T, RepositoryError> {
+        Err(RepositoryError::NotFound("stub repository".into()))
+    }
+
+    #[async_trait]
+    impl OptionsDataRepository for NoData {
+        async fn get_option_bars(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            no_data()
         }
+        async fn get_option_minute_bars(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            no_data()
+        }
+        async fn get_option_bars_at_time(
+            &self,
+            _: &str,
+            _: DateTime<Utc>,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            no_data()
+        }
+        async fn get_option_bars_at_or_after_time(
+            &self,
+            _: &str,
+            _: DateTime<Utc>,
+            _: u32,
+        ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
+            no_data()
+        }
+        async fn get_available_expirations(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<NaiveDate>, RepositoryError> {
+            no_data()
+        }
+        async fn get_available_strikes(
+            &self,
+            _: &str,
+            _: NaiveDate,
+            _: NaiveDate,
+        ) -> Result<Vec<Strike>, RepositoryError> {
+            no_data()
+        }
+    }
 
-        let trade = MockTrade { legs: vec![] };
+    #[async_trait]
+    impl EquityDataRepository for NoData {
+        async fn get_spot_price(
+            &self,
+            _: &str,
+            _: DateTime<Utc>,
+        ) -> Result<SpotPrice, RepositoryError> {
+            no_data()
+        }
+        async fn get_bars(&self, _: &str, _: NaiveDate) -> Result<Vec<EquityBar>, RepositoryError> {
+            no_data()
+        }
+    }
 
-        let mut collector = SnapshotCollector::new(
-            trade,
-            Arc::new(crate::test_mocks::MockOptionsRepo::new()),
-            Arc::new(crate::test_mocks::MockEquityRepo::new()),
+    fn collector(config: AttributionConfig) -> SnapshotCollector<MockTrade> {
+        SnapshotCollector::new(
+            MockTrade { legs: vec![] },
+            Arc::new(NoData),
+            Arc::new(NoData),
             "SPY".to_string(),
-            AttributionConfig::default(),
+            config,
             100,
             0.05,
-        );
+        )
+    }
 
-        // Create hedge actions
-        let hedges = vec![
-            HedgeAction {
-                timestamp: Utc::now(),
-                shares: -50,
-                spot_price: 100.0,
-                delta_before: 50.0,
-                delta_after: 0.0,
-                cost: Decimal::ZERO,
-            },
-            HedgeAction {
-                timestamp: Utc::now() + chrono::Duration::hours(1),
-                shares: 20,
-                spot_price: 102.0,
-                delta_before: 30.0,
-                delta_after: 10.0,
-                cost: Decimal::ZERO,
-            },
-        ];
-
-        collector.set_hedge_timeline(&hedges);
-
-        // Check cumulative shares
-        let t0 = Utc::now();
-        let t1 = t0 + chrono::Duration::hours(1);
-        let t2 = t1 + chrono::Duration::hours(1);
-
-        assert_eq!(collector.hedge_shares_at(t0), -50);
-        assert_eq!(collector.hedge_shares_at(t1), -30); // -50 + 20
-        assert_eq!(collector.hedge_shares_at(t2), -30); // Still -30
+    fn hedge(timestamp: DateTime<Utc>, shares: i32) -> HedgeAction {
+        HedgeAction {
+            timestamp,
+            shares,
+            spot_price: 100.0,
+            delta_before: 0.0,
+            delta_after: 0.0,
+            cost: Decimal::ZERO,
+        }
     }
 
     #[test]
-    #[ignore] // TODO: Need mock repos
-    fn test_snapshot_times_open_close() {
-        use cs_domain::{OptionLeg, PositionType};
+    fn test_hedge_timeline() {
+        let t0 = Utc.with_ymd_and_hms(2025, 1, 15, 15, 0, 0).unwrap();
+        let t1 = t0 + chrono::Duration::hours(1);
+        let t2 = t1 + chrono::Duration::hours(1);
 
-        struct MockTrade {
-            legs: Vec<(OptionLeg, PositionType)>,
-        }
+        let mut collector = collector(AttributionConfig::default());
+        collector.set_hedge_timeline(&[hedge(t0, -50), hedge(t1, 20)]);
 
-        impl CompositeTrade for MockTrade {
-            fn legs(&self) -> &[(OptionLeg, PositionType)] {
-                &self.legs
-            }
-
-            fn symbol(&self) -> &str {
-                "SPY"
-            }
-        }
-
-        let trade = MockTrade { legs: vec![] };
-
-        let collector = SnapshotCollector::new(
-            trade,
-            Arc::new(crate::test_mocks::MockOptionsRepo::new()),
-            Arc::new(crate::test_mocks::MockEquityRepo::new()),
-            "SPY".to_string(),
-            AttributionConfig {
-                enabled: true,
-                vol_source: VolatilitySource::CurrentMarketIV,
-                snapshot_times: SnapshotTimes::OpenClose,
-            },
-            100,
-            0.05,
+        assert_eq!(
+            collector.hedge_shares_at(t0 - chrono::Duration::minutes(1)),
+            0
         );
+        assert_eq!(collector.hedge_shares_at(t0), -50);
+        assert_eq!(collector.hedge_shares_at(t1), -30); // -50 + 20
+        assert_eq!(collector.hedge_shares_at(t2), -30); // unchanged after the last hedge
+    }
 
-        let date = chrono::NaiveDate::from_ymd_opt(2025, 1, 15).unwrap();
+    #[test]
+    fn test_snapshot_times_open_close() {
+        let collector = collector(AttributionConfig {
+            enabled: true,
+            vol_source: VolatilitySource::CurrentMarketIV,
+            snapshot_times: SnapshotTimes::OpenClose,
+        });
+
+        let date = NaiveDate::from_ymd_opt(2025, 1, 15).unwrap();
         let (open, close) = collector.snapshot_times(date);
 
         // 9:30 ET = 14:30 UTC (EST)
-        assert_eq!(open.time().hour(), 14);
-        assert_eq!(open.time().minute(), 30);
-
+        assert_eq!((open.hour(), open.minute()), (14, 30));
         // 16:00 ET = 21:00 UTC (EST)
-        assert_eq!(close.time().hour(), 21);
-        assert_eq!(close.time().minute(), 0);
+        assert_eq!((close.hour(), close.minute()), (21, 0));
     }
 }
