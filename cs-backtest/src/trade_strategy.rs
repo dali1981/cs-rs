@@ -608,6 +608,12 @@ where
         }
     };
 
+    // A configured hedge that could not run drops the trade: kept, it would
+    // count as a hedged trade that never was one (RS-5.2)
+    if let Some(reason) = sim.hedge_error {
+        return TradeExecutionOutcome::Dropped(drop_error(event, "HEDGE_FAILED", reason, "hedge"));
+    }
+
     // 5. Build result
     let bpr_contexts = build_bpr_contexts(bpr_entry_context, &sim);
     let mut result = trade.to_result(
@@ -1377,10 +1383,12 @@ mod tests {
     }
 
     /// One option chain and one spot price, served at every time. An empty
-    /// chain or no spot reads as missing data.
+    /// chain or no spot reads as missing data; the exit chain is served only
+    /// with `serves_exit`. There are no equity minute bars.
     struct FixedMarket {
         chain: Vec<OptionBar>,
         spot: Option<Decimal>,
+        serves_exit: bool,
     }
 
     fn not_found<T>() -> Result<T, RepositoryError> {
@@ -1417,10 +1425,14 @@ mod tests {
         async fn get_option_bars_at_or_after_time(
             &self,
             _: &str,
-            _: DateTime<Utc>,
+            time: DateTime<Utc>,
             _: u32,
         ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
-            not_found()
+            if self.serves_exit && !self.chain.is_empty() {
+                Ok((self.chain.clone(), time))
+            } else {
+                not_found()
+            }
         }
         async fn get_available_expirations(
             &self,
@@ -1497,6 +1509,7 @@ mod tests {
         let (reason, details) = dropped_reason(execute_calendar(FixedMarket {
             chain: Vec::new(),
             spot: Some(Decimal::new(100, 0)),
+            serves_exit: false,
         }));
 
         assert_eq!(reason, "NO_MARKET_DATA");
@@ -1520,6 +1533,7 @@ mod tests {
         let (reason, details) = dropped_reason(execute_calendar(FixedMarket {
             chain,
             spot: Some(Decimal::new(100, 0)),
+            serves_exit: false,
         }));
 
         assert_eq!(reason, "SELECTION_FAILED");
@@ -1578,6 +1592,7 @@ mod tests {
         let market = FixedMarket {
             chain: chain(entry, &[(ymd(2025, 1, 31), 5.37), (ymd(2025, 2, 14), 2.54)]),
             spot: Some(Decimal::new(100, 0)),
+            serves_exit: false,
         };
 
         let (reason, details) = dropped_reason(execute_calendar_with(
@@ -1596,6 +1611,7 @@ mod tests {
         let market = || FixedMarket {
             chain: chain(entry, &[(ymd(2025, 1, 31), 0.18), (ymd(2025, 2, 14), 0.19)]),
             spot: Some(Decimal::new(100, 0)),
+            serves_exit: false,
         };
         let with_min =
             |min: Decimal| ExecutionConfig::for_calendar_spread(None).with_min_entry_cost(min);
@@ -1618,6 +1634,98 @@ mod tests {
                 )
             }
         }
+    }
+
+    fn hedge_with(delta_computation: DeltaComputation) -> HedgeConfig {
+        HedgeConfig {
+            strategy: HedgeStrategy::DeltaThreshold { threshold: 0.10 },
+            delta_computation,
+            ..HedgeConfig::default()
+        }
+    }
+
+    #[test]
+    fn entry_iv_mode_without_iv_is_flagged() {
+        use crate::spread_pricer::LegPricing;
+        use finq_core::OptionType;
+
+        let leg = |expiration| {
+            OptionLeg::new(
+                "TEST".into(),
+                Strike::new(Decimal::new(100, 0)).unwrap(),
+                expiration,
+                OptionType::Call,
+            )
+        };
+        let trade = CalendarSpread::new(leg(ymd(2025, 1, 31)), leg(ymd(2025, 2, 14))).unwrap();
+        let no_iv = |cents, expiration| LegPricing {
+            price: Decimal::new(cents, 2),
+            iv: None,
+            greeks: None,
+            expiration,
+        };
+        let pricing = CompositePricing::from_legs(vec![
+            (no_iv(200, ymd(2025, 1, 31)), LegPosition::Short),
+            (no_iv(300, ymd(2025, 2, 14)), LegPosition::Long),
+        ]);
+        let hedge = hedge_with(DeltaComputation::EntryIV { _marker: () });
+        // Exit at entry: the simulator touches no repository after the hedge
+        let market = Arc::new(FixedMarket {
+            chain: Vec::new(),
+            spot: None,
+            serves_exit: false,
+        });
+        let at = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+
+        let sim = tokio_test::block_on(simulate_with_hedging_prepriced(
+            &trade,
+            &CalendarSpreadPricer::new(),
+            market.clone(),
+            market,
+            at,
+            at,
+            Some(&hedge),
+            &TimingStrategy::for_earnings(TimingConfig::default()),
+            EntryPricingContext {
+                pricing,
+                spot: 100.0,
+                surface_time: None,
+            },
+        ))
+        .unwrap();
+
+        assert!(sim.hedge_position.is_none());
+        assert_eq!(sim.hedge_error.as_deref(), Some("entry IV unavailable"));
+    }
+
+    #[test]
+    fn entry_hv_unavailable_drops_the_trade() {
+        // A $1.00 debit calendar, Jan-31 / Feb-14, priced at entry and exit
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let market = || FixedMarket {
+            chain: chain(entry, &[(ymd(2025, 1, 31), 2.00), (ymd(2025, 2, 14), 3.00)]),
+            spot: Some(Decimal::new(100, 0)),
+            serves_exit: true,
+        };
+        let hedged =
+            |mode| ExecutionConfig::for_calendar_spread(None).with_hedging(hedge_with(mode));
+
+        // The gamma hedge needs no history, so this market carries the trade
+        match execute_calendar_with(market(), hedged(DeltaComputation::GammaApproximation)) {
+            TradeExecutionOutcome::Executed(result) => assert!(result.success),
+            TradeExecutionOutcome::Dropped(error) => {
+                panic!("gamma hedge dropped: {} {:?}", error.reason, error.details)
+            }
+        }
+
+        // No equity bars, so no daily closes: entry-hv cannot run
+        let (reason, details) = dropped_reason(execute_calendar_with(
+            market(),
+            hedged(DeltaComputation::EntryHV { window: 20 }),
+        ));
+        assert_eq!(reason, "HEDGE_FAILED");
+        assert!(details.contains("entry HV unavailable"), "{details}");
+        assert!(details.contains("0 of 21"), "{details}");
     }
 
     #[test]
