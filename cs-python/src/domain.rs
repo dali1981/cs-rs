@@ -152,7 +152,7 @@ impl From<CalendarSpreadResult> for PyCalendarSpreadResult {
     fn from(r: CalendarSpreadResult) -> Self {
         Self {
             symbol: r.symbol,
-            earnings_date: r.earnings_date.to_string(),
+            earnings_date: r.earnings_date.map(|d| d.to_string()).unwrap_or_default(),
             earnings_time: format!("{:?}", r.earnings_time),
             strike: r.strike.value().to_string().parse().unwrap_or(0.0),
             option_type: if r.option_type == OptionType::Call { "Call".into() } else { "Put".into() },

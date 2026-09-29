@@ -5,6 +5,7 @@ members = [
     "cs-domain",
     "cs-backtest",
     "cs-cli",
+    "cs-python",
 ]
 
 [workspace.package]

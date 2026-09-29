@@ -2,13 +2,14 @@ use pyo3::prelude::*;
 use std::path::PathBuf;
 use chrono::NaiveDate;
 
-use cs_backtest::{BacktestConfig, BacktestUseCase};
-use cs_domain::{
-    infrastructure::{ParquetEarningsRepository, FinqEquityRepository, FinqOptionsRepository},
-    TimingConfig, TradeSelectionCriteria,
-    ReturnBasis,
+use cs_backtest::{
+    BacktestConfig, BacktestUseCase, DataSourceConfig, EarningsProvider, EarningsSourceConfig,
+    SelectionType, SpreadType, UnifiedBacktestResult,
 };
-use finq_core::OptionType;
+use cs_domain::{
+    infrastructure::{FinqEquityRepository, FinqOptionsRepository, ParquetEarningsRepository},
+    TimingConfig, TradeSelectionCriteria,
+};
 
 use crate::domain::PyCalendarSpreadResult;
 
@@ -221,14 +222,21 @@ impl PyBacktestUseCase {
                 format!("Invalid end date: {}", e)
             ))?;
 
-        // Parse option type
-        let opt_type = match option_type.to_lowercase().as_str() {
-            "call" => OptionType::Call,
-            "put" => OptionType::Put,
-            _ => return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
-                "option_type must be 'call' or 'put'"
-            )),
-        };
+        // BacktestConfig has no option type yet (RS-1.4): calendars trade calls.
+        // Reject "put" rather than run calls under a put label.
+        match option_type.to_lowercase().as_str() {
+            "call" => {}
+            "put" => {
+                return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
+                    "option_type 'put' is not supported yet: the backtest trades calls (RS-1.4)",
+                ))
+            }
+            _ => {
+                return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
+                    "option_type must be 'call' or 'put'",
+                ))
+            }
+        }
 
         if self.config.strategy.to_lowercase() != "atm" {
             return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
@@ -236,24 +244,25 @@ impl PyBacktestUseCase {
             ));
         }
 
-        // Create Rust config
+        // Python sets these fields; everything else keeps the backtest defaults.
         let data_dir = PathBuf::from(&self.config.data_dir);
         let rust_config = BacktestConfig {
-            data_dir: data_dir.clone(),
-            earnings_dir: data_dir.clone(),  // Use same directory for earnings in Python
-            earnings_file: None,
+            data_source: DataSourceConfig::Finq {
+                data_dir: data_dir.clone(),
+            },
+            // Earnings are read from the data directory, as before
+            earnings_source: EarningsSourceConfig::Provider {
+                dir: data_dir.clone(),
+                source: EarningsProvider::default(),
+            },
+            start_date: start,
+            end_date: end,
             timing: TimingConfig {
                 entry_hour: self.config.entry_hour,
                 entry_minute: self.config.entry_minute,
                 exit_hour: self.config.exit_hour,
                 exit_minute: self.config.exit_minute,
             },
-            timing_strategy: None,
-            entry_days_before: None,
-            exit_days_before: None,
-            entry_offset: None,
-            holding_days: None,
-            exit_days_after: None,
             selection: TradeSelectionCriteria {
                 min_short_dte: self.config.min_short_dte,
                 max_short_dte: self.config.max_short_dte,
@@ -263,36 +272,18 @@ impl PyBacktestUseCase {
                 min_iv_ratio: self.config.min_iv_ratio,
                 max_bid_ask_spread_pct: None,
             },
-            spread: cs_backtest::SpreadType::Calendar,
-            selection_strategy: cs_backtest::SelectionType::ATM,
+            spread: SpreadType::Calendar,
+            selection_strategy: SelectionType::ATM,
             symbols: self.config.symbols.clone(),
             min_market_cap: self.config.min_market_cap,
             parallel: self.config.parallel,
-            pricing_model: cs_analytics::PricingModel::default(),
             target_delta: self.config.target_delta.unwrap_or(0.50),
-            delta_range: (0.25, 0.75),
-            delta_scan_steps: 5,
-            vol_model: cs_analytics::InterpolationMode::default(),
-            strike_match_mode: cs_domain::StrikeMatchMode::default(),
-            max_entry_iv: None,
             wing_width: self.config.wing_width,
-            straddle_entry_days: 5,
-            straddle_exit_days: 1,
-            min_notional: None,
-            min_straddle_dte: 7,
-            min_entry_price: None,
-            max_entry_price: None,
-            post_earnings_holding_days: 5,
-            hedge_config: cs_domain::HedgeConfig::default(),
-            attribution_config: None,
-            trading_costs: cs_domain::TradingCostConfig::default(),
-            rules: cs_domain::FileRulesConfig::default(),
-            return_basis: ReturnBasis::default(),
-            margin: cs_domain::MarginConfig::default(),
+            ..BacktestConfig::default()
         };
 
         // Create repositories
-        let earnings_repo = ParquetEarningsRepository::new(data_dir.clone());
+        let earnings_repo = Box::new(ParquetEarningsRepository::new(data_dir.clone()));
         let options_repo = FinqOptionsRepository::new(data_dir.clone());
         let equity_repo = FinqEquityRepository::new(data_dir);
 
@@ -308,23 +299,25 @@ impl PyBacktestUseCase {
         let result = py.allow_threads(|| {
             tokio::runtime::Runtime::new()
                 .unwrap()
-                .block_on(async {
-                    backtest.execute(start, end, opt_type, None).await
-                })
+                .block_on(async { backtest.execute().await })
         });
 
         let result = result.map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(
             format!("Backtest failed: {}", e)
         ))?;
 
-        // Convert to Python result
-        // Filter to only CalendarSpread results (Python bindings don't support IronButterfly yet)
+        // spread is Calendar, so any other result type is a bug
+        let UnifiedBacktestResult::CalendarSpread(result) = result else {
+            return Err(PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(
+                "calendar backtest returned a non-calendar result",
+            ));
+        };
+
         Ok(PyBacktestResult {
-            results: result.results.into_iter()
-                .filter_map(|r| match r {
-                    cs_backtest::TradeResult::CalendarSpread(cs) => Some(PyCalendarSpreadResult::from(cs)),
-                    cs_backtest::TradeResult::IronButterfly(_) => None,
-                })
+            results: result
+                .results
+                .into_iter()
+                .map(PyCalendarSpreadResult::from)
                 .collect(),
             sessions_processed: result.sessions_processed,
             total_entries: result.total_entries,
