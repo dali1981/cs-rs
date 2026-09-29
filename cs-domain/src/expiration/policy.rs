@@ -185,14 +185,14 @@ impl ExpirationPolicy {
             Self::Calendar { short, long } => {
                 let short_exp = short.select(expirations)?;
 
-                // For long leg, filter out short expiration and earlier
-                let long_candidates: Vec<NaiveDate> = expirations
-                    .iter()
-                    .filter(|&&exp| exp > short_exp)
-                    .copied()
-                    .collect();
-
-                let long_exp = long.select(&long_candidates)?;
+                // Both legs select from the full list: `months_out` counts from
+                // `min_date` for the long leg exactly as for the short leg.
+                // Selecting from the expirations after the short leg shifted
+                // the count by one (RS-1.11).
+                let long_exp = long.select(expirations)?;
+                if long_exp <= short_exp {
+                    return Err(SelectionError::NoExpirations);
+                }
 
                 Ok((short_exp, long_exp))
             }
@@ -296,7 +296,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "RS-1.11: select_pair picks the long monthly one month too late"]
     fn test_calendar_policy() {
         let exps = sample_expirations();
         let min = NaiveDate::from_ymd_opt(2025, 9, 1).unwrap();
@@ -309,5 +308,21 @@ mod tests {
         let (short, long) = policy.select_pair(&exps).unwrap();
         assert_eq!(short, NaiveDate::from_ymd_opt(2025, 9, 19).unwrap());
         assert_eq!(long, NaiveDate::from_ymd_opt(2025, 10, 17).unwrap());
+    }
+
+    #[test]
+    fn calendar_policy_rejects_long_leg_not_after_short() {
+        let exps = sample_expirations();
+        let min = NaiveDate::from_ymd_opt(2025, 9, 1).unwrap();
+
+        let policy = ExpirationPolicy::Calendar {
+            short: Box::new(ExpirationPolicy::prefer_monthly(min, 0)),
+            long: Box::new(ExpirationPolicy::prefer_monthly(min, 0)),
+        };
+
+        assert!(matches!(
+            policy.select_pair(&exps),
+            Err(SelectionError::NoExpirations)
+        ));
     }
 }
