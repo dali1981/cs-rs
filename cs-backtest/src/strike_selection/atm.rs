@@ -99,7 +99,9 @@ impl ATMStrategy {
         let expirations: Vec<NaiveDate> = surface
             .expirations()
             .into_iter()
-            .filter(|&exp| exp > min_expiration)
+            // Inclusive, like `select_expirations` for the other structures:
+            // `min_expiration` is entry + minimum DTE, and that DTE is allowed (RS-1.10)
+            .filter(|&exp| exp >= min_expiration)
             .collect();
 
         if expirations.is_empty() {
@@ -495,5 +497,50 @@ impl StrikeSelector for ATMStrategy {
         let long_put = OptionLeg::new(symbol, long_put_strike, expiration, OptionType::Put);
 
         IronButterfly::new(short_call, short_put, long_call, long_put).map_err(Into::into)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{DateTime, Utc};
+    use cs_analytics::IVPoint;
+
+    fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    /// ATM call and put at strike 100 for each expiration, spot 100.
+    fn surface_with_expirations(as_of: DateTime<Utc>, expirations: &[NaiveDate]) -> IVSurface {
+        let points = expirations
+            .iter()
+            .flat_map(|&expiration| {
+                [true, false].map(|is_call| IVPoint {
+                    strike: Decimal::new(100, 0),
+                    expiration,
+                    iv: 0.40,
+                    timestamp: as_of,
+                    underlying_price: Decimal::new(100, 0),
+                    is_call,
+                    contract_ticker: format!("TEST{expiration}{is_call}"),
+                })
+            })
+            .collect();
+        IVSurface::new(points, "TEST".to_string(), as_of, Decimal::new(100, 0))
+    }
+
+    #[test]
+    fn straddle_min_dte_is_inclusive() {
+        // Entry Monday 2025-01-27 with a 4-day minimum: Friday 2025-01-31 is DTE 4.
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let surface = surface_with_expirations(entry, &[ymd(2025, 1, 31), ymd(2025, 2, 7)]);
+        let spot = SpotPrice::new(Decimal::new(100, 0), entry);
+        let min_expiration = ymd(2025, 1, 27) + chrono::Duration::days(4);
+
+        let straddle = ATMStrategy::default()
+            .select_long_straddle(&spot, &surface, min_expiration)
+            .unwrap();
+
+        assert_eq!(straddle.expiration(), ymd(2025, 1, 31));
     }
 }
