@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 /// These rules are evaluated first, before any market data is loaded,
 /// making them very cheap to evaluate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EventRule {
     /// Minimum market capitalization
     MinMarketCap {

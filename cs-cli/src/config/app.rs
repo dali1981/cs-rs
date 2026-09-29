@@ -24,7 +24,7 @@ use cs_domain::{
 
 /// Full layered configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct AppConfig {
     pub paths: PathsConfig,
     pub timing: TimingConfig,
@@ -55,14 +55,14 @@ pub struct AppConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct PathsConfig {
     pub data_dir: PathBuf,
     pub earnings_dir: PathBuf,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct TimingConfig {
     pub entry_hour: u32,
     pub entry_minute: u32,
@@ -78,7 +78,7 @@ pub struct TimingConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct SelectionConfig {
     pub min_short_dte: i32,
     pub max_short_dte: i32,
@@ -90,7 +90,7 @@ pub struct SelectionConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct StrategyConfig {
     #[serde(default, alias = "spread")]
     pub spread_type: SpreadType,
@@ -111,7 +111,7 @@ pub struct StrategyConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct PricingConfig {
     #[serde(default)]
     pub model: PricingModel,
@@ -120,13 +120,13 @@ pub struct PricingConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct MetricsConfig {
     pub return_basis: ReturnBasis,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct HedgingConfig {
     pub enabled: bool,
     pub strategy: String, // "time", "delta", "gamma"

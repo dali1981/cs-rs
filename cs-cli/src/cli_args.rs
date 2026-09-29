@@ -110,8 +110,6 @@ pub struct CliSelection {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_long_dte: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub target_delta: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub min_iv_ratio: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_iv_ratio_basis: Option<cs_domain::IvRatioBasis>,

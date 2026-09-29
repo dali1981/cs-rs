@@ -1059,6 +1059,7 @@ impl Default for VolatilitySource {
 /// Controls how position snapshots are collected and Greeks are recomputed
 /// for daily P&L attribution analysis.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AttributionConfig {
     /// Whether to compute attribution (adds overhead)
     pub enabled: bool,

@@ -145,6 +145,7 @@ pub enum StockMarginMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct StockMarginConfig {
     pub stock_margin_mode: StockMarginMode,
     pub long_initial_rate: Decimal,
@@ -166,6 +167,7 @@ impl Default for StockMarginConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct OptionsMarginConfig {
     pub regt_variant: String,
 }
@@ -179,6 +181,7 @@ impl Default for OptionsMarginConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MarginConfig {
     pub mode: MarginMode,
     pub use_maintenance: bool,

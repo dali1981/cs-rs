@@ -395,7 +395,6 @@ impl BacktestConfigBuilder {
                 max_short_dte: args.selection.max_short_dte,
                 min_long_dte: args.selection.min_long_dte,
                 max_long_dte: args.selection.max_long_dte,
-                target_delta: args.selection.target_delta,
                 min_iv_ratio: args.selection.min_iv_ratio,
                 min_iv_ratio_basis: args.selection.min_iv_ratio_basis.map(Into::into),
             });
@@ -921,6 +920,27 @@ earnings_dir = "/scratch/rs-2.8/earnings"
             config.unwrap().data_source.data_dir(),
             &PathBuf::from("/scratch/rs-2.8/cli")
         );
+    }
+
+    #[test]
+    fn load_config_rejects_unknown_keys() {
+        for (name, toml, key) in [
+            ("strategy_type", "[strategy]\ntype = \"delta\"\n", "type"),
+            ("hedging_typo", "[hedging]\nstratgy = \"time\"\n", "stratgy"),
+            // After a table header a key belongs to that table
+            ("misplaced", "[timing]\nstraddle_entry_days = 20\n", "straddle_entry_days"),
+            ("rule_typo", "[[rules.market]]\ntype = \"iv_slope\"\nshrt_dte = 5\nlong_dte = 30\nthreshold_pp = 0.05\n", "shrt_dte"),
+        ] {
+            let conf_path = unique_test_path(name);
+            fs::write(&conf_path, toml).unwrap();
+            let args = minimal_backtest_args(vec![conf_path.clone()]);
+
+            let result = build_with(&args);
+            let _ = fs::remove_file(conf_path);
+
+            let err = format!("{:#}", result.unwrap_err());
+            assert!(err.contains(key), "{name}: {err}");
+        }
     }
 
     #[test]

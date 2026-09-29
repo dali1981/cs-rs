@@ -150,13 +150,23 @@ cp iron_butterfly_delta.toml my_custom_strategy.toml
 
 ## Config File Structure
 
+Every key below is read; an unknown key, or a key in the wrong table, stops
+the run. Top-level keys come before the first `[table]`: after a header,
+TOML puts a key in that table.
+
 ```toml
+# Legacy filters (top level): each becomes the rule of its type
+min_market_cap = 1_000_000_000   # Event rule min_market_cap, in dollars
+max_entry_iv = 1.5               # Market rule max_entry_iv (150%), and the per-leg entry check
+
 [strategy]
 spread_type = "calendar" | "iron-butterfly" | "straddle"
 selection_type = "atm" | "delta" | "delta-scan"   # delta and delta-scan: calendars only
 option_type = "call" | "put"     # Calendars only; default "call"
 target_delta = 0.50              # For delta/delta_scan strategies
-wing_width = 10.0                # For iron_butterfly only
+wing_width = 10.0                # For iron butterflies only
+straddle_entry_days = 20         # Straddles: enter N trading days before earnings
+straddle_exit_days = 5           # Straddles: exit N trading days before earnings
 
 [selection]
 min_short_dte = 3
@@ -168,44 +178,26 @@ min_iv_ratio_basis = "atm-7-30"  # "atm-7-30" (default) or "traded-legs" (calend
 
 [pricing]
 model = "sticky_strike" | "sticky_moneyness" | "sticky_delta"
-vol_model = "linear" | "svi"
+vol_model = "linear" | "svi"     # svi: delta and delta-scan selection only
 
 [timing]
 entry_hour = 9
 entry_minute = 35
 exit_hour = 15
 exit_minute = 55
-# For straddle strategies
-straddle_entry_days = 20         # Days before earnings to enter
-straddle_exit_days = 5           # Days before earnings to exit
 
-# Entry filters (simple)
-min_market_cap = 1_000_000_000   # Minimum market cap in dollars
-max_entry_iv = 1.5               # Maximum entry IV (150%)
-
-# Entry rules (advanced - require market data)
+# Rules beside the legacy filters. The same rule as a legacy filter is fine;
+# a different threshold for it (say a max_entry_iv rule at 2.0 here) stops the run.
 [[rules.market]]
 type = "iv_slope"
 short_dte = 7                    # Short-term DTE for IV
 long_dte = 30                    # Long-term DTE for IV
 threshold_pp = 0.05              # Minimum slope in percentage points (5pp)
 
-[[rules.market]]
-type = "max_entry_iv"
-threshold = 1.5                  # Maximum IV (150%)
-
-[[rules.market]]
-type = "min_iv_ratio"
-short_dte = 7
-long_dte = 30
-threshold = 1.0                  # Minimum ATM IV(7d) / ATM IV(30d), not the traded legs
-
-# Event-level rules
 [[rules.event]]
-type = "min_market_cap"
-threshold = 1_000_000_000        # $1 billion
+type = "symbols"
+include = ["AAPL", "MSFT"]
 
-# Trade-level rules
 [[rules.trade]]
 type = "entry_price_range"
 min = 0.50                       # Minimum entry price
