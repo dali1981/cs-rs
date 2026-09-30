@@ -5,41 +5,8 @@ use std::path::PathBuf;
 
 use crate::datetime::TradingDate;
 use crate::entities::EarningsEvent;
-use crate::infrastructure::mappers::earnings::parse_earnings_time;
+use crate::infrastructure::mappers::earnings::{market_cap_as_u64, parse_earnings_time};
 use crate::repositories::{EarningsRepository, RepositoryError};
-
-/// Stub implementation of EarningsRepository
-///
-/// In production, this would load from:
-/// - nasdaq-earnings parquet files
-/// - CSV files
-/// - External API
-///
-/// For now, returns empty list to allow compilation and testing of other components.
-pub struct StubEarningsRepository {
-    #[allow(dead_code)]
-    data_dir: Option<PathBuf>,
-}
-
-impl StubEarningsRepository {
-    pub fn new(data_dir: Option<PathBuf>) -> Self {
-        Self { data_dir }
-    }
-}
-
-#[async_trait]
-impl EarningsRepository for StubEarningsRepository {
-    async fn load_earnings(
-        &self,
-        _start_date: NaiveDate,
-        _end_date: NaiveDate,
-        _symbols: Option<&[String]>,
-    ) -> Result<Vec<EarningsEvent>, RepositoryError> {
-        // TODO: Implement actual earnings data loading
-        // For now, return empty list
-        Ok(Vec::new())
-    }
-}
 
 /// Parquet-based EarningsRepository implementation
 ///
@@ -131,7 +98,8 @@ impl EarningsRepository for ParquetEarningsRepository {
 
             let company_col = df.column("company_name").ok().and_then(|c| c.str().ok());
 
-            let market_cap_col = df.column("market_cap").ok().and_then(|c| c.u64().ok());
+            let market_cap_owned = market_cap_as_u64(&df);
+            let market_cap_col = market_cap_owned.as_ref().and_then(|c| c.u64().ok());
 
             for i in 0..df.height() {
                 let symbol = symbols_col
@@ -178,18 +146,6 @@ impl EarningsRepository for ParquetEarningsRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn test_stub_earnings_repository() {
-        let repo = StubEarningsRepository::new(None);
-
-        let start = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
-        let end = NaiveDate::from_ymd_opt(2024, 1, 31).unwrap();
-
-        let result = repo.load_earnings(start, end, None).await;
-        assert!(result.is_ok());
-        assert_eq!(result.unwrap().len(), 0); // Stub returns empty
-    }
 
     #[tokio::test]
     #[ignore] // Requires actual earnings data

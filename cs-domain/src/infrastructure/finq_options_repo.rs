@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use super::option_bar_conversions::dataframe_to_option_bars;
 use crate::datetime::{TradingDate, TradingTimestamp};
 use crate::repositories::{
-    OptionsDataRepository, RepositoryError, DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
+    snapshot_time, OptionsDataRepository, RepositoryError, DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
 };
 use crate::value_objects::{OptionBar, Strike};
 
@@ -211,7 +211,8 @@ impl OptionsDataRepository for FinqOptionsRepository {
 
         if !backward.is_empty() {
             let bars = dataframe_to_option_bars(&backward)?;
-            return Ok((bars, target_time));
+            let snapshot = snapshot_time(&bars, target_time);
+            return Ok((bars, snapshot));
         }
 
         let max_forward_nanos = target_nanos + (max_forward_minutes as i64 * 60 * 1_000_000_000);

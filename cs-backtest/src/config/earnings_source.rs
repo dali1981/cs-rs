@@ -6,10 +6,11 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum EarningsProvider {
-    /// NASDAQ official API (most reliable)
-    Nasdaq,
-    /// TradingView scanner (default)
+    /// NASDAQ official API (most reliable; the default)
     #[default]
+    Nasdaq,
+    /// TradingView scanner. Its snapshot on this machine held 295 of
+    /// Nasdaq's 1,702 July 2025 events, so it is no longer the default (RS-6.4)
     TradingView,
     /// Yahoo Finance
     Yahoo,

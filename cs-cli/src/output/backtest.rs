@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use console::style;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tabled::{Table, Tabled};
 
 use cs_backtest::bpr::{build_portfolio_bpr_timeline, HasBprTimeline};
@@ -570,24 +570,38 @@ impl BacktestOutputHandler {
         }
     }
 
-    /// Save results to file
-    pub fn save<R>(result: &BacktestResult<R>, output: &PathBuf) -> Result<()>
+    /// `--output` must name a .json file: any other extension used to get
+    /// JSON anyway, reported as "(JSON format)" (RS-6.7). Checked before the
+    /// run as well as at the save.
+    pub fn check_output_path(output: &Path) -> Result<()> {
+        let is_json = output
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
+        if !is_json {
+            anyhow::bail!("--output must end in .json; got {:?}", output);
+        }
+        Ok(())
+    }
+
+    /// Save results to a JSON file, with the resolved configuration, the
+    /// opportunity count and the dropped events beside the trades
+    pub fn save<R>(
+        result: &BacktestResult<R>,
+        output: &PathBuf,
+        run_config: &serde_json::Value,
+    ) -> Result<()>
     where
         R: TradeResultTrait + TradeResultMethods + HasBprTimeline + serde::Serialize,
     {
         use anyhow::Context;
 
+        Self::check_output_path(output)?;
+
         // Create parent directory if needed
         if let Some(parent) = output.parent() {
             std::fs::create_dir_all(parent).context("Failed to create output directory")?;
         }
-
-        // Detect output format based on extension
-        let is_json = output
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .map(|ext| ext.eq_ignore_ascii_case("json"))
-            .unwrap_or(false);
 
         let bpr_portfolio = build_portfolio_bpr_timeline(&result.results).map(|timeline| {
             let use_maintenance = result.margin_config.use_maintenance;
@@ -611,29 +625,20 @@ impl BacktestOutputHandler {
         });
 
         let payload = BacktestJsonOutput {
+            run_config,
+            total_opportunities: result.total_opportunities,
+            dropped_events: &result.dropped_events,
             results: &result.results,
             bpr_portfolio,
         };
 
-        if is_json {
-            // Save results as JSON
-            let json_content = serde_json::to_string_pretty(&payload)
-                .context("Failed to serialize results to JSON")?;
-            std::fs::write(output, json_content).context("Failed to write JSON file")?;
-            println!(
-                "{}",
-                style(format!("Results saved to {:?}", output)).green()
-            );
-        } else {
-            // Default to JSON if no extension
-            let json_content = serde_json::to_string_pretty(&payload)
-                .context("Failed to serialize results to JSON")?;
-            std::fs::write(output, json_content).context("Failed to write JSON file")?;
-            println!(
-                "{}",
-                style(format!("Results saved to {:?} (JSON format)", output)).green()
-            );
-        }
+        let json_content = serde_json::to_string_pretty(&payload)
+            .context("Failed to serialize results to JSON")?;
+        std::fs::write(output, json_content).context("Failed to write JSON file")?;
+        println!(
+            "{}",
+            style(format!("Results saved to {:?}", output)).green()
+        );
 
         Ok(())
     }
@@ -651,13 +656,17 @@ impl BacktestOutputHandler {
     }
 
     /// Save unified backtest results (dispatches to appropriate save method)
-    pub fn save_unified(result: &UnifiedBacktestResult, output: &PathBuf) -> Result<()> {
+    pub fn save_unified(
+        result: &UnifiedBacktestResult,
+        output: &PathBuf,
+        run_config: &serde_json::Value,
+    ) -> Result<()> {
         match result {
-            UnifiedBacktestResult::CalendarSpread(r) => Self::save(r, output),
-            UnifiedBacktestResult::IronButterfly(r) => Self::save(r, output),
-            UnifiedBacktestResult::Straddle(r) => Self::save(r, output),
-            UnifiedBacktestResult::CalendarStraddle(r) => Self::save(r, output),
-            UnifiedBacktestResult::PostEarningsStraddle(r) => Self::save(r, output),
+            UnifiedBacktestResult::CalendarSpread(r) => Self::save(r, output, run_config),
+            UnifiedBacktestResult::IronButterfly(r) => Self::save(r, output, run_config),
+            UnifiedBacktestResult::Straddle(r) => Self::save(r, output, run_config),
+            UnifiedBacktestResult::CalendarStraddle(r) => Self::save(r, output, run_config),
+            UnifiedBacktestResult::PostEarningsStraddle(r) => Self::save(r, output, run_config),
         }
     }
 }
@@ -675,6 +684,10 @@ struct BasisMetrics {
 
 #[derive(serde::Serialize)]
 struct BacktestJsonOutput<'a, R> {
+    /// The resolved BacktestConfig the run used
+    run_config: &'a serde_json::Value,
+    total_opportunities: usize,
+    dropped_events: &'a [cs_backtest::TradeGenerationError],
     results: &'a [R],
     #[serde(skip_serializing_if = "Option::is_none")]
     bpr_portfolio: Option<BprPortfolioOutput>,
@@ -788,5 +801,66 @@ where
         total_basis,
         coverage_supported: supported,
         coverage_total: result.results.len(),
+    }
+}
+
+#[cfg(test)]
+mod save_tests {
+    use super::*;
+    use cs_backtest::TradeGenerationError;
+    use cs_domain::{CalendarSpreadResult, EarningsTime, MarginConfig};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn scratch(name: &str) -> PathBuf {
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("rs67_{ts}")).join(name)
+    }
+
+    fn result_with_one_drop() -> BacktestResult<CalendarSpreadResult> {
+        BacktestResult {
+            results: Vec::new(),
+            sessions_processed: 1,
+            total_entries: 0,
+            total_opportunities: 1,
+            dropped_events: vec![TradeGenerationError {
+                symbol: "KKR".into(),
+                earnings_date: chrono::NaiveDate::from_ymd_opt(2025, 2, 4).unwrap(),
+                earnings_time: EarningsTime::BeforeMarketOpen,
+                reason: "PRICING_FAILED".into(),
+                details: Some("no IV for the 160 put".into()),
+                phase: "entry".into(),
+            }],
+            return_basis: ReturnBasis::Premium,
+            margin_config: MarginConfig::default(),
+        }
+    }
+
+    /// out.parquet used to get JSON, "(JSON format)" (RS-6.7)
+    #[test]
+    fn save_rejects_non_json_extension() {
+        let output = scratch("out.parquet");
+        let err =
+            BacktestOutputHandler::save(&result_with_one_drop(), &output, &serde_json::json!({}))
+                .unwrap_err();
+        assert!(err.to_string().contains(".json"), "{err}");
+        assert!(!output.exists());
+    }
+
+    #[test]
+    fn saved_json_includes_dropped_events() {
+        let output = scratch("out.json");
+        let config = serde_json::json!({"spread": "calendar"});
+        BacktestOutputHandler::save(&result_with_one_drop(), &output, &config).unwrap();
+
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&output).unwrap()).unwrap();
+        assert_eq!(saved["run_config"], config);
+        assert_eq!(saved["total_opportunities"], 1);
+        assert_eq!(saved["dropped_events"][0]["reason"], "PRICING_FAILED");
+        assert_eq!(saved["results"], serde_json::json!([]));
+        let _ = std::fs::remove_dir_all(output.parent().unwrap());
     }
 }

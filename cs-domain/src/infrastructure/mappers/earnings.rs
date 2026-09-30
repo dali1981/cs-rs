@@ -7,6 +7,15 @@ use crate::value_objects::EarningsTime;
 #[cfg(feature = "earnings-rs")]
 use crate::{infrastructure::IntoNormalized, EarningsEvent, RepositoryError};
 
+/// The `market_cap` column as UInt64, whatever its integer or float dtype;
+/// `None` without the column. Read only through `.u64()`, an Int64 or
+/// Float64 column dropped every cap without a word (RS-6.9).
+pub fn market_cap_as_u64(df: &polars::prelude::DataFrame) -> Option<polars::prelude::Series> {
+    df.column("market_cap")
+        .ok()
+        .and_then(|c| c.cast(&polars::prelude::DataType::UInt64).ok())
+}
+
 /// Parse any known earnings time string into a canonical [`EarningsTime`].
 ///
 /// Covers all provider formats in use:

@@ -93,7 +93,7 @@ Required CLI fields for canonical `backtest` execution:
 Core source fields:
 - `--data-source`: `finq | ib` (default: `finq`)
 - `--ib-data-dir`: required when `--data-source ib`
-- `--earnings-source`: `nasdaq | tradingview | yahoo` (default: `tradingview`)
+- `--earnings-source`: `nasdaq | tradingview | yahoo` (default: `nasdaq`)
 - `--earnings-dir` or `--earnings-file` (mutually exclusive)
 
 Strategy fields:

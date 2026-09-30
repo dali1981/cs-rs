@@ -5,13 +5,11 @@ use std::path::PathBuf;
 use chrono::Duration;
 use cs_backtest::EarningsSourceConfig;
 use cs_domain::{
-    infrastructure::{
-        EarningsReaderAdapter, IbEquityRepository, IbOptionsRepository, ParquetEarningsRepository,
-    },
+    infrastructure::{IbEquityRepository, IbOptionsRepository},
     EarningsRepository,
 };
 
-use super::repository_factory::DataRepositoryFactory;
+use super::repository_factory::{DataRepositoryFactory, RepositoryFactory};
 
 /// Factory for creating IB repository instances
 pub struct IbRepositoryFactory;
@@ -33,23 +31,12 @@ impl IbRepositoryFactory {
             .map_err(|e| format!("Failed to create IB equity repository: {}", e))
     }
 
-    /// Create earnings repository based on unified configuration
+    /// Create earnings repository based on unified configuration; the
+    /// earnings sources do not depend on the market-data provider
     pub fn create_earnings_repo(
         earnings_source: &EarningsSourceConfig,
-    ) -> Box<dyn EarningsRepository> {
-        match earnings_source {
-            EarningsSourceConfig::File { path } => {
-                // Custom file (parquet)
-                Box::new(ParquetEarningsRepository::new(path.clone()))
-            }
-            EarningsSourceConfig::Provider { dir, source } => {
-                // Use earnings-rs adapter with configured source
-                Box::new(EarningsReaderAdapter::with_source(
-                    dir.clone(),
-                    source.to_earnings_rs(),
-                ))
-            }
-        }
+    ) -> anyhow::Result<Box<dyn EarningsRepository>> {
+        RepositoryFactory::create_earnings_repo(earnings_source)
     }
 }
 
@@ -70,7 +57,7 @@ impl DataRepositoryFactory for IbRepositoryFactory {
     fn create_earnings_repo(
         &self,
         earnings_source: &EarningsSourceConfig,
-    ) -> Box<dyn EarningsRepository> {
+    ) -> anyhow::Result<Box<dyn EarningsRepository>> {
         IbRepositoryFactory::create_earnings_repo(earnings_source)
     }
 }

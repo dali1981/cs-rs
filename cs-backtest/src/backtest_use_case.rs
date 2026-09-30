@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use std::sync::Arc;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 use crate::bpr::HasBprTimeline;
 use crate::config::{BacktestConfig, SelectionType};
@@ -513,7 +513,7 @@ impl<R: TradeResultMethods + cs_domain::HasTradingCost> BacktestResult<R> {
 }
 
 /// Trade generation error
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct TradeGenerationError {
     pub symbol: String,
     pub earnings_date: NaiveDate,
@@ -658,6 +658,28 @@ where
             .map_err(|e| BacktestError::Repository(e.to_string()))?;
 
         info!(events_loaded = all_events.len(), "Events loaded");
+        // An earnings source that yields nothing used to exit 0 with a
+        // silent empty run (RS-6.1)
+        if all_events.is_empty() {
+            warn!(
+                source = %self.config.earnings_source,
+                from = %search_start,
+                to = %search_end,
+                "No earnings events loaded; check the earnings source"
+            );
+        }
+        // A requested symbol the source has no event for used to vanish:
+        // --symbols AAPL on TradingView ran 0 events and exited 0 (RS-6.4)
+        if let Some(wanted) = self.config.symbols.as_deref() {
+            let missing = symbols_without_events(wanted, &all_events);
+            if !missing.is_empty() {
+                warn!(
+                    ?missing,
+                    source = %self.config.earnings_source,
+                    "No earnings events for these symbols"
+                );
+            }
+        }
 
         // 4. Discover tradable events (entry date in trading range)
         let tradable_events = trading_range.discover_tradable_events(&all_events, &timing_spec);
@@ -719,6 +741,7 @@ where
         // 5. Filter by market cap, symbols, and event-level rules
         let mut filtered_by_symbol = 0;
         let mut filtered_by_cap = 0;
+        let mut filtered_no_cap = 0;
         let mut filtered_by_event_rules = 0;
         let mut filtered_events = Vec::new();
 
@@ -732,7 +755,13 @@ where
                 continue;
             }
             if !cap_ok {
-                filtered_by_cap += 1;
+                // A missing cap fails the filter too, but is counted apart:
+                // one log line hid it among the small caps (RS-6.9)
+                if te.event.market_cap.is_none() {
+                    filtered_no_cap += 1;
+                } else {
+                    filtered_by_cap += 1;
+                }
                 debug!(
                     symbol = te.symbol(),
                     event_market_cap = ?te.event.market_cap,
@@ -755,7 +784,8 @@ where
         }
 
         // Log filter results
-        let total_filtered = filtered_by_symbol + filtered_by_cap + filtered_by_event_rules;
+        let total_filtered =
+            filtered_by_symbol + filtered_by_cap + filtered_no_cap + filtered_by_event_rules;
         let total_input = filtered_events.len() + total_filtered;
 
         info!(
@@ -773,6 +803,12 @@ where
             }
             if filtered_by_cap > 0 {
                 info!("  ✗ Filtered by market cap: {}", filtered_by_cap);
+            }
+            if filtered_no_cap > 0 {
+                info!(
+                    "  ✗ No market cap in the earnings data: {}",
+                    filtered_no_cap
+                );
             }
             if filtered_by_event_rules > 0 {
                 info!("  ✗ Filtered by event rules: {}", filtered_by_event_rules);
@@ -1055,6 +1091,18 @@ mod statistics_tests {
         assert!((result.mean_return() - 0.06541).abs() < 1e-12);
     }
 
+    /// AAPL on a source with no AAPL rows is reported (RS-6.4)
+    #[test]
+    fn reports_symbols_without_events() {
+        let events = vec![EarningsEvent::new(
+            "msft".into(),
+            chrono::NaiveDate::from_ymd_opt(2025, 7, 30).unwrap(),
+            cs_domain::EarningsTime::AfterMarketClose,
+        )];
+        let wanted = vec!["AAPL".to_string(), "MSFT".to_string()];
+        assert_eq!(symbols_without_events(&wanted, &events), vec!["AAPL"]);
+    }
+
     #[test]
     fn per_trade_sharpe_is_not_annualized() {
         // +10%, -5%, +20%: mean 8.33%, sample std 12.58%
@@ -1063,6 +1111,19 @@ mod statistics_tests {
         assert!((result.std_return() - 0.12583).abs() < 1e-4);
         assert!((result.per_trade_sharpe() - 0.662).abs() < 1e-3);
     }
+}
+
+/// The requested symbols with no event among `events` (case-insensitive)
+pub fn symbols_without_events(wanted: &[String], events: &[EarningsEvent]) -> Vec<String> {
+    wanted
+        .iter()
+        .filter(|symbol| {
+            !events
+                .iter()
+                .any(|event| event.symbol.eq_ignore_ascii_case(symbol))
+        })
+        .cloned()
+        .collect()
 }
 
 #[derive(Debug, thiserror::Error)]

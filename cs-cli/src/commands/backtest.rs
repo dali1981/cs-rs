@@ -47,8 +47,18 @@ impl CommandHandler for BacktestCommand {
     async fn execute(&self) -> Result<()> {
         println!("{}", style("Running backtest...").bold());
 
-        // 1. Parse CLI args + TOML → explicit command + infra config
+        // 1. Parse CLI args + TOML → explicit command + infra config. A bad
+        // --output stops here, not after the run (RS-6.7)
+        if let Some(ref output) = self.args.output {
+            BacktestOutputHandler::check_output_path(output)?;
+        }
         let (command, data_source, earnings_source) = self.build_command()?;
+        let run_config = serde_json::to_value(UseCaseFactory::command_to_config(
+            command.clone(),
+            data_source.clone(),
+            earnings_source.clone(),
+        ))
+        .context("Failed to record the run configuration")?;
 
         // Log configuration, naming the layer the data directory came from:
         // the label used to say "default" when [paths] set it (RS-2.8)
@@ -94,7 +104,7 @@ impl CommandHandler for BacktestCommand {
 
         // 5. Save if requested
         if let Some(ref output) = self.args.output {
-            BacktestOutputHandler::save_unified(&result, output)?;
+            BacktestOutputHandler::save_unified(&result, output, &run_config)?;
         }
 
         Ok(())

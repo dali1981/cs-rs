@@ -95,8 +95,9 @@ impl UseCaseFactory {
     /// Reconstruct a `BacktestConfig` from explicit command and infrastructure config.
     ///
     /// Temporary shim until `BacktestUseCase` is migrated to accept
-    /// `RunBacktestCommand` directly.
-    fn command_to_config(
+    /// `RunBacktestCommand` directly. The saved results carry it, so a run
+    /// can be reproduced from its output (RS-6.7).
+    pub fn command_to_config(
         cmd: RunBacktestCommand,
         data_source: DataSourceConfig,
         earnings_source: EarningsSourceConfig,
@@ -176,7 +177,7 @@ impl UseCaseFactory {
         let equity_repo = factory.create_equity_repo(data_dir);
 
         // Create earnings repository from unified config
-        let earnings_repo = factory.create_earnings_repo(&config.earnings_source);
+        let earnings_repo = factory.create_earnings_repo(&config.earnings_source)?;
 
         Ok(BacktestUseCase::new(
             earnings_repo,
@@ -196,7 +197,7 @@ impl UseCaseFactory {
         let equity_repo = Arc::new(RepositoryFactory::create_equity_repo(&config.data_dir));
 
         // Create earnings repository from unified config
-        let earnings_repo = RepositoryFactory::create_earnings_repo(&config.earnings_source);
+        let earnings_repo = RepositoryFactory::create_earnings_repo(&config.earnings_source)?;
 
         Ok(CampaignUseCase::new(
             earnings_repo,

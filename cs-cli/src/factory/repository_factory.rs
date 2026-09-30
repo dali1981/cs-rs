@@ -12,7 +12,8 @@ use cs_domain::{EarningsRepository, EquityDataRepository, OptionsDataRepository}
 // Full mode imports
 #[cfg(feature = "full")]
 use cs_domain::infrastructure::{
-    EarningsReaderAdapter, FinqEquityRepository, FinqOptionsRepository, ParquetEarningsRepository,
+    CustomFileEarningsReader, EarningsReaderAdapter, FinqEquityRepository, FinqOptionsRepository,
+    ParquetEarningsRepository,
 };
 
 // Demo mode imports
@@ -32,7 +33,7 @@ pub trait DataRepositoryFactory {
     fn create_earnings_repo(
         &self,
         earnings_source: &EarningsSourceConfig,
-    ) -> Box<dyn EarningsRepository>;
+    ) -> anyhow::Result<Box<dyn EarningsRepository>>;
 }
 
 // ============================================================================
@@ -54,15 +55,23 @@ impl RepositoryFactory {
         FinqEquityRepository::new(data_dir.clone())
     }
 
-    /// Create earnings repository based on unified configuration
+    /// Create earnings repository based on unified configuration.
+    ///
+    /// A file source is one .parquet or .json file, or a directory of
+    /// `earnings_{year}.parquet` files. Every path went to
+    /// `ParquetEarningsRepository`, which joined `earnings_{year}.parquet`
+    /// onto a file path and loaded nothing (RS-6.1).
     pub fn create_earnings_repo(
         earnings_source: &EarningsSourceConfig,
-    ) -> Box<dyn EarningsRepository> {
-        match earnings_source {
-            EarningsSourceConfig::File { path } => {
-                // Custom file (parquet)
+    ) -> anyhow::Result<Box<dyn EarningsRepository>> {
+        Ok(match earnings_source {
+            EarningsSourceConfig::File { path } if path.is_dir() => {
                 Box::new(ParquetEarningsRepository::new(path.clone()))
             }
+            EarningsSourceConfig::File { path } => Box::new(
+                CustomFileEarningsReader::from_file(path.clone())
+                    .map_err(|e| anyhow::anyhow!("--earnings-file: {e}"))?,
+            ),
             EarningsSourceConfig::Provider { dir, source } => {
                 // Use earnings-rs adapter with configured source
                 Box::new(EarningsReaderAdapter::with_source(
@@ -70,7 +79,7 @@ impl RepositoryFactory {
                     source.to_earnings_rs(),
                 ))
             }
-        }
+        })
     }
 }
 
@@ -90,7 +99,7 @@ impl DataRepositoryFactory for RepositoryFactory {
     fn create_earnings_repo(
         &self,
         earnings_source: &EarningsSourceConfig,
-    ) -> Box<dyn EarningsRepository> {
+    ) -> anyhow::Result<Box<dyn EarningsRepository>> {
         RepositoryFactory::create_earnings_repo(earnings_source)
     }
 }
@@ -121,8 +130,8 @@ impl RepositoryFactory {
     /// Create demo earnings repository (loads from fixtures/)
     pub fn create_earnings_repo(
         _earnings_source: &EarningsSourceConfig,
-    ) -> Box<dyn EarningsRepository> {
-        Box::new(DemoEarningsRepository::default())
+    ) -> anyhow::Result<Box<dyn EarningsRepository>> {
+        Ok(Box::new(DemoEarningsRepository::default()))
     }
 }
 
@@ -142,7 +151,90 @@ impl DataRepositoryFactory for RepositoryFactory {
     fn create_earnings_repo(
         &self,
         earnings_source: &EarningsSourceConfig,
-    ) -> Box<dyn EarningsRepository> {
+    ) -> anyhow::Result<Box<dyn EarningsRepository>> {
         RepositoryFactory::create_earnings_repo(earnings_source)
+    }
+}
+
+#[cfg(all(test, feature = "full"))]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+    use polars::prelude::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("rs61_{name}_{ts}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn earnings_frame() -> DataFrame {
+        let epoch = NaiveDate::from_ymd_opt(1970, 1, 1).unwrap();
+        let days: Vec<i32> = [14, 15, 16, 17]
+            .iter()
+            .map(|d| (NaiveDate::from_ymd_opt(2025, 7, *d).unwrap() - epoch).num_days() as i32)
+            .collect();
+        DataFrame::new(vec![
+            Series::new("symbol", &["JPM", "NFLX", "ASML", "TSM"]),
+            Series::new("earnings_date", days)
+                .cast(&DataType::Date)
+                .unwrap(),
+            Series::new("earnings_time", &["BMO", "AMC", "BMO", "BMO"]),
+        ])
+        .unwrap()
+    }
+
+    async fn load(source: &EarningsSourceConfig) -> usize {
+        let repo = RepositoryFactory::create_earnings_repo(source).unwrap();
+        repo.load_earnings(
+            NaiveDate::from_ymd_opt(2025, 7, 14).unwrap(),
+            NaiveDate::from_ymd_opt(2025, 7, 18).unwrap(),
+            None,
+        )
+        .await
+        .unwrap()
+        .len()
+    }
+
+    /// --earnings-file with one .parquet file loads its events; the path
+    /// used to be read as a directory, so 0 loaded (RS-6.1)
+    #[tokio::test]
+    async fn earnings_file_loads_single_parquet() {
+        let dir = scratch_dir("parquet");
+        let file = dir.join("earnings_2025.parquet");
+        ParquetWriter::new(std::fs::File::create(&file).unwrap())
+            .finish(&mut earnings_frame())
+            .unwrap();
+
+        assert_eq!(load(&EarningsSourceConfig::file(file)).await, 4);
+        // A directory of earnings_{year}.parquet files still loads
+        assert_eq!(load(&EarningsSourceConfig::file(dir.clone())).await, 4);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn earnings_file_loads_json_and_rejects_other_extensions() {
+        let dir = scratch_dir("json");
+        let json = dir.join("earnings.json");
+        std::fs::write(
+            &json,
+            r#"[{"symbol": "JPM", "date": "2025-07-15", "time": "BMO"},
+                {"symbol": "NFLX", "date": "2025-07-17", "time": "AMC"}]"#,
+        )
+        .unwrap();
+        assert_eq!(load(&EarningsSourceConfig::file(json)).await, 2);
+
+        let csv = dir.join("earnings.csv");
+        std::fs::write(&csv, "symbol,date\n").unwrap();
+        let err = RepositoryFactory::create_earnings_repo(&EarningsSourceConfig::file(csv))
+            .err()
+            .expect("a .csv earnings file is an error");
+        assert!(err.to_string().contains(".parquet or .json"), "{err}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
