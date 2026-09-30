@@ -1625,6 +1625,8 @@ pub struct StrangleResult {
 
     // Optional hedging fields
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub hedge_position: Option<crate::hedging::HedgePosition>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub hedge_pnl: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_pnl_with_hedge: Option<Decimal>,
@@ -1683,13 +1685,19 @@ impl crate::trade::TradeResult for StrangleResult {
     fn total_pnl_with_hedge(&self) -> Option<Decimal> {
         self.total_pnl_with_hedge
     }
+    fn hedge_position(&self) -> Option<&crate::hedging::HedgePosition> {
+        self.hedge_position.as_ref()
+    }
+    /// Keeps the position: dropped, the roll periods reported 0 rehedges,
+    /// $0 hedge cost and no hedge capital (RS-4.8)
     fn apply_hedge_results(
         &mut self,
-        _position: crate::hedging::HedgePosition,
+        position: crate::hedging::HedgePosition,
         hedge_pnl: Decimal,
         total_pnl: Decimal,
         attribution: Option<crate::position::PositionAttribution>,
     ) {
+        self.hedge_position = Some(position);
         self.hedge_pnl = Some(hedge_pnl);
         self.total_pnl_with_hedge = Some(total_pnl);
         self.position_attribution = attribution;
@@ -1731,6 +1739,8 @@ pub struct ButterflyResult {
     pub success: bool,
     pub failure_reason: Option<FailureReason>,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hedge_position: Option<crate::hedging::HedgePosition>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hedge_pnl: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1790,13 +1800,19 @@ impl crate::trade::TradeResult for ButterflyResult {
     fn total_pnl_with_hedge(&self) -> Option<Decimal> {
         self.total_pnl_with_hedge
     }
+    fn hedge_position(&self) -> Option<&crate::hedging::HedgePosition> {
+        self.hedge_position.as_ref()
+    }
+    /// Keeps the position: dropped, the roll periods reported 0 rehedges,
+    /// $0 hedge cost and no hedge capital (RS-4.8)
     fn apply_hedge_results(
         &mut self,
-        _position: crate::hedging::HedgePosition,
+        position: crate::hedging::HedgePosition,
         hedge_pnl: Decimal,
         total_pnl: Decimal,
         attribution: Option<crate::position::PositionAttribution>,
     ) {
+        self.hedge_position = Some(position);
         self.hedge_pnl = Some(hedge_pnl);
         self.total_pnl_with_hedge = Some(total_pnl);
         self.position_attribution = attribution;
@@ -1839,6 +1855,8 @@ pub struct CondorResult {
     pub success: bool,
     pub failure_reason: Option<FailureReason>,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hedge_position: Option<crate::hedging::HedgePosition>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hedge_pnl: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1898,13 +1916,19 @@ impl crate::trade::TradeResult for CondorResult {
     fn total_pnl_with_hedge(&self) -> Option<Decimal> {
         self.total_pnl_with_hedge
     }
+    fn hedge_position(&self) -> Option<&crate::hedging::HedgePosition> {
+        self.hedge_position.as_ref()
+    }
+    /// Keeps the position: dropped, the roll periods reported 0 rehedges,
+    /// $0 hedge cost and no hedge capital (RS-4.8)
     fn apply_hedge_results(
         &mut self,
-        _position: crate::hedging::HedgePosition,
+        position: crate::hedging::HedgePosition,
         hedge_pnl: Decimal,
         total_pnl: Decimal,
         attribution: Option<crate::position::PositionAttribution>,
     ) {
+        self.hedge_position = Some(position);
         self.hedge_pnl = Some(hedge_pnl);
         self.total_pnl_with_hedge = Some(total_pnl);
         self.position_attribution = attribution;
@@ -1947,6 +1971,8 @@ pub struct IronCondorResult {
     pub success: bool,
     pub failure_reason: Option<FailureReason>,
 
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hedge_position: Option<crate::hedging::HedgePosition>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hedge_pnl: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2006,13 +2032,19 @@ impl crate::trade::TradeResult for IronCondorResult {
     fn total_pnl_with_hedge(&self) -> Option<Decimal> {
         self.total_pnl_with_hedge
     }
+    fn hedge_position(&self) -> Option<&crate::hedging::HedgePosition> {
+        self.hedge_position.as_ref()
+    }
+    /// Keeps the position: dropped, the roll periods reported 0 rehedges,
+    /// $0 hedge cost and no hedge capital (RS-4.8)
     fn apply_hedge_results(
         &mut self,
-        _position: crate::hedging::HedgePosition,
+        position: crate::hedging::HedgePosition,
         hedge_pnl: Decimal,
         total_pnl: Decimal,
         attribution: Option<crate::position::PositionAttribution>,
     ) {
+        self.hedge_position = Some(position);
         self.hedge_pnl = Some(hedge_pnl);
         self.total_pnl_with_hedge = Some(total_pnl);
         self.position_attribution = attribution;
