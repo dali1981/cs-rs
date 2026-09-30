@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use crate::datetime::TradingDate;
 use crate::entities::EarningsEvent;
-use crate::infrastructure::mappers::earnings::parse_earnings_time;
+use crate::infrastructure::mappers::earnings::{market_cap_as_u64, parse_earnings_time};
 use crate::repositories::{EarningsRepository, RepositoryError};
 
 /// Stub implementation of EarningsRepository
@@ -131,7 +131,8 @@ impl EarningsRepository for ParquetEarningsRepository {
 
             let company_col = df.column("company_name").ok().and_then(|c| c.str().ok());
 
-            let market_cap_col = df.column("market_cap").ok().and_then(|c| c.u64().ok());
+            let market_cap_owned = market_cap_as_u64(&df);
+            let market_cap_col = market_cap_owned.as_ref().and_then(|c| c.u64().ok());
 
             for i in 0..df.height() {
                 let symbol = symbols_col

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use crate::datetime::TradingDate;
 use crate::entities::EarningsEvent;
-use crate::infrastructure::mappers::earnings::parse_earnings_time;
+use crate::infrastructure::mappers::earnings::{market_cap_as_u64, parse_earnings_time};
 use crate::repositories::{EarningsRepository, RepositoryError};
 
 /// Custom file-based EarningsRepository for user-provided earnings files.
@@ -88,7 +88,8 @@ impl CustomFileEarningsReader {
 
         let company_col = df.column("company_name").ok().and_then(|c| c.str().ok());
 
-        let market_cap_col = df.column("market_cap").ok().and_then(|c| c.u64().ok());
+        let market_cap_owned = market_cap_as_u64(&df);
+        let market_cap_col = market_cap_owned.as_ref().and_then(|c| c.u64().ok());
 
         // Convert rows to events
         let mut events = Vec::new();
@@ -277,6 +278,45 @@ mod tests {
         assert_eq!(events[0].earnings_time, EarningsTime::BeforeMarketOpen);
         assert_eq!(events[1].symbol, "MSFT");
         assert_eq!(events[1].earnings_time, EarningsTime::AfterMarketClose);
+    }
+
+    /// An Int64 market_cap column keeps its caps; read only as u64 it
+    /// dropped every one (RS-6.9)
+    #[tokio::test]
+    async fn parquet_earnings_reads_int64_market_cap() {
+        let day = |d| {
+            TradingDate::from_naive_date(NaiveDate::from_ymd_opt(2025, 1, d).unwrap())
+                .to_polars_date()
+        };
+        let mut df = DataFrame::new(vec![
+            Series::new("symbol".into(), &["AAPL", "MSFT"]),
+            Series::new("earnings_date".into(), &[day(15), day(20)])
+                .cast(&DataType::Date)
+                .unwrap(),
+            Series::new("earnings_time".into(), &["BMO", "AMC"]),
+            Series::new(
+                "market_cap".into(),
+                &[3_400_000_000_000i64, 3_100_000_000_000i64],
+            ),
+        ])
+        .unwrap();
+        let temp_file = NamedTempFile::with_suffix(".parquet").unwrap();
+        ParquetWriter::new(std::fs::File::create(temp_file.path()).unwrap())
+            .finish(&mut df)
+            .unwrap();
+
+        let reader = CustomFileEarningsReader::from_file(temp_file.path().to_path_buf()).unwrap();
+        let events = reader
+            .load_earnings(
+                NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+                NaiveDate::from_ymd_opt(2025, 1, 31).unwrap(),
+                None,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(events[0].market_cap, Some(3_400_000_000_000));
+        assert_eq!(events[1].market_cap, Some(3_100_000_000_000));
     }
 
     #[tokio::test]

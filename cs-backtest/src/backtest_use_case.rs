@@ -741,6 +741,7 @@ where
         // 5. Filter by market cap, symbols, and event-level rules
         let mut filtered_by_symbol = 0;
         let mut filtered_by_cap = 0;
+        let mut filtered_no_cap = 0;
         let mut filtered_by_event_rules = 0;
         let mut filtered_events = Vec::new();
 
@@ -754,7 +755,13 @@ where
                 continue;
             }
             if !cap_ok {
-                filtered_by_cap += 1;
+                // A missing cap fails the filter too, but is counted apart:
+                // one log line hid it among the small caps (RS-6.9)
+                if te.event.market_cap.is_none() {
+                    filtered_no_cap += 1;
+                } else {
+                    filtered_by_cap += 1;
+                }
                 debug!(
                     symbol = te.symbol(),
                     event_market_cap = ?te.event.market_cap,
@@ -777,7 +784,8 @@ where
         }
 
         // Log filter results
-        let total_filtered = filtered_by_symbol + filtered_by_cap + filtered_by_event_rules;
+        let total_filtered =
+            filtered_by_symbol + filtered_by_cap + filtered_no_cap + filtered_by_event_rules;
         let total_input = filtered_events.len() + total_filtered;
 
         info!(
@@ -795,6 +803,12 @@ where
             }
             if filtered_by_cap > 0 {
                 info!("  ✗ Filtered by market cap: {}", filtered_by_cap);
+            }
+            if filtered_no_cap > 0 {
+                info!(
+                    "  ✗ No market cap in the earnings data: {}",
+                    filtered_no_cap
+                );
             }
             if filtered_by_event_rules > 0 {
                 info!("  ✗ Filtered by event rules: {}", filtered_by_event_rules);
