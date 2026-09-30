@@ -1,6 +1,20 @@
 //! Helper functions for computing Greeks across options strategies
 
+use chrono::{DateTime, NaiveDate, Utc};
 use cs_analytics::Greeks;
+use cs_domain::{MarketTime, TradingDate, TradingTimestamp};
+
+/// Years from `at` to 16:00 ET on `expiration`, on the pricer's clock
+/// (365.25-day years); zero or less once the leg has expired.
+///
+/// Whole days over 365 made an expiring leg's time 0 all of expiry day, so
+/// hedging and attribution dropped its delta on expiry morning (RS-3.3).
+pub fn leg_time_to_expiry(expiration: NaiveDate, at: DateTime<Utc>) -> f64 {
+    TradingTimestamp::from_datetime_utc(at).time_to_expiry(
+        &TradingDate::from_naive_date(expiration),
+        &MarketTime::MARKET_CLOSE,
+    )
+}
 
 /// Compute net Greeks for a straddle (long call + long put)
 /// Both positions are long, so greeks are summed
