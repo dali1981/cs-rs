@@ -173,8 +173,7 @@ impl BacktestConfigBuilder {
             } else {
                 // --earnings-dir (or EARNINGS_DATA_DIR) over [paths] earnings_dir
                 let dir = app_config.paths.earnings_dir.clone();
-                let source = EarningsProvider::from_str(&args.earnings_source)
-                    .map_err(|e| anyhow::anyhow!("{}", e))?;
+                let source: EarningsProvider = args.earnings_source.into();
                 EarningsSourceConfig::provider(source, dir)
             };
 
@@ -496,7 +495,7 @@ mod tests {
             conf,
             data_source: "finq".to_string(),
             ib_data_dir: None,
-            earnings_source: "tradingview".to_string(),
+            earnings_source: crate::args::EarningsSourceArg::Nasdaq,
             earnings_dir: None,
             earnings_file: None,
             start: "2024-01-01".to_string(),

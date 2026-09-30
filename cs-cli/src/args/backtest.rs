@@ -1,8 +1,8 @@
 //! Backtest command arguments
 
 use super::{
-    AttributionArgs, HedgingArgs, MetricsArgs, PricingModelArg, RulesArgs, SelectionArgs,
-    StrategyArgs, StrikeMatchModeArg, TimingArgs, VolModelArg,
+    AttributionArgs, EarningsSourceArg, HedgingArgs, MetricsArgs, PricingModelArg, RulesArgs,
+    SelectionArgs, StrategyArgs, StrikeMatchModeArg, TimingArgs, VolModelArg,
 };
 use clap::Args;
 use std::path::PathBuf;
@@ -22,9 +22,11 @@ pub struct BacktestArgs {
     #[arg(long, env = "IB_DATA_DIR")]
     pub ib_data_dir: Option<PathBuf>,
 
-    /// Earnings calendar data source
-    #[arg(long, default_value = "tradingview")]
-    pub earnings_source: String,
+    /// Earnings calendar data source. The TradingView snapshot on disk is
+    /// thin (295 of Nasdaq's 1,702 July 2025 events), so nasdaq is the
+    /// default (RS-6.4)
+    #[arg(long, default_value_t = EarningsSourceArg::Nasdaq)]
+    pub earnings_source: EarningsSourceArg,
 
     /// Earnings data directory (for earnings-rs adapter)
     #[arg(long, env = "EARNINGS_DATA_DIR", conflicts_with = "earnings_file")]

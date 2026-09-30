@@ -668,6 +668,18 @@ where
                 "No earnings events loaded; check the earnings source"
             );
         }
+        // A requested symbol the source has no event for used to vanish:
+        // --symbols AAPL on TradingView ran 0 events and exited 0 (RS-6.4)
+        if let Some(wanted) = self.config.symbols.as_deref() {
+            let missing = symbols_without_events(wanted, &all_events);
+            if !missing.is_empty() {
+                warn!(
+                    ?missing,
+                    source = %self.config.earnings_source,
+                    "No earnings events for these symbols"
+                );
+            }
+        }
 
         // 4. Discover tradable events (entry date in trading range)
         let tradable_events = trading_range.discover_tradable_events(&all_events, &timing_spec);
@@ -1065,6 +1077,18 @@ mod statistics_tests {
         assert!((result.mean_return() - 0.06541).abs() < 1e-12);
     }
 
+    /// AAPL on a source with no AAPL rows is reported (RS-6.4)
+    #[test]
+    fn reports_symbols_without_events() {
+        let events = vec![EarningsEvent::new(
+            "msft".into(),
+            chrono::NaiveDate::from_ymd_opt(2025, 7, 30).unwrap(),
+            cs_domain::EarningsTime::AfterMarketClose,
+        )];
+        let wanted = vec!["AAPL".to_string(), "MSFT".to_string()];
+        assert_eq!(symbols_without_events(&wanted, &events), vec!["AAPL"]);
+    }
+
     #[test]
     fn per_trade_sharpe_is_not_annualized() {
         // +10%, -5%, +20%: mean 8.33%, sample std 12.58%
@@ -1073,6 +1097,19 @@ mod statistics_tests {
         assert!((result.std_return() - 0.12583).abs() < 1e-4);
         assert!((result.per_trade_sharpe() - 0.662).abs() < 1e-3);
     }
+}
+
+/// The requested symbols with no event among `events` (case-insensitive)
+pub fn symbols_without_events(wanted: &[String], events: &[EarningsEvent]) -> Vec<String> {
+    wanted
+        .iter()
+        .filter(|symbol| {
+            !events
+                .iter()
+                .any(|event| event.symbol.eq_ignore_ascii_case(symbol))
+        })
+        .cloned()
+        .collect()
 }
 
 #[derive(Debug, thiserror::Error)]
