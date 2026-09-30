@@ -513,7 +513,7 @@ impl<R: TradeResultMethods + cs_domain::HasTradingCost> BacktestResult<R> {
 }
 
 /// Trade generation error
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct TradeGenerationError {
     pub symbol: String,
     pub earnings_date: NaiveDate,

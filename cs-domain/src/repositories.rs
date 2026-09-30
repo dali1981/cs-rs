@@ -201,21 +201,6 @@ pub trait EquityDataRepository: Send + Sync {
     }
 }
 
-/// Results persistence repository
-#[async_trait]
-pub trait ResultsRepository: Send + Sync {
-    async fn save_results(
-        &self,
-        results: &[CalendarSpreadResult],
-        run_id: &str,
-    ) -> Result<(), RepositoryError>;
-
-    async fn load_results(
-        &self,
-        run_id: &str,
-    ) -> Result<Vec<CalendarSpreadResult>, RepositoryError>;
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

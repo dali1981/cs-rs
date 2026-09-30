@@ -17,7 +17,6 @@ pub mod custom_file_earnings;
 #[cfg(feature = "earnings-rs")]
 pub mod earnings_reader_adapter;
 pub mod earnings_repo;
-pub mod parquet_results_repo;
 
 // Demo repositories (always available, used when demo feature is on)
 pub mod demo_repos;
@@ -33,7 +32,6 @@ pub use finq_equity_repo::FinqEquityRepository;
 pub use finq_options_repo::FinqOptionsRepository;
 pub use ib_equity_repo::IbEquityRepository;
 pub use ib_options_repo::IbOptionsRepository;
-pub use parquet_results_repo::ParquetResultsRepository;
 
 // Demo re-exports
 pub use demo_repos::{DemoEarningsRepository, DemoEquityRepository, DemoOptionsRepository};

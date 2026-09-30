@@ -95,8 +95,9 @@ impl UseCaseFactory {
     /// Reconstruct a `BacktestConfig` from explicit command and infrastructure config.
     ///
     /// Temporary shim until `BacktestUseCase` is migrated to accept
-    /// `RunBacktestCommand` directly.
-    fn command_to_config(
+    /// `RunBacktestCommand` directly. The saved results carry it, so a run
+    /// can be reproduced from its output (RS-6.7).
+    pub fn command_to_config(
         cmd: RunBacktestCommand,
         data_source: DataSourceConfig,
         earnings_source: EarningsSourceConfig,
