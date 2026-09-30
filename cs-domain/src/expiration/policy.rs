@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 /// - Minimum date constraint (must expire after a certain date)
 /// - Cycle preference (prefer weeklies or monthlies)
 /// - Target DTE (days to expiration from entry)
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExpirationPolicy {
     /// Select first expiration >= min_date
     ///

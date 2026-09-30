@@ -1,4 +1,4 @@
-use chrono::{DateTime, Duration, NaiveDate, NaiveTime, TimeZone, Timelike, Utc};
+use chrono::{DateTime, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::America::New_York;
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
@@ -105,11 +105,10 @@ impl TradingDate {
         TradingTimestamp::from_datetime_utc(utc_datetime)
     }
 
-    /// Combine with NaiveTime to create timestamp
+    /// Combine with an Eastern time of day to create a timestamp, as
+    /// `with_time` does. It used to add the time to UTC midnight (RS-3.7).
     pub fn with_naive_time(&self, time: NaiveTime) -> TradingTimestamp {
-        let day_nanos = (self.0 as i64) * NANOS_PER_DAY;
-        let time_nanos = time.num_seconds_from_midnight() as i64 * NANOS_PER_SECOND;
-        TradingTimestamp(day_nanos + time_nanos)
+        TradingTimestamp::from_datetime_utc(eastern_to_utc(self.to_naive_date(), time))
     }
 }
 
@@ -245,6 +244,7 @@ impl std::fmt::Display for MarketTime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::Timelike;
 
     #[test]
     fn test_eastern_to_utc_est() {
@@ -313,6 +313,16 @@ mod tests {
         // Nov 3, 2025 is EST (UTC-5), so 9:35 EST = 14:35 UTC
         assert_eq!(dt.hour(), 14);
         assert_eq!(dt.minute(), 35);
+    }
+
+    /// 10:00 ET on 2025-06-20 (EDT) is 14:00 UTC, not 10:00 UTC (RS-3.7)
+    #[test]
+    fn with_naive_time_reads_eastern() {
+        let date = TradingDate::from_ymd(2025, 6, 20).unwrap();
+        let dt = date
+            .with_naive_time(NaiveTime::from_hms_opt(10, 0, 0).unwrap())
+            .to_datetime_utc();
+        assert_eq!((dt.hour(), dt.minute()), (14, 0));
     }
 
     #[test]

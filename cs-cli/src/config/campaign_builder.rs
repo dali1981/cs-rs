@@ -1,11 +1,13 @@
 //! CampaignConfig builder from CLI args
 
 use anyhow::{Context, Result};
-use chrono::NaiveDate;
+use chrono::{NaiveDate, Weekday};
 
+use crate::args::campaign::{PeriodPolicyArg, RollPolicyArg};
 use crate::args::{CampaignArgs, GlobalArgs};
+use crate::parsing::parse_time;
 use cs_backtest::CampaignConfig;
-use cs_domain::{ExpirationPolicy, PeriodPolicy, TradingPeriodSpec};
+use cs_domain::{ExpirationPolicy, PeriodPolicy, RollPolicy, TimingConfig, TradingPeriodSpec};
 
 /// Builder for CampaignConfig from CLI args
 pub struct CampaignConfigBuilder {
@@ -62,15 +64,11 @@ impl CampaignConfigBuilder {
             cs_backtest::EarningsSourceConfig::default()
         };
 
-        // Build period policy (simplified - just use args directly)
-        let period_policy = PeriodPolicy::EarningsOnly {
-            timing: TradingPeriodSpec::PreEarnings {
-                entry_days_before: 14, // TODO: Get from args
-                exit_days_before: 1,
-                entry_time: chrono::NaiveTime::from_hms_opt(9, 35, 0).unwrap(),
-                exit_time: chrono::NaiveTime::from_hms_opt(15, 55, 0).unwrap(),
-            },
-        };
+        // Session times and period policy from the flags. The builder used
+        // to hard-code a 14/1-day pre-earnings window at 09:35 / 15:55 and
+        // read none of them (RS-3.5).
+        let timing = Self::session_times(args)?;
+        let period_policy = Self::period_policy(args, &timing)?;
 
         // Build expiration policy
         let expiration_policy = ExpirationPolicy::FirstAfter {
@@ -92,7 +90,7 @@ impl CampaignConfigBuilder {
             end_date,
             strategy,
             trade_direction,
-            timing: cs_domain::TimingConfig::default(), // TODO: Get from timing args
+            timing,
             period_policy,
             expiration_policy,
             iron_butterfly_config: None, // TODO: Parse from args if needed
@@ -101,6 +99,106 @@ impl CampaignConfigBuilder {
         };
 
         Ok(config)
+    }
+
+    /// Entry and exit times, Eastern: the flags, else `TimingConfig`'s
+    /// defaults (10:00 / 15:45, as `cs backtest`)
+    fn session_times(args: &CampaignArgs) -> Result<TimingConfig> {
+        let default = TimingConfig::default();
+        let (entry_hour, entry_minute) = parse_time(args.entry_time.clone())?;
+        let (exit_hour, exit_minute) = parse_time(args.exit_time.clone())?;
+        Ok(TimingConfig {
+            entry_hour: entry_hour.unwrap_or(default.entry_hour),
+            entry_minute: entry_minute.unwrap_or(default.entry_minute),
+            exit_hour: exit_hour.unwrap_or(default.exit_hour),
+            exit_minute: exit_minute.unwrap_or(default.exit_minute),
+        })
+    }
+
+    /// The period policy the flags describe. A flag the chosen policy does
+    /// not read is an error.
+    fn period_policy(args: &CampaignArgs, timing: &TimingConfig) -> Result<PeriodPolicy> {
+        let policy = args.period_policy.unwrap_or(PeriodPolicyArg::PreEarnings);
+        let reject = |flag: &str, given: bool| -> Result<()> {
+            if given {
+                anyhow::bail!("--{flag} does not apply to --period-policy {policy}");
+            }
+            Ok(())
+        };
+        let (entry_time, exit_time) = (timing.entry_time(), timing.exit_time());
+        let cross_earnings = TradingPeriodSpec::CrossEarnings {
+            entry_days_before: args.entry_days_before.unwrap_or(1),
+            exit_days_after: args.exit_days_after.unwrap_or(1),
+            entry_time,
+            exit_time,
+        };
+
+        match policy {
+            PeriodPolicyArg::PreEarnings | PeriodPolicyArg::CrossEarnings => {
+                reject(
+                    "inter-entry-days-after",
+                    args.inter_entry_days_after.is_some(),
+                )?;
+                reject(
+                    "inter-exit-days-before",
+                    args.inter_exit_days_before.is_some(),
+                )?;
+                reject("roll-policy", args.roll_policy.is_some())?;
+                reject("roll-day", args.roll_day.is_some())?;
+                let timing = if policy == PeriodPolicyArg::PreEarnings {
+                    reject("exit-days-after", args.exit_days_after.is_some())?;
+                    TradingPeriodSpec::PreEarnings {
+                        entry_days_before: args.entry_days_before.unwrap_or(14),
+                        exit_days_before: 1,
+                        entry_time,
+                        exit_time,
+                    }
+                } else {
+                    cross_earnings
+                };
+                Ok(PeriodPolicy::EarningsOnly { timing })
+            }
+            PeriodPolicyArg::InterEarnings => {
+                reject("entry-days-before", args.entry_days_before.is_some())?;
+                reject("exit-days-after", args.exit_days_after.is_some())?;
+                Ok(PeriodPolicy::InterEarnings {
+                    entry_days_after_earnings: args.inter_entry_days_after.unwrap_or(2),
+                    exit_days_before_earnings: args.inter_exit_days_before.unwrap_or(3),
+                    roll_policy: Self::roll_policy(args)?,
+                })
+            }
+            PeriodPolicyArg::Continuous => {
+                reject(
+                    "inter-entry-days-after",
+                    args.inter_entry_days_after.is_some(),
+                )?;
+                reject(
+                    "inter-exit-days-before",
+                    args.inter_exit_days_before.is_some(),
+                )?;
+                Ok(PeriodPolicy::Continuous {
+                    earnings_timing: cross_earnings,
+                    inter_period_roll: Self::roll_policy(args)?,
+                })
+            }
+        }
+    }
+
+    /// The roll policy of rolling sessions; --roll-day only with weekly
+    fn roll_policy(args: &CampaignArgs) -> Result<RollPolicy> {
+        let roll = args.roll_policy.unwrap_or(RollPolicyArg::Weekly);
+        if roll != RollPolicyArg::Weekly && args.roll_day.is_some() {
+            anyhow::bail!("--roll-day does not apply to --roll-policy {roll}");
+        }
+        Ok(match roll {
+            RollPolicyArg::None => RollPolicy::None,
+            RollPolicyArg::Weekly => RollPolicy::Weekly {
+                roll_day: args.roll_day.map(Weekday::from).unwrap_or(Weekday::Fri),
+            },
+            RollPolicyArg::Monthly => RollPolicy::Monthly {
+                roll_week_offset: 0,
+            },
+        })
     }
 
     /// Parse strategy from string
@@ -147,5 +245,115 @@ impl Default for CampaignConfigBuilder {
             global: None,
             args: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::args::campaign::RollDayArg;
+    use chrono::NaiveTime;
+
+    fn args() -> CampaignArgs {
+        CampaignArgs {
+            symbols: vec!["AAPL".into()],
+            strategy: "calendar".into(),
+            period_policy: None,
+            roll_policy: None,
+            start: "2025-01-01".into(),
+            end: "2025-06-30".into(),
+            earnings_file: None,
+            entry_time: None,
+            exit_time: None,
+            entry_days_before: None,
+            exit_days_after: None,
+            inter_entry_days_after: None,
+            inter_exit_days_before: None,
+            roll_day: None,
+            direction: None,
+            output: None,
+            output_dir: None,
+        }
+    }
+
+    fn build(args: CampaignArgs) -> Result<CampaignConfig> {
+        CampaignConfigBuilder::from_args(&args).build()
+    }
+
+    /// --entry-time, --exit-time and --entry-days-before reach the schedule
+    /// (RS-3.5)
+    #[test]
+    fn campaign_builder_uses_entry_time_flag() {
+        let config = build(CampaignArgs {
+            entry_time: Some("11:00".into()),
+            exit_time: Some("12:00".into()),
+            entry_days_before: Some(3),
+            ..args()
+        })
+        .unwrap();
+
+        let at = |h| NaiveTime::from_hms_opt(h, 0, 0).unwrap();
+        assert_eq!(
+            config.period_policy,
+            PeriodPolicy::EarningsOnly {
+                timing: TradingPeriodSpec::PreEarnings {
+                    entry_days_before: 3,
+                    exit_days_before: 1,
+                    entry_time: at(11),
+                    exit_time: at(12),
+                },
+            }
+        );
+        assert_eq!(config.timing.entry_time(), at(11));
+        assert_eq!(config.timing.exit_time(), at(12));
+    }
+
+    #[test]
+    fn inter_earnings_flags_reach_the_policy() {
+        let config = build(CampaignArgs {
+            period_policy: Some(PeriodPolicyArg::InterEarnings),
+            inter_entry_days_after: Some(5),
+            inter_exit_days_before: Some(4),
+            roll_day: Some(RollDayArg::Wed),
+            ..args()
+        })
+        .unwrap();
+
+        assert_eq!(
+            config.period_policy,
+            PeriodPolicy::InterEarnings {
+                entry_days_after_earnings: 5,
+                exit_days_before_earnings: 4,
+                roll_policy: RollPolicy::Weekly {
+                    roll_day: Weekday::Wed
+                },
+            }
+        );
+    }
+
+    /// A flag the policy does not read stops the build
+    #[test]
+    fn inapplicable_flag_is_an_error() {
+        let err = build(CampaignArgs {
+            roll_day: Some(RollDayArg::Mon),
+            ..args()
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("--roll-day"), "{err}");
+
+        let err = build(CampaignArgs {
+            period_policy: Some(PeriodPolicyArg::InterEarnings),
+            roll_policy: Some(RollPolicyArg::Monthly),
+            roll_day: Some(RollDayArg::Mon),
+            ..args()
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("--roll-policy monthly"), "{err}");
+
+        assert!(build(CampaignArgs {
+            exit_time: Some("25:00".into()),
+            ..args()
+        })
+        .is_err());
     }
 }

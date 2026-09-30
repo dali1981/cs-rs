@@ -147,6 +147,7 @@ pub struct TradingCampaignBuilder {
     iron_butterfly_config: Option<IronButterflyConfig>,
     multi_leg_strategy_config: Option<MultiLegStrategyConfig>,
     trade_direction: TradeDirection,
+    timing: crate::value_objects::TimingConfig,
 }
 
 impl Default for TradingCampaignBuilder {
@@ -168,6 +169,7 @@ impl TradingCampaignBuilder {
             iron_butterfly_config: None,
             multi_leg_strategy_config: None,
             trade_direction: TradeDirection::Short,
+            timing: crate::value_objects::TimingConfig::default(),
         }
     }
 
@@ -188,6 +190,11 @@ impl TradingCampaignBuilder {
 
     pub fn end_date(mut self, date: NaiveDate) -> Self {
         self.end_date = date;
+        self
+    }
+
+    pub fn timing(mut self, timing: crate::value_objects::TimingConfig) -> Self {
+        self.timing = timing;
         self
     }
 
@@ -241,6 +248,7 @@ impl TradingCampaignBuilder {
             iron_butterfly_config: self.iron_butterfly_config,
             multi_leg_strategy_config: self.multi_leg_strategy_config,
             trade_direction: self.trade_direction,
+            timing: self.timing,
         }
     }
 }

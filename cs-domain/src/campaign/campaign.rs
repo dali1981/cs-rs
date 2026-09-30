@@ -2,11 +2,11 @@
 
 use super::{EarningsTimingType, PeriodPolicy, SessionAction, SessionContext, TradingSession};
 use crate::{
-    value_objects::{IronButterflyConfig, MultiLegStrategyConfig, TradeDirection},
+    value_objects::{IronButterflyConfig, MultiLegStrategyConfig, TimingConfig, TradeDirection},
     EarningsEvent, ExpirationPolicy, OptionStrategy, RollPolicy, TradingCalendar,
     TradingPeriodSpec,
 };
-use chrono::{NaiveDate, NaiveTime};
+use chrono::NaiveDate;
 
 /// A campaign defines trading intent for one symbol over a date range
 ///
@@ -44,6 +44,10 @@ pub struct TradingCampaign {
 
     /// Trade direction (Short by default, Long if inverted)
     pub trade_direction: TradeDirection,
+
+    /// Entry and exit times (ET) of the rolling sessions; earnings sessions
+    /// take theirs from the period policy's `TradingPeriodSpec`
+    pub timing: TimingConfig,
 }
 
 impl TradingCampaign {
@@ -192,9 +196,9 @@ impl TradingCampaign {
         let mut current_date = start;
         let mut roll_number = 1u16;
 
-        // Default times
-        let entry_time = NaiveTime::from_hms_opt(9, 35, 0).unwrap();
-        let exit_time = NaiveTime::from_hms_opt(15, 55, 0).unwrap();
+        // The campaign's times; 09:35 and 15:55 were hard-coded (RS-3.5)
+        let entry_time = self.timing.entry_time();
+        let exit_time = self.timing.exit_time();
 
         while current_date < end {
             // Determine exit date based on roll policy
@@ -245,9 +249,9 @@ impl TradingCampaign {
         let mut current_date = self.start_date;
         let mut roll_number = 1u16;
 
-        // Default times
-        let entry_time = NaiveTime::from_hms_opt(9, 35, 0).unwrap();
-        let exit_time = NaiveTime::from_hms_opt(15, 55, 0).unwrap();
+        // The campaign's times; 09:35 and 15:55 were hard-coded (RS-3.5)
+        let entry_time = self.timing.entry_time();
+        let exit_time = self.timing.exit_time();
 
         while current_date < self.end_date {
             let next_roll = roll_policy
@@ -291,7 +295,7 @@ mod tests {
     use super::*;
     use crate::testing::TradingCampaignBuilder;
     use crate::{EarningsEvent, EarningsTime, SessionSchedule};
-    use chrono::{Datelike, Weekday};
+    use chrono::{Datelike, NaiveTime, Weekday};
 
     fn sample_earnings() -> Vec<EarningsEvent> {
         vec![
@@ -316,6 +320,39 @@ mod tests {
                 EarningsTime::AfterMarketClose,
             ),
         ]
+    }
+
+    /// Rolling sessions use the campaign's times, not a hard-coded
+    /// 09:35 / 15:55 (RS-3.5)
+    #[test]
+    fn rolling_sessions_use_the_campaign_times() {
+        use crate::datetime::eastern_to_utc;
+        let campaign = TradingCampaignBuilder::new("PENG")
+            .strategy(OptionStrategy::Straddle)
+            .start_date(NaiveDate::from_ymd_opt(2025, 3, 3).unwrap())
+            .end_date(NaiveDate::from_ymd_opt(2025, 3, 14).unwrap())
+            .period_policy(PeriodPolicy::FixedPeriod {
+                roll_policy: RollPolicy::Weekly {
+                    roll_day: Weekday::Fri,
+                },
+            })
+            .timing(TimingConfig {
+                entry_hour: 11,
+                entry_minute: 0,
+                exit_hour: 12,
+                exit_minute: 0,
+            })
+            .build();
+
+        let sessions = campaign.generate_sessions(&[]);
+        let at = |d, h| {
+            eastern_to_utc(
+                NaiveDate::from_ymd_opt(2025, 3, d).unwrap(),
+                NaiveTime::from_hms_opt(h, 0, 0).unwrap(),
+            )
+        };
+        assert_eq!(sessions[0].entry_datetime, at(3, 11));
+        assert_eq!(sessions[0].exit_datetime, at(7, 12));
     }
 
     #[test]
