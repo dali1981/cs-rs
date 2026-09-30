@@ -1,8 +1,22 @@
-use chrono::{DateTime, Duration, NaiveDate, Timelike, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
+use cs_domain::datetime::EASTERN;
 use cs_domain::{
-    EarningsEvent, EarningsTradeTiming, HedgeStrategy, PostEarningsStraddleTiming,
+    EarningsEvent, EarningsTradeTiming, HedgeStrategy, MarketTime, PostEarningsStraddleTiming,
     StraddleTradeTiming, TradingCalendar,
 };
+
+/// Whether a rehedge check at `time` falls in the regular session:
+/// 09:30 to 16:00 America/New_York, on a trading day.
+///
+/// The window used to be 14:00-21:00 UTC, which is 10:00-17:00 in summer
+/// and 09:00-16:00 in winter, so summer checks at 16:35 hedged at
+/// after-hours prices; time-based hedging had no window at all (RS-3.2).
+fn in_regular_session(time: DateTime<Utc>) -> bool {
+    let et = time.with_timezone(&EASTERN);
+    let open = MarketTime::MARKET_OPEN.to_naive_time();
+    let close = MarketTime::MARKET_CLOSE.to_naive_time();
+    et.time() >= open && et.time() < close && TradingCalendar::is_trading_day(et.date_naive())
+}
 
 /// Timing strategy enum that wraps all timing implementations
 ///
@@ -142,8 +156,7 @@ impl TimingStrategy {
                 let mut times = vec![entry_time];
                 let mut current = entry_time + *interval;
                 while current < exit_time {
-                    // Only include trading days (skip weekends/holidays)
-                    if TradingCalendar::is_trading_day(current.date_naive()) {
+                    if in_regular_session(current) {
                         times.push(current);
                     }
                     current = current + *interval;
@@ -160,9 +173,9 @@ impl TimingStrategy {
 
     /// Generate times to check delta (for threshold strategies)
     ///
-    /// Checks every hour during market hours (14:30 - 21:00 UTC = 9:30 - 16:00 ET)
-    /// on trading days only (skips weekends/holidays).
-    /// Includes entry_time as first check to ensure delta-neutral entry.
+    /// Checks every hour in the regular session (09:30 - 16:00 ET) on
+    /// trading days. Includes entry_time as first check to ensure
+    /// delta-neutral entry.
     fn generate_check_times(
         &self,
         entry_time: DateTime<Utc>,
@@ -175,10 +188,7 @@ impl TimingStrategy {
         let mut current = entry_time + check_interval;
 
         while current < exit_time {
-            // Only include times during market hours (14:30 - 21:00 UTC = 9:30 - 16:00 ET)
-            // and on trading days (skip weekends/holidays)
-            let hour = current.hour();
-            if hour >= 14 && hour < 21 && TradingCalendar::is_trading_day(current.date_naive()) {
+            if in_regular_session(current) {
                 times.push(current);
             }
             current = current + check_interval;
@@ -192,6 +202,54 @@ mod tests {
     use super::*;
     use chrono::NaiveDate;
     use cs_domain::value_objects::{EarningsTime, TimingConfig};
+
+    #[test]
+    fn rehedge_checks_inside_eastern_session() {
+        use chrono::{NaiveTime, Timelike};
+        use cs_domain::eastern_to_utc;
+
+        let timing = TimingStrategy::for_earnings(TimingConfig::default());
+        let at = |y, m, d, hour, minute| {
+            eastern_to_utc(
+                NaiveDate::from_ymd_opt(y, m, d).unwrap(),
+                NaiveTime::from_hms_opt(hour, minute, 0).unwrap(),
+            )
+        };
+        let open = MarketTime::MARKET_OPEN.to_naive_time();
+        let close = MarketTime::MARKET_CLOSE.to_naive_time();
+        let strategies = [
+            HedgeStrategy::DeltaThreshold { threshold: 0.10 },
+            HedgeStrategy::TimeBased {
+                interval: Duration::hours(4),
+            },
+        ];
+
+        // Summer (EDT) and winter (EST) entries, each held two nights
+        for (entry, exit) in [
+            (at(2025, 7, 15, 9, 35), at(2025, 7, 17, 15, 55)),
+            (at(2025, 1, 28, 10, 0), at(2025, 1, 30, 15, 55)),
+        ] {
+            for strategy in &strategies {
+                let times = timing.rehedge_times(entry, exit, strategy);
+                assert_eq!(times[0], entry);
+                for time in &times {
+                    let et = time.with_timezone(&EASTERN).time();
+                    assert!(et >= open && et < close, "{strategy:?}: check at {et} ET");
+                }
+            }
+        }
+
+        // The summer hourly checks run 09:35-15:35 ET each day, no 16:35
+        let hourly = timing.rehedge_times(
+            at(2025, 7, 15, 9, 35),
+            at(2025, 7, 17, 15, 55),
+            &strategies[0],
+        );
+        assert_eq!(hourly.len(), 21);
+        assert!(hourly
+            .iter()
+            .all(|t| t.with_timezone(&EASTERN).time().minute() == 35));
+    }
 
     #[test]
     fn test_earnings_timing_lookahead() {
