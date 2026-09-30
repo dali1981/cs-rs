@@ -12,6 +12,7 @@ use rust_decimal_macros::dec;
 use serde::{Deserialize, Serialize};
 
 use super::CapitalRequirement;
+use crate::CONTRACT_MULTIPLIER;
 
 /// Margin calculation configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -25,7 +26,8 @@ pub struct MarginCalculator {
     /// Use portfolio margin rules (typically lower requirements)
     pub use_portfolio_margin: bool,
 
-    /// Minimum option margin (floor value)
+    /// Minimum margin for a naked short option, per contract ($50 Reg-T);
+    /// the margin functions are per share and divide it by the multiplier
     pub min_option_margin: Decimal,
 }
 
@@ -106,7 +108,9 @@ impl MarginCalculator {
         let minimum = (underlying_price * dec!(0.10)) + premium;
 
         // Use the greater of standard or minimum
-        standard.max(minimum).max(self.min_option_margin)
+        standard
+            .max(minimum)
+            .max(self.min_option_margin_per_share())
     }
 
     /// Calculate margin for a naked short option (broad-based index)
@@ -133,7 +137,16 @@ impl MarginCalculator {
         // Minimum floor: 10% + premium
         let minimum = (underlying_price * dec!(0.10)) + premium;
 
-        standard.max(minimum).max(self.min_option_margin)
+        standard
+            .max(minimum)
+            .max(self.min_option_margin_per_share())
+    }
+
+    /// `min_option_margin` is per contract and these functions are per
+    /// share: comparing the $50 floor to per-share margin set a naked short
+    /// at $5,000 a contract, inflating 177 of 197 short straddles (RS-4.6)
+    fn min_option_margin_per_share(&self) -> Decimal {
+        self.min_option_margin / Decimal::from(CONTRACT_MULTIPLIER)
     }
 
     /// Calculate margin for a debit spread
@@ -244,7 +257,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "RS-4.6: the Reg-T $50 per-contract floor is applied to per-share margin"]
     fn test_naked_short_margin() {
         let calc = MarginCalculator::default();
 
@@ -260,6 +272,22 @@ mod tests {
         // Minimum = $10 + $2 = $12
         let margin = calc.naked_short_equity_margin(dec!(2), dec!(100), dec!(110), true);
         assert_eq!(margin, dec!(12));
+
+        // Far OTM, cheap: $0.05 premium, $10 stock, $20 strike. Standard is
+        // negative, minimum $1.05; the $50-a-contract floor is $0.50 a share
+        let margin = calc.naked_short_equity_margin(dec!(0.05), dec!(10), dec!(20), true);
+        assert_eq!(margin, dec!(1.05));
+        let margin = calc.naked_short_equity_margin(dec!(0.05), dec!(2), dec!(20), true);
+        assert_eq!(margin, dec!(0.50));
+    }
+
+    /// ENTG short straddle: spot 99.46, strike 100, call 4.78, put 4.37.
+    /// max(24.132 + 4.37, 24.262 + 4.78) = 29.042 a share, not 50 + 4.78
+    #[test]
+    fn short_straddle_margin_is_not_floored_per_share() {
+        let calc = MarginCalculator::default();
+        let margin = calc.short_straddle_margin(dec!(4.78), dec!(4.37), dec!(99.46), dec!(100));
+        assert_eq!(margin, dec!(29.042));
     }
 
     #[test]
