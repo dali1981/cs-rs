@@ -4,7 +4,7 @@ use ib_data_collector::database::{DatabaseRepository, ParquetDatabase};
 use rust_decimal::Decimal;
 use std::path::Path;
 
-use crate::repositories::{EquityDataRepository, RepositoryError};
+use crate::repositories::{last_closed_bar, EquityDataRepository, RepositoryError};
 use crate::value_objects::{EquityBar, SpotPrice};
 
 pub struct IbEquityRepository {
@@ -32,16 +32,12 @@ impl EquityDataRepository for IbEquityRepository {
     ) -> Result<SpotPrice, RepositoryError> {
         let bars = self.get_bars(symbol, target_time.date_naive()).await?;
 
-        let bar = bars
-            .iter()
-            .filter(|b| b.timestamp <= target_time)
-            .max_by_key(|b| b.timestamp)
-            .ok_or_else(|| {
-                RepositoryError::NotFound(format!(
-                    "No equity bar found for {} at or before {}",
-                    symbol, target_time
-                ))
-            })?;
+        let bar = last_closed_bar(&bars, target_time).ok_or_else(|| {
+            RepositoryError::NotFound(format!(
+                "No equity bar for {} closed by {}",
+                symbol, target_time
+            ))
+        })?;
 
         Ok(SpotPrice {
             value: Decimal::try_from(bar.close)

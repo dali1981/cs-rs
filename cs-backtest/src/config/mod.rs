@@ -168,6 +168,10 @@ pub struct BacktestConfig {
     /// None = no filter, Some(100000.0) = $100k minimum daily option activity
     #[serde(default)]
     pub min_notional: Option<f64>,
+    /// Oldest option bar the as-of lookups use as a current price, in
+    /// minutes from the bar's close to the entry or exit time (RS-6.2)
+    #[serde(default = "default_max_option_bar_age_minutes")]
+    pub max_option_bar_age_minutes: u32,
     /// Straddle: Minimum days from entry to expiration (default: 7)
     #[serde(default = "default_min_straddle_dte")]
     pub min_straddle_dte: i32,
@@ -205,6 +209,10 @@ pub struct BacktestConfig {
 
 fn default_wing_width() -> f64 {
     10.0
+}
+
+fn default_max_option_bar_age_minutes() -> u32 {
+    cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES
 }
 
 fn default_post_earnings_holding_days() -> usize {
@@ -338,6 +346,7 @@ impl Default for BacktestConfig {
             straddle_entry_days: default_straddle_entry_days(),
             straddle_exit_days: default_straddle_exit_days(),
             min_notional: None, // No filtering by default
+            max_option_bar_age_minutes: default_max_option_bar_age_minutes(),
             min_straddle_dte: default_min_straddle_dte(),
             min_entry_price: None, // No filtering by default
             entry_checks: EntryChecks::default(),
@@ -389,6 +398,14 @@ impl BacktestConfig {
     /// trading), so a setting is either applied or the run stops.
     pub fn validate(&self) -> Result<(), ConfigError> {
         self.build_rules_config()?;
+
+        if self.max_option_bar_age_minutes == 0 {
+            return Err(ConfigError::InvalidValue {
+                field: "max_option_bar_age_minutes",
+                value: "0".into(),
+                reason: "no option bar is 0 minutes old; the window must be at least 1",
+            });
+        }
 
         for (key, min) in self.entry_checks.min_entry_cost.entries() {
             if min.is_sign_negative() {

@@ -43,6 +43,9 @@ pub struct AppConfig {
     pub parallel: bool,
     pub max_entry_iv: Option<f64>,
     pub min_notional: Option<f64>,
+    /// Oldest option bar used as a current price, minutes from the bar's
+    /// close to the entry or exit time (RS-6.2)
+    pub max_option_bar_age_minutes: u32,
     /// Trading costs configuration (slippage + commission)
     #[serde(default)]
     pub trading_costs: cs_domain::TradingCostConfig,
@@ -161,6 +164,7 @@ impl Default for AppConfig {
             parallel: true,
             max_entry_iv: None,
             min_notional: None,
+            max_option_bar_age_minutes: cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
             trading_costs: cs_domain::TradingCostConfig::default(),
             rules: cs_domain::FileRulesConfig::default(),
             entry_checks: cs_backtest::EntryChecks::default(),
@@ -475,6 +479,7 @@ impl AppConfig {
             straddle_entry_days: self.strategy.straddle_entry_days,
             straddle_exit_days: self.strategy.straddle_exit_days,
             min_notional: self.min_notional,
+            max_option_bar_age_minutes: self.max_option_bar_age_minutes,
             min_straddle_dte: self.strategy.min_straddle_dte,
             min_entry_price: self.strategy.min_entry_price,
             entry_checks: self.entry_checks.clone(),

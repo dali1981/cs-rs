@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use chrono::Duration;
 use cs_backtest::EarningsSourceConfig;
 use cs_domain::{
     infrastructure::{
@@ -17,8 +18,12 @@ pub struct IbRepositoryFactory;
 
 impl IbRepositoryFactory {
     /// Create IB options repository
-    pub fn create_options_repo(data_dir: &PathBuf) -> Result<IbOptionsRepository, String> {
+    pub fn create_options_repo(
+        data_dir: &PathBuf,
+        max_bar_age: Duration,
+    ) -> Result<IbOptionsRepository, String> {
         IbOptionsRepository::new(data_dir)
+            .map(|repo| repo.with_max_bar_age(max_bar_age))
             .map_err(|e| format!("Failed to create IB options repository: {}", e))
     }
 
@@ -52,8 +57,8 @@ impl DataRepositoryFactory for IbRepositoryFactory {
     type OptionsRepo = IbOptionsRepository;
     type EquityRepo = IbEquityRepository;
 
-    fn create_options_repo(&self, data_dir: &PathBuf) -> Self::OptionsRepo {
-        IbRepositoryFactory::create_options_repo(data_dir)
+    fn create_options_repo(&self, data_dir: &PathBuf, max_bar_age: Duration) -> Self::OptionsRepo {
+        IbRepositoryFactory::create_options_repo(data_dir, max_bar_age)
             .expect("Failed to create IB options repository")
     }
 

@@ -84,6 +84,8 @@ pub struct FilterSet {
     pub min_market_cap: Option<u64>,
     pub max_entry_iv: Option<f64>,
     pub min_notional: Option<f64>,
+    /// Oldest option bar used as a current price, minutes (RS-6.2)
+    pub max_option_bar_age_minutes: u32,
     pub min_entry_price: Option<f64>,
     pub max_entry_price: Option<f64>,
     pub entry_checks: EntryChecks,

@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use ib_data_collector::database::{DatabaseRepository, ParquetDatabase};
 use ib_data_collector::domain::{BarType, Contract, OptionType as IbOptionType};
 use rust_decimal::prelude::ToPrimitive;
@@ -7,11 +7,14 @@ use rust_decimal::Decimal;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use crate::repositories::{OptionsDataRepository, RepositoryError};
+use crate::repositories::{
+    OptionsDataRepository, RepositoryError, DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
+};
 use crate::value_objects::{CallPut, OptionBar, Strike};
 
 pub struct IbOptionsRepository {
     db: ParquetDatabase,
+    max_bar_age: Duration,
 }
 
 impl IbOptionsRepository {
@@ -22,7 +25,17 @@ impl IbOptionsRepository {
                 data_dir, e
             ))
         })?;
-        Ok(Self { db })
+        Ok(Self {
+            db,
+            max_bar_age: Duration::minutes(DEFAULT_MAX_OPTION_BAR_AGE_MINUTES.into()),
+        })
+    }
+
+    /// The oldest bar an as-of lookup accepts, from the bar's close to the
+    /// target time
+    pub fn with_max_bar_age(mut self, max_bar_age: Duration) -> Self {
+        self.max_bar_age = max_bar_age;
+        self
     }
 
     /// Group contracts by (expiration, strike, option_type)
@@ -49,13 +62,20 @@ impl IbOptionsRepository {
         Ok(grouped)
     }
 
-    /// Find latest bar at or before target time
+    /// The last one-minute bar that had closed by `target_time` and closed
+    /// at most `max_age` before it. A bar's timestamp is the start of its
+    /// minute; `timestamp <= target` also accepted bars from weeks before
+    /// (RS-6.2, RS-6.8).
     fn find_latest_bar(
         bars: &[ib_data_collector::database::repository::Bar],
         target_time: DateTime<Utc>,
+        max_age: Duration,
     ) -> Option<&ib_data_collector::database::repository::Bar> {
         bars.iter()
-            .filter(|b| b.timestamp <= target_time)
+            .filter(|b| {
+                let close = b.timestamp + Duration::minutes(1);
+                close <= target_time && close >= target_time - max_age
+            })
             .max_by_key(|b| b.timestamp)
     }
 }
@@ -134,8 +154,8 @@ impl OptionsDataRepository for IbOptionsRepository {
 
                 // Find latest bars at or before target_time
                 if let (Some(bid_bar), Some(ask_bar)) = (
-                    Self::find_latest_bar(&bid_bars, target_time),
-                    Self::find_latest_bar(&ask_bars, target_time),
+                    Self::find_latest_bar(&bid_bars, target_time, self.max_bar_age),
+                    Self::find_latest_bar(&ask_bars, target_time, self.max_bar_age),
                 ) {
                     // Compute mid-price
                     let mid = (bid_bar.close + ask_bar.close) / 2.0;
@@ -237,5 +257,42 @@ impl OptionsDataRepository for IbOptionsRepository {
 
         result.sort();
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+    use ib_data_collector::database::repository::Bar;
+
+    fn bar(timestamp: DateTime<Utc>, close: f64) -> Bar {
+        Bar {
+            timestamp,
+            open: close,
+            high: close,
+            low: close,
+            close,
+            volume: 1,
+            wap: None,
+            bar_count: None,
+        }
+    }
+
+    #[test]
+    fn latest_bar_is_closed_and_recent() {
+        let at = |d, h, m| Utc.with_ymd_and_hms(2025, 2, d, h, m, 0).unwrap();
+        let bars = [
+            bar(at(24, 20, 50), 1.0),
+            bar(at(25, 14, 34), 2.0),
+            bar(at(25, 14, 35), 3.0),
+        ];
+        let window = Duration::minutes(15);
+        let found = |target| IbOptionsRepository::find_latest_bar(&bars, target, window);
+
+        // 09:35 ET: the 09:35 bar is still open, the 09:34 bar closed
+        assert_eq!(found(at(25, 14, 35)).unwrap().close, 2.0);
+        // Before the session, the prior day's last bar is not a price
+        assert!(found(at(25, 14, 30)).is_none());
     }
 }

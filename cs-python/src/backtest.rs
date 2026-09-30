@@ -308,7 +308,9 @@ impl PyBacktestUseCase {
             earnings_dir,
             earnings_provider.to_earnings_rs(),
         ));
-        let options_repo = FinqOptionsRepository::new(data_dir.clone());
+        let options_repo = FinqOptionsRepository::new(data_dir.clone()).with_max_bar_age(
+            chrono::Duration::minutes(rust_config.max_option_bar_age_minutes.into()),
+        );
         let equity_repo = FinqEquityRepository::new(data_dir);
 
         // Create backtest use case

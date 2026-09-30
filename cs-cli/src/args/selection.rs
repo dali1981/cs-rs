@@ -45,4 +45,9 @@ pub struct SelectionArgs {
     /// Maximum allowed IV at entry
     #[arg(long)]
     pub max_entry_iv: Option<f64>,
+
+    /// Oldest option bar used as a current price, in minutes from the bar's
+    /// close to the entry or exit time [default: 15]
+    #[arg(long, value_name = "MINUTES", value_parser = clap::value_parser!(u32).range(1..))]
+    pub max_option_bar_age: Option<u32>,
 }

@@ -52,6 +52,7 @@ pub fn map_config_to_command(cfg: &BacktestConfig) -> RunBacktestCommand {
             min_market_cap: cfg.min_market_cap,
             max_entry_iv: cfg.max_entry_iv,
             min_notional: cfg.min_notional,
+            max_option_bar_age_minutes: cfg.max_option_bar_age_minutes,
             min_entry_price: cfg.min_entry_price,
             max_entry_price: cfg.max_entry_price,
             entry_checks: cfg.entry_checks.clone(),

@@ -5,6 +5,7 @@ compile_error!("Features 'full' and 'demo' are mutually exclusive");
 
 use std::path::PathBuf;
 
+use chrono::Duration;
 use cs_backtest::EarningsSourceConfig;
 use cs_domain::{EarningsRepository, EquityDataRepository, OptionsDataRepository};
 
@@ -25,7 +26,8 @@ pub trait DataRepositoryFactory {
     type OptionsRepo: OptionsDataRepository;
     type EquityRepo: EquityDataRepository;
 
-    fn create_options_repo(&self, data_dir: &PathBuf) -> Self::OptionsRepo;
+    /// `max_bar_age`: the oldest option bar the as-of lookups accept (RS-6.2)
+    fn create_options_repo(&self, data_dir: &PathBuf, max_bar_age: Duration) -> Self::OptionsRepo;
     fn create_equity_repo(&self, data_dir: &PathBuf) -> Self::EquityRepo;
     fn create_earnings_repo(
         &self,
@@ -43,8 +45,8 @@ pub struct RepositoryFactory;
 #[cfg(feature = "full")]
 impl RepositoryFactory {
     /// Create options repository
-    pub fn create_options_repo(data_dir: &PathBuf) -> FinqOptionsRepository {
-        FinqOptionsRepository::new(data_dir.clone())
+    pub fn create_options_repo(data_dir: &PathBuf, max_bar_age: Duration) -> FinqOptionsRepository {
+        FinqOptionsRepository::new(data_dir.clone()).with_max_bar_age(max_bar_age)
     }
 
     /// Create equity repository
@@ -77,8 +79,8 @@ impl DataRepositoryFactory for RepositoryFactory {
     type OptionsRepo = FinqOptionsRepository;
     type EquityRepo = FinqEquityRepository;
 
-    fn create_options_repo(&self, data_dir: &PathBuf) -> Self::OptionsRepo {
-        RepositoryFactory::create_options_repo(data_dir)
+    fn create_options_repo(&self, data_dir: &PathBuf, max_bar_age: Duration) -> Self::OptionsRepo {
+        RepositoryFactory::create_options_repo(data_dir, max_bar_age)
     }
 
     fn create_equity_repo(&self, data_dir: &PathBuf) -> Self::EquityRepo {
@@ -102,8 +104,12 @@ pub struct RepositoryFactory;
 
 #[cfg(feature = "demo")]
 impl RepositoryFactory {
-    /// Create demo options repository (loads from fixtures/)
-    pub fn create_options_repo(_data_dir: &PathBuf) -> DemoOptionsRepository {
+    /// Create demo options repository (loads from fixtures/). The fixtures
+    /// carry one snapshot per time, so there is no bar age to bound.
+    pub fn create_options_repo(
+        _data_dir: &PathBuf,
+        _max_bar_age: Duration,
+    ) -> DemoOptionsRepository {
         DemoOptionsRepository::default()
     }
 
@@ -125,8 +131,8 @@ impl DataRepositoryFactory for RepositoryFactory {
     type OptionsRepo = DemoOptionsRepository;
     type EquityRepo = DemoEquityRepository;
 
-    fn create_options_repo(&self, data_dir: &PathBuf) -> Self::OptionsRepo {
-        RepositoryFactory::create_options_repo(data_dir)
+    fn create_options_repo(&self, data_dir: &PathBuf, max_bar_age: Duration) -> Self::OptionsRepo {
+        RepositoryFactory::create_options_repo(data_dir, max_bar_age)
     }
 
     fn create_equity_repo(&self, data_dir: &PathBuf) -> Self::EquityRepo {
