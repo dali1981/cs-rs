@@ -25,7 +25,7 @@ pub mod demo_repos;
 pub use custom_file_earnings::CustomFileEarningsReader;
 #[cfg(feature = "earnings-rs")]
 pub use earnings_reader_adapter::EarningsReaderAdapter;
-pub use earnings_repo::{ParquetEarningsRepository, StubEarningsRepository};
+pub use earnings_repo::ParquetEarningsRepository;
 #[cfg(feature = "finq-flatfiles")]
 pub use finq_equity_repo::FinqEquityRepository;
 #[cfg(feature = "finq-flatfiles")]
