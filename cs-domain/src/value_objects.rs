@@ -82,12 +82,15 @@ impl TimingConfig {
         NaiveTime::from_hms_opt(self.exit_hour, self.exit_minute, 0).unwrap()
     }
 
+    /// The entry time on `date`, read as Eastern, in UTC. It used to label
+    /// the Eastern wall-clock time as UTC: 10:00 ET became 06:00 EDT (RS-3.7).
     pub fn entry_datetime(&self, date: NaiveDate) -> DateTime<Utc> {
-        date.and_time(self.entry_time()).and_utc()
+        crate::datetime::eastern_to_utc(date, self.entry_time())
     }
 
+    /// The exit time on `date`, read as Eastern, in UTC
     pub fn exit_datetime(&self, date: NaiveDate) -> DateTime<Utc> {
-        date.and_time(self.exit_time()).and_utc()
+        crate::datetime::eastern_to_utc(date, self.exit_time())
     }
 }
 
@@ -1205,7 +1208,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "RS-3.7: entry_datetime labels the Eastern wall-clock time as UTC"]
     fn test_timing_config_entry_datetime() {
         let config = TimingConfig::default();
         let date = NaiveDate::from_ymd_opt(2025, 6, 20).unwrap();
