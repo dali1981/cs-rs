@@ -34,6 +34,17 @@ pub trait EarningsRepository: Send + Sync {
 /// from the bar's close to the target time (RS-6.2)
 pub const DEFAULT_MAX_OPTION_BAR_AGE_MINUTES: u32 = 15;
 
+/// The time of an option snapshot: its latest bar's timestamp, the data
+/// actually used, or `fallback` when no bar carries one. Exit lookups
+/// reported the target time instead, while entry reported the bar time
+/// (RS-6.6).
+pub fn snapshot_time(bars: &[OptionBar], fallback: DateTime<Utc>) -> DateTime<Utc> {
+    bars.iter()
+        .filter_map(|bar| bar.timestamp)
+        .max()
+        .unwrap_or(fallback)
+}
+
 /// Options data repository
 ///
 /// All methods return domain types (`Vec<OptionBar>`). Repository implementations

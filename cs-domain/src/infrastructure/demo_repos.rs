@@ -148,8 +148,10 @@ impl OptionsDataRepository for DemoOptionsRepository {
         max_forward_minutes: u32,
     ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
         // First try at target time (backward lookup)
+        // The snapshot time is the latest bar's, not the target (RS-6.6)
         if let Ok(bars) = self.get_option_bars_at_time(underlying, target_time).await {
-            return Ok((bars, target_time));
+            let snapshot = crate::repositories::snapshot_time(&bars, target_time);
+            return Ok((bars, snapshot));
         }
 
         // Forward lookup: find earliest bar per contract strictly after target_time

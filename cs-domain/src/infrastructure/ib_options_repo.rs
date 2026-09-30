@@ -9,7 +9,7 @@ use std::path::Path;
 
 use crate::datetime::EASTERN;
 use crate::repositories::{
-    OptionsDataRepository, RepositoryError, DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
+    snapshot_time, OptionsDataRepository, RepositoryError, DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
 };
 use crate::value_objects::{CallPut, OptionBar, Strike};
 
@@ -207,10 +207,10 @@ impl OptionsDataRepository for IbOptionsRepository {
         max_forward_minutes: u32,
     ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
         // Try backward lookup first
-        let backward_result = self.get_option_bars_at_time(underlying, target_time).await;
-
-        if backward_result.is_ok() {
-            return Ok((backward_result.unwrap(), target_time));
+        // The snapshot time is the latest bar's, not the target (RS-6.6)
+        if let Ok(bars) = self.get_option_bars_at_time(underlying, target_time).await {
+            let snapshot = snapshot_time(&bars, target_time);
+            return Ok((bars, snapshot));
         }
 
         // Forward lookup - try each minute up to max_forward_minutes
@@ -222,7 +222,8 @@ impl OptionsDataRepository for IbOptionsRepository {
             current_time = current_time + chrono::Duration::minutes(1);
 
             if let Ok(bars) = self.get_option_bars_at_time(underlying, current_time).await {
-                return Ok((bars, current_time));
+                let snapshot = snapshot_time(&bars, current_time);
+                return Ok((bars, snapshot));
             }
         }
 

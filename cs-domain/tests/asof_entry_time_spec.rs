@@ -302,3 +302,19 @@ async fn stale_exit_falls_through_to_forward_fill() {
     assert_eq!(bars[0].close, Some(CLOSE_1555));
     assert_eq!(actual, utc_at(BAR_1555.0, BAR_1555.1));
 }
+
+/// The exit snapshot reports the time of the bar it used, as the entry does, not the
+/// target: at 12:00 the only closed bar is 09:35's (RS-6.6)
+#[tokio::test]
+async fn exit_snapshot_time_is_latest_bar_time() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    write_fixture(tmp.path());
+    let repo = wide_window_repo(tmp.path());
+
+    let (bars, snapshot) = repo
+        .get_option_bars_at_or_after_time(TEST_SYMBOL, utc_at(BAR_1200.0, BAR_1200.1), 30)
+        .await
+        .expect("the 09:35 bar is within the eight-hour window");
+    assert_eq!(bars[0].close, Some(CLOSE_0935));
+    assert_eq!(snapshot, utc_at(BAR_0935.0, BAR_0935.1));
+}
