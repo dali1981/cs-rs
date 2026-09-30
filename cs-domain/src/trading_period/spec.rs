@@ -23,7 +23,7 @@ pub enum TimingError {
 ///
 /// This is the "template" that gets resolved into a concrete `TradingPeriod`
 /// when provided with the necessary context (e.g., earnings event).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TradingPeriodSpec {
     /// Enter N days before earnings, exit M days before
     ///

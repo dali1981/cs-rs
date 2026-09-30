@@ -4,7 +4,7 @@ use crate::{RollPolicy, TradingPeriodSpec};
 use chrono::{NaiveTime, Weekday};
 
 /// Policy for when to trade within a campaign
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PeriodPolicy {
     /// Only trade around earnings announcements
     ///

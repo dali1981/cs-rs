@@ -110,6 +110,7 @@ impl CampaignUseCase {
                 iron_butterfly_config: self.config.iron_butterfly_config.clone(),
                 multi_leg_strategy_config: self.config.multi_leg_strategy_config.clone(),
                 trade_direction: self.config.trade_direction,
+                timing: self.config.timing,
             })
             .collect()
     }
