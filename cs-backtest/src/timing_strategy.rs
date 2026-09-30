@@ -1,23 +1,15 @@
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use cs_domain::datetime::EASTERN;
 use cs_domain::{
-    EarningsEvent, EarningsTradeTiming, HedgeStrategy, MarketTime, PostEarningsStraddleTiming,
+    EarningsEvent, EarningsTradeTiming, HedgeStrategy, PostEarningsStraddleTiming,
     StraddleTradeTiming, TradingCalendar,
 };
 
-/// Whether a rehedge check at `time` falls in the regular session:
-/// 09:30 America/New_York to the day's close (16:00, or 13:00 on an early
-/// close), on a trading day.
-///
-/// The window used to be 14:00-21:00 UTC, which is 10:00-17:00 in summer
-/// and 09:00-16:00 in winter, so summer checks at 16:35 hedged at
-/// after-hours prices; time-based hedging had no window at all (RS-3.2).
+/// Whether a rehedge check at `time` falls in the regular session. The
+/// window used to be 14:00-21:00 UTC, which is 10:00-17:00 in summer and
+/// 09:00-16:00 in winter, so summer checks at 16:35 hedged at after-hours
+/// prices; time-based hedging had no window at all (RS-3.2).
 fn in_regular_session(time: DateTime<Utc>) -> bool {
-    let et = time.with_timezone(&EASTERN);
-    let open = MarketTime::MARKET_OPEN.to_naive_time();
-    let date = et.date_naive();
-    let close = TradingCalendar::session_close(date);
-    et.time() >= open && et.time() < close && TradingCalendar::is_trading_day(date)
+    TradingCalendar::in_regular_session(time)
 }
 
 /// Timing strategy enum that wraps all timing implementations
@@ -203,7 +195,9 @@ impl TimingStrategy {
 mod tests {
     use super::*;
     use chrono::NaiveDate;
+    use cs_domain::datetime::EASTERN;
     use cs_domain::value_objects::{EarningsTime, TimingConfig};
+    use cs_domain::MarketTime;
 
     #[test]
     fn rehedge_checks_inside_eastern_session() {

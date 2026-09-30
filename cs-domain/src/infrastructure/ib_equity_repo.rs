@@ -4,7 +4,8 @@ use ib_data_collector::database::{DatabaseRepository, ParquetDatabase};
 use rust_decimal::Decimal;
 use std::path::Path;
 
-use crate::repositories::{last_closed_bar, EquityDataRepository, RepositoryError};
+use crate::repositories::{session_spot_bar, EquityDataRepository, RepositoryError};
+use crate::timing::TradingCalendar;
 use crate::value_objects::{EquityBar, SpotPrice};
 
 pub struct IbEquityRepository {
@@ -32,12 +33,8 @@ impl EquityDataRepository for IbEquityRepository {
     ) -> Result<SpotPrice, RepositoryError> {
         let bars = self.get_bars(symbol, target_time.date_naive()).await?;
 
-        let bar = last_closed_bar(&bars, target_time).ok_or_else(|| {
-            RepositoryError::NotFound(format!(
-                "No equity bar for {} closed by {}",
-                symbol, target_time
-            ))
-        })?;
+        let bar = session_spot_bar(&bars, target_time)
+            .map_err(|e| RepositoryError::NotFound(format!("{symbol}: {e}")))?;
 
         Ok(SpotPrice {
             value: Decimal::try_from(bar.close)
@@ -58,6 +55,8 @@ impl EquityDataRepository for IbEquityRepository {
         let result: Vec<EquityBar> = bars
             .into_iter()
             .filter(|b| b.timestamp.date_naive() == date)
+            // Regular session only: extended-hours prints are not spot (RS-6.3)
+            .filter(|b| TradingCalendar::in_regular_session(b.timestamp))
             .map(|b| EquityBar {
                 close: b.close,
                 timestamp: b.timestamp,

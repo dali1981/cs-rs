@@ -6,7 +6,8 @@ use rust_decimal::Decimal;
 use std::path::PathBuf;
 
 use super::option_bar_conversions::dataframe_to_equity_bars;
-use crate::repositories::{last_closed_bar, EquityDataRepository, RepositoryError};
+use crate::repositories::{session_spot_bar, EquityDataRepository, RepositoryError};
+use crate::timing::TradingCalendar;
 use crate::value_objects::{EquityBar, SpotPrice};
 
 pub struct FinqEquityRepository {
@@ -39,12 +40,8 @@ impl EquityDataRepository for FinqEquityRepository {
             )));
         }
 
-        let bar = last_closed_bar(&bars, target_time).ok_or_else(|| {
-            RepositoryError::NotFound(format!(
-                "No spot price for {} at {} (no bar closed by this time)",
-                symbol, target_time
-            ))
-        })?;
+        let bar = session_spot_bar(&bars, target_time)
+            .map_err(|e| RepositoryError::NotFound(format!("{symbol}: {e}")))?;
 
         Ok(SpotPrice {
             value: Decimal::try_from(bar.close)
@@ -68,7 +65,11 @@ impl EquityDataRepository for FinqEquityRepository {
                     symbol, date, e
                 ))
             })?;
-        dataframe_to_equity_bars(&df)
+        // Regular session only: extended-hours prints are not spot (RS-6.3)
+        Ok(dataframe_to_equity_bars(&df)?
+            .into_iter()
+            .filter(|b| TradingCalendar::in_regular_session(b.timestamp))
+            .collect())
     }
 }
 

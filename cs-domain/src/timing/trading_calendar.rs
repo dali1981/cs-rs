@@ -1,4 +1,4 @@
-use crate::datetime::{eastern_to_utc, MarketTime};
+use crate::datetime::{eastern_to_utc, MarketTime, EASTERN};
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Utc, Weekday};
 
 /// NYSE trading calendar: weekends, exchange holidays and 13:00 early closes.
@@ -71,6 +71,16 @@ impl TradingCalendar {
         } else {
             MarketTime::MARKET_CLOSE.to_naive_time()
         }
+    }
+
+    /// Whether `time` falls in the regular session: from 09:30 ET to the
+    /// day's close (16:00, or 13:00 on an early close), on a trading day
+    pub fn in_regular_session(time: DateTime<Utc>) -> bool {
+        let et = time.with_timezone(&EASTERN);
+        let date = et.date_naive();
+        Self::is_trading_day(date)
+            && et.time() >= MarketTime::MARKET_OPEN.to_naive_time()
+            && et.time() < Self::session_close(date)
     }
 
     /// The instant of a trade scheduled at `time` ET on `date`. A time after

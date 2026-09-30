@@ -96,14 +96,34 @@ pub trait OptionsDataRepository: Send + Sync {
     ) -> Result<Vec<Strike>, RepositoryError>;
 }
 
-/// The last minute bar that had closed by `target_time`. A bar's timestamp
-/// is the start of its minute, so the bar stamped 09:35 closes at 09:36;
-/// `timestamp <= target` gave a 09:35:00 decision its close, 59 seconds
-/// early (RS-6.8).
-pub fn last_closed_bar(bars: &[EquityBar], target_time: DateTime<Utc>) -> Option<&EquityBar> {
-    bars.iter()
+/// The spot at `target_time`: the last regular-session bar closed by it.
+/// A bar's timestamp is the start of its minute, so the bar stamped 09:35
+/// closes at 09:36; `timestamp <= target` gave a 09:35:00 decision its
+/// close, 59 seconds early (RS-6.8).
+///
+/// A target outside the session (before a regular minute has closed, after
+/// the close, or on a closed day) is an error: the bar at or before it was
+/// a pre- or after-market print, such as 17:35 and 05:35 ET hedges (RS-6.3).
+pub fn session_spot_bar(
+    bars: &[EquityBar],
+    target_time: DateTime<Utc>,
+) -> Result<&EquityBar, RepositoryError> {
+    if !TradingCalendar::in_regular_session(target_time - Duration::minutes(1)) {
+        return Err(RepositoryError::NotFound(format!(
+            "{target_time} is outside the regular session; no spot"
+        )));
+    }
+    let session: Vec<&EquityBar> = bars
+        .iter()
+        .filter(|b| TradingCalendar::in_regular_session(b.timestamp))
+        .collect();
+    session
+        .into_iter()
         .filter(|b| b.timestamp + Duration::minutes(1) <= target_time)
         .max_by_key(|b| b.timestamp)
+        .ok_or_else(|| {
+            RepositoryError::NotFound(format!("No regular-session bar closed by {target_time}"))
+        })
 }
 
 /// Equity data repository
@@ -190,22 +210,41 @@ mod tests {
     use super::*;
     use chrono::TimeZone;
 
+    fn bar(minute: u32, hour: u32, close: f64) -> EquityBar {
+        EquityBar {
+            close,
+            timestamp: Utc.with_ymd_and_hms(2025, 2, 25, hour, minute, 0).unwrap(),
+        }
+    }
+
+    /// 2025-02-25 is EST: 09:35 ET = 14:35Z, 15:59 ET = 20:59Z
     #[test]
     fn spot_uses_the_bar_closed_by_the_target() {
-        let at = |minute| Utc.with_ymd_and_hms(2025, 2, 25, 14, minute, 0).unwrap();
-        let bars = vec![
-            EquityBar {
-                close: 100.0,
-                timestamp: at(34),
-            },
-            EquityBar {
-                close: 101.0,
-                timestamp: at(35),
-            },
-        ];
+        let at = |hour, minute| Utc.with_ymd_and_hms(2025, 2, 25, hour, minute, 0).unwrap();
+        let bars = vec![bar(34, 14, 100.0), bar(35, 14, 101.0)];
         // 09:35:00 ET: the 09:35 bar is still open, the 09:34 bar closed
-        assert_eq!(last_closed_bar(&bars, at(35)).unwrap().close, 100.0);
-        assert_eq!(last_closed_bar(&bars, at(36)).unwrap().close, 101.0);
-        assert!(last_closed_bar(&bars, at(34)).is_none());
+        assert_eq!(session_spot_bar(&bars, at(14, 35)).unwrap().close, 100.0);
+        assert_eq!(session_spot_bar(&bars, at(14, 36)).unwrap().close, 101.0);
+    }
+
+    /// AAPL hedged at 17:35 and 05:35 ET on pre- and after-market prints (RS-6.3)
+    #[test]
+    fn spot_price_rejects_after_hours_target() {
+        let at = |hour, minute| Utc.with_ymd_and_hms(2025, 2, 25, hour, minute, 0).unwrap();
+        let bars = vec![
+            bar(0, 13, 99.0),   // 08:00 ET, pre-market
+            bar(58, 20, 100.0), // 15:58 ET
+            bar(59, 20, 101.0), // 15:59 ET
+            bar(0, 21, 102.0),  // 16:00 ET, after hours
+            bar(35, 22, 103.0), // 17:35 ET
+        ];
+        assert!(session_spot_bar(&bars, at(22, 35)).is_err(), "17:35 ET");
+        assert!(session_spot_bar(&bars, at(10, 35)).is_err(), "05:35 ET");
+        assert!(
+            session_spot_bar(&bars, at(14, 30)).is_err(),
+            "09:30 ET, nothing closed yet"
+        );
+        assert_eq!(session_spot_bar(&bars, at(20, 59)).unwrap().close, 100.0);
+        assert_eq!(session_spot_bar(&bars, at(21, 0)).unwrap().close, 101.0);
     }
 }
