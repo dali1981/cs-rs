@@ -68,7 +68,7 @@ impl HasTradingCost for IronCondorResult {
 ///
 /// `apply_costs` recomputes `pnl_pct` with it, so the percentage is net of
 /// costs like `pnl` is. Zero when the basis is zero, as at construction.
-fn pnl_pct_on(pnl: Decimal, basis_per_contract: Decimal) -> Decimal {
+pub fn pnl_pct_on(pnl: Decimal, basis_per_contract: Decimal) -> Decimal {
     if basis_per_contract.is_zero() {
         Decimal::ZERO
     } else {

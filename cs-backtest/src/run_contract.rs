@@ -88,7 +88,12 @@ impl RunSummary {
     where
         R: TradeResultMethods,
     {
-        let winners = result.results.iter().filter(|r| r.is_winner()).count();
+        // Hedge included, as BacktestResult::win_rate counts it (RS-4.4)
+        let winners = result
+            .results
+            .iter()
+            .filter(|r| r.net_total_pnl() > Decimal::ZERO)
+            .count();
         let successful_trades = result.successful_trades();
         let win_rate_pct = if successful_trades == 0 {
             Decimal::ZERO
