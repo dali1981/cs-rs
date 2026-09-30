@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use finq_core::Timeframe;
 use finq_flatfiles::{FlatfileConfig, OptionBarReader, OptionBarRepository};
 use polars::prelude::*;
@@ -8,7 +8,9 @@ use std::path::PathBuf;
 
 use super::option_bar_conversions::dataframe_to_option_bars;
 use crate::datetime::{TradingDate, TradingTimestamp};
-use crate::repositories::{OptionsDataRepository, RepositoryError};
+use crate::repositories::{
+    OptionsDataRepository, RepositoryError, DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
+};
 use crate::value_objects::{OptionBar, Strike};
 
 /// The `timestamp` column of the flatfile bars is `Datetime(Milliseconds, UTC)`,
@@ -25,16 +27,46 @@ fn ts_nanos() -> Expr {
     col("timestamp").dt().timestamp(TimeUnit::Nanoseconds)
 }
 
+/// A flatfile bar's `timestamp` is the start of its minute: the bar stamped
+/// 09:35 holds the trades of 09:35:00-09:35:59 and closes at 09:36.
+const BAR_NANOS: i64 = 60 * 1_000_000_000;
+
+/// Bars that had closed by `target_nanos`, and closed at most
+/// `max_age_nanos` before it.
+///
+/// `timestamp <= target` handed a 09:35:00 decision the close of the bar
+/// stamped 09:35, 59 seconds in its future (RS-6.8), and took a contract's
+/// last bar from any time of day as its current price (RS-6.2).
+fn closed_within(target_nanos: i64, max_age_nanos: i64) -> Expr {
+    ts_nanos()
+        .lt_eq(lit(target_nanos - BAR_NANOS))
+        .and(ts_nanos().gt_eq(lit(target_nanos - BAR_NANOS - max_age_nanos)))
+}
+
 pub struct FinqOptionsRepository {
     repository: OptionBarRepository,
+    max_bar_age: Duration,
 }
 
 impl FinqOptionsRepository {
+    /// A repository accepting bars up to `DEFAULT_MAX_OPTION_BAR_AGE_MINUTES` old
     pub fn new(data_dir: PathBuf) -> Self {
         let config = FlatfileConfig::new(data_dir);
         Self {
             repository: OptionBarRepository::new(config),
+            max_bar_age: Duration::minutes(DEFAULT_MAX_OPTION_BAR_AGE_MINUTES.into()),
         }
+    }
+
+    /// The oldest bar an as-of lookup accepts, from the bar's close to the
+    /// target time
+    pub fn with_max_bar_age(mut self, max_bar_age: Duration) -> Self {
+        self.max_bar_age = max_bar_age;
+        self
+    }
+
+    fn max_age_nanos(&self) -> i64 {
+        self.max_bar_age.num_nanoseconds().unwrap_or(i64::MAX / 2)
     }
 }
 
@@ -105,7 +137,7 @@ impl OptionsDataRepository for FinqOptionsRepository {
 
         let filtered = df
             .lazy()
-            .filter(ts_nanos().lt_eq(lit(target_nanos)))
+            .filter(closed_within(target_nanos, self.max_age_nanos()))
             .sort(
                 ["strike", "expiration", "option_type", "timestamp"],
                 SortMultipleOptions::default()
@@ -121,8 +153,11 @@ impl OptionsDataRepository for FinqOptionsRepository {
 
         if filtered.is_empty() {
             return Err(RepositoryError::NotFound(format!(
-                "No option bars at or before {} for {} on {}",
-                target_time, underlying, date
+                "No option bars closed within {} minutes before {} for {} on {}",
+                self.max_bar_age.num_minutes(),
+                target_time,
+                underlying,
+                date
             )));
         }
 
@@ -160,7 +195,7 @@ impl OptionsDataRepository for FinqOptionsRepository {
         let backward = df
             .clone()
             .lazy()
-            .filter(ts_nanos().lt_eq(lit(target_nanos)))
+            .filter(closed_within(target_nanos, self.max_age_nanos()))
             .sort(
                 ["strike", "expiration", "option_type", "timestamp"],
                 SortMultipleOptions::default()
@@ -183,9 +218,11 @@ impl OptionsDataRepository for FinqOptionsRepository {
 
         let forward = df
             .lazy()
+            // The bars the backward lookup cannot use: still open at the
+            // target, or later
             .filter(
                 ts_nanos()
-                    .gt(lit(target_nanos))
+                    .gt(lit(target_nanos - BAR_NANOS))
                     .and(ts_nanos().lt_eq(lit(max_forward_nanos))),
             )
             .sort(

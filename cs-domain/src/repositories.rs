@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use thiserror::Error;
 
 use crate::datetime::{MarketTime, EASTERN};
@@ -30,6 +30,10 @@ pub trait EarningsRepository: Send + Sync {
     ) -> Result<Vec<EarningsEvent>, RepositoryError>;
 }
 
+/// Default for the oldest option bar an as-of lookup accepts, in minutes
+/// from the bar's close to the target time (RS-6.2)
+pub const DEFAULT_MAX_OPTION_BAR_AGE_MINUTES: u32 = 15;
+
 /// Options data repository
 ///
 /// All methods return domain types (`Vec<OptionBar>`). Repository implementations
@@ -52,7 +56,12 @@ pub trait OptionsDataRepository: Send + Sync {
     ) -> Result<Vec<OptionBar>, RepositoryError>;
 
     /// Get option chain snapshot at a specific point in time (minute-aligned).
-    /// Returns the most recent trade for each contract at or before target_time.
+    ///
+    /// Returns each contract's last minute bar that had closed by
+    /// `target_time` (a bar stamped 09:34 closes at 09:35), and closed no
+    /// longer ago than the repository's maximum bar age. A contract whose
+    /// last trade is older is left out, so its leg reads as missing rather
+    /// than as a current price (RS-6.2, RS-6.8).
     async fn get_option_bars_at_time(
         &self,
         underlying: &str,
@@ -62,7 +71,8 @@ pub trait OptionsDataRepository: Send + Sync {
     /// Get option chain snapshot at or after a specific time (forward-looking).
     ///
     /// For exit pricing when no data exists at the exact time (illiquid stocks).
-    /// First tries backward lookup, then looks forward up to max_forward_minutes.
+    /// First tries the backward lookup of `get_option_bars_at_time`, then
+    /// looks forward up to max_forward_minutes.
     /// Returns `(bars, actual_snapshot_time)` where `actual_snapshot_time` is the
     /// timestamp of the data actually used.
     async fn get_option_bars_at_or_after_time(
@@ -86,6 +96,16 @@ pub trait OptionsDataRepository: Send + Sync {
     ) -> Result<Vec<Strike>, RepositoryError>;
 }
 
+/// The last minute bar that had closed by `target_time`. A bar's timestamp
+/// is the start of its minute, so the bar stamped 09:35 closes at 09:36;
+/// `timestamp <= target` gave a 09:35:00 decision its close, 59 seconds
+/// early (RS-6.8).
+pub fn last_closed_bar(bars: &[EquityBar], target_time: DateTime<Utc>) -> Option<&EquityBar> {
+    bars.iter()
+        .filter(|b| b.timestamp + Duration::minutes(1) <= target_time)
+        .max_by_key(|b| b.timestamp)
+}
+
 /// Equity data repository
 #[async_trait]
 pub trait EquityDataRepository: Send + Sync {
@@ -107,11 +127,13 @@ pub trait EquityDataRepository: Send + Sync {
 
     /// Daily closes for the `count` trading days before `before` (an ET
     /// date), oldest first. Each is the day's last regular-session minute
-    /// bar: opening at or after 09:30 and before 16:00 ET.
+    /// bar: opening at or after 09:30 ET and before the day's close (16:00,
+    /// or 13:00 on an early close).
     ///
-    /// A day with no such bar (a holiday, missing data) is skipped. The walk
-    /// back stops after `2 * count + 10` weekdays, so fewer than `count`
-    /// closes can come back; callers check the length.
+    /// Holidays are not trading days; a trading day with no such bar
+    /// (missing data) is skipped. The walk back stops after `2 * count + 10`
+    /// trading days, so fewer than `count` closes can come back; callers
+    /// check the length.
     async fn get_daily_closes(
         &self,
         symbol: &str,
@@ -119,7 +141,6 @@ pub trait EquityDataRepository: Send + Sync {
         count: usize,
     ) -> Result<Vec<EquityBar>, RepositoryError> {
         let open = MarketTime::MARKET_OPEN.to_naive_time();
-        let close = MarketTime::MARKET_CLOSE.to_naive_time();
         let mut closes = Vec::with_capacity(count);
         let mut date = before;
         for _ in 0..(2 * count + 10) {
@@ -132,6 +153,7 @@ pub trait EquityDataRepository: Send + Sync {
                 Err(RepositoryError::NotFound(_)) => continue,
                 Err(e) => return Err(e),
             };
+            let close = TradingCalendar::session_close(date);
             let session_close = bars
                 .into_iter()
                 .filter(|bar| {
@@ -161,4 +183,29 @@ pub trait ResultsRepository: Send + Sync {
         &self,
         run_id: &str,
     ) -> Result<Vec<CalendarSpreadResult>, RepositoryError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    #[test]
+    fn spot_uses_the_bar_closed_by_the_target() {
+        let at = |minute| Utc.with_ymd_and_hms(2025, 2, 25, 14, minute, 0).unwrap();
+        let bars = vec![
+            EquityBar {
+                close: 100.0,
+                timestamp: at(34),
+            },
+            EquityBar {
+                close: 101.0,
+                timestamp: at(35),
+            },
+        ];
+        // 09:35:00 ET: the 09:35 bar is still open, the 09:34 bar closed
+        assert_eq!(last_closed_bar(&bars, at(35)).unwrap().close, 100.0);
+        assert_eq!(last_closed_bar(&bars, at(36)).unwrap().close, 101.0);
+        assert!(last_closed_bar(&bars, at(34)).is_none());
+    }
 }

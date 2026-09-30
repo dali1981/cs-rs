@@ -1,5 +1,4 @@
 use super::{TradeTiming, TradingCalendar};
-use crate::datetime::eastern_to_utc;
 use crate::entities::EarningsEvent;
 use crate::value_objects::TimingConfig;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -47,12 +46,12 @@ impl StraddleTradeTiming {
 
     pub fn entry_datetime(&self, event: &EarningsEvent) -> DateTime<Utc> {
         let entry_date = self.entry_date(event);
-        eastern_to_utc(entry_date, self.config.entry_time())
+        TradingCalendar::trade_time(entry_date, self.config.entry_time())
     }
 
     pub fn exit_datetime(&self, event: &EarningsEvent) -> DateTime<Utc> {
         let exit_date = self.exit_date(event);
-        eastern_to_utc(exit_date, self.config.exit_time())
+        TradingCalendar::trade_time(exit_date, self.config.exit_time())
     }
 
     /// Get holding period in trading days

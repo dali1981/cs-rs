@@ -1,4 +1,3 @@
-use crate::datetime::eastern_to_utc;
 use crate::timing::TradingCalendar;
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 
@@ -27,14 +26,14 @@ impl TradingPeriod {
         }
     }
 
-    /// Get entry datetime in UTC
+    /// Get entry datetime in UTC, moved back to an early close
     pub fn entry_datetime(&self) -> DateTime<Utc> {
-        eastern_to_utc(self.entry_date, self.entry_time)
+        TradingCalendar::trade_time(self.entry_date, self.entry_time)
     }
 
-    /// Get exit datetime in UTC
+    /// Get exit datetime in UTC, moved back to an early close
     pub fn exit_datetime(&self) -> DateTime<Utc> {
-        eastern_to_utc(self.exit_date, self.exit_time)
+        TradingCalendar::trade_time(self.exit_date, self.exit_time)
     }
 
     /// Calculate holding period in trading days

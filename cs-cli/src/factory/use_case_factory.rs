@@ -47,6 +47,11 @@ impl BacktestUseCaseEnum {
 /// Factory for creating use case instances with all dependencies wired up
 pub struct UseCaseFactory;
 
+/// The option bar age bound for the use cases without a setting for it
+fn default_max_bar_age() -> chrono::Duration {
+    chrono::Duration::minutes(cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES.into())
+}
+
 impl UseCaseFactory {
     /// Create a backtest use case with explicit command and infrastructure config.
     ///
@@ -138,6 +143,7 @@ impl UseCaseFactory {
             min_market_cap: cmd.filters.min_market_cap,
             max_entry_iv: cmd.filters.max_entry_iv,
             min_notional: cmd.filters.min_notional,
+            max_option_bar_age_minutes: cmd.filters.max_option_bar_age_minutes,
             min_entry_price: cmd.filters.min_entry_price,
             max_entry_price: cmd.filters.max_entry_price,
             entry_checks: cmd.filters.entry_checks,
@@ -163,7 +169,10 @@ impl UseCaseFactory {
         F::EquityRepo: EquityDataRepository + 'static,
     {
         let data_dir = config.data_source.data_dir();
-        let options_repo = factory.create_options_repo(data_dir);
+        let options_repo = factory.create_options_repo(
+            data_dir,
+            chrono::Duration::minutes(config.max_option_bar_age_minutes.into()),
+        );
         let equity_repo = factory.create_equity_repo(data_dir);
 
         // Create earnings repository from unified config
@@ -180,7 +189,10 @@ impl UseCaseFactory {
     /// Create a campaign use case with all dependencies
     #[cfg(any(feature = "full", feature = "demo"))]
     pub fn create_campaign(config: CampaignConfig) -> Result<CampaignUseCase> {
-        let options_repo = Arc::new(RepositoryFactory::create_options_repo(&config.data_dir));
+        let options_repo = Arc::new(RepositoryFactory::create_options_repo(
+            &config.data_dir,
+            default_max_bar_age(),
+        ));
         let equity_repo = Arc::new(RepositoryFactory::create_equity_repo(&config.data_dir));
 
         // Create earnings repository from unified config
@@ -223,7 +235,7 @@ impl UseCaseFactory {
         F::EquityRepo: EquityDataRepository,
     {
         let equity_repo = factory.create_equity_repo(data_dir);
-        let options_repo = factory.create_options_repo(data_dir);
+        let options_repo = factory.create_options_repo(data_dir, default_max_bar_age());
 
         Ok(GenerateIvTimeSeriesUseCase::new(equity_repo, options_repo))
     }
@@ -257,7 +269,7 @@ impl UseCaseFactory {
         F::EquityRepo: EquityDataRepository,
     {
         let equity_repo = factory.create_equity_repo(data_dir);
-        let options_repo = factory.create_options_repo(data_dir);
+        let options_repo = factory.create_options_repo(data_dir, default_max_bar_age());
 
         Ok(MinuteAlignedIvUseCase::new(equity_repo, options_repo))
     }

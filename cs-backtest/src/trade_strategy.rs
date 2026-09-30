@@ -265,7 +265,6 @@ where
                 trade,
                 pricer,
                 &data,
-                &simulator,
                 &rule_evaluator,
                 &timing,
                 options_repo.clone(),
@@ -518,7 +517,6 @@ async fn execute_common<T, Pr, R>(
     trade: T,
     pricer: Pr,
     data: &PreparedData,
-    simulator: &TradeSimulator<'_>,
     rule_evaluator: &RuleEvaluator,
     timing: &TimingStrategy,
     options_repo: Arc<dyn OptionsDataRepository>,
@@ -546,11 +544,14 @@ where
         Some(&data.surface),
     ) {
         Ok(pricing) => pricing,
+        // A trade that cannot be priced was never entered: counted as one
+        // with $0 P&L, it diluted the win rate and the mean (RS-4.3)
         Err(err) => {
-            return TradeExecutionOutcome::Executed(trade.to_failed_result(
-                &simulator.failed_output(),
-                Some(event),
-                err.into(),
+            return TradeExecutionOutcome::Dropped(drop_error(
+                event,
+                "PRICING_FAILED",
+                err.to_string(),
+                "entry",
             ));
         }
     };
@@ -599,11 +600,14 @@ where
     .await
     {
         Ok(s) => s,
+        // The exit spot, chain or pricing failed: the trade's outcome is
+        // unknown, so it is reported as a drop, not as $0 P&L (RS-4.3)
         Err(err) => {
-            return TradeExecutionOutcome::Executed(trade.to_failed_result(
-                &simulator.failed_output(),
-                Some(event),
-                err,
+            return TradeExecutionOutcome::Dropped(drop_error(
+                event,
+                "PRICING_FAILED",
+                err.to_string(),
+                "exit",
             ));
         }
     };
@@ -1624,14 +1628,68 @@ mod tests {
         assert!(details.contains("Entry cost too small"), "{details}");
 
         // At a zero minimum the entry passes; the trade then fails on the
-        // missing exit data, as an executed-and-failed result
+        // missing exit data, a drop at exit rather than a $0 trade (RS-4.3)
         match execute_calendar_with(market(), with_min(Decimal::ZERO)) {
-            TradeExecutionOutcome::Executed(result) => assert!(!result.success),
             TradeExecutionOutcome::Dropped(error) => {
-                panic!(
-                    "dropped at a zero minimum: {} {:?}",
-                    error.reason, error.details
-                )
+                assert_eq!(error.reason, "PRICING_FAILED");
+                assert_eq!(error.phase, "exit");
+            }
+            TradeExecutionOutcome::Executed(result) => {
+                panic!("executed at a zero minimum: success {}", result.success)
+            }
+        }
+    }
+
+    /// KKR 2025-01-27: no IV for one leg. The trade cannot be priced at
+    /// entry, so it is dropped, not entered with $0 P&L (RS-4.3)
+    #[test]
+    fn pricing_failure_is_dropped() {
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let exit = ymd(2025, 1, 28).and_hms_opt(20, 45, 0).unwrap().and_utc();
+        // Neither the chain nor the surface has an IV for either leg
+        let data = prepared_data(entry, &[]);
+        let leg = |expiration| {
+            OptionLeg::new(
+                "TEST".into(),
+                Strike::new(Decimal::new(100, 0)).unwrap(),
+                expiration,
+                finq_core::OptionType::Call,
+            )
+        };
+        let trade = CalendarSpread::new(leg(ymd(2025, 1, 31)), leg(ymd(2025, 2, 14))).unwrap();
+        let strategy = calendar_strategy();
+        let market = Arc::new(FixedMarket {
+            chain: Vec::new(),
+            spot: Some(Decimal::new(100, 0)),
+            serves_exit: false,
+        });
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 1, 28),
+            EarningsTime::BeforeMarketOpen,
+        );
+
+        let outcome = tokio_test::block_on(execute_common(
+            trade,
+            strategy.create_pricer(),
+            &data,
+            strategy.rule_evaluator(),
+            strategy.timing(),
+            market.clone(),
+            market,
+            &ExecutionConfig::for_calendar_spread(None),
+            &event,
+            entry,
+            exit,
+        ));
+
+        match outcome {
+            TradeExecutionOutcome::Dropped(error) => {
+                assert_eq!(error.reason, "PRICING_FAILED");
+                assert_eq!(error.phase, "entry");
+            }
+            TradeExecutionOutcome::Executed(result) => {
+                panic!("an unpriceable trade executed: success {}", result.success)
             }
         }
     }

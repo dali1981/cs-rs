@@ -418,6 +418,7 @@ impl BacktestConfigBuilder {
             // accepted and dropped (RS-1.3).
             overrides.max_entry_iv = args.selection.max_entry_iv;
             overrides.min_notional = args.selection.min_notional;
+            overrides.max_option_bar_age_minutes = args.selection.max_option_bar_age;
             if args.no_parallel {
                 overrides.parallel = Some(false);
             }
@@ -527,6 +528,7 @@ mod tests {
                 min_market_cap: None,
                 min_notional: None,
                 max_entry_iv: None,
+                max_option_bar_age: None,
             },
             strategy: StrategyArgs {
                 spread: None,
@@ -706,6 +708,38 @@ calendar = 0.10
         let min = &config.entry_checks.min_entry_cost;
         assert_eq!(min.calendar, rust_decimal::Decimal::new(10, 2));
         assert_eq!(min.straddle, rust_decimal::Decimal::new(50, 2));
+    }
+
+    /// --max-option-bar-age and the TOML key both reach the config; the
+    /// default is 15 minutes (RS-6.2)
+    #[test]
+    fn max_option_bar_age_reaches_config() {
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+        let build = |args: &crate::args::BacktestArgs| {
+            BacktestConfigBuilder::from_args(args)
+                .without_system_config()
+                .with_global(&global)
+                .with_config_files(&args.conf)
+                .unwrap()
+                .build_raw_config()
+                .unwrap()
+                .max_option_bar_age_minutes
+        };
+
+        assert_eq!(build(&minimal_backtest_args(Vec::new())), 15);
+
+        let mut args = minimal_backtest_args(Vec::new());
+        args.selection.max_option_bar_age = Some(60);
+        assert_eq!(build(&args), 60);
+
+        let conf_path = unique_test_path("max_option_bar_age.toml");
+        fs::write(&conf_path, "max_option_bar_age_minutes = 30\n").unwrap();
+        let from_toml = build(&minimal_backtest_args(vec![conf_path.clone()]));
+        let _ = fs::remove_file(conf_path);
+        assert_eq!(from_toml, 30);
     }
 
     #[test]

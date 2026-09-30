@@ -13,12 +13,17 @@
 //! change that reintroduces a unit mismatch, or drops the as-of filter altogether, makes
 //! these prices equal again and trips `asof_price_responds_to_entry_time`.
 //!
+//! Two later rules are pinned too. A bar's timestamp is the start of its minute, so
+//! the bar stamped 09:35 closes at 09:36 and a 09:35 decision may not see it (RS-6.8).
+//! And a bar that closed longer ago than the repository's maximum age is not a current
+//! price (RS-6.2): 15 minutes by default.
+//!
 //! Hermetic: builds its own one-symbol flatfile in a temp dir, so it runs on a CI runner
 //! with no market data mounted.
 
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
 use cs_domain::infrastructure::FinqOptionsRepository;
 use cs_domain::repositories::{OptionsDataRepository, RepositoryError};
 use polars::prelude::*;
@@ -112,20 +117,29 @@ async fn close_at(repo: &FinqOptionsRepository, at: DateTime<Utc>) -> (f64, Date
     let bar = &bars[0];
     (
         bar.close.expect("fixture bars all have a close"),
-        bar.timestamp.expect("as-of query returns the bar's timestamp"),
+        bar.timestamp
+            .expect("as-of query returns the bar's timestamp"),
     )
+}
+
+/// A repository that accepts bars up to eight hours old, for the tests that are not
+/// about the age bound
+fn wide_window_repo(data_dir: &Path) -> FinqOptionsRepository {
+    FinqOptionsRepository::new(data_dir.to_path_buf()).with_max_bar_age(Duration::hours(8))
 }
 
 /// The regression guard. Before the fix both entry times priced off the 15:55 bar, so
 /// these two prices were equal; that equality IS the look-ahead.
+///
+/// Each target is the minute after a bar's stamp, when that bar has just closed.
 #[tokio::test]
 async fn asof_price_responds_to_entry_time() {
     let tmp = tempfile::tempdir().expect("tempdir");
     write_fixture(tmp.path());
     let repo = FinqOptionsRepository::new(tmp.path().to_path_buf());
 
-    let (morning_close, morning_ts) = close_at(&repo, utc_at(BAR_0935.0, BAR_0935.1)).await;
-    let (close_close, close_ts) = close_at(&repo, utc_at(BAR_1555.0, BAR_1555.1)).await;
+    let (morning_close, morning_ts) = close_at(&repo, utc_at(BAR_0935.0, BAR_0935.1 + 1)).await;
+    let (close_close, close_ts) = close_at(&repo, utc_at(BAR_1555.0, BAR_1555.1 + 1)).await;
 
     assert_ne!(
         morning_close, close_close,
@@ -134,27 +148,27 @@ async fn asof_price_responds_to_entry_time() {
     );
     assert_eq!(
         morning_close, CLOSE_0935,
-        "09:35 entry must price on the 09:35 bar, not a later one"
+        "09:36 entry must price on the 09:35 bar, not a later one"
     );
     assert_eq!(
         close_close, CLOSE_1555,
-        "15:55 entry must price on the 15:55 bar"
+        "15:56 entry must price on the 15:55 bar"
     );
     assert_eq!(morning_ts, utc_at(BAR_0935.0, BAR_0935.1));
     assert_eq!(close_ts, utc_at(BAR_1555.0, BAR_1555.1));
 }
 
-/// The as-of rule is "last bar at or before the target", not "nearest bar" and not
+/// The as-of rule is "last bar closed by the target", not "nearest bar" and not
 /// "first bar of the day": a midday query lands on the midday bar even though a later
 /// one exists in the same file.
 #[tokio::test]
-async fn asof_takes_the_last_bar_at_or_before_the_target() {
+async fn asof_takes_the_last_bar_closed_by_the_target() {
     let tmp = tempfile::tempdir().expect("tempdir");
     write_fixture(tmp.path());
-    let repo = FinqOptionsRepository::new(tmp.path().to_path_buf());
+    let repo = wide_window_repo(tmp.path());
 
-    // Exactly on a bar.
-    let (close, ts) = close_at(&repo, utc_at(BAR_1200.0, BAR_1200.1)).await;
+    // The minute the 12:00 bar closes.
+    let (close, ts) = close_at(&repo, utc_at(BAR_1200.0, BAR_1200.1 + 1)).await;
     assert_eq!(close, CLOSE_1200);
     assert_eq!(ts, utc_at(BAR_1200.0, BAR_1200.1));
 
@@ -165,6 +179,43 @@ async fn asof_takes_the_last_bar_at_or_before_the_target() {
         "a query between bars must not reach forward to {CLOSE_1555}"
     );
     assert_eq!(ts, utc_at(BAR_1200.0, BAR_1200.1));
+}
+
+/// A bar stamped at the target minute is still open: its close lies up to 59 seconds
+/// in the future, so a 12:00 query takes the 09:35 bar, not the 12:00 one (RS-6.8).
+#[tokio::test]
+async fn asof_skips_the_bar_still_open_at_the_target() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    write_fixture(tmp.path());
+    let repo = wide_window_repo(tmp.path());
+
+    let (close, ts) = close_at(&repo, utc_at(BAR_1200.0, BAR_1200.1)).await;
+    assert_eq!(close, CLOSE_0935);
+    assert_eq!(ts, utc_at(BAR_0935.0, BAR_0935.1));
+}
+
+/// A contract's last bar is not its current price once it is older than the maximum
+/// bar age: at 15:55 the last closed bar is the 12:00 one, nearly four hours old
+/// (RS-6.2). The window runs from the bar's close to the target and includes its end.
+#[tokio::test]
+async fn asof_rejects_bar_older_than_staleness() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    write_fixture(tmp.path());
+    let repo = FinqOptionsRepository::new(tmp.path().to_path_buf()); // 15 minutes
+
+    let err = repo
+        .get_option_bars_at_time(TEST_SYMBOL, utc_at(BAR_1555.0, BAR_1555.1))
+        .await
+        .expect_err("a bar that closed at 12:01 is not a 15:55 price");
+    assert!(matches!(err, RepositoryError::NotFound(_)), "{err:?}");
+
+    // The 12:00 bar closed at 12:01: 15 minutes old at 12:16, 16 at 12:17
+    let (close, _) = close_at(&repo, utc_at(BAR_1200.0, BAR_1200.1 + 16)).await;
+    assert_eq!(close, CLOSE_1200);
+    assert!(repo
+        .get_option_bars_at_time(TEST_SYMBOL, utc_at(BAR_1200.0, BAR_1200.1 + 17))
+        .await
+        .is_err());
 }
 
 /// An entry earlier than the contract's first trade has no price. Before the fix this
@@ -182,6 +233,12 @@ async fn asof_before_the_first_bar_is_not_found() {
         result.is_err(),
         "a query before the first bar must fail, not silently price off the close"
     );
+
+    // At 09:35 the first bar is still open
+    let result = repo
+        .get_option_bars_at_time(TEST_SYMBOL, utc_at(BAR_0935.0, BAR_0935.1))
+        .await;
+    assert!(result.is_err(), "the 09:35 bar closes at 09:36");
 }
 
 /// The forward-fill path, which the as-of fix made reachable for the first time: with no
@@ -228,4 +285,20 @@ async fn forward_fill_respects_its_window() {
         matches!(err, RepositoryError::NotFound(_)),
         "expected NotFound, got {err:?} — the forward path is failing for the wrong reason"
     );
+}
+
+/// At an exit whose last closed bar is too old, the backward lookup finds nothing and
+/// the forward fill takes the first bar not yet closed at the target
+#[tokio::test]
+async fn stale_exit_falls_through_to_forward_fill() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    write_fixture(tmp.path());
+    let repo = FinqOptionsRepository::new(tmp.path().to_path_buf());
+
+    let (bars, actual) = repo
+        .get_option_bars_at_or_after_time(TEST_SYMBOL, utc_at(BAR_1555.0, BAR_1555.1), 30)
+        .await
+        .expect("the 15:55 bar is within the forward window");
+    assert_eq!(bars[0].close, Some(CLOSE_1555));
+    assert_eq!(actual, utc_at(BAR_1555.0, BAR_1555.1));
 }

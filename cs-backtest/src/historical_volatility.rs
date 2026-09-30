@@ -60,15 +60,22 @@ mod tests {
     struct Bars(HashMap<NaiveDate, Vec<EquityBar>>);
 
     impl Bars {
+        /// A pre-market bar, the open, the session's last minute (12:59 on
+        /// an early close such as 2025-07-03) and an after-hours bar
         fn day(date: NaiveDate, close: f64, after_hours: f64) -> Vec<EquityBar> {
             let bar = |hour, minute, close| EquityBar {
                 close,
                 timestamp: et(date, hour, minute),
             };
+            let last = eastern_to_utc(date, TradingCalendar::session_close(date))
+                - chrono::Duration::minutes(1);
             vec![
                 bar(8, 0, close * 0.97),
                 bar(9, 30, close * 1.01),
-                bar(15, 59, close),
+                EquityBar {
+                    close,
+                    timestamp: last,
+                },
                 bar(19, 59, close * (1.0 + after_hours)),
             ]
         }

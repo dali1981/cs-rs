@@ -6,7 +6,7 @@ use rust_decimal::Decimal;
 use std::path::PathBuf;
 
 use super::option_bar_conversions::dataframe_to_equity_bars;
-use crate::repositories::{EquityDataRepository, RepositoryError};
+use crate::repositories::{last_closed_bar, EquityDataRepository, RepositoryError};
 use crate::value_objects::{EquityBar, SpotPrice};
 
 pub struct FinqEquityRepository {
@@ -39,16 +39,12 @@ impl EquityDataRepository for FinqEquityRepository {
             )));
         }
 
-        let bar = bars
-            .iter()
-            .filter(|b| b.timestamp <= target_time)
-            .max_by_key(|b| b.timestamp)
-            .ok_or_else(|| {
-                RepositoryError::NotFound(format!(
-                    "No spot price for {} at {} (no bars before this time)",
-                    symbol, target_time
-                ))
-            })?;
+        let bar = last_closed_bar(&bars, target_time).ok_or_else(|| {
+            RepositoryError::NotFound(format!(
+                "No spot price for {} at {} (no bar closed by this time)",
+                symbol, target_time
+            ))
+        })?;
 
         Ok(SpotPrice {
             value: Decimal::try_from(bar.close)
@@ -79,7 +75,6 @@ impl EquityDataRepository for FinqEquityRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[tokio::test]
     #[ignore] // Requires actual finq data
     async fn test_finq_equity_repository_get_bars() {

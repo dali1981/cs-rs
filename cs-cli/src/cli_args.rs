@@ -38,6 +38,8 @@ pub struct CliOverrides {
     pub max_entry_iv: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_notional: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_option_bar_age_minutes: Option<u32>,
     /// Rules are handled separately (not via figment) due to complex structure
     #[serde(skip)]
     pub rules: Option<CliRules>,
