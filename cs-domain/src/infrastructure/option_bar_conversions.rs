@@ -9,6 +9,33 @@ use crate::datetime::{TradingDate, TradingTimestamp};
 use crate::repositories::RepositoryError;
 use crate::value_objects::{CallPut, EquityBar, OptionBar};
 
+/// A `timestamp` column as nanoseconds since the epoch, converted by dtype:
+/// a Datetime of any unit is cast to nanoseconds, a plain Int64 is
+/// nanoseconds by contract, and any other dtype is an error. The unit used
+/// to be guessed from the first value's size, so a Datetime(us) column
+/// (about 1.7e15) was read as nanoseconds and landed in January 1970
+/// (RS-6.10).
+fn timestamp_nanos(column: &Series) -> Result<ChunkedArray<Int64Type>, RepositoryError> {
+    let cast_err =
+        |e: PolarsError| RepositoryError::Parse(format!("Failed to cast 'timestamp': {e}"));
+    let nanos = match column.dtype() {
+        DataType::Datetime(_, tz) => column
+            .cast(&DataType::Datetime(TimeUnit::Nanoseconds, tz.clone()))
+            .and_then(|c| c.cast(&DataType::Int64))
+            .map_err(cast_err)?,
+        DataType::Int64 => column.clone(),
+        other => {
+            return Err(RepositoryError::Parse(format!(
+                "'timestamp' must be a Datetime or Int64 nanoseconds, not {other}"
+            )))
+        }
+    };
+    Ok(nanos
+        .i64()
+        .map_err(|e| RepositoryError::Parse(format!("Invalid 'timestamp' type: {e}")))?
+        .clone())
+}
+
 /// Convert a polars DataFrame with option chain columns to `Vec<OptionBar>`.
 ///
 /// Expected columns:
@@ -16,7 +43,7 @@ use crate::value_objects::{CallPut, EquityBar, OptionBar};
 /// - `expiration` (Date)
 /// - `option_type` (String: "call" or "put")
 /// - `close` (Float64, nullable)
-/// - `timestamp` (Int64 nanos, or Datetime[ms,UTC] — both handled; optional column)
+/// - `timestamp` (Datetime of any unit, or Int64 nanoseconds; optional column)
 pub(crate) fn dataframe_to_option_bars(df: &DataFrame) -> Result<Vec<OptionBar>, RepositoryError> {
     let strikes = df
         .column("strike")
@@ -46,28 +73,12 @@ pub(crate) fn dataframe_to_option_bars(df: &DataFrame) -> Result<Vec<OptionBar>,
         .map_err(|e| RepositoryError::Parse(format!("Invalid 'close' type: {}", e)))?
         .clone();
 
-    // Timestamp column is optional. Cast to Int64 to unify both i64-nanos and Datetime[ms] formats.
-    let timestamps_raw: Option<ChunkedArray<Int64Type>> = df
-        .column("timestamp")
-        .ok()
-        .and_then(|c| c.cast(&DataType::Int64).ok())
-        .and_then(|c| c.i64().ok().map(|ca| ca.clone()));
-
-    // Detect unit: nanos are > 1e15; millis are ~1e12 for current epoch
-    let ts_is_nanos = timestamps_raw
-        .as_ref()
-        .and_then(|ts| ts.iter().find_map(|v| v))
-        .map(|v| v > 1_000_000_000_000_000i64)
-        .unwrap_or(false);
-
-    let to_datetime = |ts_raw: i64| -> chrono::DateTime<chrono::Utc> {
-        let nanos = if ts_is_nanos {
-            ts_raw
-        } else {
-            ts_raw * 1_000_000
-        };
-        TradingTimestamp::from_nanos(nanos).to_datetime_utc()
+    // Timestamp column is optional; when present its dtype sets the unit
+    let timestamps_raw: Option<ChunkedArray<Int64Type>> = match df.column("timestamp") {
+        Ok(column) => Some(timestamp_nanos(column)?),
+        Err(_) => None,
     };
+    let to_datetime = |nanos: i64| TradingTimestamp::from_nanos(nanos).to_datetime_utc();
 
     let mut bars = Vec::with_capacity(df.height());
 
@@ -111,7 +122,7 @@ pub(crate) fn dataframe_to_option_bars(df: &DataFrame) -> Result<Vec<OptionBar>,
 ///
 /// Expected columns:
 /// - `close` (Float64)
-/// - `timestamp` (Int64 nanos, or Datetime[ms,UTC])
+/// - `timestamp` (Datetime of any unit, or Int64 nanoseconds)
 pub(crate) fn dataframe_to_equity_bars(df: &DataFrame) -> Result<Vec<EquityBar>, RepositoryError> {
     let closes = df
         .column("close")
@@ -120,32 +131,11 @@ pub(crate) fn dataframe_to_equity_bars(df: &DataFrame) -> Result<Vec<EquityBar>,
         .map_err(|e| RepositoryError::Parse(format!("Invalid 'close' type: {}", e)))?
         .clone();
 
-    // Cast timestamp to Int64 (handles both i64 nanos and Datetime[ms,UTC])
-    let timestamps_raw = df
-        .column("timestamp")
-        .map_err(|e| RepositoryError::Parse(format!("Missing 'timestamp' column: {}", e)))?
-        .cast(&DataType::Int64)
-        .map_err(|e| RepositoryError::Parse(format!("Failed to cast 'timestamp': {}", e)))?;
-    let timestamps_i64 = timestamps_raw
-        .i64()
-        .map_err(|e| RepositoryError::Parse(format!("Invalid 'timestamp' type: {}", e)))?
-        .clone();
-
-    // Detect unit: nanos > 1e15, millis ~1e12
-    let ts_is_nanos = timestamps_i64
-        .iter()
-        .find_map(|v| v)
-        .map(|v| v > 1_000_000_000_000_000i64)
-        .unwrap_or(false);
-
-    let to_datetime = |ts_raw: i64| -> chrono::DateTime<chrono::Utc> {
-        let nanos = if ts_is_nanos {
-            ts_raw
-        } else {
-            ts_raw * 1_000_000
-        };
-        TradingTimestamp::from_nanos(nanos).to_datetime_utc()
-    };
+    let timestamps_i64 = timestamp_nanos(
+        df.column("timestamp")
+            .map_err(|e| RepositoryError::Parse(format!("Missing 'timestamp' column: {}", e)))?,
+    )?;
+    let to_datetime = |nanos: i64| TradingTimestamp::from_nanos(nanos).to_datetime_utc();
 
     let mut bars = Vec::with_capacity(df.height());
 
@@ -165,4 +155,61 @@ pub(crate) fn dataframe_to_equity_bars(df: &DataFrame) -> Result<Vec<EquityBar>,
     }
 
     Ok(bars)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{Datelike, NaiveDate, TimeZone, Utc};
+
+    /// One call bar at 2025-02-25 14:35 UTC with the given timestamp column
+    fn frame(timestamp: Series) -> DataFrame {
+        let expiration = (NaiveDate::from_ymd_opt(2025, 3, 21).unwrap()
+            - NaiveDate::from_ymd_opt(1970, 1, 1).unwrap())
+        .num_days() as i32;
+        DataFrame::new(vec![
+            Series::new("strike", &[100.0f64]),
+            Series::new("expiration", &[expiration])
+                .cast(&DataType::Date)
+                .unwrap(),
+            Series::new("option_type", &["call"]),
+            Series::new("close", &[1.25f64]),
+            timestamp,
+        ])
+        .unwrap()
+    }
+
+    fn at() -> chrono::DateTime<Utc> {
+        Utc.with_ymd_and_hms(2025, 2, 25, 14, 35, 0).unwrap()
+    }
+
+    fn column(unit: TimeUnit, value: i64) -> Series {
+        Series::new("timestamp", &[value])
+            .cast(&DataType::Datetime(unit, Some("UTC".into())))
+            .unwrap()
+    }
+
+    /// A Datetime(us) value is about 1.7e15, which the magnitude guess
+    /// read as nanoseconds: January 1970 (RS-6.10)
+    #[test]
+    fn option_bars_accept_microsecond_datetime() {
+        let micros = at().timestamp_micros();
+        let bars =
+            dataframe_to_option_bars(&frame(column(TimeUnit::Microseconds, micros))).unwrap();
+        assert_eq!(bars[0].timestamp, Some(at()));
+        assert_eq!(bars[0].timestamp.unwrap().year(), 2025);
+    }
+
+    #[test]
+    fn timestamps_convert_by_dtype() {
+        let millis = column(TimeUnit::Milliseconds, at().timestamp_millis());
+        let nanos = Series::new("timestamp", &[at().timestamp_nanos_opt().unwrap()]);
+        for ts in [millis, nanos] {
+            let bars = dataframe_to_option_bars(&frame(ts)).unwrap();
+            assert_eq!(bars[0].timestamp, Some(at()));
+        }
+
+        let text = Series::new("timestamp", &["2025-02-25T14:35:00Z"]);
+        assert!(dataframe_to_option_bars(&frame(text)).is_err());
+    }
 }
