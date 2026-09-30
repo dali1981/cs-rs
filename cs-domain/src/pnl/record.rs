@@ -94,24 +94,24 @@ impl TradePnlRecord {
     ///
     /// This normalizes returns to a daily basis for cross-trade comparability.
     /// Returns the raw return if duration is <= 1 day.
-    pub fn daily_return(&self) -> f64 {
+    ///
+    /// `None` when the trade lost more than its capital (r < -1): no daily
+    /// rate compounds to that. The raw return used to pass through, so a
+    /// -417% two-day loss was averaged as a one-day return (RS-4.9).
+    pub fn daily_return(&self) -> Option<f64> {
         let r = self.normalized_return();
-        let days = self.duration_days;
+        let base = 1.0 + r;
+        if base < 0.0 {
+            return None;
+        }
 
+        let days = self.duration_days;
         if days <= 1 {
-            return r;
+            return Some(r);
         }
 
         // (1 + r)^(1/T) - 1
-        // Handle negative returns: if r < -1, the trade lost more than 100%
-        let base = 1.0 + r;
-        if base <= 0.0 {
-            // Total loss or worse - return the raw return
-            // This is a degenerate case (lost more than capital)
-            return r;
-        }
-
-        base.powf(1.0 / days as f64) - 1.0
+        Some(base.powf(1.0 / days as f64) - 1.0)
     }
 
     /// Hedge cost ratio diagnostic (spec section 8).
@@ -183,7 +183,7 @@ mod tests {
         );
 
         // r_daily = (1.10)^(1/10) - 1 ≈ 0.00957 (0.957% per day)
-        let daily = record.daily_return();
+        let daily = record.daily_return().unwrap();
         assert!((daily - 0.00957).abs() < 0.001);
 
         // Verify: compounding back should give ~10%
@@ -196,7 +196,7 @@ mod tests {
         let record = TradePnlRecord::unhedged(dec!(100), dec!(5), 1);
 
         // For 1-day trade, daily return = raw return
-        assert!((record.daily_return() - 0.05).abs() < 0.001);
+        assert!((record.daily_return().unwrap() - 0.05).abs() < 0.001);
     }
 
     #[test]
@@ -240,11 +240,22 @@ mod tests {
         assert!((record.normalized_return() - (-0.30)).abs() < 0.001);
 
         // Daily return = (0.70)^(1/5) - 1 ≈ -0.069 (-6.9% per day)
-        let daily = record.daily_return();
+        let daily = record.daily_return().unwrap();
         assert!(daily < 0.0);
 
         // Verify compounding
         let compounded = (1.0 + daily).powi(5) - 1.0;
         assert!((compounded - (-0.30)).abs() < 0.001);
+    }
+
+    /// IBM, default calendar week: -417.3% over 2 days (RS-4.9)
+    #[test]
+    fn daily_return_none_below_total_loss() {
+        let record = TradePnlRecord::unhedged(dec!(100), dec!(-417.3), 2);
+        assert_eq!(record.daily_return(), None);
+
+        // A total loss is a daily rate of -100%
+        let record = TradePnlRecord::unhedged(dec!(100), dec!(-100), 2);
+        assert_eq!(record.daily_return(), Some(-1.0));
     }
 }

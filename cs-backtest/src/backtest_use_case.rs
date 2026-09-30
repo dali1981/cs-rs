@@ -39,6 +39,8 @@ pub trait TradeResultMethods {
     fn is_winner(&self) -> bool;
     fn pnl(&self) -> Decimal;
     fn pnl_pct(&self) -> Decimal;
+    /// The entry basis `pnl_pct` is measured on, per contract
+    fn pnl_pct_basis(&self) -> Decimal;
     fn has_hedge_data(&self) -> bool {
         false
     }
@@ -47,6 +49,17 @@ pub trait TradeResultMethods {
     }
     fn total_pnl_with_hedge(&self) -> Option<Decimal> {
         None
+    }
+    /// The trade's P&L with its hedge, when it was hedged
+    fn net_total_pnl(&self) -> Decimal {
+        self.total_pnl_with_hedge().unwrap_or_else(|| self.pnl())
+    }
+    /// `net_total_pnl` as a percentage of the `pnl_pct` basis
+    fn net_total_pnl_pct(&self) -> Decimal {
+        match self.total_pnl_with_hedge() {
+            Some(total) => cs_domain::entities::cost_impls::pnl_pct_on(total, self.pnl_pct_basis()),
+            None => self.pnl_pct(),
+        }
     }
     /// Entry price for trade-level rule evaluation
     fn entry_price(&self) -> Option<f64> {
@@ -63,6 +76,9 @@ impl TradeResultMethods for CalendarSpreadResult {
     }
     fn pnl_pct(&self) -> Decimal {
         self.pnl_pct
+    }
+    fn pnl_pct_basis(&self) -> Decimal {
+        self.entry_cost
     }
     fn has_hedge_data(&self) -> bool {
         self.hedge_pnl.is_some()
@@ -89,6 +105,9 @@ impl TradeResultMethods for StraddleResult {
     fn pnl_pct(&self) -> Decimal {
         self.pnl_pct
     }
+    fn pnl_pct_basis(&self) -> Decimal {
+        self.entry_debit
+    }
     fn has_hedge_data(&self) -> bool {
         self.hedge_pnl.is_some()
     }
@@ -114,6 +133,9 @@ impl TradeResultMethods for IronButterflyResult {
     fn pnl_pct(&self) -> Decimal {
         self.pnl_pct
     }
+    fn pnl_pct_basis(&self) -> Decimal {
+        self.entry_credit
+    }
     fn has_hedge_data(&self) -> bool {
         self.hedge_pnl.is_some()
     }
@@ -135,6 +157,9 @@ impl TradeResultMethods for CalendarStraddleResult {
     fn pnl_pct(&self) -> Decimal {
         self.pnl_pct
     }
+    fn pnl_pct_basis(&self) -> Decimal {
+        self.entry_cost
+    }
     fn has_hedge_data(&self) -> bool {
         self.hedge_pnl.is_some()
     }
@@ -147,8 +172,14 @@ impl TradeResultMethods for CalendarStraddleResult {
 }
 
 impl<R: TradeResultMethods> BacktestResult<R> {
+    /// Share of trades whose P&L, hedge included, is positive. The option
+    /// leg alone counted a hedged trade that made money as a loser (RS-4.4).
     pub fn win_rate(&self) -> f64 {
-        let winners = self.results.iter().filter(|r| r.is_winner()).count();
+        let winners = self
+            .results
+            .iter()
+            .filter(|r| r.net_total_pnl() > Decimal::ZERO)
+            .count();
         let successful_trades = self.results.len();
         if successful_trades == 0 {
             0.0
@@ -183,12 +214,12 @@ impl<R: TradeResultMethods> BacktestResult<R> {
         self.results.len()
     }
 
-    /// Get percentage returns for statistical analysis
+    /// Percentage returns, hedge included, for statistical analysis
     fn pnl_pcts(&self) -> Vec<f64> {
         self.results
             .iter()
             .map(|r| {
-                let pnl_pct: f64 = r.pnl_pct().try_into().unwrap_or(0.0);
+                let pnl_pct: f64 = r.net_total_pnl_pct().try_into().unwrap_or(0.0);
                 pnl_pct / 100.0 // Convert from percentage to decimal (50% -> 0.5)
             })
             .collect()
@@ -216,68 +247,62 @@ impl<R: TradeResultMethods> BacktestResult<R> {
         per_trade_sharpe(&self.pnl_pcts()).unwrap_or(0.0)
     }
 
-    /// Average winning trade (in dollars)
+    fn winners(&self) -> Vec<&R> {
+        self.results
+            .iter()
+            .filter(|r| r.net_total_pnl() > Decimal::ZERO)
+            .collect()
+    }
+
+    fn losers(&self) -> Vec<&R> {
+        self.results
+            .iter()
+            .filter(|r| r.net_total_pnl() < Decimal::ZERO)
+            .collect()
+    }
+
+    /// Average winning trade (in dollars, hedge included)
     pub fn avg_winner(&self) -> rust_decimal::Decimal {
-        let winners: Vec<_> = self.results.iter().filter(|r| r.is_winner()).collect();
-        if winners.is_empty() {
-            rust_decimal::Decimal::ZERO
-        } else {
-            let sum: rust_decimal::Decimal = winners.iter().map(|r| r.pnl()).sum();
-            sum / rust_decimal::Decimal::from(winners.len())
-        }
+        average_pnl(&self.winners())
     }
 
-    /// Average winning trade (in percent)
+    /// Average winning trade (in percent, hedge included)
     pub fn avg_winner_pct(&self) -> f64 {
-        let winners: Vec<_> = self.results.iter().filter(|r| r.is_winner()).collect();
-        if winners.is_empty() {
-            0.0
-        } else {
-            let sum: f64 = winners
-                .iter()
-                .map(|r| {
-                    let pct: f64 = r.pnl_pct().try_into().unwrap_or(0.0);
-                    pct / 100.0
-                })
-                .sum();
-            sum / winners.len() as f64
-        }
+        average_pnl_pct(&self.winners())
     }
 
-    /// Average losing trade (in dollars)
+    /// Average losing trade (in dollars, hedge included)
     pub fn avg_loser(&self) -> rust_decimal::Decimal {
-        let losers: Vec<_> = self
-            .results
-            .iter()
-            .filter(|r| r.pnl() < rust_decimal::Decimal::ZERO)
-            .collect();
-        if losers.is_empty() {
-            rust_decimal::Decimal::ZERO
-        } else {
-            let sum: rust_decimal::Decimal = losers.iter().map(|r| r.pnl()).sum();
-            sum / rust_decimal::Decimal::from(losers.len())
-        }
+        average_pnl(&self.losers())
     }
 
-    /// Average losing trade (in percent)
+    /// Average losing trade (in percent, hedge included)
     pub fn avg_loser_pct(&self) -> f64 {
-        let losers: Vec<_> = self
-            .results
+        average_pnl_pct(&self.losers())
+    }
+}
+
+fn average_pnl<R: TradeResultMethods>(results: &[&R]) -> Decimal {
+    if results.is_empty() {
+        Decimal::ZERO
+    } else {
+        let sum: Decimal = results.iter().map(|r| r.net_total_pnl()).sum();
+        sum / Decimal::from(results.len())
+    }
+}
+
+fn average_pnl_pct<R: TradeResultMethods>(results: &[&R]) -> f64 {
+    if results.is_empty() {
+        0.0
+    } else {
+        let sum: f64 = results
             .iter()
-            .filter(|r| r.pnl() < rust_decimal::Decimal::ZERO)
-            .collect();
-        if losers.is_empty() {
-            0.0
-        } else {
-            let sum: f64 = losers
-                .iter()
-                .map(|r| {
-                    let pct: f64 = r.pnl_pct().try_into().unwrap_or(0.0);
-                    pct / 100.0
-                })
-                .sum();
-            sum / losers.len() as f64
-        }
+            .map(|r| {
+                let pct: f64 = r.net_total_pnl_pct().try_into().unwrap_or(0.0);
+                pct / 100.0
+            })
+            .sum();
+        sum / results.len() as f64
     }
 }
 
@@ -348,20 +373,21 @@ impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
         (total_pnl / total_basis).to_f64().unwrap_or(0.0)
     }
 
-    /// Profit factor (gross profit / gross loss)
+    /// Profit factor (gross profit / gross loss, hedge included)
     pub fn profit_factor(&self) -> f64 {
         use rust_decimal::prelude::ToPrimitive;
         let gross_profit: Decimal = self
             .results
             .iter()
-            .filter(|r| r.is_winner())
-            .map(|r| r.pnl())
+            .map(|r| r.net_total_pnl())
+            .filter(|pnl| *pnl > Decimal::ZERO)
             .sum();
         let gross_loss: Decimal = self
             .results
             .iter()
-            .filter(|r| r.pnl() < Decimal::ZERO)
-            .map(|r| r.pnl().abs())
+            .map(|r| r.net_total_pnl())
+            .filter(|pnl| *pnl < Decimal::ZERO)
+            .map(|pnl| pnl.abs())
             .sum();
 
         if gross_loss.is_zero() {
@@ -958,6 +984,9 @@ mod statistics_tests {
         fn pnl_pct(&self) -> Decimal {
             self.0
         }
+        fn pnl_pct_basis(&self) -> Decimal {
+            Decimal::from(100)
+        }
     }
 
     fn backtest(pcts: &[Decimal]) -> BacktestResult<PctResult> {
@@ -970,6 +999,60 @@ mod statistics_tests {
             return_basis: ReturnBasis::Premium,
             margin_config: MarginConfig::default(),
         }
+    }
+
+    /// A hedged result: option P&L and total P&L with the hedge, on a
+    /// $1,000 basis
+    struct Hedged {
+        pnl: Decimal,
+        total: Option<Decimal>,
+    }
+
+    impl TradeResultMethods for Hedged {
+        fn is_winner(&self) -> bool {
+            self.pnl > Decimal::ZERO
+        }
+        fn pnl(&self) -> Decimal {
+            self.pnl
+        }
+        fn pnl_pct(&self) -> Decimal {
+            self.pnl / Decimal::from(10)
+        }
+        fn pnl_pct_basis(&self) -> Decimal {
+            Decimal::from(1000)
+        }
+        fn total_pnl_with_hedge(&self) -> Option<Decimal> {
+            self.total
+        }
+    }
+
+    /// SAIA: option -$507.27, hedge +$739.33, total +$230.82 (RS-4.4)
+    #[test]
+    fn hedged_winner_counts_as_win() {
+        let saia = Hedged {
+            pnl: Decimal::new(-50727, 2),
+            total: Some(Decimal::new(23082, 2)),
+        };
+        let unhedged_loser = Hedged {
+            pnl: Decimal::from(-100),
+            total: None,
+        };
+        let result = BacktestResult {
+            results: vec![saia, unhedged_loser],
+            sessions_processed: 1,
+            total_entries: 2,
+            total_opportunities: 2,
+            dropped_events: Vec::new(),
+            return_basis: ReturnBasis::Premium,
+            margin_config: MarginConfig::default(),
+        };
+
+        assert_eq!(result.win_rate(), 0.5);
+        assert_eq!(result.avg_winner(), Decimal::new(23082, 2));
+        assert!((result.avg_winner_pct() - 0.23082).abs() < 1e-12);
+        assert_eq!(result.avg_loser(), Decimal::from(-100));
+        // (+23.082% - 10%) / 2
+        assert!((result.mean_return() - 0.06541).abs() < 1e-12);
     }
 
     #[test]

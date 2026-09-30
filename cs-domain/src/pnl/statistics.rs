@@ -50,6 +50,11 @@ pub struct PnlStatistics {
     /// Total capital deployed (sum of peak_capital_i)
     pub total_capital: Decimal,
 
+    /// Trades that lost more than their capital: no daily-normalized
+    /// return, so they are left out of the mean, std and Sharpe (RS-4.9)
+    #[serde(default)]
+    pub trades_beyond_total_loss: usize,
+
     /// Mean of daily-normalized returns
     pub mean_daily_return: f64,
 
@@ -85,15 +90,20 @@ impl PnlStatistics {
 
         let n = records.len();
 
-        // Collect daily returns
-        let daily_returns: Vec<f64> = records.iter().map(|r| r.daily_return()).collect();
+        // Collect daily returns; a loss beyond capital has none
+        let daily_returns: Vec<f64> = records.iter().filter_map(|r| r.daily_return()).collect();
+        let trades_beyond_total_loss = n - daily_returns.len();
 
         // Basic aggregates
         let total_pnl: Decimal = records.iter().map(|r| r.total_pnl()).sum();
         let total_capital: Decimal = records.iter().map(|r| r.peak_capital).sum();
 
         // Mean daily return
-        let mean_daily_return = daily_returns.iter().sum::<f64>() / n as f64;
+        let mean_daily_return = if daily_returns.is_empty() {
+            0.0
+        } else {
+            daily_returns.iter().sum::<f64>() / daily_returns.len() as f64
+        };
 
         // Standard deviation of daily returns (sample std dev, n-1)
         let std_daily_return = sample_std(&daily_returns).unwrap_or(0.0);
@@ -128,6 +138,7 @@ impl PnlStatistics {
             trade_count: n,
             total_pnl,
             total_capital,
+            trades_beyond_total_loss,
             mean_daily_return,
             std_daily_return,
             sharpe_ratio,
@@ -146,19 +157,16 @@ impl PnlStatistics {
             return 0.0;
         }
 
-        let weighted_sum: f64 = records
+        // Trades beyond total loss have no daily return and no weight
+        let weighted: Vec<(f64, f64)> = records
             .iter()
-            .map(|r| {
+            .filter_map(|r| {
                 let capital: f64 = r.peak_capital.try_into().unwrap_or(0.0);
-                let daily_return = r.daily_return();
-                capital * daily_return
+                Some((capital, r.daily_return()?))
             })
-            .sum();
-
-        let total_capital: f64 = records
-            .iter()
-            .map(|r| r.peak_capital.try_into().unwrap_or(0.0))
-            .sum();
+            .collect();
+        let weighted_sum: f64 = weighted.iter().map(|(c, d)| c * d).sum();
+        let total_capital: f64 = weighted.iter().map(|(c, _)| c).sum();
 
         if total_capital > 0.0 {
             weighted_sum / total_capital
@@ -209,6 +217,25 @@ mod tests {
         assert_eq!(per_trade_sharpe(&[0.10]), None);
         assert_eq!(per_trade_sharpe(&[0.10, 0.10]), None);
         assert_eq!(sample_std(&[0.10]), None);
+    }
+
+    /// 12 of the default calendar week's 115 trades lost more than their
+    /// debit; they are counted, not averaged as one-day returns (RS-4.9)
+    #[test]
+    fn losses_beyond_capital_are_counted_not_averaged() {
+        let records = vec![
+            make_record(dec!(10), dec!(100), 1),
+            make_record(dec!(-417.3), dec!(100), 2), // IBM
+            make_record(dec!(-5), dec!(100), 1),
+        ];
+
+        let stats = PnlStatistics::from_records(&records).unwrap();
+
+        assert_eq!(stats.trade_count, 3);
+        assert_eq!(stats.trades_beyond_total_loss, 1);
+        assert!((stats.mean_daily_return - 0.025).abs() < 1e-12);
+        assert_eq!(stats.total_pnl, dec!(-412.3));
+        assert!((stats.capital_weighted_return(&records) - 0.025).abs() < 1e-12);
     }
 
     #[test]

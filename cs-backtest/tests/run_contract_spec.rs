@@ -25,6 +25,10 @@ impl TradeResultMethods for DummyTrade {
     fn pnl_pct(&self) -> Decimal {
         self.pnl_pct
     }
+
+    fn pnl_pct_basis(&self) -> Decimal {
+        self.pnl * Decimal::from(100) / self.pnl_pct
+    }
 }
 
 fn sample_result() -> BacktestResult<DummyTrade> {

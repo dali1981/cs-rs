@@ -68,7 +68,7 @@ impl HasTradingCost for IronCondorResult {
 ///
 /// `apply_costs` recomputes `pnl_pct` with it, so the percentage is net of
 /// costs like `pnl` is. Zero when the basis is zero, as at construction.
-fn pnl_pct_on(pnl: Decimal, basis_per_contract: Decimal) -> Decimal {
+pub fn pnl_pct_on(pnl: Decimal, basis_per_contract: Decimal) -> Decimal {
     if basis_per_contract.is_zero() {
         Decimal::ZERO
     } else {
@@ -251,6 +251,7 @@ mod tests {
             spot_at_exit: 100.0,
             success: true,
             failure_reason: None,
+            hedge_position: None,
             hedge_pnl: None,
             total_pnl_with_hedge: None,
             position_attribution: None,
@@ -260,6 +261,31 @@ mod tests {
 
     fn round_trip(total: Decimal) -> TradingCost {
         TradingCost::slippage(total, TradeSide::RoundTrip)
+    }
+
+    /// The strangle keeps its hedge position, as the straddle does (RS-4.8)
+    #[test]
+    fn strangle_keeps_hedge_position() {
+        use crate::hedging::{HedgeAction, HedgePosition};
+        use crate::trade::TradeResult;
+
+        let mut position = HedgePosition::new();
+        for (minute, shares) in [(35, -40), (45, 15), (55, -10)] {
+            position.add_hedge(HedgeAction {
+                timestamp: Utc.with_ymd_and_hms(2025, 1, 13, 15, minute, 0).unwrap(),
+                shares,
+                spot_price: 100.0,
+                delta_before: 0.0,
+                delta_after: 0.0,
+                cost: dec!(0.50),
+            });
+        }
+        let mut result = strangle_result(dec!(4.00), dec!(25.00));
+        result.apply_hedge_results(position, dec!(12.00), dec!(35.50), None);
+
+        let kept = result.hedge_position().expect("hedge position kept");
+        assert_eq!(kept.rehedge_count(), 3);
+        assert_eq!(kept.total_cost, dec!(1.50));
     }
 
     #[test]

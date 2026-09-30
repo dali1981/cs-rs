@@ -276,6 +276,12 @@ impl BacktestOutputHandler {
                 value: format!("{:.1} days", stats.avg_duration_days),
             },
         ];
+        if stats.trades_beyond_total_loss > 0 {
+            rows.push(ResultRow {
+                metric: "Lost More Than Capital (not in daily metrics)".into(),
+                value: stats.trades_beyond_total_loss.to_string(),
+            });
+        }
 
         // Add hedge cost metrics if hedging was used
         if stats.mean_hedge_cost_ratio > 0.0 {
