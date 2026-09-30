@@ -2325,6 +2325,21 @@ mod tests {
         };
 
         assert_eq!(result.iv_ratio(), Some(1.2));
+
+        // AAPL-like: 42.09% short, 34.48% long (RS-4.7)
+        use crate::trade::TradeResult;
+        let result = CalendarSpreadResult {
+            iv_short_entry: Some(0.4209),
+            iv_long_entry: Some(0.3448),
+            ..result
+        };
+        let entry = result.entry_iv().expect("both entry IVs are known");
+        assert_eq!(entry.primary, 0.4209);
+        assert!((entry.ratio.unwrap() - 1.2207).abs() < 1e-4);
+        assert!(
+            result.exit_iv().is_none(),
+            "no exit IVs, no exit CompositeIV"
+        );
     }
 
     #[test]

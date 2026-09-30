@@ -218,8 +218,22 @@ impl TradeResult for CalendarSpreadResult {
         }
     }
 
-    // CalendarSpreadResult doesn't have simple IV fields - it has separate short/long IVs
-    // Use default trait implementation (returns None)
+    /// Short and long leg IVs at entry: primary is the short (earnings)
+    /// leg, ratio short / long. The default None made campaign sessions
+    /// report no IV and entry-IV hedging fail on every calendar (RS-4.7).
+    fn entry_iv(&self) -> Option<CompositeIV> {
+        Some(CompositeIV::calendar(
+            self.iv_short_entry?,
+            self.iv_long_entry?,
+        ))
+    }
+
+    fn exit_iv(&self) -> Option<CompositeIV> {
+        Some(CompositeIV::calendar(
+            self.iv_short_exit?,
+            self.iv_long_exit?,
+        ))
+    }
 
     fn hedge_pnl(&self) -> Option<Decimal> {
         self.hedge_pnl
@@ -420,7 +434,20 @@ impl TradeResult for CalendarStraddleResult {
         self.net_gamma
     }
 
-    // This result type doesn't have standard IV fields - use default trait implementation (returns None)
+    /// Short and long IVs at entry, as for the calendar spread (RS-4.7)
+    fn entry_iv(&self) -> Option<CompositeIV> {
+        Some(CompositeIV::calendar(
+            self.short_iv_entry?,
+            self.long_iv_entry?,
+        ))
+    }
+
+    fn exit_iv(&self) -> Option<CompositeIV> {
+        Some(CompositeIV::calendar(
+            self.short_iv_exit?,
+            self.long_iv_exit?,
+        ))
+    }
 
     fn hedge_pnl(&self) -> Option<Decimal> {
         self.hedge_pnl
