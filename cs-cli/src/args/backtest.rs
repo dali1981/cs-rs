@@ -30,7 +30,8 @@ pub struct BacktestArgs {
     #[arg(long, env = "EARNINGS_DATA_DIR", conflicts_with = "earnings_file")]
     pub earnings_dir: Option<PathBuf>,
 
-    /// Custom earnings file (parquet or JSON) - alternative to --earnings-dir
+    /// Custom earnings: a .parquet or .json file, or a directory of
+    /// earnings_{year}.parquet files - alternative to --earnings-dir
     #[arg(long, conflicts_with = "earnings_dir")]
     pub earnings_file: Option<PathBuf>,
 

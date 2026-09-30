@@ -176,7 +176,7 @@ impl UseCaseFactory {
         let equity_repo = factory.create_equity_repo(data_dir);
 
         // Create earnings repository from unified config
-        let earnings_repo = factory.create_earnings_repo(&config.earnings_source);
+        let earnings_repo = factory.create_earnings_repo(&config.earnings_source)?;
 
         Ok(BacktestUseCase::new(
             earnings_repo,
@@ -196,7 +196,7 @@ impl UseCaseFactory {
         let equity_repo = Arc::new(RepositoryFactory::create_equity_repo(&config.data_dir));
 
         // Create earnings repository from unified config
-        let earnings_repo = RepositoryFactory::create_earnings_repo(&config.earnings_source);
+        let earnings_repo = RepositoryFactory::create_earnings_repo(&config.earnings_source)?;
 
         Ok(CampaignUseCase::new(
             earnings_repo,

@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use std::sync::Arc;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 use crate::bpr::HasBprTimeline;
 use crate::config::{BacktestConfig, SelectionType};
@@ -658,6 +658,16 @@ where
             .map_err(|e| BacktestError::Repository(e.to_string()))?;
 
         info!(events_loaded = all_events.len(), "Events loaded");
+        // An earnings source that yields nothing used to exit 0 with a
+        // silent empty run (RS-6.1)
+        if all_events.is_empty() {
+            warn!(
+                source = %self.config.earnings_source,
+                from = %search_start,
+                to = %search_end,
+                "No earnings events loaded; check the earnings source"
+            );
+        }
 
         // 4. Discover tradable events (entry date in trading range)
         let tradable_events = trading_range.discover_tradable_events(&all_events, &timing_spec);

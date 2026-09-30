@@ -20,16 +20,23 @@ pub struct CustomFileEarningsReader {
 }
 
 impl CustomFileEarningsReader {
-    /// Create reader from file path (auto-detects format)
+    /// Create reader from file path (auto-detects format). A missing file
+    /// or an extension other than .parquet or .json is an error here, not
+    /// at the first load.
     pub fn from_file(file_path: PathBuf) -> Result<Self, RepositoryError> {
-        if !file_path.exists() {
+        if !file_path.is_file() {
             return Err(RepositoryError::NotFound(format!(
                 "Earnings file not found: {:?}",
                 file_path
             )));
         }
-
-        Ok(Self { file_path })
+        match file_path.extension().and_then(|ext| ext.to_str()) {
+            Some("parquet") | Some("json") => Ok(Self { file_path }),
+            _ => Err(RepositoryError::Parse(format!(
+                "Earnings file {:?} must end in .parquet or .json",
+                file_path
+            ))),
+        }
     }
 
     fn load_from_parquet(
