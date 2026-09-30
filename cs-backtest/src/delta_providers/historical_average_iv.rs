@@ -3,7 +3,7 @@
 //! Computes delta using averaged implied volatility over a lookback period.
 //! Smooths out IV noise by averaging recent market IV values.
 
-use super::common::compute_position_delta_with_vol_lookup;
+use super::common::{compute_position_delta_from_leg_vols, leg_key, live_legs};
 use crate::iv_surface_builder::build_iv_surface;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -11,7 +11,6 @@ use cs_domain::hedging::DeltaProvider;
 use cs_domain::repositories::{EquityDataRepository, OptionsDataRepository};
 use cs_domain::trade::CompositeTrade;
 use cs_domain::TradingCalendar;
-use finq_core::OptionType;
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -69,7 +68,9 @@ impl<T: CompositeTrade> HistoricalAverageIVProvider<T> {
         is_call: bool,
         current_date: NaiveDate,
     ) -> Result<f64, String> {
-        let end_date = current_date;
+        // History ends the trading day before the check: the current date's
+        // close is still in the future (RS-3.6)
+        let end_date = TradingCalendar::previous_trading_day(current_date);
         let start_date = current_date - chrono::Duration::days(self.lookback_days as i64);
 
         let trading_days: Vec<NaiveDate> =
@@ -100,19 +101,16 @@ impl<T: CompositeTrade> HistoricalAverageIVProvider<T> {
                 Err(_) => continue, // Skip days with missing data
             };
 
-            // Get spot price for this day (use last close from equity bars)
-            let bars = match self.equity_repo.get_bars(&self.symbol, *date).await {
-                Ok(b) => b,
+            // The day's option bars are its closes: price them at the
+            // session close, against the spot then. The last equity bar of
+            // the file was the 19:59 after-hours print, and a missing one
+            // became a spot of 100.
+            let close = TradingCalendar::trade_time(*date, TradingCalendar::session_close(*date));
+            let spot = match self.equity_repo.get_spot_price(&self.symbol, close).await {
+                Ok(spot) => spot.to_f64(),
                 Err(_) => continue,
             };
-
-            let spot = bars.iter().map(|b| b.close).last().unwrap_or(100.0);
-
-            // Build IV surface
-            let pricing_time = cs_domain::eastern_to_utc(
-                *date,
-                cs_domain::MarketTime::DEFAULT_ENTRY.to_naive_time(),
-            );
+            let pricing_time = close;
             let iv_surface = match build_iv_surface(&chain, spot, pricing_time, &self.symbol) {
                 Some(surface) => surface,
                 None => continue,
@@ -138,49 +136,28 @@ impl<T: CompositeTrade + Send + Sync> DeltaProvider for HistoricalAverageIVProvi
     async fn compute_delta(&mut self, spot: f64, timestamp: DateTime<Utc>) -> Result<f64, String> {
         let current_date = timestamp.date_naive();
 
-        // Pre-compute average IVs for all legs in the trade
-        let mut leg_ivs: HashMap<(Decimal, NaiveDate, bool), f64> = HashMap::new();
-
-        for (leg, _) in self.trade.legs() {
-            let key = (
-                leg.strike.value(),
-                leg.expiration,
-                leg.option_type == OptionType::Call,
-            );
-
-            // Only compute if not already cached
+        // Average IV per live leg. A leg without one is an error: the 30%
+        // stand-in hedged with the wrong delta (RS-5.2), and on IB, whose
+        // daily option bars are not implemented, it was every leg.
+        let mut leg_ivs = HashMap::new();
+        for leg in live_legs(&self.trade, timestamp) {
+            let key = leg_key(leg);
             if !leg_ivs.contains_key(&key) {
                 let avg_iv = self
-                    .compute_average_iv_for_leg(
-                        leg.strike.value(),
-                        leg.expiration,
-                        leg.option_type == OptionType::Call,
-                        current_date,
-                    )
+                    .compute_average_iv_for_leg(key.0, key.1, key.2, current_date)
                     .await
-                    .unwrap_or(0.30); // Fallback to 30% if computation fails
-
+                    .map_err(|e| format!("{} {} leg: {e}", leg.strike.value(), leg.expiration))?;
                 leg_ivs.insert(key, avg_iv);
             }
         }
 
-        // Compute position delta using pre-computed averaged IVs via shared helper
-        let position_delta = compute_position_delta_with_vol_lookup(
+        Ok(compute_position_delta_from_leg_vols(
             &self.trade,
             spot,
             timestamp,
-            |leg, _spot| {
-                let key = (
-                    leg.strike.value(),
-                    leg.expiration,
-                    leg.option_type == OptionType::Call,
-                );
-                *leg_ivs.get(&key).unwrap_or(&0.30)
-            },
+            &leg_ivs,
             self.risk_free_rate,
-        );
-
-        Ok(position_delta)
+        ))
     }
 
     fn name(&self) -> &'static str {

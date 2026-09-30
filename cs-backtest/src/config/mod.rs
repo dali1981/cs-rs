@@ -444,31 +444,6 @@ impl BacktestConfig {
             });
         }
 
-        // These two delta modes reach their providers (RS-2.5), but the
-        // providers read data from after the rehedge time: current-iv and
-        // historical-iv read the day's close bar or include the current date
-        // (RS-3.6). Until that is fixed, a hedge that uses them stops here.
-        // current-hv reads only earlier days' closes since RS-5.1.
-        if self.hedge_config.is_enabled() {
-            use cs_domain::DeltaComputation;
-            let mode = match self.hedge_config.delta_computation {
-                DeltaComputation::CurrentMarketIV { .. } => Some("current-iv"),
-                DeltaComputation::HistoricalAverageIV { .. } => Some("historical-iv"),
-                DeltaComputation::GammaApproximation
-                | DeltaComputation::EntryHV { .. }
-                | DeltaComputation::EntryIV { .. }
-                | DeltaComputation::CurrentHV { .. } => None,
-            };
-            if let Some(mode) = mode {
-                return Err(ConfigError::InvalidValue {
-                    field: "hedging.delta_mode",
-                    value: mode.into(),
-                    reason: "its provider reads data from after the rehedge time \
-                             (RS-3.6); use gamma, entry-iv, entry-hv or current-hv",
-                });
-            }
-        }
-
         // Attribution decomposes the hedged P&L: execute_common computes it
         // only on a hedge position, so without hedging it silently did nothing
         if self.attribution_config.as_ref().is_some_and(|a| a.enabled)
@@ -1026,8 +1001,10 @@ mod tests {
         assert_eq!(config.validate(), Ok(()));
     }
 
+    /// current-iv reads the minute snapshot at the check and historical-iv
+    /// the days before it since RS-3.6, so both are accepted again
     #[test]
-    fn look_ahead_delta_modes_are_rejected() {
+    fn iv_delta_modes_are_accepted() {
         use cs_domain::{DeltaComputation, HedgeStrategy};
         for delta_computation in [
             DeltaComputation::CurrentMarketIV { _marker: () },
@@ -1041,13 +1018,7 @@ mod tests {
                 interval: chrono::Duration::hours(4),
             };
             config.hedge_config.delta_computation = delta_computation;
-            assert!(matches!(
-                config.validate(),
-                Err(ConfigError::InvalidValue {
-                    field: "hedging.delta_mode",
-                    ..
-                })
-            ));
+            assert_eq!(config.validate(), Ok(()));
         }
     }
 

@@ -4,11 +4,55 @@
 //! to avoid repetition across multiple delta provider implementations.
 
 use crate::greeks_helpers::leg_time_to_expiry;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use cs_analytics::bs_delta;
 use cs_domain::trade::CompositeTrade;
 use finq_core::OptionType;
 use rust_decimal::prelude::ToPrimitive;
+use rust_decimal::Decimal;
+use std::collections::HashMap;
+
+/// A leg's identity for per-leg volatility: strike, expiration, is call
+pub type LegKey = (Decimal, NaiveDate, bool);
+
+pub fn leg_key(leg: &cs_domain::entities::OptionLeg) -> LegKey {
+    (
+        leg.strike.value(),
+        leg.expiration,
+        leg.option_type == OptionType::Call,
+    )
+}
+
+/// The legs still alive at `timestamp` (before 16:00 ET on expiry day);
+/// an expired leg contributes no delta and needs no volatility
+pub fn live_legs<T: CompositeTrade>(
+    trade: &T,
+    timestamp: DateTime<Utc>,
+) -> Vec<&cs_domain::entities::OptionLeg> {
+    trade
+        .legs()
+        .iter()
+        .map(|(leg, _)| *leg)
+        .filter(|leg| leg_time_to_expiry(leg.expiration, timestamp) > 0.0)
+        .collect()
+}
+
+/// Position delta from per-leg volatilities that cover every live leg
+pub fn compute_position_delta_from_leg_vols<T: CompositeTrade>(
+    trade: &T,
+    spot: f64,
+    timestamp: DateTime<Utc>,
+    leg_vols: &HashMap<LegKey, f64>,
+    risk_free_rate: f64,
+) -> f64 {
+    compute_position_delta_with_vol_lookup(
+        trade,
+        spot,
+        timestamp,
+        |leg, _spot| leg_vols[&leg_key(leg)],
+        risk_free_rate,
+    )
+}
 
 /// Compute position delta from all legs using a uniform volatility
 ///
