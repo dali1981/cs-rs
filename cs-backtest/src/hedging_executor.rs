@@ -58,6 +58,7 @@ use cs_domain::{
 };
 
 use crate::delta_providers::*;
+use crate::historical_volatility::historical_volatility;
 use crate::timing_strategy::TimingStrategy;
 
 /// Apply delta hedging to a trade
@@ -144,7 +145,6 @@ where
             execute_hedge_loop(
                 hedge_config,
                 provider,
-                entry_spot,
                 exit_spot,
                 &symbol,
                 equity_repo,
@@ -172,7 +172,6 @@ where
             execute_hedge_loop(
                 hedge_config,
                 provider,
-                entry_spot,
                 exit_spot,
                 &symbol,
                 equity_repo,
@@ -185,7 +184,7 @@ where
 
         DeltaComputation::EntryHV { window } => {
             // Recompute delta from Black-Scholes using entry HV
-            let entry_hv = compute_hv_at_time(equity_repo, &symbol, entry_time, *window).await?;
+            let entry_hv = historical_volatility(equity_repo, &symbol, entry_time, *window).await?;
 
             tracing::debug!(
                 symbol = %symbol,
@@ -198,7 +197,6 @@ where
             execute_hedge_loop(
                 hedge_config,
                 provider,
-                entry_spot,
                 exit_spot,
                 &symbol,
                 equity_repo,
@@ -229,7 +227,6 @@ where
             execute_hedge_loop(
                 hedge_config,
                 provider,
-                entry_spot,
                 exit_spot,
                 &symbol,
                 equity_repo,
@@ -252,7 +249,6 @@ where
             execute_hedge_loop(
                 hedge_config,
                 provider,
-                entry_spot,
                 exit_spot,
                 &symbol,
                 equity_repo,
@@ -275,7 +271,6 @@ where
             execute_hedge_loop(
                 hedge_config,
                 provider,
-                entry_spot,
                 exit_spot,
                 &symbol,
                 equity_repo,
@@ -313,7 +308,6 @@ where
 async fn execute_hedge_loop<P: cs_domain::DeltaProvider>(
     hedge_config: &HedgeConfig,
     provider: P,
-    entry_spot: f64,
     exit_spot: f64,
     symbol: &str,
     equity_repo: &dyn EquityDataRepository,
@@ -324,7 +318,6 @@ async fn execute_hedge_loop<P: cs_domain::DeltaProvider>(
     let mut hedge_state = GenericHedgeState::new(
         hedge_config.clone(),
         provider,
-        entry_spot,
         false, // attribution not supported in strategy path yet
     );
 
@@ -343,28 +336,6 @@ async fn execute_hedge_loop<P: cs_domain::DeltaProvider>(
     }
 
     Ok(hedge_state.finalize(exit_spot, entry_iv, exit_iv))
-}
-
-/// Compute historical volatility at a specific time using intraday minute bars
-async fn compute_hv_at_time(
-    equity_repo: &dyn EquityDataRepository,
-    symbol: &str,
-    time: DateTime<Utc>,
-    window: u32,
-) -> Result<f64, String> {
-    use cs_analytics::realized_volatility;
-
-    let date = time.date_naive();
-
-    let bars = equity_repo
-        .get_bars(symbol, date)
-        .await
-        .map_err(|e| format!("Failed to get bars: {}", e))?;
-
-    let closes: Vec<f64> = bars.iter().map(|b| b.close).collect();
-
-    realized_volatility(&closes, window as usize, 252.0)
-        .ok_or_else(|| "Insufficient data for HV computation".to_string())
 }
 
 #[cfg(test)]

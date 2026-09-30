@@ -4,9 +4,10 @@
 //! then uses that HV to compute delta via Black-Scholes.
 
 use super::common::compute_position_delta_uniform_vol;
+use crate::historical_volatility::historical_volatility;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
-use cs_analytics::realized_volatility;
+use chrono::{DateTime, NaiveDate, Utc};
+use cs_domain::datetime::EASTERN;
 use cs_domain::hedging::DeltaProvider;
 use cs_domain::repositories::EquityDataRepository;
 use cs_domain::trade::CompositeTrade;
@@ -25,6 +26,8 @@ pub struct CurrentHVProvider<T: CompositeTrade> {
     symbol: String,
     window: u32,
     risk_free_rate: f64,
+    /// HV by ET date: it reads closes before the date, so it holds all day
+    hv_for_date: Option<(NaiveDate, f64)>,
 }
 
 impl<T: CompositeTrade> CurrentHVProvider<T> {
@@ -49,23 +52,27 @@ impl<T: CompositeTrade> CurrentHVProvider<T> {
             symbol,
             window,
             risk_free_rate,
+            hv_for_date: None,
         }
     }
 
-    /// Compute HV at a specific time using recent price history
-    async fn compute_hv(&self, at_time: DateTime<Utc>) -> Result<f64, String> {
-        let end_date = at_time.date_naive();
-
-        let bars = self
-            .equity_repo
-            .get_bars(&self.symbol, end_date)
-            .await
-            .map_err(|e| format!("Failed to get bars: {}", e))?;
-
-        let closes: Vec<f64> = bars.iter().map(|b| b.close).collect();
-
-        realized_volatility(&closes, self.window as usize, 252.0)
-            .ok_or_else(|| "Insufficient data for HV computation".to_string())
+    /// HV from the daily closes before `at_time`'s ET date
+    async fn compute_hv(&mut self, at_time: DateTime<Utc>) -> Result<f64, String> {
+        let date = at_time.with_timezone(&EASTERN).date_naive();
+        if let Some((cached_date, hv)) = self.hv_for_date {
+            if cached_date == date {
+                return Ok(hv);
+            }
+        }
+        let hv = historical_volatility(
+            self.equity_repo.as_ref(),
+            &self.symbol,
+            at_time,
+            self.window,
+        )
+        .await?;
+        self.hv_for_date = Some((date, hv));
+        Ok(hv)
     }
 }
 

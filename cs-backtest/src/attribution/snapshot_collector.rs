@@ -6,7 +6,7 @@
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use std::sync::Arc;
 
-use cs_analytics::{realized_volatility, PricingModel};
+use cs_analytics::PricingModel;
 use cs_domain::{
     AttributionConfig, CompositeTrade, EquityDataRepository, HedgeAction, OptionsDataRepository,
     PositionAttribution, PositionGreeks, PositionSnapshot, SnapshotTimes, TradingCalendar,
@@ -15,6 +15,7 @@ use cs_domain::{
 use rust_decimal::Decimal;
 
 use super::greeks_computer::GreeksComputer;
+use crate::historical_volatility::historical_volatility;
 use crate::iv_surface_builder::build_iv_surface_minute_aligned;
 
 /// Collects position snapshots for P&L attribution
@@ -264,19 +265,9 @@ impl<T: CompositeTrade + Clone> SnapshotCollector<T> {
         timestamp: DateTime<Utc>,
         window: u32,
     ) -> Result<(f64, PositionGreeks), String> {
-        // Get HV from price history
-        let end_date = timestamp.date_naive();
-
-        let bars = self
-            .equity_repo
-            .get_bars(&self.symbol, end_date)
-            .await
-            .map_err(|e| e.to_string())?;
-
-        let closes: Vec<f64> = bars.iter().map(|b| b.close).collect();
-
-        let hv = realized_volatility(&closes, window as usize, 252.0)
-            .ok_or("Insufficient data for HV")?;
+        // HV from the daily closes before the snapshot's date
+        let hv = historical_volatility(self.equity_repo.as_ref(), &self.symbol, timestamp, window)
+            .await?;
 
         // Compute Greeks with flat HV
         let computer =

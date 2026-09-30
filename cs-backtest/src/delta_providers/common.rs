@@ -3,6 +3,7 @@
 //! This module extracts duplicated leg-by-leg computation logic
 //! to avoid repetition across multiple delta provider implementations.
 
+use crate::greeks_helpers::leg_time_to_expiry;
 use chrono::{DateTime, Utc};
 use cs_analytics::bs_delta;
 use cs_domain::trade::CompositeTrade;
@@ -34,9 +35,9 @@ pub fn compute_position_delta_uniform_vol<T: CompositeTrade>(
         .legs()
         .iter()
         .map(|(leg, position)| {
-            let tte = (leg.expiration - timestamp.date_naive()).num_days() as f64 / 365.0;
+            let tte = leg_time_to_expiry(leg.expiration, timestamp);
             if tte <= 0.0 {
-                return 0.0; // Expired option has zero delta
+                return 0.0; // expired: past 16:00 ET on expiry day
             }
 
             let is_call = leg.option_type == OptionType::Call;
@@ -79,9 +80,9 @@ pub fn compute_position_delta_with_vol_lookup<T: CompositeTrade>(
         .legs()
         .iter()
         .map(|(leg, position)| {
-            let tte = (leg.expiration - timestamp.date_naive()).num_days() as f64 / 365.0;
+            let tte = leg_time_to_expiry(leg.expiration, timestamp);
             if tte <= 0.0 {
-                return 0.0; // Expired option has zero delta
+                return 0.0; // expired: past 16:00 ET on expiry day
             }
 
             let is_call = leg.option_type == OptionType::Call;

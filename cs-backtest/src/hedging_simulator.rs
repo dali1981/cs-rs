@@ -48,6 +48,7 @@ use crate::delta_providers::{
     GammaApproximationProvider, HistoricalAverageIVProvider,
 };
 use crate::execution::{ExecutableTrade, ExecutionError, TradePricer};
+use crate::historical_volatility::historical_volatility;
 use crate::iv_surface_builder::build_iv_surface_minute_aligned;
 use crate::timing_strategy::TimingStrategy;
 use std::sync::Arc;
@@ -73,6 +74,9 @@ pub struct HedgedSimulationOutput<P> {
     pub exit_surface_time: DateTime<Utc>,
     /// Hedge position with P&L (None if hedging disabled)
     pub hedge_position: Option<HedgePosition>,
+    /// Why a configured hedge did not run, e.g. no entry IV or HV. The caller
+    /// drops the trade rather than report it hedged (RS-5.2).
+    pub hedge_error: Option<String>,
 }
 
 /// Precomputed entry pricing inputs for hedged simulation
@@ -229,7 +233,7 @@ where
     // PHASE 2: HEDGING LOOP (if configured)
     // =========================================================================
 
-    let hedge_position = if let Some(config) = hedge_config {
+    let (hedge_position, hedge_error) = if let Some(config) = hedge_config {
         if config.is_enabled() {
             // Get entry Greeks from pricing for hedge initialization
             let entry_delta = get_pricing_delta(&entry_pricing);
@@ -264,47 +268,61 @@ where
                     .await
                 }
 
-                DeltaComputation::EntryIV { .. } => {
-                    let iv = entry_iv.unwrap_or(0.30); // Default 30% if not available
-                    let provider = EntryVolatilityProvider::new_entry_iv(
-                        trade.clone(),
-                        iv,
-                        0.05, // risk-free rate
-                    );
-                    run_hedge_loop(
-                        config,
-                        provider,
-                        equity_repo,
-                        symbol,
-                        entry_time,
-                        exit_time,
-                        entry_spot_f64,
-                        timing,
-                        entry_iv,
-                    )
-                    .await
-                }
+                // No default stands in for a missing entry IV or HV: a 30% or
+                // 25% guess hedged with the wrong delta and was reported as a
+                // hedge all the same (RS-5.2)
+                DeltaComputation::EntryIV { .. } => match entry_iv {
+                    None => Err("entry IV unavailable".to_string()),
+                    Some(iv) => {
+                        let provider = EntryVolatilityProvider::new_entry_iv(
+                            trade.clone(),
+                            iv,
+                            0.05, // risk-free rate
+                        );
+                        run_hedge_loop(
+                            config,
+                            provider,
+                            equity_repo,
+                            symbol,
+                            entry_time,
+                            exit_time,
+                            entry_spot_f64,
+                            timing,
+                            entry_iv,
+                        )
+                        .await
+                    }
+                },
 
                 DeltaComputation::EntryHV { window } => {
-                    // Compute HV at entry
-                    let entry_hv = compute_hv_at_time(equity_repo, symbol, entry_time, *window)
-                        .await
-                        .unwrap_or(0.25); // Default 25% if computation fails
-
-                    let provider =
-                        EntryVolatilityProvider::new_entry_hv(trade.clone(), entry_hv, 0.05);
-                    run_hedge_loop(
-                        config,
-                        provider,
-                        equity_repo,
-                        symbol,
-                        entry_time,
-                        exit_time,
-                        entry_spot_f64,
-                        timing,
-                        entry_iv,
-                    )
-                    .await
+                    match historical_volatility(equity_repo, symbol, entry_time, *window).await {
+                        Err(e) => Err(format!("entry HV unavailable: {e}")),
+                        Ok(entry_hv) => {
+                            tracing::debug!(
+                                symbol = %symbol,
+                                entry_hv = entry_hv,
+                                window = window,
+                                "Using EntryHV delta provider"
+                            );
+                            let provider = EntryVolatilityProvider::new_entry_hv(
+                                trade.clone(),
+                                entry_hv,
+                                0.05,
+                            );
+                            run_hedge_loop(
+                                config,
+                                provider,
+                                equity_repo,
+                                symbol,
+                                entry_time,
+                                exit_time,
+                                entry_spot_f64,
+                                timing,
+                                entry_iv,
+                            )
+                            .await
+                        }
+                    }
                 }
 
                 // These three read market data at every rehedge. They used to
@@ -380,21 +398,14 @@ where
             };
 
             match hedge_result {
-                Ok(pos) => Some(pos),
-                Err(e) => {
-                    tracing::warn!(
-                        symbol = %symbol,
-                        error = %e,
-                        "Hedging failed, continuing without hedge"
-                    );
-                    None
-                }
+                Ok(pos) => (Some(pos), None),
+                Err(e) => (None, Some(e)),
             }
         } else {
-            None
+            (None, None)
         }
     } else {
-        None
+        (None, None)
     };
 
     // =========================================================================
@@ -413,6 +424,7 @@ where
             entry_surface_time,
             exit_surface_time: entry_surface_time.unwrap_or(entry_time),
             hedge_position,
+            hedge_error,
         });
     }
 
@@ -459,6 +471,7 @@ where
         entry_surface_time,
         exit_surface_time,
         hedge_position,
+        hedge_error,
     })
 }
 
@@ -478,7 +491,6 @@ async fn run_hedge_loop<P: cs_domain::DeltaProvider>(
     let mut state = GenericHedgeState::new(
         config.clone(),
         provider,
-        entry_spot,
         false, // attribution not yet supported
     );
 
@@ -534,28 +546,6 @@ async fn run_hedge_loop<P: cs_domain::DeltaProvider>(
     let exit_iv: Option<f64> = None;
 
     Ok(state.finalize(exit_spot, entry_iv, exit_iv))
-}
-
-/// Compute historical volatility at a specific time using intraday minute bars
-async fn compute_hv_at_time(
-    equity_repo: &dyn EquityDataRepository,
-    symbol: &str,
-    time: DateTime<Utc>,
-    window: u32,
-) -> Result<f64, String> {
-    use cs_analytics::realized_volatility;
-
-    let date = time.date_naive();
-
-    let bars = equity_repo
-        .get_bars(symbol, date)
-        .await
-        .map_err(|e| format!("Failed to get bars: {}", e))?;
-
-    let closes: Vec<f64> = bars.iter().map(|b| b.close).collect();
-
-    realized_volatility(&closes, window as usize, 252.0)
-        .ok_or_else(|| "Insufficient data for HV computation".to_string())
 }
 
 // =============================================================================
@@ -700,6 +690,7 @@ mod tests {
             entry_surface_time: None,
             exit_surface_time: Utc::now(),
             hedge_position: None,
+            hedge_error: None,
         };
 
         assert_eq!(output.hedge_pnl(), Decimal::ZERO);

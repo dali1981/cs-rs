@@ -1,9 +1,34 @@
+use crate::datetime::EASTERN;
 use crate::CONTRACT_MULTIPLIER;
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::str::FromStr;
+
+/// Realised volatility of a spot path, annualised by the sessions it spans:
+/// sqrt(sum of squared log returns / sessions × 252).
+///
+/// The samples are the rehedge checks, several a session, so the standard
+/// deviation of their returns scaled by sqrt(252) read the vol per check,
+/// not per session: about 12% for a 40%-vol stock checked hourly (RS-5.3).
+/// Sessions are the distinct ET dates sampled. `None` below two samples.
+pub fn realized_vol_over_sessions(spots: &[(DateTime<Utc>, f64)]) -> Option<f64> {
+    if spots.len() < 2 {
+        return None;
+    }
+    let sum_sq: f64 = spots
+        .windows(2)
+        .map(|w| (w[1].1 / w[0].1).ln().powi(2))
+        .sum();
+    let sessions = spots
+        .iter()
+        .map(|(time, _)| time.with_timezone(&EASTERN).date_naive())
+        .collect::<BTreeSet<_>>()
+        .len();
+    Some((sum_sq / sessions as f64 * 252.0).sqrt())
+}
 
 /// A single hedge transaction
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -86,27 +111,12 @@ impl HedgeTradeDetail {
         history: &[(DateTime<Utc>, f64)],
         up_to: DateTime<Utc>,
     ) -> Option<f64> {
-        let prices: Vec<f64> = history
+        let to_date: Vec<(DateTime<Utc>, f64)> = history
             .iter()
             .filter(|(t, _)| *t <= up_to)
-            .map(|(_, p)| *p)
+            .copied()
             .collect();
-
-        if prices.len() < 2 {
-            return None;
-        }
-
-        let returns: Vec<f64> = prices.windows(2).map(|w| (w[1] / w[0]).ln()).collect();
-
-        if returns.is_empty() {
-            return None;
-        }
-
-        let mean = returns.iter().sum::<f64>() / returns.len() as f64;
-        let variance =
-            returns.iter().map(|r| (r - mean).powi(2)).sum::<f64>() / returns.len() as f64;
-
-        Some(variance.sqrt() * 252.0_f64.sqrt())
+        realized_vol_over_sessions(&to_date)
     }
 }
 
@@ -648,14 +658,8 @@ impl<P: DeltaProvider> GenericHedgeState<P> {
     /// # Arguments
     /// * `config` - Hedge configuration
     /// * `delta_provider` - Strategy for computing position delta
-    /// * `initial_spot` - Spot price at entry (for RV tracking)
     /// * `attribution_enabled` - Whether to enable P&L attribution
-    pub fn new(
-        config: HedgeConfig,
-        delta_provider: P,
-        initial_spot: f64,
-        attribution_enabled: bool,
-    ) -> Self {
+    pub fn new(config: HedgeConfig, delta_provider: P, attribution_enabled: bool) -> Self {
         let track_rv = config.track_realized_vol;
         Self {
             config,
@@ -664,11 +668,10 @@ impl<P: DeltaProvider> GenericHedgeState<P> {
             last_delta: 0.0,
             last_gamma: None,
             position: HedgePosition::new(),
-            spot_history: if track_rv {
-                vec![(Utc::now(), initial_spot)]
-            } else {
-                vec![]
-            },
+            // No seed: the first check runs at entry_time and update() records
+            // the entry spot. A (Utc::now(), initial_spot) seed stamped every
+            // run with the wall clock and added a zero return (RS-3.4).
+            spot_history: Vec::new(),
             track_rv,
             attribution_enabled,
             entry_hv: None,
@@ -944,27 +947,8 @@ impl RealizedVolatilityMetrics {
         entry_iv: Option<f64>,
         exit_iv: Option<f64>,
     ) -> Self {
-        // Extract prices in chronological order
-        let prices: Vec<f64> = spots.iter().map(|(_, price)| *price).collect();
-
-        // Compute realized vol over the full period
-        // Note: We'll need to import realized_volatility from cs-analytics
-        // For now, stub with 0.0 - this will be implemented in Phase 2
-        let realized_vol = if prices.len() >= 2 {
-            // Simple std dev calculation as placeholder
-            let returns: Vec<f64> = prices.windows(2).map(|w| (w[1] / w[0]).ln()).collect();
-
-            if returns.is_empty() {
-                0.0
-            } else {
-                let mean = returns.iter().sum::<f64>() / returns.len() as f64;
-                let variance =
-                    returns.iter().map(|r| (r - mean).powi(2)).sum::<f64>() / returns.len() as f64;
-                variance.sqrt() * 252.0_f64.sqrt() // Annualize
-            }
-        } else {
-            0.0
-        };
+        // Realised vol over the full period, per session (0 below two spots)
+        let realized_vol = realized_vol_over_sessions(spots).unwrap_or(0.0);
 
         let iv_premium_at_entry = match (entry_iv, entry_hv) {
             (Some(iv), Some(hv)) if hv > 0.0 => Some((iv - hv) / hv * 100.0),
@@ -982,7 +966,7 @@ impl RealizedVolatilityMetrics {
             entry_iv,
             exit_iv,
             vol_of_vol: None, // Can be computed if needed
-            num_observations: prices.len(),
+            num_observations: spots.len(),
             iv_premium_at_entry,
             realized_vs_implied,
         }
@@ -1080,5 +1064,93 @@ impl Default for AttributionConfig {
             vol_source: VolatilitySource::CurrentMarketIV,
             snapshot_times: SnapshotTimes::OpenClose,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::datetime::eastern_to_utc;
+    use crate::timing::TradingCalendar;
+    use chrono::{NaiveDate, NaiveTime};
+
+    /// 20 sessions of 7 hourly spots, 10:00 to 16:00 ET, whose log returns
+    /// (overnight included) alternate by ±40% / sqrt(252 × 7): the per-step
+    /// variance of a 40%-vol path checked hourly.
+    fn hourly_path() -> Vec<(DateTime<Utc>, f64)> {
+        let step = 0.40 / (252.0f64 * 7.0).sqrt();
+        let mut date = NaiveDate::from_ymd_opt(2025, 7, 1).unwrap();
+        let mut log_spot = 100f64.ln();
+        let mut path = Vec::new();
+        for _ in 0..20 {
+            for hour in 10..=16 {
+                let time = eastern_to_utc(date, NaiveTime::from_hms_opt(hour, 0, 0).unwrap());
+                path.push((time, log_spot.exp()));
+                log_spot += if path.len() % 2 == 0 { step } else { -step };
+            }
+            date = TradingCalendar::next_trading_day(date);
+        }
+        path
+    }
+
+    #[test]
+    fn rv_from_hourly_samples_recovers_input_vol() {
+        let path = hourly_path();
+        let rv = realized_vol_over_sessions(&path).unwrap();
+        // 139 returns over 20 sessions: 0.40 × sqrt(139 / 140)
+        assert!(
+            (rv - 0.40 * (139.0f64 / 140.0).sqrt()).abs() < 1e-12,
+            "got {rv}"
+        );
+        assert!((0.32..=0.48).contains(&rv));
+
+        let metrics = RealizedVolatilityMetrics::from_spot_history(&path, None, Some(0.40), None);
+        assert_eq!(metrics.realized_vol, rv);
+        assert_eq!(metrics.num_observations, 140);
+
+        let last = path.last().unwrap().0;
+        assert_eq!(HedgeTradeDetail::compute_rv_to_date(&path, last), Some(rv));
+    }
+
+    /// A position whose delta never moves
+    struct FlatDelta;
+
+    #[async_trait]
+    impl DeltaProvider for FlatDelta {
+        async fn compute_delta(&mut self, _: f64, _: DateTime<Utc>) -> Result<f64, String> {
+            Ok(0.0)
+        }
+
+        fn name(&self) -> &'static str {
+            "flat"
+        }
+    }
+
+    #[tokio::test]
+    async fn spot_history_has_no_wall_clock_entry() {
+        let config = HedgeConfig {
+            strategy: HedgeStrategy::DeltaThreshold { threshold: 0.10 },
+            track_realized_vol: true,
+            ..HedgeConfig::default()
+        };
+        let mut state = GenericHedgeState::new(config, FlatDelta, false);
+        let entry = NaiveDate::from_ymd_opt(2025, 7, 15)
+            .unwrap()
+            .and_hms_opt(14, 0, 0)
+            .unwrap()
+            .and_utc();
+        state.update(entry, 210.0).await.unwrap();
+
+        let position = state.finalize(211.0, None, None);
+        assert_eq!(position.spot_history, vec![(entry, 210.0)]);
+    }
+
+    #[test]
+    fn rv_needs_two_spots() {
+        let at = eastern_to_utc(
+            NaiveDate::from_ymd_opt(2025, 7, 1).unwrap(),
+            NaiveTime::from_hms_opt(10, 0, 0).unwrap(),
+        );
+        assert_eq!(realized_vol_over_sessions(&[(at, 100.0)]), None);
     }
 }

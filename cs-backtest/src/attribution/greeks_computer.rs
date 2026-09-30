@@ -10,6 +10,8 @@ use cs_analytics::{bs_greeks, Greeks, IVSurface, PricingIVProvider};
 use cs_domain::{CompositeTrade, PositionGreeks};
 use finq_core::OptionType;
 
+use crate::greeks_helpers::leg_time_to_expiry;
+
 /// Computes position-level Greeks for attribution
 ///
 /// Provides two computation modes:
@@ -50,9 +52,9 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
         let mut total = Greeks::default();
 
         for (leg, position) in self.trade.legs() {
-            let tte = (leg.expiration - at_time.date_naive()).num_days() as f64 / 365.0;
+            let tte = leg_time_to_expiry(leg.expiration, at_time);
             if tte <= 0.0 {
-                continue;
+                continue; // expired: past 16:00 ET on expiry day
             }
 
             let is_call = leg.option_type == OptionType::Call;
@@ -100,9 +102,9 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
         let mut total = Greeks::default();
 
         for (leg, position) in self.trade.legs() {
-            let tte = (leg.expiration - at_time.date_naive()).num_days() as f64 / 365.0;
+            let tte = leg_time_to_expiry(leg.expiration, at_time);
             if tte <= 0.0 {
-                continue;
+                continue; // expired: past 16:00 ET on expiry day
             }
 
             let is_call = leg.option_type == OptionType::Call;
@@ -170,7 +172,7 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
+    use chrono::{TimeZone, Utc};
     use cs_domain::{LegPosition, OptionLeg, Strike};
     use finq_core::OptionType;
     use rust_decimal::Decimal;
@@ -216,8 +218,9 @@ mod tests {
 
     #[test]
     fn test_compute_with_flat_vol_straddle() {
-        // ATM straddle
-        let expiration = Utc::now().date_naive() + chrono::Duration::days(30);
+        // ATM straddle, 30 days out, priced at 10:00 EDT
+        let at = Utc.with_ymd_and_hms(2025, 6, 2, 14, 0, 0).unwrap();
+        let expiration = at.date_naive() + chrono::Duration::days(30);
         let call = OptionLeg {
             symbol: "SPY".to_string(),
             expiration,
@@ -236,11 +239,12 @@ mod tests {
         };
 
         let computer = GreeksComputer::new(&trade, 100, 0.05);
-        let greeks = computer.compute_with_flat_vol(500.0, 0.25, Utc::now());
+        let greeks = computer.compute_with_flat_vol(500.0, 0.25, at);
 
         // ATM-spot straddle is not delta-neutral: the r drift puts d1 above zero, so
-        // net delta = 100 * (2 N(d1) - 1) = +7.42 at T = 30/365, vol 0.25, r 0.05.
-        assert!((greeks.delta - 7.42).abs() < 0.05, "delta {}", greeks.delta);
+        // net delta = 100 * (2 N(d1) - 1) = +7.45 at vol 0.25, r 0.05 and
+        // T = 30.25 days / 365.25 to 16:00 ET on expiry, the pricer's clock.
+        assert!((greeks.delta - 7.45).abs() < 0.01, "delta {}", greeks.delta);
         // Gamma should be positive (long gamma)
         assert!(greeks.gamma > 0.0);
         // Theta should be negative (time decay)

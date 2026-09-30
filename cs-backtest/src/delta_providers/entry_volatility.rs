@@ -87,6 +87,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn entry_iv_delta_keeps_leg_on_expiry_morning() {
+        // Short 200C expiring 2025-07-18, long 200C 2025-08-15, spot 210, 30%
+        let leg = |y, m, d| {
+            OptionLeg::new(
+                "TEST".to_string(),
+                Strike::new(Decimal::from(200)).unwrap(),
+                NaiveDate::from_ymd_opt(y, m, d).unwrap(),
+                OptionType::Call,
+            )
+        };
+        let trade = TestTrade {
+            legs: vec![
+                (leg(2025, 7, 18), LegPosition::Short),
+                (leg(2025, 8, 15), LegPosition::Long),
+            ],
+        };
+        let mut provider = EntryVolatilityProvider::new_entry_iv(trade, 0.30, 0.05);
+
+        // 10:00 EDT on expiry day: the short leg has 6 hours left, delta 1
+        let expiry_morning = NaiveDate::from_ymd_opt(2025, 7, 18)
+            .unwrap()
+            .and_hms_opt(14, 0, 0)
+            .unwrap()
+            .and_utc();
+        let delta = provider.compute_delta(210.0, expiry_morning).await.unwrap();
+
+        // The long leg's 0.750 less the short leg's 1.000, not +0.750
+        assert!((delta - (-0.251)).abs() < 0.01, "got {delta}");
+    }
+
+    #[tokio::test]
     async fn test_single_call_delta() {
         let expiration = NaiveDate::from_ymd_opt(2024, 12, 31).unwrap();
         let leg = OptionLeg::new(

@@ -427,27 +427,27 @@ impl BacktestConfig {
             });
         }
 
-        // These three delta modes now reach their providers (RS-2.5), but the
-        // providers read data from after the rehedge time: current-hv takes
-        // the whole day's minute bars (RS-5.1), current-iv and historical-iv
-        // read the day's close bar or include the current date (RS-3.6).
-        // Until those are fixed, a hedge that uses them stops here.
+        // These two delta modes reach their providers (RS-2.5), but the
+        // providers read data from after the rehedge time: current-iv and
+        // historical-iv read the day's close bar or include the current date
+        // (RS-3.6). Until that is fixed, a hedge that uses them stops here.
+        // current-hv reads only earlier days' closes since RS-5.1.
         if self.hedge_config.is_enabled() {
             use cs_domain::DeltaComputation;
             let mode = match self.hedge_config.delta_computation {
-                DeltaComputation::CurrentHV { .. } => Some("current-hv"),
                 DeltaComputation::CurrentMarketIV { .. } => Some("current-iv"),
                 DeltaComputation::HistoricalAverageIV { .. } => Some("historical-iv"),
                 DeltaComputation::GammaApproximation
                 | DeltaComputation::EntryHV { .. }
-                | DeltaComputation::EntryIV { .. } => None,
+                | DeltaComputation::EntryIV { .. }
+                | DeltaComputation::CurrentHV { .. } => None,
             };
             if let Some(mode) = mode {
                 return Err(ConfigError::InvalidValue {
                     field: "hedging.delta_mode",
                     value: mode.into(),
                     reason: "its provider reads data from after the rehedge time \
-                             (RS-3.6, RS-5.1); use gamma, entry-iv or entry-hv",
+                             (RS-3.6); use gamma, entry-iv, entry-hv or current-hv",
                 });
             }
         }
@@ -1013,7 +1013,6 @@ mod tests {
     fn look_ahead_delta_modes_are_rejected() {
         use cs_domain::{DeltaComputation, HedgeStrategy};
         for delta_computation in [
-            DeltaComputation::CurrentHV { window: 20 },
             DeltaComputation::CurrentMarketIV { _marker: () },
             DeltaComputation::HistoricalAverageIV {
                 lookback_days: 20,
@@ -1033,6 +1032,17 @@ mod tests {
                 })
             ));
         }
+    }
+
+    #[test]
+    fn current_hv_delta_mode_is_accepted() {
+        use cs_domain::{DeltaComputation, HedgeStrategy};
+        let mut config = BacktestConfig::default();
+        config.hedge_config.strategy = HedgeStrategy::TimeBased {
+            interval: chrono::Duration::hours(4),
+        };
+        config.hedge_config.delta_computation = DeltaComputation::CurrentHV { window: 20 };
+        assert_eq!(config.validate(), Ok(()));
     }
 
     #[test]

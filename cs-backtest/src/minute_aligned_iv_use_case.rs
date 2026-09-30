@@ -387,7 +387,7 @@ where
         }
 
         let mut unique_strikes = strikes.to_vec();
-        unique_strikes.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        unique_strikes.sort_by(|a, b| a.total_cmp(b));
         unique_strikes.dedup();
 
         match method {
@@ -396,18 +396,18 @@ where
                 .min_by(|a, b| {
                     let diff_a = (spot_price - **a).abs();
                     let diff_b = (spot_price - **b).abs();
-                    diff_a.partial_cmp(&diff_b).unwrap()
+                    diff_a.total_cmp(&diff_b)
                 })
                 .copied(),
             AtmMethod::BelowSpot => unique_strikes
                 .iter()
                 .filter(|&&s| s <= spot_price)
-                .max_by(|a, b| a.partial_cmp(b).unwrap())
+                .max_by(|a, b| a.total_cmp(b))
                 .copied(),
             AtmMethod::AboveSpot => unique_strikes
                 .iter()
                 .filter(|&&s| s >= spot_price)
-                .min_by(|a, b| a.partial_cmp(b).unwrap())
+                .min_by(|a, b| a.total_cmp(b))
                 .copied(),
         }
     }

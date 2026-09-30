@@ -18,6 +18,7 @@ use cs_domain::{
 
 use crate::backtest_use_case_helpers::TradeSimulator;
 use crate::execution::{ExecutableTrade, ExecutionConfig};
+use crate::historical_volatility::historical_volatility;
 use crate::timing_strategy::TimingStrategy;
 
 /// Tracks spot prices during hedging for realized volatility computation
@@ -347,7 +348,6 @@ where
                 let mut hedge_state = cs_domain::GenericHedgeState::new(
                     hedge_config.clone(),
                     $provider,
-                    entry_spot,
                     attribution_enabled,
                 );
 
@@ -400,7 +400,9 @@ where
                 hedge_with_provider!(GammaApproximationProvider::new(delta, gamma, entry_spot))
             }
             DeltaComputation::EntryHV { window } => {
-                let entry_hv = self.compute_hv_at_time(symbol, entry_time, *window).await?;
+                let entry_hv =
+                    historical_volatility(self.equity_repo.as_ref(), symbol, entry_time, *window)
+                        .await?;
                 let provider =
                     EntryVolatilityProvider::new_entry_hv((*trade).clone(), entry_hv, 0.05);
 
@@ -408,7 +410,6 @@ where
                 let mut hedge_state = cs_domain::GenericHedgeState::new(
                     hedge_config.clone(),
                     provider,
-                    entry_spot,
                     attribution_enabled,
                 );
                 hedge_state.set_entry_hv(entry_hv); // Store for RV metrics
@@ -550,29 +551,6 @@ where
             contract_multiplier,
         )
         .await
-    }
-
-    /// Compute HV at a specific time using recent price history
-    async fn compute_hv_at_time(
-        &self,
-        symbol: &str,
-        at_time: DateTime<Utc>,
-        window: u32,
-    ) -> Result<f64, String> {
-        use cs_analytics::realized_volatility;
-
-        let end_date = at_time.date_naive();
-
-        let bars = self
-            .equity_repo
-            .get_bars(symbol, end_date)
-            .await
-            .map_err(|e| format!("Failed to get bars: {}", e))?;
-
-        let closes: Vec<f64> = bars.iter().map(|b| b.close).collect();
-
-        realized_volatility(&closes, window as usize, 252.0)
-            .ok_or_else(|| "Insufficient data for HV computation".to_string())
     }
 
     /// Determine when to exit based on roll policy and expiration

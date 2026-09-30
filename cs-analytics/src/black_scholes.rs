@@ -103,9 +103,13 @@ pub fn bs_implied_volatility(
         ) - option_price
     };
 
-    // Brent's method
-    let mut tolerance = config.tolerance;
-    match roots::find_root_brent(config.min_iv, config.max_iv, objective, &mut tolerance) {
+    // Brent's method. A bare f64 tolerance stops at roots' fixed 30
+    // iterations; SimpleConvergency applies max_iterations (RS-5.5)
+    let mut convergency = roots::SimpleConvergency {
+        eps: config.tolerance,
+        max_iter: config.max_iterations,
+    };
+    match roots::find_root_brent(config.min_iv, config.max_iv, objective, &mut convergency) {
         Ok(iv) => Some(iv),
         Err(_) => None,
     }
@@ -212,6 +216,30 @@ pub fn bs_greeks(
 mod tests {
     use super::*;
     use approx::assert_relative_eq;
+
+    #[test]
+    fn iv_solver_uses_configured_cap() {
+        // ATM call priced at 45% vol, 30 days
+        let config = BSConfig::default();
+        let price = bs_price(
+            100.0,
+            100.0,
+            30.0 / 365.0,
+            0.45,
+            true,
+            config.risk_free_rate,
+        );
+        let solve = |max_iterations| {
+            let config = BSConfig {
+                max_iterations,
+                ..BSConfig::default()
+            };
+            bs_implied_volatility(price, 100.0, 100.0, 30.0 / 365.0, true, &config)
+        };
+
+        assert_eq!(solve(1), None);
+        assert!((solve(100).unwrap() - 0.45).abs() < 1e-6);
+    }
 
     #[test]
     fn test_bs_price_call_atm() {
