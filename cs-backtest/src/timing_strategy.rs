@@ -6,7 +6,8 @@ use cs_domain::{
 };
 
 /// Whether a rehedge check at `time` falls in the regular session:
-/// 09:30 to 16:00 America/New_York, on a trading day.
+/// 09:30 America/New_York to the day's close (16:00, or 13:00 on an early
+/// close), on a trading day.
 ///
 /// The window used to be 14:00-21:00 UTC, which is 10:00-17:00 in summer
 /// and 09:00-16:00 in winter, so summer checks at 16:35 hedged at
@@ -14,8 +15,9 @@ use cs_domain::{
 fn in_regular_session(time: DateTime<Utc>) -> bool {
     let et = time.with_timezone(&EASTERN);
     let open = MarketTime::MARKET_OPEN.to_naive_time();
-    let close = MarketTime::MARKET_CLOSE.to_naive_time();
-    et.time() >= open && et.time() < close && TradingCalendar::is_trading_day(et.date_naive())
+    let date = et.date_naive();
+    let close = TradingCalendar::session_close(date);
+    et.time() >= open && et.time() < close && TradingCalendar::is_trading_day(date)
 }
 
 /// Timing strategy enum that wraps all timing implementations
@@ -249,6 +251,11 @@ mod tests {
         assert!(hourly
             .iter()
             .all(|t| t.with_timezone(&EASTERN).time().minute() == 35));
+
+        // The day after Thanksgiving closes at 13:00 ET; Thanksgiving is shut
+        assert!(in_regular_session(at(2024, 11, 29, 12, 35)));
+        assert!(!in_regular_session(at(2024, 11, 29, 13, 35)));
+        assert!(!in_regular_session(at(2024, 11, 28, 10, 35)));
     }
 
     #[test]

@@ -1,5 +1,4 @@
 use super::{TradeTiming, TradingCalendar};
-use crate::datetime::eastern_to_utc;
 use crate::entities::EarningsEvent;
 use crate::value_objects::{EarningsTime, TimingConfig};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -28,7 +27,7 @@ impl EarningsTradeTiming {
     /// Config times are interpreted as Eastern Time and converted to UTC.
     pub fn entry_datetime(&self, event: &EarningsEvent) -> DateTime<Utc> {
         let entry_date = self.entry_date(event);
-        eastern_to_utc(entry_date, self.config.entry_time())
+        TradingCalendar::trade_time(entry_date, self.config.entry_time())
     }
 
     /// Calculate exit datetime based on earnings timing
@@ -38,7 +37,7 @@ impl EarningsTradeTiming {
     /// Config times are interpreted as Eastern Time and converted to UTC.
     pub fn exit_datetime(&self, event: &EarningsEvent) -> DateTime<Utc> {
         let exit_date = self.exit_date(event);
-        eastern_to_utc(exit_date, self.config.exit_time())
+        TradingCalendar::trade_time(exit_date, self.config.exit_time())
     }
 
     /// Entry date: When we enter the trade

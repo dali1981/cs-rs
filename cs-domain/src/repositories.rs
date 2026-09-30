@@ -107,11 +107,13 @@ pub trait EquityDataRepository: Send + Sync {
 
     /// Daily closes for the `count` trading days before `before` (an ET
     /// date), oldest first. Each is the day's last regular-session minute
-    /// bar: opening at or after 09:30 and before 16:00 ET.
+    /// bar: opening at or after 09:30 ET and before the day's close (16:00,
+    /// or 13:00 on an early close).
     ///
-    /// A day with no such bar (a holiday, missing data) is skipped. The walk
-    /// back stops after `2 * count + 10` weekdays, so fewer than `count`
-    /// closes can come back; callers check the length.
+    /// Holidays are not trading days; a trading day with no such bar
+    /// (missing data) is skipped. The walk back stops after `2 * count + 10`
+    /// trading days, so fewer than `count` closes can come back; callers
+    /// check the length.
     async fn get_daily_closes(
         &self,
         symbol: &str,
@@ -119,7 +121,6 @@ pub trait EquityDataRepository: Send + Sync {
         count: usize,
     ) -> Result<Vec<EquityBar>, RepositoryError> {
         let open = MarketTime::MARKET_OPEN.to_naive_time();
-        let close = MarketTime::MARKET_CLOSE.to_naive_time();
         let mut closes = Vec::with_capacity(count);
         let mut date = before;
         for _ in 0..(2 * count + 10) {
@@ -132,6 +133,7 @@ pub trait EquityDataRepository: Send + Sync {
                 Err(RepositoryError::NotFound(_)) => continue,
                 Err(e) => return Err(e),
             };
+            let close = TradingCalendar::session_close(date);
             let session_close = bars
                 .into_iter()
                 .filter(|bar| {

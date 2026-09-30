@@ -203,6 +203,13 @@ impl MarketTime {
         minute: 0,
     };
 
+    /// Early close: 1:00 PM ET, the NYSE close on the day after Thanksgiving
+    /// and on July 3 and December 24 when they trade
+    pub const EARLY_CLOSE: MarketTime = MarketTime {
+        hour: 13,
+        minute: 0,
+    };
+
     pub fn new(hour: u32, minute: u32) -> Self {
         Self { hour, minute }
     }

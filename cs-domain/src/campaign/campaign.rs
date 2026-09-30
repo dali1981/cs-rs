@@ -1,7 +1,6 @@
 // cs-domain/src/campaign/campaign.rs
 
 use super::{EarningsTimingType, PeriodPolicy, SessionAction, SessionContext, TradingSession};
-use crate::datetime::eastern_to_utc;
 use crate::{
     value_objects::{IronButterflyConfig, MultiLegStrategyConfig, TradeDirection},
     EarningsEvent, ExpirationPolicy, OptionStrategy, RollPolicy, TradingCalendar,
@@ -213,8 +212,8 @@ impl TradingCampaign {
                 SessionAction::RollToNext
             };
 
-            let entry_dt = eastern_to_utc(current_date, entry_time);
-            let exit_dt = eastern_to_utc(next_roll, exit_time);
+            let entry_dt = TradingCalendar::trade_time(current_date, entry_time);
+            let exit_dt = TradingCalendar::trade_time(next_roll, exit_time);
 
             sessions.push(TradingSession {
                 symbol: self.symbol.clone(),
@@ -264,8 +263,8 @@ impl TradingCampaign {
                 SessionAction::RollToNext
             };
 
-            let entry_dt = eastern_to_utc(current_date, entry_time);
-            let exit_dt = eastern_to_utc(next_roll, exit_time);
+            let entry_dt = TradingCalendar::trade_time(current_date, entry_time);
+            let exit_dt = TradingCalendar::trade_time(next_roll, exit_time);
 
             sessions.push(TradingSession {
                 symbol: self.symbol.clone(),
@@ -337,14 +336,15 @@ mod tests {
         // Should have 4 earnings sessions (one per quarter)
         assert_eq!(sessions.len(), 4);
 
-        // Verify first session is around Q1 earnings
+        // Verify first session is around Q1 earnings; the NYSE was closed
+        // on 2025-01-09 (President Carter's funeral), so the exit is the 10th
         assert_eq!(
             sessions[0].entry_date(),
             NaiveDate::from_ymd_opt(2025, 1, 7).unwrap()
         );
         assert_eq!(
             sessions[0].exit_date(),
-            NaiveDate::from_ymd_opt(2025, 1, 9).unwrap()
+            NaiveDate::from_ymd_opt(2025, 1, 10).unwrap()
         );
         assert_eq!(sessions[0].action, SessionAction::OpenNew);
         assert!(sessions[0].is_earnings_session());
