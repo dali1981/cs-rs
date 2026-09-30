@@ -7,6 +7,7 @@ use rust_decimal::Decimal;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use crate::datetime::EASTERN;
 use crate::repositories::{
     OptionsDataRepository, RepositoryError, DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
 };
@@ -62,21 +63,44 @@ impl IbOptionsRepository {
         Ok(grouped)
     }
 
-    /// The last one-minute bar that had closed by `target_time` and closed
-    /// at most `max_age` before it. A bar's timestamp is the start of its
-    /// minute; `timestamp <= target` also accepted bars from weeks before
-    /// (RS-6.2, RS-6.8).
-    fn find_latest_bar(
-        bars: &[ib_data_collector::database::repository::Bar],
+    /// Whether a one-minute bar can price `target_time`: closed by it, at
+    /// most `max_age` before it, on the same ET day. A bar's timestamp is
+    /// the start of its minute; `timestamp <= target` also accepted bars
+    /// from weeks before (RS-6.2, RS-6.5, RS-6.8).
+    fn usable_at(bar_start: DateTime<Utc>, target_time: DateTime<Utc>, max_age: Duration) -> bool {
+        let close = bar_start + Duration::minutes(1);
+        close <= target_time
+            && close >= target_time - max_age
+            && bar_start.with_timezone(&EASTERN).date_naive()
+                == target_time.with_timezone(&EASTERN).date_naive()
+    }
+
+    /// The mid of the latest minute that has both a bid bar and an ask bar
+    /// usable at `target_time`, with that minute's start. The bid and the
+    /// ask used to be taken separately, and the older side hid behind
+    /// `max(bid_time, ask_time)` (RS-6.5).
+    fn latest_mid(
+        bids: &[ib_data_collector::database::repository::Bar],
+        asks: &[ib_data_collector::database::repository::Bar],
         target_time: DateTime<Utc>,
         max_age: Duration,
-    ) -> Option<&ib_data_collector::database::repository::Bar> {
-        bars.iter()
-            .filter(|b| {
-                let close = b.timestamp + Duration::minutes(1);
-                close <= target_time && close >= target_time - max_age
+    ) -> Option<(DateTime<Utc>, f64)> {
+        let usable = |b: &&ib_data_collector::database::repository::Bar| {
+            Self::usable_at(b.timestamp, target_time, max_age)
+        };
+        let ask_by_minute: HashMap<DateTime<Utc>, f64> = asks
+            .iter()
+            .filter(usable)
+            .map(|a| (a.timestamp, a.close))
+            .collect();
+        bids.iter()
+            .filter(usable)
+            .filter_map(|b| {
+                ask_by_minute
+                    .get(&b.timestamp)
+                    .map(|ask| (b.timestamp, (b.close + ask) / 2.0))
             })
-            .max_by_key(|b| b.timestamp)
+            .max_by_key(|(minute, _)| *minute)
     }
 }
 
@@ -152,15 +176,9 @@ impl OptionsDataRepository for IbOptionsRepository {
                     RepositoryError::NotFound(format!("Failed to read ask bars: {}", e))
                 })?;
 
-                // Find latest bars at or before target_time
-                if let (Some(bid_bar), Some(ask_bar)) = (
-                    Self::find_latest_bar(&bid_bars, target_time, self.max_bar_age),
-                    Self::find_latest_bar(&ask_bars, target_time, self.max_bar_age),
-                ) {
-                    // Compute mid-price
-                    let mid = (bid_bar.close + ask_bar.close) / 2.0;
-                    let timestamp = bid_bar.timestamp.max(ask_bar.timestamp);
-
+                if let Some((timestamp, mid)) =
+                    Self::latest_mid(&bid_bars, &ask_bars, target_time, self.max_bar_age)
+                {
                     snapshots.push(OptionSnapshot {
                         expiration,
                         strike,
@@ -279,20 +297,38 @@ mod tests {
         }
     }
 
+    fn at(d: u32, h: u32, m: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2025, 2, d, h, m, 0).unwrap()
+    }
+
     #[test]
-    fn latest_bar_is_closed_and_recent() {
-        let at = |d, h, m| Utc.with_ymd_and_hms(2025, 2, d, h, m, 0).unwrap();
-        let bars = [
-            bar(at(24, 20, 50), 1.0),
+    fn latest_mid_is_closed_recent_and_same_minute() {
+        let window = Duration::minutes(15);
+        let bids = [
+            bar(at(25, 14, 33), 1.0),
             bar(at(25, 14, 34), 2.0),
             bar(at(25, 14, 35), 3.0),
         ];
-        let window = Duration::minutes(15);
-        let found = |target| IbOptionsRepository::find_latest_bar(&bars, target, window);
+        let asks = [bar(at(25, 14, 33), 1.2), bar(at(25, 14, 35), 3.2)];
 
-        // 09:35 ET: the 09:35 bar is still open, the 09:34 bar closed
-        assert_eq!(found(at(25, 14, 35)).unwrap().close, 2.0);
-        // Before the session, the prior day's last bar is not a price
-        assert!(found(at(25, 14, 30)).is_none());
+        // 09:35 ET: the 09:35 minute is still open; 09:34 has no ask, so
+        // the pair is 09:33's, not a 09:34 bid with a 09:33 ask
+        let (minute, mid) =
+            IbOptionsRepository::latest_mid(&bids, &asks, at(25, 14, 35), window).unwrap();
+        assert_eq!(minute, at(25, 14, 33));
+        assert!((mid - 1.1).abs() < 1e-12);
+        // 09:36 ET: the 09:35 pair has closed
+        let (minute, _) =
+            IbOptionsRepository::latest_mid(&bids, &asks, at(25, 14, 36), window).unwrap();
+        assert_eq!(minute, at(25, 14, 35));
+    }
+
+    /// Only same-day bars count, even with a window reaching back overnight
+    #[test]
+    fn ib_asof_ignores_prior_day_bars() {
+        let bids = [bar(at(24, 20, 50), 1.0)];
+        let asks = [bar(at(24, 20, 50), 1.2)];
+        let day = Duration::hours(24);
+        assert!(IbOptionsRepository::latest_mid(&bids, &asks, at(25, 14, 35), day).is_none());
     }
 }
