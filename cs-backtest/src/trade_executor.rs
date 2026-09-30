@@ -348,7 +348,6 @@ where
                 let mut hedge_state = cs_domain::GenericHedgeState::new(
                     hedge_config.clone(),
                     $provider,
-                    entry_spot,
                     attribution_enabled,
                 );
 
@@ -411,7 +410,6 @@ where
                 let mut hedge_state = cs_domain::GenericHedgeState::new(
                     hedge_config.clone(),
                     provider,
-                    entry_spot,
                     attribution_enabled,
                 );
                 hedge_state.set_entry_hv(entry_hv); // Store for RV metrics

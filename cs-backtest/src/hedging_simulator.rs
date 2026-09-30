@@ -491,7 +491,6 @@ async fn run_hedge_loop<P: cs_domain::DeltaProvider>(
     let mut state = GenericHedgeState::new(
         config.clone(),
         provider,
-        entry_spot,
         false, // attribution not yet supported
     );
 

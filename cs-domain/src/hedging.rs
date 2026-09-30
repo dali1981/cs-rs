@@ -658,14 +658,8 @@ impl<P: DeltaProvider> GenericHedgeState<P> {
     /// # Arguments
     /// * `config` - Hedge configuration
     /// * `delta_provider` - Strategy for computing position delta
-    /// * `initial_spot` - Spot price at entry (for RV tracking)
     /// * `attribution_enabled` - Whether to enable P&L attribution
-    pub fn new(
-        config: HedgeConfig,
-        delta_provider: P,
-        initial_spot: f64,
-        attribution_enabled: bool,
-    ) -> Self {
+    pub fn new(config: HedgeConfig, delta_provider: P, attribution_enabled: bool) -> Self {
         let track_rv = config.track_realized_vol;
         Self {
             config,
@@ -1139,7 +1133,7 @@ mod tests {
             track_realized_vol: true,
             ..HedgeConfig::default()
         };
-        let mut state = GenericHedgeState::new(config, FlatDelta, 210.0, false);
+        let mut state = GenericHedgeState::new(config, FlatDelta, false);
         let entry = NaiveDate::from_ymd_opt(2025, 7, 15)
             .unwrap()
             .and_hms_opt(14, 0, 0)

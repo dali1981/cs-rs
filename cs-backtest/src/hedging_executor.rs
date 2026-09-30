@@ -145,7 +145,6 @@ where
             execute_hedge_loop(
                 hedge_config,
                 provider,
-                entry_spot,
                 exit_spot,
                 &symbol,
                 equity_repo,
@@ -173,7 +172,6 @@ where
             execute_hedge_loop(
                 hedge_config,
                 provider,
-                entry_spot,
                 exit_spot,
                 &symbol,
                 equity_repo,
@@ -199,7 +197,6 @@ where
             execute_hedge_loop(
                 hedge_config,
                 provider,
-                entry_spot,
                 exit_spot,
                 &symbol,
                 equity_repo,
@@ -230,7 +227,6 @@ where
             execute_hedge_loop(
                 hedge_config,
                 provider,
-                entry_spot,
                 exit_spot,
                 &symbol,
                 equity_repo,
@@ -253,7 +249,6 @@ where
             execute_hedge_loop(
                 hedge_config,
                 provider,
-                entry_spot,
                 exit_spot,
                 &symbol,
                 equity_repo,
@@ -276,7 +271,6 @@ where
             execute_hedge_loop(
                 hedge_config,
                 provider,
-                entry_spot,
                 exit_spot,
                 &symbol,
                 equity_repo,
@@ -314,7 +308,6 @@ where
 async fn execute_hedge_loop<P: cs_domain::DeltaProvider>(
     hedge_config: &HedgeConfig,
     provider: P,
-    entry_spot: f64,
     exit_spot: f64,
     symbol: &str,
     equity_repo: &dyn EquityDataRepository,
@@ -325,7 +318,6 @@ async fn execute_hedge_loop<P: cs_domain::DeltaProvider>(
     let mut hedge_state = GenericHedgeState::new(
         hedge_config.clone(),
         provider,
-        entry_spot,
         false, // attribution not supported in strategy path yet
     );
 
