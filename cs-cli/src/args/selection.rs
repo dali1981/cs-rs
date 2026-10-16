@@ -1,5 +1,6 @@
 //! Strike selection and filtering arguments
 
+use super::market_cap::parse_market_cap;
 use super::IvRatioBasisArg;
 use clap::Args;
 
@@ -34,8 +35,9 @@ pub struct SelectionArgs {
     #[arg(long)]
     pub min_iv_ratio_basis: Option<IvRatioBasisArg>,
 
-    /// Minimum market cap filter
-    #[arg(long)]
+    /// Minimum market cap in dollars: a number, or one with a K, M, B or T
+    /// suffix (10K, 4.6M, 2B)
+    #[arg(long, value_name = "DOLLARS", value_parser = parse_market_cap)]
     pub min_market_cap: Option<u64>,
 
     /// Minimum daily option notional

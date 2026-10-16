@@ -1048,6 +1048,50 @@ earnings_dir = "/scratch/rs-2.8/earnings"
     }
 
     #[test]
+    fn min_market_cap_accepts_suffixes() {
+        use crate::cli::{Cli, Commands};
+        use clap::Parser;
+
+        let built = |cap: &str| {
+            let cli = Cli::try_parse_from([
+                "cs",
+                "backtest",
+                "--start",
+                "2025-01-02",
+                "--end",
+                "2025-01-31",
+                "--min-market-cap",
+                cap,
+            ])
+            .unwrap();
+            let Commands::Backtest(args) = cli.command else {
+                panic!("expected the backtest command")
+            };
+            build_with(&args).unwrap().min_market_cap
+        };
+
+        assert_eq!(built("10K"), Some(10_000));
+        assert_eq!(built("4.6M"), Some(4_600_000));
+        assert_eq!(built("2B"), Some(2_000_000_000));
+        assert_eq!(built("5000000000"), Some(5_000_000_000));
+
+        let err = Cli::try_parse_from([
+            "cs",
+            "backtest",
+            "--start",
+            "2025-01-02",
+            "--end",
+            "2025-01-31",
+            "--min-market-cap",
+            "5X",
+        ])
+        .err()
+        .unwrap()
+        .to_string();
+        assert!(err.contains("K, M, B or T"), "{err}");
+    }
+
+    #[test]
     fn symbols_accepts_comma_list() {
         use crate::cli::{Cli, Commands};
         use clap::Parser;

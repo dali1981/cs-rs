@@ -16,6 +16,7 @@ pub mod common;
 #[cfg(feature = "experimental-cli")]
 pub mod earnings;
 pub mod hedging;
+pub mod market_cap;
 pub mod metrics;
 #[cfg(feature = "experimental-cli")]
 pub mod price;
