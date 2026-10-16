@@ -3,10 +3,21 @@
 use super::{EarningsTimingType, PeriodPolicy, SessionAction, SessionContext, TradingSession};
 use crate::{
     value_objects::{IronButterflyConfig, MultiLegStrategyConfig, TimingConfig, TradeDirection},
-    EarningsEvent, ExpirationPolicy, OptionStrategy, RollPolicy, TradingCalendar,
+    EarningsEvent, ExpirationPolicy, OptionStrategy, RollPolicy, TimingError, TradingCalendar,
     TradingPeriodSpec,
 };
 use chrono::NaiveDate;
+
+/// A session that could not be built; the campaign stops rather than run
+/// with fewer sessions than its earnings calendar calls for (RS-0.10)
+#[derive(Debug, thiserror::Error)]
+#[error("{symbol} earnings on {date}: {source}")]
+pub struct SessionError {
+    pub symbol: String,
+    pub date: NaiveDate,
+    #[source]
+    pub source: TimingError,
+}
 
 /// A campaign defines trading intent for one symbol over a date range
 ///
@@ -54,7 +65,10 @@ impl TradingCampaign {
     /// Generate all trading sessions for this campaign
     ///
     /// Requires earnings calendar for earnings-relative policies.
-    pub fn generate_sessions(&self, earnings_calendar: &[EarningsEvent]) -> Vec<TradingSession> {
+    pub fn generate_sessions(
+        &self,
+        earnings_calendar: &[EarningsEvent],
+    ) -> Result<Vec<TradingSession>, SessionError> {
         // Filter to this symbol's earnings in range
         let symbol_earnings: Vec<&EarningsEvent> = earnings_calendar
             .iter()
@@ -71,12 +85,12 @@ impl TradingCampaign {
                 entry_days_after_earnings,
                 exit_days_before_earnings,
                 roll_policy,
-            } => self.generate_inter_earnings_sessions(
+            } => Ok(self.generate_inter_earnings_sessions(
                 &symbol_earnings,
                 *entry_days_after_earnings,
                 *exit_days_before_earnings,
                 roll_policy,
-            ),
+            )),
 
             PeriodPolicy::Continuous {
                 earnings_timing,
@@ -85,7 +99,8 @@ impl TradingCampaign {
                 let mut sessions = Vec::new();
 
                 // Earnings sessions
-                sessions.extend(self.generate_earnings_sessions(&symbol_earnings, earnings_timing));
+                sessions
+                    .extend(self.generate_earnings_sessions(&symbol_earnings, earnings_timing)?);
 
                 // Inter-earnings sessions
                 sessions.extend(self.generate_inter_earnings_sessions(
@@ -97,11 +112,11 @@ impl TradingCampaign {
 
                 // Sort by entry time
                 sessions.sort_by_key(|s| s.entry_datetime);
-                sessions
+                Ok(sessions)
             }
 
             PeriodPolicy::FixedPeriod { roll_policy } => {
-                self.generate_fixed_period_sessions(roll_policy)
+                Ok(self.generate_fixed_period_sessions(roll_policy))
             }
         }
     }
@@ -111,11 +126,16 @@ impl TradingCampaign {
         &self,
         earnings: &[&EarningsEvent],
         timing: &TradingPeriodSpec,
-    ) -> Vec<TradingSession> {
+    ) -> Result<Vec<TradingSession>, SessionError> {
         let mut sessions = Vec::new();
 
         for event in earnings {
-            if let Ok(period) = timing.build(Some(event)) {
+            {
+                let period = timing.build(Some(event)).map_err(|source| SessionError {
+                    symbol: self.symbol.clone(),
+                    date: event.earnings_date,
+                    source,
+                })?;
                 let timing_type = match timing {
                     TradingPeriodSpec::PreEarnings { .. } => EarningsTimingType::PreEarnings,
                     TradingPeriodSpec::PostEarnings { .. } => EarningsTimingType::PostEarnings,
@@ -140,7 +160,7 @@ impl TradingCampaign {
             }
         }
 
-        sessions
+        Ok(sessions)
     }
 
     /// Generate sessions between earnings dates
@@ -344,7 +364,7 @@ mod tests {
             })
             .build();
 
-        let sessions = campaign.generate_sessions(&[]);
+        let sessions = campaign.generate_sessions(&[]).unwrap();
         let at = |d, h| {
             eastern_to_utc(
                 NaiveDate::from_ymd_opt(2025, 3, d).unwrap(),
@@ -368,7 +388,7 @@ mod tests {
             .build();
 
         let earnings = sample_earnings();
-        let sessions = campaign.generate_sessions(&earnings);
+        let sessions = campaign.generate_sessions(&earnings).unwrap();
 
         // Should have 4 earnings sessions (one per quarter)
         assert_eq!(sessions.len(), 4);
@@ -387,6 +407,23 @@ mod tests {
         assert!(sessions[0].is_earnings_session());
     }
 
+    /// A period that cannot be built stops the campaign; it is not skipped (RS-0.10)
+    #[test]
+    fn unbuildable_period_is_an_error() {
+        let campaign = TradingCampaignBuilder::new("PENG")
+            .strategy(OptionStrategy::Straddle)
+            .start_date(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap())
+            .end_date(NaiveDate::from_ymd_opt(2025, 12, 31).unwrap())
+            .period_policy(PeriodPolicy::pre_earnings(0))
+            .expiration_policy(ExpirationPolicy::FirstAfter {
+                min_date: NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+            })
+            .build();
+
+        let err = campaign.generate_sessions(&sample_earnings()).unwrap_err();
+        assert_eq!(err.symbol, "PENG");
+    }
+
     #[test]
     fn test_pre_earnings_straddle_14_days() {
         let campaign = TradingCampaignBuilder::new("PENG")
@@ -400,7 +437,7 @@ mod tests {
             .build();
 
         let earnings = sample_earnings();
-        let sessions = campaign.generate_sessions(&earnings);
+        let sessions = campaign.generate_sessions(&earnings).unwrap();
 
         // Should have 4 sessions
         assert_eq!(sessions.len(), 4);
@@ -432,7 +469,7 @@ mod tests {
             .build();
 
         let earnings = sample_earnings();
-        let sessions = campaign.generate_sessions(&earnings);
+        let sessions = campaign.generate_sessions(&earnings).unwrap();
 
         // Should have multiple inter-earnings sessions
         // Between Q1 (Jan 8) and Q2 (Apr 2) is ~84 days, ~60 trading days
@@ -494,7 +531,7 @@ mod tests {
             ),
         ]);
 
-        let schedule = SessionSchedule::from_campaigns(&[campaign1, campaign2], &earnings);
+        let schedule = SessionSchedule::from_campaigns(&[campaign1, campaign2], &earnings).unwrap();
 
         // Should have sessions for both symbols
         let symbols = schedule.symbols();

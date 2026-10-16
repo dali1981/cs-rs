@@ -1,6 +1,6 @@
 // cs-domain/src/campaign/schedule.rs
 
-use super::{TradingCampaign, TradingSession};
+use super::{campaign::SessionError, TradingCampaign, TradingSession};
 use crate::EarningsEvent;
 use chrono::NaiveDate;
 use std::collections::BTreeMap;
@@ -33,17 +33,17 @@ impl SessionSchedule {
     pub fn from_campaigns(
         campaigns: &[TradingCampaign],
         earnings_calendar: &[EarningsEvent],
-    ) -> Self {
+    ) -> Result<Self, SessionError> {
         let mut schedule = Self::new();
 
         for campaign in campaigns {
-            let sessions = campaign.generate_sessions(earnings_calendar);
+            let sessions = campaign.generate_sessions(earnings_calendar)?;
             for session in sessions {
                 schedule.add_session(session);
             }
         }
 
-        schedule
+        Ok(schedule)
     }
 
     /// Add a session to the schedule

@@ -8,7 +8,7 @@ mod period_policy;
 mod schedule;
 mod session;
 
-pub use campaign::TradingCampaign;
+pub use campaign::{SessionError, TradingCampaign};
 pub use period_policy::PeriodPolicy;
 pub use schedule::SessionSchedule;
 pub use session::{EarningsTimingType, SessionAction, SessionContext, TradingSession};

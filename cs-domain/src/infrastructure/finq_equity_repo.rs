@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use finq_core::Timeframe;
-use finq_flatfiles::{FlatfileConfig, StockBarReader, StockBarRepository};
+use finq_flatfiles::{FlatfileConfig, FlatfileError, StockBarReader, StockBarRepository};
 use rust_decimal::Decimal;
 use std::path::PathBuf;
 
@@ -59,11 +59,17 @@ impl EquityDataRepository for FinqEquityRepository {
             .repository
             .get_bars_dataframe(symbol, Timeframe::MINUTE, date, date)
             .await
-            .map_err(|e| {
-                RepositoryError::NotFound(format!(
-                    "Failed to load equity bars for {} on {}: {}",
-                    symbol, date, e
-                ))
+            .map_err(|e| match e {
+                // Only an absent file is "no data"; a corrupt or unreadable
+                // one must not read as a day without bars (RS-0.10)
+                FlatfileError::NoDataAvailable { .. } | FlatfileError::FileNotFound { .. } => {
+                    RepositoryError::NotFound(format!(
+                        "No equity bars for {symbol} on {date}: {e}"
+                    ))
+                }
+                e => RepositoryError::Polars(format!(
+                    "Failed to load equity bars for {symbol} on {date}: {e}"
+                )),
             })?;
         // Regular session only: extended-hours prints are not spot (RS-6.3)
         Ok(dataframe_to_equity_bars(&df)?
@@ -76,6 +82,35 @@ impl EquityDataRepository for FinqEquityRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn jan_2() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2024, 1, 2).unwrap()
+    }
+
+    /// No file for the day is "no data" (RS-0.10)
+    #[tokio::test]
+    async fn absent_file_is_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = FinqEquityRepository::new(dir.path().to_path_buf());
+
+        let err = repo.get_bars("AAPL", jan_2()).await.unwrap_err();
+        assert!(matches!(err, RepositoryError::NotFound(_)), "{err}");
+    }
+
+    /// A corrupt file is an error, not a day without bars (RS-0.10)
+    #[tokio::test]
+    async fn corrupt_file_is_not_reported_as_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = dir
+            .path()
+            .join("flatfiles/stocks/minute_aggs/2024/2024-01-02");
+        std::fs::create_dir_all(&day).unwrap();
+        std::fs::write(day.join("AAPL.parquet"), b"not parquet").unwrap();
+        let repo = FinqEquityRepository::new(dir.path().to_path_buf());
+
+        let err = repo.get_bars("AAPL", jan_2()).await.unwrap_err();
+        assert!(!matches!(err, RepositoryError::NotFound(_)), "{err}");
+    }
     #[tokio::test]
     #[ignore] // Requires actual finq data
     async fn test_finq_equity_repository_get_bars() {
