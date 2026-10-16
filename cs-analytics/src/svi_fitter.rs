@@ -160,7 +160,7 @@ impl SVIFitter {
         // Find ATM variance (closest to k=0)
         let atm_var = data
             .iter()
-            .min_by(|(k1, _), (k2, _)| k1.abs().partial_cmp(&k2.abs()).unwrap())
+            .min_by(|(k1, _), (k2, _)| k1.abs().total_cmp(&k2.abs()))
             .map(|(_, v)| *v)
             .unwrap_or(0.04);
 

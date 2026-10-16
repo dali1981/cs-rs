@@ -24,12 +24,19 @@ pub enum PricingError {
     NoPriceFound(String),
     #[error("Invalid IV: {0}")]
     InvalidIV(String),
+    #[error("Non-finite price: {0}")]
+    InvalidPrice(String),
     #[error("Option expired: expiration {expiration} is before pricing time {pricing_time}. TTM = {ttm:.6} years")]
     OptionExpired {
         expiration: NaiveDate,
         pricing_time: DateTime<Utc>,
         ttm: f64,
     },
+}
+
+/// A price as a `Decimal`; NaN or infinity is an error, not a price of 0.00 (RS-0.16)
+fn price_to_decimal(price: f64, what: &str) -> Result<Decimal, PricingError> {
+    Decimal::try_from(price).map_err(|_| PricingError::InvalidPrice(format!("{what}: {price}")))
 }
 
 /// Pricing result for a single option leg
@@ -296,7 +303,7 @@ impl SpreadPricer {
             );
 
             return Ok(LegPricing {
-                price: Decimal::try_from(price).unwrap_or_default(),
+                price: price_to_decimal(price, "estimated price")?,
                 iv: Some(estimated_iv),
                 greeks: Some(greeks),
                 expiration,
@@ -359,7 +366,7 @@ impl SpreadPricer {
         );
 
         Ok(LegPricing {
-            price: Decimal::try_from(market_price).unwrap_or_default(),
+            price: price_to_decimal(market_price, "market price")?,
             iv,                   // Keep original IV (may be None)
             greeks: Some(greeks), // Always provide Greeks
             expiration,
@@ -455,7 +462,7 @@ impl SpreadPricer {
         });
 
         Some(LegPricing {
-            price: Decimal::try_from(derived_price).unwrap_or_default(),
+            price: price_to_decimal(derived_price, "parity price").ok()?, // None: no parity price
             iv,
             greeks,
             expiration,
@@ -624,6 +631,13 @@ impl TradePricer for SpreadPricer {
 mod tests {
     use super::*;
     use chrono::NaiveDate;
+
+    #[test]
+    fn non_finite_price_is_an_error() {
+        assert!(price_to_decimal(f64::NAN, "x").is_err());
+        assert!(price_to_decimal(f64::INFINITY, "x").is_err());
+        assert_eq!(price_to_decimal(1.5, "x").unwrap(), Decimal::new(15, 1));
+    }
 
     #[test]
     fn test_spread_pricer_default_pricing_model() {
