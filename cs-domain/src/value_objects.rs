@@ -186,6 +186,8 @@ pub enum FailureReason {
     InsufficientExpirations,
     IVRatioFilter,
     PricingError(String),
+    /// A configured hedge could not run; the trade is not reported unhedged
+    HedgeFailed(String),
 }
 
 /// ATM (At-The-Money) IV observation for a single trading day

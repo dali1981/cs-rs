@@ -52,5 +52,17 @@ pub fn error_to_failure_reason(error: &ExecutionError) -> FailureReason {
         ExecutionError::Repository(_) => FailureReason::NoOptionsData,
         ExecutionError::Pricing(_) => FailureReason::PricingError(error.to_string()),
         ExecutionError::InvalidSpread(_) => FailureReason::DegenerateSpread,
+        ExecutionError::HedgeFailed(reason) => FailureReason::HedgeFailed(reason.clone()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hedge_failure_is_its_own_failure_reason() {
+        let reason = error_to_failure_reason(&ExecutionError::HedgeFailed("no spot".into()));
+        assert_eq!(reason, FailureReason::HedgeFailed("no spot".into()));
     }
 }

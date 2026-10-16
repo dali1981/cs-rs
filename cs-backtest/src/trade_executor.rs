@@ -224,11 +224,18 @@ where
                     "Applying hedging"
                 );
 
+                // A configured hedge that fails fails the trade: kept, its
+                // unhedged P&L would be reported as a hedged result (RS-0.4)
                 if let Err(e) = self
                     .apply_hedging(trade, &mut result, entry_time, exit_time, rehedge_times)
                     .await
                 {
                     tracing::warn!("Hedging failed: {}", e);
+                    return trade.to_failed_result(
+                        &simulator.failed_output(),
+                        event,
+                        crate::execution::ExecutionError::HedgeFailed(e),
+                    );
                 }
             }
         }

@@ -127,8 +127,10 @@ impl CampaignUseCase {
             Arc::clone(&self.equity_repo),
         ));
 
-        // Create execution config (no IV filtering by default)
-        let execution_config = ExecutionConfig::for_straddle(None);
+        // The strategy's own entry thresholds (a calendar is not held to the
+        // straddle floor); no IV filtering, costs or hedging: CampaignConfig
+        // carries none of them (RS-0.5)
+        let execution_config = ExecutionConfig::for_strategy(self.config.strategy, None);
 
         Ok(SessionExecutor::new(
             Arc::clone(&self.options_repo),
