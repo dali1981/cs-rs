@@ -103,11 +103,22 @@ pub enum EarningsTime {
 }
 
 impl EarningsTime {
+    /// Parse a provider's timing text. Case, surrounding whitespace, spaces and
+    /// hyphens do not matter ("BMO ", "before market", "Pre-Market"). Text that
+    /// is not recognised is `Unknown`, which is timed as after-close, so a
+    /// non-empty miss is logged rather than passed silently.
     pub fn from_str(s: &str) -> Self {
-        match s.to_lowercase().as_str() {
-            "bmo" | "before_market_open" | "pre-market" => Self::BeforeMarketOpen,
-            "amc" | "after_market_close" | "post-market" => Self::AfterMarketClose,
-            _ => Self::Unknown,
+        let key = s.trim().to_lowercase().replace([' ', '-'], "_");
+        match key.as_str() {
+            "bmo" | "before_market_open" | "before_market" | "beforemarket" | "pre_market"
+            | "premarket" => Self::BeforeMarketOpen,
+            "amc" | "after_market_close" | "after_market" | "aftermarket" | "post_market"
+            | "postmarket" => Self::AfterMarketClose,
+            "" => Self::Unknown,
+            _ => {
+                tracing::warn!(text = s, "unrecognised earnings time, treated as Unknown");
+                Self::Unknown
+            }
         }
     }
 }
@@ -1246,6 +1257,16 @@ mod tests {
             EarningsTime::AfterMarketClose
         );
         assert_eq!(EarningsTime::from_str("unknown"), EarningsTime::Unknown);
+    }
+
+    #[test]
+    fn earnings_time_from_str_ignores_whitespace_and_separators() {
+        for s in ["BMO ", " bmo", "before market", "Pre-Market", "BEFORE_MARKET"] {
+            assert_eq!(EarningsTime::from_str(s), EarningsTime::BeforeMarketOpen, "{s}");
+        }
+        for s in ["AMC\n", "after market", "Post-Market", "AfterMarket"] {
+            assert_eq!(EarningsTime::from_str(s), EarningsTime::AfterMarketClose, "{s}");
+        }
     }
 
     #[test]
