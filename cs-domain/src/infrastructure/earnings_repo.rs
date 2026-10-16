@@ -48,7 +48,10 @@ impl EarningsRepository for ParquetEarningsRepository {
             let path = self.get_parquet_path(year);
 
             if !path.exists() {
-                continue; // Skip missing years
+                return Err(RepositoryError::NotFound(format!(
+                    "earnings file for {year}: {}",
+                    path.display()
+                )));
             }
 
             // Convert NaiveDate to Polars date (days since Unix epoch)
@@ -146,6 +149,17 @@ impl EarningsRepository for ParquetEarningsRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn missing_year_file_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = ParquetEarningsRepository::new(dir.path().to_path_buf());
+        let start = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+        let end = NaiveDate::from_ymd_opt(2024, 1, 31).unwrap();
+
+        let err = repo.load_earnings(start, end, None).await.unwrap_err();
+        assert!(matches!(err, RepositoryError::NotFound(_)), "{err}");
+    }
 
     #[tokio::test]
     #[ignore] // Requires actual earnings data

@@ -5,6 +5,8 @@
 
 use crate::value_objects::EarningsTime;
 #[cfg(feature = "earnings-rs")]
+use rust_decimal::prelude::ToPrimitive;
+#[cfg(feature = "earnings-rs")]
 use crate::{infrastructure::IntoNormalized, EarningsEvent, RepositoryError};
 
 /// The `market_cap` column as UInt64, whatever its integer or float dtype;
@@ -16,25 +18,9 @@ pub fn market_cap_as_u64(df: &polars::prelude::DataFrame) -> Option<polars::prel
         .and_then(|c| c.cast(&polars::prelude::DataType::UInt64).ok())
 }
 
-/// Parse any known earnings time string into a canonical [`EarningsTime`].
-///
-/// Covers all provider formats in use:
-/// - Parquet / JSON files: "BMO", "AMC", "BEFORE_MARKET", "AFTER_MARKET",
-///   "BEFOREMARKET", "AFTERMARKET"
-/// - Canonical names: "bmo", "amc", "before_market_open", "after_market_close"
-/// - Legacy aliases: "pre-market", "post-market"
-///
-/// Unknown strings map to [`EarningsTime::Unknown`] — never an error.
+/// Parse any known earnings time string; see [`EarningsTime::from_str`].
 pub fn parse_earnings_time(s: &str) -> EarningsTime {
-    match s.to_lowercase().as_str() {
-        "bmo" | "before_market_open" | "pre-market" | "before_market" | "beforemarket" => {
-            EarningsTime::BeforeMarketOpen
-        }
-        "amc" | "after_market_close" | "post-market" | "after_market" | "aftermarket" => {
-            EarningsTime::AfterMarketClose
-        }
-        _ => EarningsTime::Unknown,
-    }
+    EarningsTime::from_str(s)
 }
 
 /// Map an `earnings_rs::ReportTime` to the canonical [`EarningsTime`].
@@ -58,8 +44,9 @@ impl IntoNormalized<EarningsEvent> for earnings_rs::EarningsEvent {
         let earnings_time = report_time_to_earnings_time(self.report_time);
 
         let market_cap = self.market_cap_millions.and_then(|cap_millions| {
-            let cap_millions_f64: f64 = cap_millions.try_into().ok()?;
-            Some((cap_millions_f64 * 1_000_000.0) as u64)
+            (cap_millions * rust_decimal::Decimal::from(1_000_000u32))
+                .round()
+                .to_u64()
         });
 
         let mut event = EarningsEvent::new(self.symbol, self.report_date, earnings_time);
@@ -121,6 +108,12 @@ mod tests {
     }
 
     #[test]
+    fn parse_earnings_time_tolerates_padding() {
+        assert_eq!(parse_earnings_time("BMO "), EarningsTime::BeforeMarketOpen);
+        assert_eq!(parse_earnings_time("after market"), EarningsTime::AfterMarketClose);
+    }
+
+    #[test]
     fn parse_earnings_time_unknown_fallback() {
         for s in &["", "during", "???", "n/a", "DURING_MARKET"] {
             assert_eq!(
@@ -135,6 +128,29 @@ mod tests {
     mod earnings_rs_tests {
         use super::*;
         use chrono::NaiveDate;
+
+        #[test]
+        fn market_cap_millions_converts_exactly() {
+            use rust_decimal::Decimal;
+            use std::str::FromStr;
+
+            for (millions, dollars) in [("8.2", 8_200_000u64), ("1.005", 1_005_000)] {
+                let ext = earnings_rs::EarningsEvent {
+                    symbol: "X".into(),
+                    company_name: "".into(),
+                    report_date: NaiveDate::from_ymd_opt(2024, 1, 2).unwrap(),
+                    report_time: earnings_rs::ReportTime::BeforeMarket,
+                    fiscal_quarter_ending: None,
+                    eps_forecast: None,
+                    eps_actual: None,
+                    last_year_eps: None,
+                    surprise_pct: None,
+                    market_cap_millions: Some(Decimal::from_str(millions).unwrap()),
+                    num_of_estimates: None,
+                };
+                assert_eq!(ext.into_normalized().unwrap().market_cap, Some(dollars));
+            }
+        }
 
         #[test]
         fn report_time_before_market_maps_to_bmo() {
