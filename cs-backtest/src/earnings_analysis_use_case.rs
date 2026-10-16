@@ -259,10 +259,3 @@ where
         Ok(options)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // Tests would go here - require mock repositories
-}

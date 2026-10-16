@@ -7,7 +7,7 @@ use rust_decimal::Decimal;
 use std::path::PathBuf;
 
 use super::option_bar_conversions::dataframe_to_option_bars;
-use crate::datetime::{TradingDate, TradingTimestamp};
+use crate::datetime::TradingTimestamp;
 use crate::repositories::{
     snapshot_time, OptionsDataRepository, RepositoryError, DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
 };

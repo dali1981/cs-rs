@@ -168,7 +168,7 @@ mod tests {
     // Helper to create minimal test results
     fn make_straddle_result(entry_debit: Decimal, pnl: Decimal) -> StraddleResult {
         use crate::entities::PricingSource;
-        use crate::value_objects::{EarningsTime, Strike};
+        use crate::value_objects::Strike;
         use chrono::{TimeZone, Utc};
 
         StraddleResult {

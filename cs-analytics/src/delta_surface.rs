@@ -336,9 +336,6 @@ mod tests {
     #[test]
     fn test_delta_surface_get_iv_interpolated_time() {
         let surface = create_test_surface();
-        let expirations = surface.expirations();
-        let exp1 = expirations[0]; // 30 days
-        let exp2 = expirations[1]; // 60 days
 
         // Get IV at 45 days (between exp1 and exp2)
         let base_date = surface.as_of().date_naive();
