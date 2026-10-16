@@ -107,7 +107,13 @@ pub trait OptionsDataRepository: Send + Sync {
     ) -> Result<Vec<Strike>, RepositoryError>;
 }
 
-/// The spot at `target_time`: the last regular-session bar closed by it.
+/// The oldest spot bar accepted, in minutes from its close to the target
+/// time: the bound options have (RS-0.11). An illiquid name's last print
+/// from hours earlier is not its spot.
+pub const MAX_SPOT_BAR_AGE_MINUTES: i64 = 15;
+
+/// The spot at `target_time`: the last regular-session bar closed by it,
+/// no more than [`MAX_SPOT_BAR_AGE_MINUTES`] before it.
 /// A bar's timestamp is the start of its minute, so the bar stamped 09:35
 /// closes at 09:36; `timestamp <= target` gave a 09:35:00 decision its
 /// close, 59 seconds early (RS-6.8).
@@ -132,8 +138,14 @@ pub fn session_spot_bar(
         .into_iter()
         .filter(|b| b.timestamp + Duration::minutes(1) <= target_time)
         .max_by_key(|b| b.timestamp)
+        .filter(|b| {
+            target_time - (b.timestamp + Duration::minutes(1))
+                <= Duration::minutes(MAX_SPOT_BAR_AGE_MINUTES)
+        })
         .ok_or_else(|| {
-            RepositoryError::NotFound(format!("No regular-session bar closed by {target_time}"))
+            RepositoryError::NotFound(format!(
+                "No regular-session bar closed within {MAX_SPOT_BAR_AGE_MINUTES} minutes of {target_time}"
+            ))
         })
 }
 
@@ -242,5 +254,16 @@ mod tests {
         );
         assert_eq!(session_spot_bar(&bars, at(20, 59)).unwrap().close, 100.0);
         assert_eq!(session_spot_bar(&bars, at(21, 0)).unwrap().close, 101.0);
+    }
+
+    /// A bar closed hours before the target is not the spot (RS-0.11)
+    #[test]
+    fn spot_rejects_a_stale_bar() {
+        let at = |hour, minute| Utc.with_ymd_and_hms(2025, 2, 25, hour, minute, 0).unwrap();
+        let bars = vec![bar(35, 14, 100.0)]; // 09:35 ET, closes 09:36
+        // 15 minutes after the close is the limit
+        assert!(session_spot_bar(&bars, at(14, 51)).is_ok());
+        assert!(session_spot_bar(&bars, at(14, 52)).is_err());
+        assert!(session_spot_bar(&bars, at(19, 0)).is_err(), "14:00 ET");
     }
 }

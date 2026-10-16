@@ -65,7 +65,9 @@ impl CampaignUseCase {
         // 3. Generate all trading sessions
         let mut all_sessions = Vec::new();
         for campaign in &campaigns {
-            let sessions = campaign.generate_sessions(&earnings_calendar);
+            let sessions = campaign
+                .generate_sessions(&earnings_calendar)
+                .map_err(|e| CampaignError::Other(e.to_string()))?;
             all_sessions.extend(sessions);
         }
 
