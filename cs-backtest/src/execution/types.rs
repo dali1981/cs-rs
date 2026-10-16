@@ -21,6 +21,8 @@ pub enum ExecutionError {
     NoSpotPrice,
     #[error("Invalid spread: {0}")]
     InvalidSpread(String),
+    #[error("Hedge failed: {0}")]
+    HedgeFailed(String),
 }
 
 /// Configuration for trade validation

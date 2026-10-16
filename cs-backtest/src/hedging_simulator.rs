@@ -261,7 +261,6 @@ where
                         symbol,
                         entry_time,
                         exit_time,
-                        entry_spot_f64,
                         timing,
                         entry_iv,
                     )
@@ -286,7 +285,6 @@ where
                             symbol,
                             entry_time,
                             exit_time,
-                            entry_spot_f64,
                             timing,
                             entry_iv,
                         )
@@ -316,7 +314,6 @@ where
                                 symbol,
                                 entry_time,
                                 exit_time,
-                                entry_spot_f64,
                                 timing,
                                 entry_iv,
                             )
@@ -344,7 +341,6 @@ where
                         symbol,
                         entry_time,
                         exit_time,
-                        entry_spot_f64,
                         timing,
                         entry_iv,
                     )
@@ -366,7 +362,6 @@ where
                         symbol,
                         entry_time,
                         exit_time,
-                        entry_spot_f64,
                         timing,
                         entry_iv,
                     )
@@ -389,7 +384,6 @@ where
                         symbol,
                         entry_time,
                         exit_time,
-                        entry_spot_f64,
                         timing,
                         entry_iv,
                     )
@@ -483,7 +477,6 @@ async fn run_hedge_loop<P: cs_domain::DeltaProvider>(
     symbol: &str,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
-    entry_spot: f64,
     timing: &TimingStrategy,
     entry_iv: Option<f64>,
 ) -> Result<HedgePosition, String> {
@@ -510,37 +503,27 @@ async fn run_hedge_loop<P: cs_domain::DeltaProvider>(
             break;
         }
 
-        // Get spot at rehedge time
-        let spot = match equity_repo.get_spot_price(symbol, rehedge_time).await {
-            Ok(s) => s.to_f64(),
-            Err(e) => {
-                tracing::warn!(
-                    symbol = %symbol,
-                    time = %rehedge_time,
-                    error = %e,
-                    "Failed to get spot for rehedge, skipping"
-                );
-                continue;
-            }
-        };
+        // A skipped rehedge would leave the position unhedged over that
+        // interval while the trade still counts as hedged, so any failure
+        // fails the hedge and the caller drops the trade (RS-0.3)
+        let spot = equity_repo
+            .get_spot_price(symbol, rehedge_time)
+            .await
+            .map_err(|e| format!("rehedge spot at {rehedge_time}: {e}"))?
+            .to_f64();
 
-        // Update hedge state
-        if let Err(e) = state.update(rehedge_time, spot).await {
-            tracing::warn!(
-                symbol = %symbol,
-                time = %rehedge_time,
-                error = %e,
-                "Hedge update failed, skipping"
-            );
-        }
+        state
+            .update(rehedge_time, spot)
+            .await
+            .map_err(|e| format!("hedge update at {rehedge_time}: {e}"))?;
     }
 
-    // Finalize with exit spot
+    // Finalize with exit spot; the entry spot is not a stand-in for it
     let exit_spot = equity_repo
         .get_spot_price(symbol, exit_time)
         .await
-        .map(|s| s.to_f64())
-        .unwrap_or(entry_spot);
+        .map_err(|e| format!("exit spot at {exit_time}: {e}"))?
+        .to_f64();
 
     // TODO: Get exit IV for RV metrics
     let exit_iv: Option<f64> = None;
@@ -696,5 +679,79 @@ mod tests {
         assert_eq!(output.hedge_pnl(), Decimal::ZERO);
         assert_eq!(output.hedge_costs(), Decimal::ZERO);
         assert_eq!(output.rehedge_count(), 0);
+    }
+
+    use async_trait::async_trait;
+    use chrono::{Duration, NaiveDate};
+    use cs_domain::datetime::eastern_to_utc;
+    use cs_domain::{
+        EquityBar, HedgeStrategy, RepositoryError, SpotPrice, TimingConfig,
+    };
+
+    use crate::delta_providers::GammaApproximationProvider;
+
+    /// Spot of 100 everywhere except at `fail_at`
+    struct Spot {
+        fail_at: DateTime<Utc>,
+    }
+
+    #[async_trait]
+    impl EquityDataRepository for Spot {
+        async fn get_spot_price(
+            &self,
+            _: &str,
+            at: DateTime<Utc>,
+        ) -> Result<SpotPrice, RepositoryError> {
+            if at == self.fail_at {
+                return Err(RepositoryError::NotFound("no bar".into()));
+            }
+            Ok(SpotPrice::new(Decimal::new(100, 0), at))
+        }
+        async fn get_bars(&self, _: &str, _: NaiveDate) -> Result<Vec<EquityBar>, RepositoryError> {
+            Ok(vec![])
+        }
+    }
+
+    async fn hedge_with_spot_failing_at(
+        fail_at: DateTime<Utc>,
+    ) -> Result<HedgePosition, String> {
+        let day = NaiveDate::from_ymd_opt(2025, 1, 27).unwrap();
+        let t = |h, m| eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(h, m, 0).unwrap());
+        let config = HedgeConfig {
+            strategy: HedgeStrategy::TimeBased {
+                interval: Duration::hours(1),
+            },
+            ..HedgeConfig::default()
+        };
+        let timing = TimingStrategy::for_earnings(TimingConfig::default());
+        run_hedge_loop(
+            &config,
+            GammaApproximationProvider::new(0.5, 0.01, 100.0),
+            &Spot { fail_at },
+            "TEST",
+            t(10, 0),
+            t(15, 45),
+            &timing,
+            None,
+        )
+        .await
+    }
+
+    /// A rehedge whose spot cannot be read fails the hedge, it is not skipped (RS-0.3)
+    #[tokio::test]
+    async fn failed_rehedge_spot_fails_the_hedge() {
+        let day = NaiveDate::from_ymd_opt(2025, 1, 27).unwrap();
+        let at = eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(11, 0, 0).unwrap());
+        let err = hedge_with_spot_failing_at(at).await.unwrap_err();
+        assert!(err.contains("rehedge spot"), "{err}");
+    }
+
+    /// A missing exit spot fails the hedge, it does not fall back to the entry spot (RS-0.3)
+    #[tokio::test]
+    async fn missing_exit_spot_fails_the_hedge() {
+        let day = NaiveDate::from_ymd_opt(2025, 1, 27).unwrap();
+        let at = eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(15, 45, 0).unwrap());
+        let err = hedge_with_spot_failing_at(at).await.unwrap_err();
+        assert!(err.contains("exit spot"), "{err}");
     }
 }
