@@ -96,6 +96,10 @@ pub struct Row {
     pub surface_nt_px: Option<f64>,
     pub parity_px: Option<f64>,
     pub surface_points: usize,
+    /// Minute bars with a print for this contract that day, whole day
+    pub day_prints: usize,
+    /// Minute bars with a print in the hour before the decision time
+    pub hour_prints: usize,
 }
 
 type Key = (u64, NaiveDate, bool);
@@ -288,6 +292,11 @@ pub fn rows_for_sample(
             surface_nt_px,
             parity_px,
             surface_points: loo.points().len(),
+            day_prints: own.len(),
+            hour_prints: own
+                .iter()
+                .filter(|p| p.closed <= t && t - p.closed < Duration::minutes(60))
+                .count(),
         });
     }
     rows
@@ -357,7 +366,7 @@ fn cell(x: Option<f64>) -> String {
 impl Row {
     pub const CSV_HEADER: &'static str = "symbol,date,time_et,strike,expiration,is_call,dte,spot,\
 moneyness,ttm,last_age_min,last_close,next_wait_min,next_close,spot_next,twin_age_min,surface_px,\
-surface_px_at_last,surface_px_at_next,surface_nt_px,parity_px,surface_points";
+surface_px_at_last,surface_px_at_next,surface_nt_px,parity_px,surface_points,day_prints,hour_prints";
 
     pub fn csv_line(&self) -> String {
         [
@@ -383,6 +392,8 @@ surface_px_at_last,surface_px_at_next,surface_nt_px,parity_px,surface_points";
             cell(self.surface_nt_px),
             cell(self.parity_px),
             self.surface_points.to_string(),
+            self.day_prints.to_string(),
+            self.hour_prints.to_string(),
         ]
         .join(",")
     }
@@ -448,6 +459,7 @@ mod tests {
             .collect();
         let rows = rows_of(&bars);
         assert_eq!(rows.len(), 5);
+        assert!(rows.iter().all(|r| r.day_prints == 1 && r.hour_prints == 1));
         for row in &rows {
             let (printed, model) = (row.last_close.unwrap(), row.surface_px_at_last.unwrap());
             assert!((printed - model).abs() < 1e-3 * printed.max(1.0), "{} {printed} {model}", row.strike);
