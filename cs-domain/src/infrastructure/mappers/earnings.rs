@@ -5,9 +5,9 @@
 
 use crate::value_objects::EarningsTime;
 #[cfg(feature = "earnings-rs")]
-use rust_decimal::prelude::ToPrimitive;
-#[cfg(feature = "earnings-rs")]
 use crate::{infrastructure::IntoNormalized, EarningsEvent, RepositoryError};
+#[cfg(feature = "earnings-rs")]
+use rust_decimal::prelude::ToPrimitive;
 
 /// The `market_cap` column as UInt64, whatever its integer or float dtype;
 /// `None` without the column. Read only through `.u64()`, an Int64 or
@@ -110,7 +110,10 @@ mod tests {
     #[test]
     fn parse_earnings_time_tolerates_padding() {
         assert_eq!(parse_earnings_time("BMO "), EarningsTime::BeforeMarketOpen);
-        assert_eq!(parse_earnings_time("after market"), EarningsTime::AfterMarketClose);
+        assert_eq!(
+            parse_earnings_time("after market"),
+            EarningsTime::AfterMarketClose
+        );
     }
 
     #[test]

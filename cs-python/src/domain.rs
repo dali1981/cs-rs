@@ -1,6 +1,6 @@
-use pyo3::prelude::*;
 use cs_domain::CalendarSpreadResult;
 use finq_core::OptionType;
+use pyo3::prelude::*;
 
 /// Calendar spread backtest result for a single trade
 #[pyclass]
@@ -155,7 +155,11 @@ impl From<CalendarSpreadResult> for PyCalendarSpreadResult {
             earnings_date: r.earnings_date.map(|d| d.to_string()).unwrap_or_default(),
             earnings_time: format!("{:?}", r.earnings_time),
             strike: r.strike.value().to_string().parse().unwrap_or(0.0),
-            option_type: if r.option_type == OptionType::Call { "Call".into() } else { "Put".into() },
+            option_type: if r.option_type == OptionType::Call {
+                "Call".into()
+            } else {
+                "Put".into()
+            },
             short_expiry: r.short_expiry.to_string(),
             long_expiry: r.long_expiry.to_string(),
             entry_time: r.entry_time.to_rfc3339(),
@@ -185,7 +189,9 @@ impl From<CalendarSpreadResult> for PyCalendarSpreadResult {
             gamma_pnl: r.gamma_pnl.map(|d| d.to_string().parse().unwrap_or(0.0)),
             theta_pnl: r.theta_pnl.map(|d| d.to_string().parse().unwrap_or(0.0)),
             vega_pnl: r.vega_pnl.map(|d| d.to_string().parse().unwrap_or(0.0)),
-            unexplained_pnl: r.unexplained_pnl.map(|d| d.to_string().parse().unwrap_or(0.0)),
+            unexplained_pnl: r
+                .unexplained_pnl
+                .map(|d| d.to_string().parse().unwrap_or(0.0)),
             spot_at_entry: r.spot_at_entry,
             spot_at_exit: r.spot_at_exit,
             success: r.success,

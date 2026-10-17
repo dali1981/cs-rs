@@ -22,8 +22,8 @@ pub mod campaign;
 pub mod earnings;
 pub mod handler;
 #[cfg(feature = "experimental-cli")]
-pub mod pricing_study;
-#[cfg(feature = "experimental-cli")]
 pub mod price;
+#[cfg(feature = "experimental-cli")]
+pub mod pricing_study;
 
 pub use handler::CommandHandler;
