@@ -157,6 +157,10 @@ pub struct BacktestConfig {
     /// Set to None to disable filtering. Common values: 1.5 (150%), 2.0 (200%)
     #[serde(default)]
     pub max_entry_iv: Option<f64>,
+    /// Maximum IV any priced leg may have at entry (a data-quality guard: a leg whose IV is
+    /// probably a bad fit drops the trade). When unset it takes `max_entry_iv` (ADR-0007)
+    #[serde(default)]
+    pub max_leg_iv: Option<f64>,
     /// Wing width for iron butterfly strategy (in dollars)
     #[serde(default = "default_wing_width")]
     pub wing_width: f64,
@@ -346,6 +350,7 @@ impl Default for BacktestConfig {
             vol_model: InterpolationMode::default(),
             strike_match_mode: StrikeMatchMode::default(),
             max_entry_iv: None, // No filtering by default
+            max_leg_iv: None,
             wing_width: default_wing_width(),
             straddle_entry_days: default_straddle_entry_days(),
             straddle_exit_days: default_straddle_exit_days(),

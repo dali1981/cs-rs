@@ -41,7 +41,13 @@ pub struct AppConfig {
     pub symbols: Option<Vec<String>>,
     pub min_market_cap: Option<u64>,
     pub parallel: bool,
+    /// Skip an event whose front-month at-the-money IV is above this (1.5 = 150%): a strategy
+    /// filter, "do not trade when volatility is already extreme". Off when absent (ADR-0007).
     pub max_entry_iv: Option<f64>,
+    /// Drop a priced trade when any leg's IV is above this (2.0 = 200%): a data-quality guard,
+    /// "this leg's IV is probably a bad fit". When absent it takes the value of `max_entry_iv`,
+    /// so a config that only sets `max_entry_iv` behaves as before (ADR-0007).
+    pub max_leg_iv: Option<f64>,
     pub min_notional: Option<f64>,
     /// Oldest option bar used as a current price, minutes from the bar's
     /// close to the entry or exit time (RS-6.2)
@@ -138,6 +144,14 @@ pub struct HedgingConfig {
     pub strategy: String, // "time", "delta", "gamma"
     pub interval_hours: u64,
     pub delta_threshold: f64,
+    /// What `strategy = "gamma"` watches (ADR-0006):
+    /// "delta_drift" (default): hedge when |gamma| x spot x 0.01 > delta_threshold, i.e. the delta
+    ///   moves by more than delta_threshold over a 1% move; right at any share price.
+    /// "dollar_gamma": hedge when |gamma| x spot^2 x 0.01 > gamma_dollar_threshold, a fixed dollar
+    ///   exposure whatever the share price.
+    pub gamma_trigger: String,
+    /// Used only by gamma_trigger = "dollar_gamma"; 10.0 is the old default at a $100 stock
+    pub gamma_dollar_threshold: f64,
     pub max_rehedges: Option<usize>,
     pub cost_per_share: f64,
     pub delta_mode: String, // "gamma", "entry-hv", "entry-iv", "current-hv", "current-iv", "historical-iv"
@@ -166,6 +180,7 @@ impl Default for AppConfig {
             min_market_cap: None,
             parallel: true,
             max_entry_iv: None,
+            max_leg_iv: None,
             min_notional: None,
             max_option_bar_age_minutes: cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
             trading_costs: cs_domain::TradingCostConfig::default(),
@@ -264,6 +279,8 @@ impl Default for HedgingConfig {
             strategy: "delta".to_string(),
             interval_hours: 24,
             delta_threshold: 0.10,
+            gamma_trigger: "delta_drift".to_string(),
+            gamma_dollar_threshold: 10.0,
             max_rehedges: None,
             cost_per_share: 0.01,
             delta_mode: "gamma".to_string(),
@@ -377,16 +394,29 @@ fn find_system_config(home: &Path, config_dir: Option<&Path>) -> Result<Option<P
     Ok(found.into_iter().next())
 }
 
+/// An HV or historical-IV lookback needs two returns for a standard deviation
+fn check_hv_window(hv_window: u32) -> Result<u32> {
+    anyhow::ensure!(
+        hv_window >= 2,
+        "hv_window must be at least 2 days (got {hv_window})"
+    );
+    Ok(hv_window)
+}
+
 /// Parse volatility source from CLI string. The HV sources use `hv_window`
 /// (`--hv-window`, `[hedging] hv_window`); they hard-coded 20 days (RS-2.2).
 fn parse_volatility_source(s: &str, hv_window: u32) -> Result<VolatilitySource> {
     match s.to_lowercase().as_str() {
         "entry_iv" | "entry-iv" => Ok(VolatilitySource::EntryIV),
-        "entry_hv" | "entry-hv" => Ok(VolatilitySource::EntryHV { window: hv_window }),
+        "entry_hv" | "entry-hv" => Ok(VolatilitySource::EntryHV {
+            window: check_hv_window(hv_window)?,
+        }),
         "current_market_iv" | "current-market-iv" | "current_iv" | "current-iv" => {
             Ok(VolatilitySource::CurrentMarketIV)
         }
-        "current_hv" | "current-hv" => Ok(VolatilitySource::CurrentHV { window: hv_window }),
+        "current_hv" | "current-hv" => Ok(VolatilitySource::CurrentHV {
+            window: check_hv_window(hv_window)?,
+        }),
         "historical_average_iv" | "historical-average-iv" => {
             Ok(VolatilitySource::HistoricalAverageIV { lookback_days: 30 })
         }
@@ -402,15 +432,11 @@ fn parse_snapshot_times(s: &str) -> Result<SnapshotTimes> {
     match s.to_lowercase().as_str() {
         "open_close" | "open-close" => Ok(SnapshotTimes::OpenClose),
         "close_only" | "close-only" => Ok(SnapshotTimes::CloseOnly),
-        "custom" => {
-            // Custom would need additional parameters, use default for now
-            Ok(SnapshotTimes::Custom {
-                open_hour: 9,
-                open_minute: 30,
-                close_hour: 16,
-                close_minute: 0,
-            })
-        }
+        // The flag carries no hours: `Custom` can only be set in the TOML, where it names them
+        "custom" => anyhow::bail!(
+            "snapshot times 'custom' cannot be given as a flag (it has no hours); \
+             use open_close or close_only, or set [attribution] snapshot_times in the config file"
+        ),
         _ => Err(anyhow::anyhow!(
             "Invalid snapshot times: '{}'. Expected one of: open_close, close_only, custom",
             s
@@ -435,6 +461,32 @@ impl AppConfig {
     pub fn to_backtest_config(&self) -> Result<cs_backtest::BacktestConfig> {
         use chrono::NaiveDate;
 
+        for (key, value) in [
+            ("max_entry_iv", self.max_entry_iv),
+            ("max_leg_iv", self.max_leg_iv),
+        ] {
+            if let Some(value) = value {
+                anyhow::ensure!(
+                    value.is_finite() && value > 0.0,
+                    "{key} must be a finite number above 0 (got {value})"
+                );
+            }
+        }
+        anyhow::ensure!(
+            self.hedging.cost_per_share.is_finite() && self.hedging.cost_per_share >= 0.0,
+            "[hedging] cost_per_share must be a finite number, 0 or more (got {})",
+            self.hedging.cost_per_share
+        );
+        let timing = cs_domain::TimingConfig {
+            entry_hour: self.timing.entry_hour,
+            entry_minute: self.timing.entry_minute,
+            exit_hour: self.timing.exit_hour,
+            exit_minute: self.timing.exit_minute,
+        };
+        timing
+            .validate()
+            .map_err(|reason| anyhow::anyhow!("[timing] {reason}"))?;
+
         Ok(cs_backtest::BacktestConfig {
             // data_source will be set by BacktestConfigBuilder based on CLI args
             data_source: cs_backtest::DataSourceConfig::default(),
@@ -443,12 +495,7 @@ impl AppConfig {
             earnings_source: cs_backtest::EarningsSourceConfig::default(),
             start_date: NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
             end_date: NaiveDate::from_ymd_opt(2020, 12, 31).unwrap(),
-            timing: cs_domain::TimingConfig {
-                entry_hour: self.timing.entry_hour,
-                entry_minute: self.timing.entry_minute,
-                exit_hour: self.timing.exit_hour,
-                exit_minute: self.timing.exit_minute,
-            },
+            timing,
             // Generic timing fields
             timing_strategy: self.timing.timing_strategy.clone(),
             entry_days_before: self.timing.entry_days_before,
@@ -480,6 +527,7 @@ impl AppConfig {
             vol_model: self.pricing.vol_model,
             strike_match_mode: self.strike_match_mode,
             max_entry_iv: self.max_entry_iv,
+            max_leg_iv: self.max_leg_iv,
             wing_width: self.strategy.wing_width,
             straddle_entry_days: self.strategy.straddle_entry_days,
             straddle_exit_days: self.strategy.straddle_exit_days,
@@ -538,15 +586,44 @@ fn parse_hedge_strategy(hedging: &HedgingConfig) -> Result<cs_domain::HedgeStrat
     use cs_domain::HedgeStrategy;
 
     match hedging.strategy.to_lowercase().as_str() {
-        "time" => Ok(HedgeStrategy::TimeBased {
-            interval: Duration::hours(hedging.interval_hours as i64),
-        }),
+        "time" => {
+            // 0 never advances: the rehedge schedule would not end
+            anyhow::ensure!(
+                hedging.interval_hours >= 1,
+                "[hedging] interval_hours must be at least 1 (got {})",
+                hedging.interval_hours
+            );
+            Ok(HedgeStrategy::TimeBased {
+                interval: Duration::hours(hedging.interval_hours as i64),
+            })
+        }
         "delta" => Ok(HedgeStrategy::DeltaThreshold {
             threshold: hedging.delta_threshold,
         }),
-        "gamma" => Ok(HedgeStrategy::GammaDollar {
-            threshold: hedging.delta_threshold * 100.0,
-        }),
+        "gamma" => match hedging
+            .gamma_trigger
+            .to_lowercase()
+            .replace('-', "_")
+            .as_str()
+        {
+            "delta_drift" => Ok(HedgeStrategy::GammaDrift {
+                threshold: hedging.delta_threshold,
+            }),
+            "dollar_gamma" => {
+                anyhow::ensure!(
+                    hedging.gamma_dollar_threshold.is_finite()
+                        && hedging.gamma_dollar_threshold > 0.0,
+                    "[hedging] gamma_dollar_threshold must be a finite number above 0 (got {})",
+                    hedging.gamma_dollar_threshold
+                );
+                Ok(HedgeStrategy::GammaDollar {
+                    threshold: hedging.gamma_dollar_threshold,
+                })
+            }
+            other => anyhow::bail!(
+                "unknown [hedging] gamma_trigger '{other}': use delta_drift or dollar_gamma"
+            ),
+        },
         other => anyhow::bail!("unknown hedging strategy '{other}': use time, delta or gamma"),
     }
 }
@@ -558,9 +635,13 @@ fn parse_delta_mode(mode: &str, hv_window: u32) -> Result<cs_domain::DeltaComput
 
     match mode.to_lowercase().replace('_', "-").as_str() {
         "gamma" | "gamma-approximation" => Ok(DeltaComputation::GammaApproximation),
-        "entry-hv" => Ok(DeltaComputation::EntryHV { window: hv_window }),
+        "entry-hv" => Ok(DeltaComputation::EntryHV {
+            window: check_hv_window(hv_window)?,
+        }),
         "entry-iv" => Ok(DeltaComputation::EntryIV { _marker: () }),
-        "current-hv" => Ok(DeltaComputation::CurrentHV { window: hv_window }),
+        "current-hv" => Ok(DeltaComputation::CurrentHV {
+            window: check_hv_window(hv_window)?,
+        }),
         "current-iv" | "current-market-iv" => Ok(DeltaComputation::CurrentMarketIV { _marker: () }),
         "historical-iv" | "historical-average-iv" => Ok(DeltaComputation::HistoricalAverageIV {
             lookback_days: hv_window,
@@ -576,6 +657,146 @@ fn parse_delta_mode(mode: &str, hv_window: u32) -> Result<cs_domain::DeltaComput
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_impossible_entry_hour_is_an_error_not_a_panic() {
+        let mut config = AppConfig::default();
+        config.timing.entry_hour = 25;
+        let err = config.to_backtest_config().unwrap_err().to_string();
+        assert!(err.contains("entry_hour"), "{err}");
+    }
+
+    #[test]
+    fn non_finite_or_negative_numbers_are_config_errors_naming_the_key() {
+        let build = |edit: fn(&mut AppConfig)| {
+            let mut config = AppConfig::default();
+            edit(&mut config);
+            config.to_backtest_config()
+        };
+        for bad in [f64::NAN, f64::INFINITY, 0.0, -1.0] {
+            let mut config = AppConfig::default();
+            config.max_entry_iv = Some(bad);
+            let err = config.to_backtest_config().unwrap_err().to_string();
+            assert!(err.contains("max_entry_iv"), "{bad}: {err}");
+            let mut config = AppConfig::default();
+            config.max_leg_iv = Some(bad);
+            let err = config.to_backtest_config().unwrap_err().to_string();
+            assert!(err.contains("max_leg_iv"), "{bad}: {err}");
+        }
+        for bad in [f64::NAN, f64::NEG_INFINITY, -0.01] {
+            let mut config = AppConfig::default();
+            config.hedging.cost_per_share = bad;
+            let err = config.to_backtest_config().unwrap_err().to_string();
+            assert!(err.contains("cost_per_share"), "{bad}: {err}");
+        }
+        build(|c| c.max_entry_iv = Some(1.5)).unwrap();
+        build(|c| c.hedging.cost_per_share = 0.0).unwrap();
+    }
+
+    /// `custom` returned a hard-coded 09:30/16:00 without saying so
+    #[test]
+    fn custom_snapshot_times_are_not_accepted_from_the_flag() {
+        assert!(parse_snapshot_times("open_close").is_ok());
+        assert!(parse_snapshot_times("close-only").is_ok());
+        let err = parse_snapshot_times("custom").unwrap_err().to_string();
+        assert!(err.contains("custom"), "{err}");
+        assert!(err.contains("open_close"), "{err}");
+    }
+
+    /// The error message sends users to the config file, so it must carry the hours
+    #[test]
+    fn custom_snapshot_times_can_be_set_in_the_config_file() {
+        use figment::providers::{Format, Toml};
+        let config: AttributionConfig = figment::Figment::from(Toml::string(
+            "enabled = true\nsnapshot_times = { custom = { open_hour = 9, open_minute = 45, close_hour = 15, close_minute = 30 } }",
+        ))
+        .extract()
+        .unwrap();
+        assert_eq!(
+            config.snapshot_times,
+            SnapshotTimes::Custom {
+                open_hour: 9,
+                open_minute: 45,
+                close_hour: 15,
+                close_minute: 30
+            }
+        );
+    }
+
+    /// ADR-0006: `strategy = "gamma"` picks its trigger from `gamma_trigger`
+    #[test]
+    fn the_gamma_trigger_is_an_explicit_choice_with_delta_drift_as_default() {
+        use cs_domain::HedgeStrategy;
+        let strategy = |edit: &dyn Fn(&mut HedgingConfig)| {
+            let mut hedging = HedgingConfig::default();
+            hedging.strategy = "gamma".into();
+            edit(&mut hedging);
+            parse_hedge_strategy(&hedging)
+        };
+        assert!(matches!(
+            strategy(&|_| {}).unwrap(),
+            HedgeStrategy::GammaDrift { threshold } if threshold == 0.10
+        ));
+        assert!(matches!(
+            strategy(&|h| h.gamma_trigger = "dollar_gamma".into()).unwrap(),
+            HedgeStrategy::GammaDollar { threshold } if threshold == 10.0
+        ));
+        assert!(matches!(
+            strategy(&|h| {
+                h.gamma_trigger = "dollar-gamma".into();
+                h.gamma_dollar_threshold = 25.0;
+            })
+            .unwrap(),
+            HedgeStrategy::GammaDollar { threshold } if threshold == 25.0
+        ));
+        let err = strategy(&|h| h.gamma_trigger = "gama".into())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("gamma_trigger") && err.contains("'gama'"),
+            "{err}"
+        );
+        for bad in [0.0, -1.0, f64::NAN] {
+            let err = strategy(&|h| {
+                h.gamma_trigger = "dollar_gamma".into();
+                h.gamma_dollar_threshold = bad;
+            })
+            .unwrap_err()
+            .to_string();
+            assert!(err.contains("gamma_dollar_threshold"), "{bad}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_zero_hedge_interval_is_an_error() {
+        let mut config = AppConfig::default();
+        config.hedging.enabled = true;
+        config.hedging.strategy = "time".into();
+        config.hedging.interval_hours = 0;
+
+        let err = config.to_backtest_config().unwrap_err().to_string();
+        assert!(err.contains("interval_hours"), "{err}");
+        config.hedging.interval_hours = 1;
+        config.to_backtest_config().unwrap();
+    }
+
+    #[test]
+    fn an_hv_window_below_two_is_an_error_where_an_hv_mode_uses_it() {
+        for window in [0, 1] {
+            let err = parse_volatility_source("entry_hv", window)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("hv_window"), "{err}");
+            let err = parse_delta_mode("current-hv", window)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("hv_window"), "{err}");
+        }
+        // modes that do not use the window are not affected by it
+        parse_volatility_source("current_market_iv", 0).unwrap();
+        parse_delta_mode("gamma", 0).unwrap();
+        parse_delta_mode("entry-hv", 2).unwrap();
+    }
 
     #[test]
     fn unknown_hedge_strategy_is_an_error() {

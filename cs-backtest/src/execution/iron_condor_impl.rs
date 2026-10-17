@@ -25,7 +25,7 @@ impl ExecutableTrade for IronCondor {
         config: &ExecutionConfig,
     ) -> Result<(), ExecutionError> {
         // Validate max IV at entry
-        if let Some(max_iv) = config.max_entry_iv {
+        if let Some(max_iv) = config.max_leg_iv {
             for (leg_name, leg_iv) in [
                 ("near_call", pricing.near_call.iv),
                 ("near_put", pricing.near_put.iv),
@@ -35,7 +35,7 @@ impl ExecutableTrade for IronCondor {
                 if let Some(iv) = leg_iv {
                     if iv > max_iv {
                         return Err(ExecutionError::InvalidSpread(format!(
-                            "{} IV too high: {:.1}%",
+                            "{} IV above max_leg_iv: {:.1}%",
                             leg_name,
                             iv * 100.0,
                         )));

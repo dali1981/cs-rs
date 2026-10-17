@@ -181,7 +181,7 @@ impl BacktestConfigBuilder {
             // other flag: a CLI rule replaces the file's rule of the same
             // type, and the file's other rules stay. Replacing the whole list
             // used to drop them silently (found with RS-1.6).
-            let cli_market_rules = Self::market_rules_from_cli(&args.rules);
+            let cli_market_rules = Self::market_rules_from_cli(&args.rules)?;
             if !cli_market_rules.is_empty() {
                 let mut market = config.rules.market.take().unwrap_or_default();
                 for rule in cli_market_rules {
@@ -196,8 +196,23 @@ impl BacktestConfigBuilder {
     }
 
     /// Market rules requested by CLI flags
-    fn market_rules_from_cli(args: &crate::args::RulesArgs) -> Vec<cs_domain::MarketRule> {
+    fn market_rules_from_cli(args: &crate::args::RulesArgs) -> Result<Vec<cs_domain::MarketRule>> {
         use cs_domain::MarketRule;
+
+        // A tuning flag does nothing without the flag that enables its rule; it used to be
+        // dropped silently
+        let tuned_slope = args.iv_slope_short_dte.is_some()
+            || args.iv_slope_long_dte.is_some()
+            || args.iv_slope_threshold.is_some();
+        anyhow::ensure!(
+            args.entry_iv_slope || !tuned_slope,
+            "--iv-slope-short-dte, --iv-slope-long-dte and --iv-slope-threshold need --entry-iv-slope"
+        );
+        let tuned_hv = args.iv_hv_window.is_some() || args.iv_hv_ratio.is_some();
+        anyhow::ensure!(
+            args.entry_iv_vs_hv || !tuned_hv,
+            "--iv-hv-window and --iv-hv-ratio need --entry-iv-vs-hv"
+        );
 
         let mut market_rules = Vec::new();
 
@@ -218,7 +233,7 @@ impl BacktestConfigBuilder {
             });
         }
 
-        market_rules
+        Ok(market_rules)
     }
 
     /// Parse date string to NaiveDate
@@ -419,7 +434,6 @@ impl BacktestConfigBuilder {
             // Same situation as --min-market-cap: parsed in SelectionArgs, but
             // top-level AppConfig fields. Without these two lines both flags were
             // accepted and dropped (RS-1.3).
-            overrides.max_entry_iv = args.selection.max_entry_iv;
             overrides.min_notional = args.selection.min_notional;
             overrides.max_option_bar_age_minutes = args.selection.max_option_bar_age;
             if args.no_parallel {
@@ -449,19 +463,6 @@ impl BacktestConfigBuilder {
                 vol_source: args.attribution.attribution_vol_source.clone(),
                 snapshot_times: args.attribution.attribution_snapshots.clone(),
             });
-
-            // Rules - only populate if any rule flags are set
-            if args.rules.has_rules() {
-                overrides.rules = Some(crate::cli_args::CliRules {
-                    iv_slope_enabled: args.rules.entry_iv_slope,
-                    iv_slope_short_dte: args.rules.iv_slope_short_dte,
-                    iv_slope_long_dte: args.rules.iv_slope_long_dte,
-                    iv_slope_threshold: args.rules.iv_slope_threshold,
-                    iv_vs_hv_enabled: args.rules.entry_iv_vs_hv,
-                    iv_hv_window: args.rules.iv_hv_window,
-                    iv_hv_ratio: args.rules.iv_hv_ratio,
-                });
-            }
         }
 
         Ok(overrides)
@@ -531,7 +532,6 @@ mod tests {
                 min_iv_ratio_basis: None,
                 min_market_cap: None,
                 min_notional: None,
-                max_entry_iv: None,
                 max_option_bar_age: None,
             },
             strategy: StrategyArgs {
@@ -606,10 +606,12 @@ model = "not_a_real_model"
         let _ = fs::remove_file(conf_path);
     }
 
+    /// ADR-0007: both IV caps are read from the config file
     #[test]
-    fn cli_max_entry_iv_reaches_rules() {
-        let mut args = minimal_backtest_args(Vec::new());
-        args.selection.max_entry_iv = Some(0.5);
+    fn the_iv_caps_in_the_config_file_reach_the_config_and_the_rules() {
+        let conf_path = unique_test_path("iv_caps.toml");
+        fs::write(&conf_path, "max_entry_iv = 0.5\nmax_leg_iv = 2.0\n").unwrap();
+        let args = minimal_backtest_args(vec![conf_path.clone()]);
         let global = GlobalArgs {
             data_dir: None,
             verbose: false,
@@ -622,8 +624,10 @@ model = "not_a_real_model"
             .unwrap()
             .build_raw_config()
             .unwrap();
+        let _ = fs::remove_file(conf_path);
 
         assert_eq!(config.max_entry_iv, Some(0.5));
+        assert_eq!(config.max_leg_iv, Some(2.0));
         let rules = config.build_rules_config().unwrap();
         assert!(rules
             .market
@@ -788,6 +792,62 @@ calendar = 0.10
         }
     }
 
+    /// A rule's tuning flag without the flag that enables the rule used to be dropped silently
+    /// ADR-0007: both IV caps are config-file settings; the flag is gone
+    #[test]
+    fn max_entry_iv_is_not_a_flag() {
+        use clap::Parser;
+        let err = crate::cli::Cli::try_parse_from([
+            "cs",
+            "backtest",
+            "--start",
+            "2025-01-02",
+            "--end",
+            "2025-01-31",
+            "--max-entry-iv",
+            "1.5",
+        ])
+        .err()
+        .expect("--max-entry-iv must be rejected")
+        .to_string();
+        assert!(err.contains("--max-entry-iv"), "{err}");
+    }
+
+    #[test]
+    fn a_rule_tuning_flag_without_its_rule_flag_is_an_error() {
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+        let build = |args: &crate::args::BacktestArgs| {
+            BacktestConfigBuilder::from_args(args)
+                .without_system_config()
+                .with_global(&global)
+                .with_config_files(&args.conf)
+                .unwrap()
+                .build_raw_config()
+        };
+        let cases: [(&str, fn(&mut crate::args::BacktestArgs)); 4] = [
+            ("--entry-iv-vs-hv", |a| a.rules.iv_hv_ratio = Some(1.5)),
+            ("--entry-iv-vs-hv", |a| a.rules.iv_hv_window = Some(30)),
+            ("--entry-iv-slope", |a| {
+                a.rules.iv_slope_threshold = Some(0.1)
+            }),
+            ("--entry-iv-slope", |a| a.rules.iv_slope_short_dte = Some(5)),
+        ];
+        for (parent, set) in cases {
+            let mut args = minimal_backtest_args(Vec::new());
+            set(&mut args);
+            let err = build(&args).unwrap_err().to_string();
+            assert!(err.contains(parent), "{parent}: {err}");
+        }
+        // with the parent flag the same tuning is accepted
+        let mut args = minimal_backtest_args(Vec::new());
+        args.rules.entry_iv_vs_hv = true;
+        args.rules.iv_hv_ratio = Some(1.5);
+        assert!(build(&args).is_ok());
+    }
+
     #[test]
     fn cli_min_notional_reaches_config() {
         let mut args = minimal_backtest_args(Vec::new());
@@ -859,14 +919,15 @@ threshold_pp = 0.10
         fs::write(
             &conf_path,
             r#"
+max_entry_iv = 0.5
+
 [[rules.market]]
 type = "max_entry_iv"
 threshold = 1.5
 "#,
         )
         .unwrap();
-        let mut args = minimal_backtest_args(vec![conf_path.clone()]);
-        args.selection.max_entry_iv = Some(0.5);
+        let args = minimal_backtest_args(vec![conf_path.clone()]);
         let global = GlobalArgs {
             data_dir: None,
             verbose: false,

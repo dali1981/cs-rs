@@ -147,6 +147,12 @@ impl CalendarSpread {
                 long.symbol.clone(),
             ));
         }
+        if short.option_type != long.option_type {
+            return Err(ValidationError::OptionTypeMismatch {
+                short: format!("{:?}", short.option_type),
+                long: format!("{:?}", long.option_type),
+            });
+        }
         if short.expiration >= long.expiration {
             return Err(ValidationError::ExpirationMismatch {
                 short: short.expiration,
@@ -2276,6 +2282,31 @@ mod tests {
         let spread = spread.unwrap();
         assert_eq!(spread.symbol(), "AAPL");
         assert_eq!(spread.option_type(), OptionType::Call);
+    }
+
+    /// A calendar is one option type across two expirations; a call short leg with a put long
+    /// leg is a different structure and used to be accepted
+    #[test]
+    fn test_calendar_spread_rejects_mixed_option_types() {
+        let leg = |expiration, option_type| {
+            OptionLeg::new(
+                "AAPL".to_string(),
+                Strike::new(Decimal::new(180, 0)).unwrap(),
+                expiration,
+                option_type,
+            )
+        };
+        let (near, far) = (
+            NaiveDate::from_ymd_opt(2025, 1, 17).unwrap(),
+            NaiveDate::from_ymd_opt(2025, 1, 31).unwrap(),
+        );
+        let err = CalendarSpread::new(leg(near, OptionType::Call), leg(far, OptionType::Put))
+            .unwrap_err();
+        assert!(
+            matches!(err, ValidationError::OptionTypeMismatch { .. }),
+            "{err}"
+        );
+        assert!(CalendarSpread::new(leg(near, OptionType::Put), leg(far, OptionType::Put)).is_ok());
     }
 
     #[test]

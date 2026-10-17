@@ -28,8 +28,9 @@ pub enum ExecutionError {
 /// Configuration for trade validation
 #[derive(Debug, Clone)]
 pub struct ExecutionConfig {
-    /// Maximum allowed IV at entry (filters unreliable pricing)
-    pub max_entry_iv: Option<f64>,
+    /// Maximum IV any leg may have at entry (`max_leg_iv`, else `max_entry_iv`): a data-quality
+    /// guard against a leg whose IV is probably a bad fit (ADR-0007)
+    pub max_leg_iv: Option<f64>,
 
     /// Minimum net premium per share at entry (`[entry_checks]`; the
     /// `for_*` constructors use its defaults)
@@ -53,9 +54,9 @@ pub struct ExecutionConfig {
 
 impl ExecutionConfig {
     /// Create config for straddle execution
-    pub fn for_straddle(max_entry_iv: Option<f64>) -> Self {
+    pub fn for_straddle(max_leg_iv: Option<f64>) -> Self {
         Self {
-            max_entry_iv,
+            max_leg_iv,
             min_entry_cost: MinEntryCost::default().straddle,
             min_credit: None,
             trading_costs: TradingCostConfig::default(),
@@ -66,9 +67,9 @@ impl ExecutionConfig {
     }
 
     /// Create config for calendar spread execution
-    pub fn for_calendar_spread(max_entry_iv: Option<f64>) -> Self {
+    pub fn for_calendar_spread(max_leg_iv: Option<f64>) -> Self {
         Self {
-            max_entry_iv,
+            max_leg_iv,
             min_entry_cost: MinEntryCost::default().calendar,
             min_credit: None,
             trading_costs: TradingCostConfig::default(),
@@ -79,9 +80,9 @@ impl ExecutionConfig {
     }
 
     /// Create config for iron butterfly execution (credit spread)
-    pub fn for_iron_butterfly(max_entry_iv: Option<f64>) -> Self {
+    pub fn for_iron_butterfly(max_leg_iv: Option<f64>) -> Self {
         Self {
-            max_entry_iv,
+            max_leg_iv,
             min_entry_cost: MinEntryCost::default().iron_butterfly,
             min_credit: Some(Decimal::new(10, 2)),
             trading_costs: TradingCostConfig::default(),
@@ -92,9 +93,9 @@ impl ExecutionConfig {
     }
 
     /// Create config for calendar straddle execution (debit spread)
-    pub fn for_calendar_straddle(max_entry_iv: Option<f64>) -> Self {
+    pub fn for_calendar_straddle(max_leg_iv: Option<f64>) -> Self {
         Self {
-            max_entry_iv,
+            max_leg_iv,
             min_entry_cost: MinEntryCost::default().calendar_straddle,
             min_credit: None,
             trading_costs: TradingCostConfig::default(),
@@ -155,17 +156,17 @@ impl ExecutionConfig {
     ///
     /// This factory method maps each OptionStrategy to its correct ExecutionConfig
     /// with appropriate validation thresholds.
-    pub fn for_strategy(strategy: OptionStrategy, max_entry_iv: Option<f64>) -> Self {
+    pub fn for_strategy(strategy: OptionStrategy, max_leg_iv: Option<f64>) -> Self {
         match strategy {
-            OptionStrategy::CalendarSpread => Self::for_calendar_spread(max_entry_iv),
-            OptionStrategy::IronButterfly => Self::for_iron_butterfly(max_entry_iv),
-            OptionStrategy::Straddle => Self::for_straddle(max_entry_iv),
-            OptionStrategy::CalendarStraddle => Self::for_calendar_straddle(max_entry_iv),
+            OptionStrategy::CalendarSpread => Self::for_calendar_spread(max_leg_iv),
+            OptionStrategy::IronButterfly => Self::for_iron_butterfly(max_leg_iv),
+            OptionStrategy::Straddle => Self::for_straddle(max_leg_iv),
+            OptionStrategy::CalendarStraddle => Self::for_calendar_straddle(max_leg_iv),
             // Multi-leg strategies: use iron butterfly config (credit spreads with wings)
-            OptionStrategy::Strangle => Self::for_iron_butterfly(max_entry_iv),
-            OptionStrategy::Butterfly => Self::for_iron_butterfly(max_entry_iv),
-            OptionStrategy::Condor => Self::for_iron_butterfly(max_entry_iv),
-            OptionStrategy::IronCondor => Self::for_iron_butterfly(max_entry_iv),
+            OptionStrategy::Strangle => Self::for_iron_butterfly(max_leg_iv),
+            OptionStrategy::Butterfly => Self::for_iron_butterfly(max_leg_iv),
+            OptionStrategy::Condor => Self::for_iron_butterfly(max_leg_iv),
+            OptionStrategy::IronCondor => Self::for_iron_butterfly(max_leg_iv),
         }
     }
 }

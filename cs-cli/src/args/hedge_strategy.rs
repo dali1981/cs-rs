@@ -13,7 +13,8 @@ pub enum HedgeStrategyArg {
     Time,
     /// When |delta| exceeds --delta-threshold
     Delta,
-    /// When dollar gamma exceeds 100 x --delta-threshold
+    /// When gamma moves delta by more than --delta-threshold over a 1% move
+    /// (or a fixed dollar gamma: see [hedging] gamma_trigger in the config file)
     Gamma,
 }
 

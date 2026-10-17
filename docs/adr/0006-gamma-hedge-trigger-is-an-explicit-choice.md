@@ -1,6 +1,6 @@
 # ADR-0006: The gamma hedge trigger is an explicit choice, defaulting to delta drift
 
-Status: Accepted (not yet implemented; task B7 in `tasks/plan.md`)
+Status: Accepted; implemented 2026-10-17 (task B7)
 Date: 2026-10-17
 
 ## Context
@@ -11,8 +11,8 @@ value of the delta change over a 1% move. The right side is a fixed 10 dollars a
 default `delta_threshold` of 0.10. That matches the delta strategy only for a stock near
 $100: a $20 stock needs about 2 and a $500 stock about 50. The `x 100` had no comment or test.
 
-Assumption to verify in the B7 test: position gamma is on the same per-share scale as
-position delta (`shares_to_hedge` multiplies delta by 100, so delta is per share).
+Verified in the code: the simulator updates `option_delta += option_gamma * spot_change`, so gamma and
+delta are on the same per-share scale. The `delta_drift` formula relies on that.
 
 ## Decision
 
@@ -36,7 +36,8 @@ default threshold it reproduces the old rule.
 
 ## Consequences
 
-- Results move for hedged runs on stocks far from $100 under the default. The task records
-  before and after numbers on the fixed backtest.
+- Results move for gamma-hedged runs on stocks far from $100 under the default. No before/after
+  number was recorded: the demo backtest cannot run from a clean checkout and has no hedging (task G4).
+  A real-data gamma run should be compared once before the new default is trusted.
 - `delta_threshold` is the only threshold for `delta` and `delta_drift`; the `x 100` is gone.
 - The config file comments above are the user-facing explanation; this ADR is the reason.

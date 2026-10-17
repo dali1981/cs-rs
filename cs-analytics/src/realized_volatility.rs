@@ -8,13 +8,14 @@
 /// * `annualization_factor` - Trading days per year (typically 252)
 ///
 /// # Returns
-/// Annualized realized volatility as decimal (0.20 = 20%)
+/// Annualized realized volatility as decimal (0.20 = 20%); `None` for a window below 2 or too few prices
 pub fn realized_volatility(
     prices: &[f64],
     window: usize,
     annualization_factor: f64,
 ) -> Option<f64> {
-    if prices.len() < window + 1 {
+    // a sample standard deviation needs at least two returns
+    if window < 2 || prices.len() < window + 1 {
         return None;
     }
 
@@ -43,6 +44,16 @@ pub fn realized_volatility(
 mod tests {
     use super::*;
     use approx::assert_relative_eq;
+
+    /// A sample standard deviation needs two returns: window 1 divided 0 by 0 (NaN) and window 0
+    /// underflowed `window - 1`
+    #[test]
+    fn a_window_below_two_has_no_volatility() {
+        let prices = [100.0, 101.0, 99.0, 102.0, 103.0];
+        assert_eq!(realized_volatility(&prices, 0, 252.0), None);
+        assert_eq!(realized_volatility(&prices, 1, 252.0), None);
+        assert!(realized_volatility(&prices, 2, 252.0).is_some_and(f64::is_finite));
+    }
 
     #[test]
     fn test_realized_volatility_insufficient_data() {

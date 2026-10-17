@@ -157,7 +157,14 @@ TOML puts a key in that table.
 ```toml
 # Legacy filters (top level): each becomes the rule of its type
 min_market_cap = 1_000_000_000   # Event rule min_market_cap, in dollars
-max_entry_iv = 1.5               # Market rule max_entry_iv (150%), and the per-leg entry check
+# Skip an event whose front-month at-the-money IV is above this (1.5 = 150%): a strategy
+# filter, "do not trade when volatility is already extreme". Off when absent. Becomes the
+# market rule max_entry_iv. There is no CLI flag for it (ADR-0007).
+max_entry_iv = 1.5
+# Drop a priced trade when any leg's IV is above this (2.0 = 200%): a data-quality guard,
+# "this leg's IV is probably a bad fit". When absent it takes the value of max_entry_iv, so
+# a file that only sets max_entry_iv keeps the per-leg check it always had.
+# max_leg_iv = 2.0
 
 [strategy]
 spread_type = "calendar" | "iron-butterfly" | "straddle"
@@ -252,7 +259,7 @@ rule of the same type and keep its other rules.
 calendar, calendar straddle, long straddle or long iron butterfly is a debit;
 a short straddle or short iron butterfly a credit), a premium of at least
 `[entry_checks.min_entry_cost]` for its structure, and every leg's IV at or
-below `max_entry_iv` when set. A trade that fails is dropped as
+below `max_leg_iv` when set (else `max_entry_iv`). A trade that fails is dropped as
 `ENTRY_VALIDATION_FAILED`. Before RS-1.1 the backtest path never ran these
 checks.
 

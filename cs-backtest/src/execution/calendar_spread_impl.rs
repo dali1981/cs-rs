@@ -30,11 +30,11 @@ impl ExecutableTrade for CalendarSpread {
         let long_leg = &pricing.legs[1].0;
 
         // Validate max IV at entry
-        if let Some(max_iv) = config.max_entry_iv {
+        if let Some(max_iv) = config.max_leg_iv {
             if let Some(short_iv) = short_leg.iv {
                 if short_iv > max_iv {
                     return Err(ExecutionError::InvalidSpread(format!(
-                        "Short leg IV too high: {:.1}% > {:.1}% (unreliable pricing)",
+                        "Short leg IV above max_leg_iv: {:.1}% > {:.1}% (unreliable pricing)",
                         short_iv * 100.0,
                         max_iv * 100.0,
                     )));
@@ -43,7 +43,7 @@ impl ExecutableTrade for CalendarSpread {
             if let Some(long_iv) = long_leg.iv {
                 if long_iv > max_iv {
                     return Err(ExecutionError::InvalidSpread(format!(
-                        "Long leg IV too high: {:.1}% > {:.1}% (unreliable pricing)",
+                        "Long leg IV above max_leg_iv: {:.1}% > {:.1}% (unreliable pricing)",
                         long_iv * 100.0,
                         max_iv * 100.0,
                     )));
