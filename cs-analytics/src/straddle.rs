@@ -5,7 +5,7 @@
 use chrono::NaiveDate;
 use std::collections::HashMap;
 
-use crate::AtmMethod;
+use crate::{AtmMethod, YEAR_DAYS};
 
 /// Straddle price at a specific expiration
 #[derive(Debug, Clone)]
@@ -235,7 +235,7 @@ impl StraddlePriceComputer {
     #[inline]
     pub fn expected_move_from_iv(annualized_iv: f64, dte: i64) -> f64 {
         if dte > 0 {
-            annualized_iv * (dte as f64 / 365.0).sqrt() * 100.0
+            annualized_iv * (dte as f64 / YEAR_DAYS).sqrt() * 100.0
         } else {
             0.0
         }
@@ -252,7 +252,7 @@ impl StraddlePriceComputer {
             return None;
         }
 
-        let t = dte as f64 / 365.0;
+        let t = dte as f64 / YEAR_DAYS;
         let denom = 0.8 * spot * t.sqrt();
 
         if denom > 0.0 {

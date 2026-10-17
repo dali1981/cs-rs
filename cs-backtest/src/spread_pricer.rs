@@ -821,7 +821,7 @@ mod tests {
 
         let ttm = pricer.calculate_ttm(from, to);
 
-        // Should be approximately 14 days / 365.25 ≈ 0.038
+        // Should be approximately 14 days / 365 ≈ 0.038
         assert!(ttm > 0.03 && ttm < 0.05);
     }
 

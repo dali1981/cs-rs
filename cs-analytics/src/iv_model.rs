@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 use crate::black_scholes::bs_delta;
 use crate::iv_surface::{IVPoint, IVSurface};
+use crate::YEAR_DAYS;
 
 /// Provider for IV interpolation during option pricing
 ///
@@ -209,8 +210,9 @@ fn interpolate_expiration_by_moneyness(
         (Some((l_exp, l_iv)), Some((u_exp, u_iv))) => {
             // sqrt(time) weighted interpolation
             let as_of = surface.as_of_time().date_naive();
-            let sqrt_time =
-                |exp: NaiveDate| -> f64 { ((exp - as_of).num_days().max(1) as f64 / 365.0).sqrt() };
+            let sqrt_time = |exp: NaiveDate| -> f64 {
+                ((exp - as_of).num_days().max(1) as f64 / YEAR_DAYS).sqrt()
+            };
 
             let sqrt_lower = sqrt_time(l_exp);
             let sqrt_upper = sqrt_time(u_exp);
@@ -275,7 +277,7 @@ impl StickyDeltaPricing {
             .iter()
             .filter_map(|p| {
                 let strike: f64 = p.strike.try_into().ok()?;
-                let ttm = (p.expiration - as_of.date_naive()).num_days() as f64 / 365.0;
+                let ttm = (p.expiration - as_of.date_naive()).num_days() as f64 / YEAR_DAYS;
                 if ttm <= 0.0 || spot <= 0.0 {
                     return None;
                 }
@@ -306,7 +308,7 @@ impl PricingIVProvider for StickyDeltaPricing {
     ) -> Option<f64> {
         let spot: f64 = surface.spot_price().try_into().ok()?;
         let strike_f64: f64 = strike.try_into().ok()?;
-        let ttm = (expiration - surface.as_of_time().date_naive()).num_days() as f64 / 365.0;
+        let ttm = (expiration - surface.as_of_time().date_naive()).num_days() as f64 / YEAR_DAYS;
 
         if ttm <= 0.0 || spot <= 0.0 {
             return None;

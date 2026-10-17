@@ -50,6 +50,9 @@ pub struct MarketTime {
 }
 
 // Constants
+/// Days in the year used to turn calendar time into years (act/365). One value for
+/// the whole workspace; `cs_analytics::YEAR_DAYS` must equal it (pinned in cs-backtest).
+pub const YEAR_DAYS: f64 = 365.0;
 const NANOS_PER_SECOND: i64 = 1_000_000_000;
 const NANOS_PER_DAY: i64 = 86_400 * NANOS_PER_SECOND;
 
@@ -147,7 +150,7 @@ impl TradingTimestamp {
         let expiry_ts = expiry.with_time(market_close);
         let diff_nanos = expiry_ts.0 - self.0;
         let diff_seconds = diff_nanos as f64 / NANOS_PER_SECOND as f64;
-        diff_seconds / (365.25 * 86400.0)
+        diff_seconds / (YEAR_DAYS * 86400.0)
     }
 
     /// Time between two timestamps in hours
@@ -376,7 +379,7 @@ mod tests {
         let entry_ts = nov_3.with_time(&entry_time);
         let ttm = entry_ts.time_to_expiry(&nov_21, &exit_time);
 
-        // Should be approximately 18.27 days / 365.25 = ~0.05 years
+        // Should be approximately 18.27 days / 365 = ~0.05 years
         // (18 days + 6h25m from 09:35 to 16:00)
         assert!(ttm > 0.04 && ttm < 0.06);
     }

@@ -29,7 +29,7 @@ pub mod trading_period;
 pub mod value_objects;
 
 // Re-exports for convenience
-pub use datetime::{eastern_to_utc, MarketTime, TradingDate, TradingTimestamp};
+pub use datetime::{eastern_to_utc, MarketTime, TradingDate, TradingTimestamp, YEAR_DAYS};
 pub use entities::*;
 pub use strike_selection::{
     IvRatioBasis, OptionStrategy, StrategyError, StrikeMatchMode, TradeSelectionCriteria,

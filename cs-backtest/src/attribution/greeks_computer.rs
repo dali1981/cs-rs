@@ -243,7 +243,7 @@ mod tests {
 
         // ATM-spot straddle is not delta-neutral: the r drift puts d1 above zero, so
         // net delta = 100 * (2 N(d1) - 1) = +7.45 at vol 0.25, r 0.05 and
-        // T = 30.25 days / 365.25 to 16:00 ET on expiry, the pricer's clock.
+        // T = 30.25 days / 365 to 16:00 ET on expiry, the pricer's clock.
         assert!((greeks.delta - 7.45).abs() < 0.01, "delta {}", greeks.delta);
         // Gamma should be positive (long gamma)
         assert!(greeks.gamma > 0.0);

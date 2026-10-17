@@ -5,7 +5,7 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use std::collections::HashMap;
 
-use crate::{bs_implied_volatility, BSConfig};
+use crate::{bs_implied_volatility, BSConfig, YEAR_DAYS};
 
 /// ATM IV result for a specific maturity
 #[derive(Debug, Clone)]
@@ -106,9 +106,9 @@ impl ConstantMaturityInterpolator {
         match (lower, upper) {
             (Some(l), Some(u)) => {
                 // Interpolate in variance space
-                let t1 = l.dte as f64 / 365.0;
-                let t2 = u.dte as f64 / 365.0;
-                let t_target = target_dte as f64 / 365.0;
+                let t1 = l.dte as f64 / YEAR_DAYS;
+                let t2 = u.dte as f64 / YEAR_DAYS;
+                let t_target = target_dte as f64 / YEAR_DAYS;
 
                 // Total variance: sigma^2 * T
                 let var1 = l.atm_iv * l.atm_iv * t1;
@@ -279,7 +279,7 @@ impl AtmIvComputer {
             };
 
             // Calculate TTM
-            let ttm = dte as f64 / 365.25;
+            let ttm = dte as f64 / YEAR_DAYS;
 
             // Find call and put at ATM strike and compute IV
             let mut call_iv: Option<f64> = None;
@@ -368,7 +368,7 @@ impl AtmIvComputer {
         let atm_strike = self.select_atm_strike(options_at_exp, spot_price, atm_method)?;
 
         // Calculate TTM (time to maturity in years)
-        let ttm = dte as f64 / 365.25;
+        let ttm = dte as f64 / YEAR_DAYS;
 
         // Find call and put at ATM strike
         let mut call_iv: Option<f64> = None;
@@ -589,7 +589,7 @@ mod tests {
         let computer = AtmIvComputer::new();
         let exp = NaiveDate::from_ymd_opt(2025, 2, 21).unwrap();
         let pricing_time = Utc.with_ymd_and_hms(2025, 1, 22, 15, 0, 0).unwrap();
-        let ttm = 30.0 / 365.25;
+        let ttm = 30.0 / YEAR_DAYS;
         let put_price = crate::bs_price(100.0, 100.0, ttm, 0.30, false, 0.05);
         // Below the call's intrinsic value, so no volatility reproduces it
         let call = OptionPoint {

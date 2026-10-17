@@ -185,7 +185,7 @@ where
             if dte <= 0 {
                 continue; // Skip expired
             }
-            let ttm = dte as f64 / 365.25;
+            let ttm = dte as f64 / cs_analytics::YEAR_DAYS;
 
             // Note: Do NOT filter by target maturity here
             // For constant-maturity interpolation, we need ALL available expirations

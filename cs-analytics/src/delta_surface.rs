@@ -7,6 +7,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use crate::iv_surface::IVSurface;
 use crate::svi::SVIError;
 use crate::vol_slice::{delta_to_strike_with_iv, VolSlice};
+use crate::YEAR_DAYS;
 
 /// Multi-expiry volatility surface in delta-space.
 ///
@@ -89,7 +90,7 @@ impl DeltaVolSurface {
         // Build slices
         let mut slices = BTreeMap::new();
         for (exp, points) in by_expiry {
-            let tte = (exp - as_of.date_naive()).num_days() as f64 / 365.0;
+            let tte = (exp - as_of.date_naive()).num_days() as f64 / YEAR_DAYS;
             if tte > 0.0 {
                 let slice = VolSlice::from_points(&points, spot, tte, risk_free_rate, exp);
                 slices.insert(exp, slice);
@@ -149,7 +150,7 @@ impl DeltaVolSurface {
     pub fn tte(&self, expiration: NaiveDate) -> Option<f64> {
         let days = (expiration - self.as_of.date_naive()).num_days();
         if days > 0 {
-            Some(days as f64 / 365.0)
+            Some(days as f64 / YEAR_DAYS)
         } else {
             None
         }
