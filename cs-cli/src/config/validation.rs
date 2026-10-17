@@ -95,6 +95,14 @@ fn validate_dates(command: &RunBacktestCommand, today: NaiveDate) -> Result<(), 
 }
 
 fn validate_strategy(command: &RunBacktestCommand) -> Result<(), ValidationError> {
+    if let cs_domain::FillPolicy::Density(fill) = &command.execution.fill_policy {
+        fill.validate()
+            .map_err(|reason| ValidationError::InvalidStrategyParameter {
+                field: "pricing.fill",
+                reason,
+            })?;
+    }
+
     let target_delta = command.execution.target_delta;
     if !target_delta.is_finite() || !(0.0..=1.0).contains(&target_delta) {
         return Err(ValidationError::InvalidStrategyParameter {
@@ -443,6 +451,40 @@ mod tests {
         .unwrap_err();
 
         assert!(matches!(err, ValidationError::MissingRequiredField { .. }));
+    }
+
+    #[test]
+    fn fails_on_an_unusable_density_fill() {
+        let data_dir = unique_test_dir("fill_data");
+        let earnings_dir = unique_test_dir("fill_earnings");
+        make_non_empty_dir(&data_dir);
+        make_non_empty_dir(&earnings_dir);
+        let data_source = DataSourceConfig::Finq {
+            data_dir: data_dir.clone(),
+        };
+        let earnings_source = EarningsSourceConfig::Provider {
+            dir: earnings_dir.clone(),
+            source: Default::default(),
+        };
+        let today = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+
+        let mut command = sample_command();
+        command.execution.fill_policy = cs_domain::FillPolicy::Density(cs_domain::DensityFill {
+            dense_max_age_minutes: 0,
+            ..Default::default()
+        });
+        let err = validate_run_input_with_today(&command, &data_source, &earnings_source, today)
+            .unwrap_err();
+        assert!(
+            matches!(&err, ValidationError::InvalidStrategyParameter { field: "pricing.fill", reason }
+                if reason.contains("dense_max_age_minutes")),
+            "{err}"
+        );
+
+        command.execution.fill_policy = cs_domain::FillPolicy::Density(Default::default());
+        validate_run_input_with_today(&command, &data_source, &earnings_source, today).unwrap();
+        let _ = fs::remove_dir_all(data_dir);
+        let _ = fs::remove_dir_all(earnings_dir);
     }
 
     #[test]
