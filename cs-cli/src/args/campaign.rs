@@ -74,7 +74,7 @@ pub struct CampaignArgs {
     #[arg(long)]
     pub direction: Option<String>,
 
-    /// Output file path (CSV format)
+    /// Output file path (JSON summary)
     #[arg(long)]
     pub output: Option<PathBuf>,
 

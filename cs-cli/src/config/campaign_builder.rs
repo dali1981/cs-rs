@@ -77,6 +77,11 @@ impl CampaignConfigBuilder {
 
         // Parse strategy from string
         let strategy = Self::parse_strategy(&args.strategy)?;
+        // SessionExecutor has no calendar-straddle path: every session would fail after the data loaded
+        anyhow::ensure!(
+            strategy != cs_domain::OptionStrategy::CalendarStraddle,
+            "calendar-straddle is not supported by campaign; use `cs backtest`"
+        );
 
         // Parse direction from string (use default if not provided)
         let direction_str = args.direction.as_deref().unwrap_or("short");
@@ -282,6 +287,19 @@ mod tests {
 
     fn build(args: CampaignArgs) -> Result<CampaignConfig> {
         CampaignConfigBuilder::from_args(&args).build()
+    }
+
+    /// calendar-straddle failed every session later with "not yet supported"
+    #[test]
+    fn campaign_rejects_calendar_straddle_before_it_runs() {
+        let err = build(CampaignArgs {
+            strategy: "calendar-straddle".into(),
+            ..args()
+        })
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("calendar-straddle"), "{err}");
+        assert!(build(args()).is_ok());
     }
 
     /// --entry-time, --exit-time and --entry-days-before reach the schedule
