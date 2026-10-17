@@ -98,7 +98,9 @@ mod tests {
 
     #[test]
     fn malformed_values_are_refused() {
-        for bad in ["", "  ", "K", "M5", "-5M", "1e9", "1.2.3M", "5X", "4.M", ".5M", "abc"] {
+        for bad in [
+            "", "  ", "K", "M5", "-5M", "1e9", "1.2.3M", "5X", "4.M", ".5M", "abc",
+        ] {
             assert!(parse_market_cap(bad).is_err(), "{bad:?} should be refused");
         }
     }

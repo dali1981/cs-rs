@@ -1,5 +1,5 @@
+use cs_analytics::{bs_greeks, bs_implied_volatility, bs_price, BSConfig};
 use pyo3::prelude::*;
-use cs_analytics::{bs_price, bs_implied_volatility, bs_greeks, BSConfig};
 
 /// Calculate option price using Black-Scholes formula
 ///
@@ -23,7 +23,14 @@ pub fn py_bs_price(
     is_call: bool,
     risk_free_rate: f64,
 ) -> f64 {
-    bs_price(spot, strike, time_to_expiry, volatility, is_call, risk_free_rate)
+    bs_price(
+        spot,
+        strike,
+        time_to_expiry,
+        volatility,
+        is_call,
+        risk_free_rate,
+    )
 }
 
 /// Calculate implied volatility from option price
@@ -46,7 +53,14 @@ pub fn py_bs_implied_volatility(
     time_to_expiry: f64,
     is_call: bool,
 ) -> Option<f64> {
-    bs_implied_volatility(option_price, spot, strike, time_to_expiry, is_call, &BSConfig::default())
+    bs_implied_volatility(
+        option_price,
+        spot,
+        strike,
+        time_to_expiry,
+        is_call,
+        &BSConfig::default(),
+    )
 }
 
 /// Calculate option Greeks using Black-Scholes
@@ -71,7 +85,14 @@ pub fn py_bs_greeks(
     is_call: bool,
     risk_free_rate: f64,
 ) -> PyGreeks {
-    let greeks = bs_greeks(spot, strike, time_to_expiry, volatility, is_call, risk_free_rate);
+    let greeks = bs_greeks(
+        spot,
+        strike,
+        time_to_expiry,
+        volatility,
+        is_call,
+        risk_free_rate,
+    );
     PyGreeks::from(greeks)
 }
 

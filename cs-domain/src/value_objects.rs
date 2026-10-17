@@ -1382,11 +1382,15 @@ mod tests {
     #[test]
     fn fill_policy_defaults_to_legacy_and_reads_from_toml_style_json() {
         assert_eq!(FillPolicy::default(), FillPolicy::Legacy);
-        let p: FillPolicy = serde_json::from_str(r#"{"kind":"density","surface_window_minutes":60}"#).unwrap();
+        let p: FillPolicy =
+            serde_json::from_str(r#"{"kind":"density","surface_window_minutes":60}"#).unwrap();
         match p {
             FillPolicy::Density(d) => {
                 assert_eq!(d.surface_window_minutes, 60);
-                assert_eq!(d.dense_max_age_minutes, 3, "unset fields keep their defaults");
+                assert_eq!(
+                    d.dense_max_age_minutes, 3,
+                    "unset fields keep their defaults"
+                );
             }
             FillPolicy::Legacy => panic!("expected density"),
         }
@@ -1395,20 +1399,47 @@ mod tests {
 
     #[test]
     fn leg_sources_count_each_source() {
-        let sources = [PriceSource::Print, PriceSource::Parity, PriceSource::Surface, PriceSource::Print]
-            .into_iter()
-            .fold(LegSources::default(), LegSources::add);
-        assert_eq!(sources, LegSources { print: 2, parity: 1, surface: 1, stale: 0 });
+        let sources = [
+            PriceSource::Print,
+            PriceSource::Parity,
+            PriceSource::Surface,
+            PriceSource::Print,
+        ]
+        .into_iter()
+        .fold(LegSources::default(), LegSources::add);
+        assert_eq!(
+            sources,
+            LegSources {
+                print: 2,
+                parity: 1,
+                surface: 1,
+                stale: 0
+            }
+        );
         assert_eq!(sources.modelled(), 2);
     }
 
     #[test]
     fn earnings_time_from_str_ignores_whitespace_and_separators() {
-        for s in ["BMO ", " bmo", "before market", "Pre-Market", "BEFORE_MARKET"] {
-            assert_eq!(EarningsTime::from_str(s), EarningsTime::BeforeMarketOpen, "{s}");
+        for s in [
+            "BMO ",
+            " bmo",
+            "before market",
+            "Pre-Market",
+            "BEFORE_MARKET",
+        ] {
+            assert_eq!(
+                EarningsTime::from_str(s),
+                EarningsTime::BeforeMarketOpen,
+                "{s}"
+            );
         }
         for s in ["AMC\n", "after market", "Post-Market", "AfterMarket"] {
-            assert_eq!(EarningsTime::from_str(s), EarningsTime::AfterMarketClose, "{s}");
+            assert_eq!(
+                EarningsTime::from_str(s),
+                EarningsTime::AfterMarketClose,
+                "{s}"
+            );
         }
     }
 

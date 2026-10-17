@@ -711,7 +711,10 @@ mod tests {
         // the default cannot silently invalidate this case -- which is what happened: the
         // default moved to StickyMoneyness and this assertion still read StickyStrike,
         // and nobody saw it because the workspace test target had not compiled since.
-        assert_eq!(PricingModel::from_string("unknown"), PricingModel::default());
+        assert_eq!(
+            PricingModel::from_string("unknown"),
+            PricingModel::default()
+        );
 
         // And pin the default itself, so a deliberate change to it trips one clear
         // assertion here instead of a confusing one above.

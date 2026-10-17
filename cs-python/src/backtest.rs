@@ -1,6 +1,6 @@
+use chrono::NaiveDate;
 use pyo3::prelude::*;
 use std::path::PathBuf;
-use chrono::NaiveDate;
 
 use cs_backtest::{
     BacktestConfig, BacktestUseCase, DataSourceConfig, EarningsProvider, EarningsSourceConfig,
@@ -139,7 +139,10 @@ impl PyBacktestConfig {
     }
 
     fn __repr__(&self) -> String {
-        format!("PyBacktestConfig(data_dir='{}', strategy='{}')", self.data_dir, self.strategy)
+        format!(
+            "PyBacktestConfig(data_dir='{}', strategy='{}')",
+            self.data_dir, self.strategy
+        )
     }
 }
 
@@ -225,14 +228,12 @@ impl PyBacktestUseCase {
         option_type: String,
     ) -> PyResult<PyBacktestResult> {
         // Parse dates
-        let start = NaiveDate::parse_from_str(&start_date, "%Y-%m-%d")
-            .map_err(|e| PyErr::new::<pyo3::exceptions::PyValueError, _>(
-                format!("Invalid start date: {}", e)
-            ))?;
-        let end = NaiveDate::parse_from_str(&end_date, "%Y-%m-%d")
-            .map_err(|e| PyErr::new::<pyo3::exceptions::PyValueError, _>(
-                format!("Invalid end date: {}", e)
-            ))?;
+        let start = NaiveDate::parse_from_str(&start_date, "%Y-%m-%d").map_err(|e| {
+            PyErr::new::<pyo3::exceptions::PyValueError, _>(format!("Invalid start date: {}", e))
+        })?;
+        let end = NaiveDate::parse_from_str(&end_date, "%Y-%m-%d").map_err(|e| {
+            PyErr::new::<pyo3::exceptions::PyValueError, _>(format!("Invalid end date: {}", e))
+        })?;
 
         let option_type = match option_type.to_lowercase().as_str() {
             "call" => finq_core::OptionType::Call,
@@ -246,7 +247,7 @@ impl PyBacktestUseCase {
 
         if self.config.strategy.to_lowercase() != "atm" {
             return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
-                "strategy must be 'atm'"
+                "strategy must be 'atm'",
             ));
         }
 
@@ -273,7 +274,10 @@ impl PyBacktestUseCase {
             data_source: DataSourceConfig::Finq {
                 data_dir: data_dir.clone(),
             },
-            earnings_source: EarningsSourceConfig::provider(earnings_provider, earnings_dir.clone()),
+            earnings_source: EarningsSourceConfig::provider(
+                earnings_provider,
+                earnings_dir.clone(),
+            ),
             start_date: start,
             end_date: end,
             timing: TimingConfig {
@@ -314,12 +318,7 @@ impl PyBacktestUseCase {
         let equity_repo = FinqEquityRepository::new(data_dir);
 
         // Create backtest use case
-        let backtest = BacktestUseCase::new(
-            earnings_repo,
-            options_repo,
-            equity_repo,
-            rust_config,
-        );
+        let backtest = BacktestUseCase::new(earnings_repo, options_repo, equity_repo, rust_config);
 
         // Run backtest (release GIL during async execution)
         let result = py.allow_threads(|| {
@@ -328,9 +327,9 @@ impl PyBacktestUseCase {
                 .block_on(async { backtest.execute().await })
         });
 
-        let result = result.map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(
-            format!("Backtest failed: {}", e)
-        ))?;
+        let result = result.map_err(|e| {
+            PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!("Backtest failed: {}", e))
+        })?;
 
         // spread is Calendar, so any other result type is a bug
         let UnifiedBacktestResult::CalendarSpread(result) = result else {

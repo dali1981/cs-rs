@@ -63,9 +63,7 @@ impl EquityDataRepository for FinqEquityRepository {
                 // Only an absent file is "no data"; a corrupt or unreadable
                 // one must not read as a day without bars (RS-0.10)
                 FlatfileError::NoDataAvailable { .. } | FlatfileError::FileNotFound { .. } => {
-                    RepositoryError::NotFound(format!(
-                        "No equity bars for {symbol} on {date}: {e}"
-                    ))
+                    RepositoryError::NotFound(format!("No equity bars for {symbol} on {date}: {e}"))
                 }
                 e => RepositoryError::Polars(format!(
                     "Failed to load equity bars for {symbol} on {date}: {e}"

@@ -5,12 +5,12 @@
 use pyo3::prelude::*;
 
 mod analytics;
-mod domain;
 mod backtest;
+mod domain;
 
 use analytics::*;
-use domain::*;
 use backtest::*;
+use domain::*;
 
 /// Calendar Spread Backtest - Rust Edition
 ///
