@@ -148,6 +148,11 @@ impl TimingStrategy {
             HedgeStrategy::TimeBased { interval } => {
                 // Include entry_time as first hedge to ensure delta-neutral entry
                 let mut times = vec![entry_time];
+                // A zero or negative interval never advances; the config rejects it, and this
+                // keeps the loop finite for any other caller
+                if *interval <= Duration::zero() {
+                    return times;
+                }
                 let mut current = entry_time + *interval;
                 while current < exit_time {
                     if in_regular_session(current) {
@@ -198,6 +203,24 @@ mod tests {
     use cs_domain::datetime::EASTERN;
     use cs_domain::value_objects::{EarningsTime, TimingConfig};
     use cs_domain::MarketTime;
+
+    /// A zero interval used to push the entry time forever; it is the entry hedge alone
+    #[test]
+    fn a_zero_hedge_interval_ends_with_the_entry_hedge() {
+        use cs_domain::eastern_to_utc;
+        let timing = TimingStrategy::for_earnings(TimingConfig::default());
+        let at = |d, hour| {
+            eastern_to_utc(
+                NaiveDate::from_ymd_opt(2025, 1, d).unwrap(),
+                chrono::NaiveTime::from_hms_opt(hour, 0, 0).unwrap(),
+            )
+        };
+        for interval in [Duration::zero(), Duration::hours(-1)] {
+            let strategy = HedgeStrategy::TimeBased { interval };
+            let times = timing.rehedge_times(at(28, 10), at(30, 15), &strategy);
+            assert_eq!(times, vec![at(28, 10)]);
+        }
+    }
 
     #[test]
     fn rehedge_checks_inside_eastern_session() {
