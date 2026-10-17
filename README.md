@@ -76,6 +76,10 @@ cs-rs/
 Each crate follows clean architecture: domain logic is pure and testable,
 infrastructure concerns are isolated at the boundaries.
 
+Working in this repo (people and agents): the quality bar is in `CONSTRAINTS.md` (run
+`scripts/check.sh task` before handing work back, and do not weaken it to make a change pass);
+the reasons behind the design and the config choices are in `docs/adr/`.
+
 ## Tech Stack
 
 - Rust (decimal arithmetic for financial precision)
