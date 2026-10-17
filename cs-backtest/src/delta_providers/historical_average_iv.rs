@@ -7,6 +7,7 @@ use super::common::{compute_position_delta_from_leg_vols, leg_key, live_legs};
 use crate::iv_surface_builder::build_iv_surface;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
+use cs_analytics::IVSurface;
 use cs_domain::hedging::DeltaProvider;
 use cs_domain::repositories::{EquityDataRepository, OptionsDataRepository};
 use cs_domain::trade::CompositeTrade;
@@ -30,6 +31,10 @@ pub struct HistoricalAverageIVProvider<T: CompositeTrade> {
     symbol: String,
     lookback_days: u32,
     risk_free_rate: f64,
+    /// Each past day's IV surface (None: no chain or no spot), built once per trade. Legs and
+    /// later checks share the days of their lookback windows, and a day's close never changes
+    /// (ADR-0009: the implied-vol history is computed once, not per leg per check).
+    day_surfaces: HashMap<NaiveDate, Option<IVSurface>>,
 }
 
 impl<T: CompositeTrade> HistoricalAverageIVProvider<T> {
@@ -57,12 +62,44 @@ impl<T: CompositeTrade> HistoricalAverageIVProvider<T> {
             symbol,
             lookback_days,
             risk_free_rate,
+            day_surfaces: HashMap::new(),
         }
+    }
+
+    /// The IV surface of `date`'s close, built on first use
+    async fn surface_on(&mut self, date: NaiveDate) -> Option<&IVSurface> {
+        if !self.day_surfaces.contains_key(&date) {
+            let surface = self.build_day_surface(date).await;
+            self.day_surfaces.insert(date, surface);
+        }
+        self.day_surfaces.get(&date).and_then(Option::as_ref)
+    }
+
+    async fn build_day_surface(&self, date: NaiveDate) -> Option<IVSurface> {
+        // Days with missing data are skipped by the caller
+        let chain = self
+            .options_repo
+            .get_option_bars(&self.symbol, date)
+            .await
+            .ok()?;
+
+        // The day's option bars are its closes: price them at the
+        // session close, against the spot then. The last equity bar of
+        // the file was the 19:59 after-hours print, and a missing one
+        // became a spot of 100.
+        let close = TradingCalendar::trade_time(date, TradingCalendar::session_close(date));
+        let spot = self
+            .equity_repo
+            .get_spot_price(&self.symbol, close)
+            .await
+            .ok()?
+            .to_f64();
+        build_iv_surface(&chain, spot, close, &self.symbol)
     }
 
     /// Compute historical average IV for a specific leg over lookback window
     async fn compute_average_iv_for_leg(
-        &self,
+        &mut self,
         strike: Decimal,
         expiration: NaiveDate,
         is_call: bool,
@@ -95,29 +132,11 @@ impl<T: CompositeTrade> HistoricalAverageIVProvider<T> {
                 continue; // Skip non-sampled days
             }
 
-            // Get option chain for this historical day
-            let chain = match self.options_repo.get_option_bars(&self.symbol, *date).await {
-                Ok(bars) => bars,
-                Err(_) => continue, // Skip days with missing data
-            };
-
-            // The day's option bars are its closes: price them at the
-            // session close, against the spot then. The last equity bar of
-            // the file was the 19:59 after-hours print, and a missing one
-            // became a spot of 100.
-            let close = TradingCalendar::trade_time(*date, TradingCalendar::session_close(*date));
-            let spot = match self.equity_repo.get_spot_price(&self.symbol, close).await {
-                Ok(spot) => spot.to_f64(),
-                Err(_) => continue,
-            };
-            let pricing_time = close;
-            let iv_surface = match build_iv_surface(&chain, spot, pricing_time, &self.symbol) {
-                Some(surface) => surface,
-                None => continue,
-            };
-
             // Get IV for this specific leg
-            if let Some(iv) = iv_surface.get_iv(strike, expiration, is_call) {
+            let Some(surface) = self.surface_on(*date).await else {
+                continue;
+            };
+            if let Some(iv) = surface.get_iv(strike, expiration, is_call) {
                 ivs.push(iv);
             }
         }
@@ -140,13 +159,16 @@ impl<T: CompositeTrade + Send + Sync> DeltaProvider for HistoricalAverageIVProvi
         // stand-in hedged with the wrong delta (RS-5.2), and on IB, whose
         // daily option bars are not implemented, it was every leg.
         let mut leg_ivs = HashMap::new();
-        for leg in live_legs(&self.trade, timestamp) {
-            let key = leg_key(leg);
+        let legs: Vec<_> = live_legs(&self.trade, timestamp)
+            .into_iter()
+            .map(|leg| (leg_key(leg), leg.strike.value(), leg.expiration))
+            .collect();
+        for (key, strike, expiration) in legs {
             if !leg_ivs.contains_key(&key) {
                 let avg_iv = self
                     .compute_average_iv_for_leg(key.0, key.1, key.2, current_date)
                     .await
-                    .map_err(|e| format!("{} {} leg: {e}", leg.strike.value(), leg.expiration))?;
+                    .map_err(|e| format!("{strike} {expiration} leg: {e}"))?;
                 leg_ivs.insert(key, avg_iv);
             }
         }
@@ -162,5 +184,173 @@ impl<T: CompositeTrade + Send + Sync> DeltaProvider for HistoricalAverageIVProvi
 
     fn name(&self) -> &'static str {
         "historical_average_iv"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cs_analytics::bs_price;
+    use cs_domain::eastern_to_utc;
+    use cs_domain::entities::{CalendarSpread, OptionLeg};
+    use cs_domain::repositories::RepositoryError;
+    use cs_domain::value_objects::{CallPut, EquityBar, OptionBar, SpotPrice, Strike};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    /// Daily option bars for any date: calls at strike 100 priced at 30% vol. Counts the reads.
+    struct DayBars {
+        reads: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl OptionsDataRepository for DayBars {
+        async fn get_option_bars(
+            &self,
+            _: &str,
+            date: NaiveDate,
+        ) -> Result<Vec<OptionBar>, cs_domain::repositories::RepositoryError> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            let close = TradingCalendar::trade_time(date, TradingCalendar::session_close(date));
+            Ok([ymd(2025, 1, 31), ymd(2025, 2, 14)]
+                .into_iter()
+                .map(|expiration| OptionBar {
+                    strike: 100.0,
+                    expiration,
+                    option_type: CallPut::Call,
+                    close: Some(bs_price(
+                        100.0,
+                        100.0,
+                        crate::greeks_helpers::leg_time_to_expiry(expiration, close),
+                        0.30,
+                        true,
+                        0.05,
+                    )),
+                    timestamp: Some(close),
+                })
+                .collect())
+        }
+        async fn get_option_minute_bars(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            panic!("not used")
+        }
+        async fn get_option_bars_at_time(
+            &self,
+            _: &str,
+            _: DateTime<Utc>,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            panic!("not used")
+        }
+        async fn get_option_bars_at_time_within(
+            &self,
+            _: &str,
+            _: DateTime<Utc>,
+            _: chrono::Duration,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            panic!("not used")
+        }
+        async fn get_option_bars_at_or_after_time(
+            &self,
+            _: &str,
+            _: DateTime<Utc>,
+            _: u32,
+        ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
+            panic!("not used")
+        }
+        async fn get_available_expirations(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<NaiveDate>, RepositoryError> {
+            panic!("not used")
+        }
+        async fn get_available_strikes(
+            &self,
+            _: &str,
+            _: NaiveDate,
+            _: NaiveDate,
+        ) -> Result<Vec<Strike>, RepositoryError> {
+            panic!("not used")
+        }
+    }
+
+    struct FlatSpot;
+
+    #[async_trait]
+    impl EquityDataRepository for FlatSpot {
+        async fn get_spot_price(
+            &self,
+            _: &str,
+            at: DateTime<Utc>,
+        ) -> Result<SpotPrice, RepositoryError> {
+            Ok(SpotPrice::new(Decimal::from(100), at))
+        }
+        async fn get_bars(&self, _: &str, _: NaiveDate) -> Result<Vec<EquityBar>, RepositoryError> {
+            panic!("not used")
+        }
+    }
+
+    fn calendar() -> CalendarSpread {
+        let leg = |expiration| {
+            OptionLeg::new(
+                "TEST".into(),
+                Strike::new(Decimal::new(100, 0)).unwrap(),
+                expiration,
+                finq_core::OptionType::Call,
+            )
+        };
+        CalendarSpread::new(leg(ymd(2025, 1, 31)), leg(ymd(2025, 2, 14))).unwrap()
+    }
+
+    /// Both legs and every later check read a day's chain once, not once per leg per check
+    #[tokio::test]
+    async fn a_day_chain_is_read_once_however_many_legs_and_checks_use_it() {
+        let repo = Arc::new(DayBars {
+            reads: AtomicUsize::new(0),
+        });
+        let mut provider = HistoricalAverageIVProvider::new(
+            calendar(),
+            repo.clone(),
+            Arc::new(FlatSpot),
+            "TEST".into(),
+            14,
+            0.05,
+        );
+        let at = |d, h, m| {
+            eastern_to_utc(
+                ymd(2025, 1, d),
+                chrono::NaiveTime::from_hms_opt(h, m, 0).unwrap(),
+            )
+        };
+
+        provider.compute_delta(100.0, at(27, 10, 35)).await.unwrap();
+        let reads_after_first = repo.reads.load(Ordering::SeqCst);
+        // 14 calendar days back from Jan 27 is nine trading days (Jan 13-24, MLK day shut), all sampled
+        assert!(
+            reads_after_first <= 9,
+            "two legs read {reads_after_first} chains"
+        );
+
+        // Same window an hour later: no new reads, and the same delta a cold provider computes
+        let warm = provider.compute_delta(100.0, at(27, 11, 35)).await.unwrap();
+        assert_eq!(repo.reads.load(Ordering::SeqCst), reads_after_first);
+        let mut cold = HistoricalAverageIVProvider::new(
+            calendar(),
+            repo.clone(),
+            Arc::new(FlatSpot),
+            "TEST".into(),
+            14,
+            0.05,
+        );
+        assert_eq!(
+            warm,
+            cold.compute_delta(100.0, at(27, 11, 35)).await.unwrap()
+        );
     }
 }
