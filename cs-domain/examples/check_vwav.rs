@@ -2,7 +2,11 @@ use ib_data_collector::database::{DatabaseRepository, ParquetDatabase};
 use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let data_dir = PathBuf::from("/Users/mohamedali/trading_project/ib-data-collector/ib_data");
+    let data_dir = PathBuf::from(
+        std::env::args()
+            .nth(1)
+            .ok_or("usage: check_vwav <ib_data directory>")?,
+    );
     let db = ParquetDatabase::open(&data_dir)?;
 
     println!("=== Checking VWAV data availability ===\n");
