@@ -21,33 +21,6 @@ pub struct LegPnL {
     pub vega: f64,
 }
 
-/// Calculate P&L attribution from Greeks (single leg or already-netted spread greeks)
-pub fn calculate_pnl_attribution(
-    entry_greeks: &Greeks,
-    spot_change: f64,
-    iv_change: f64,
-    days_held: f64,
-    total_pnl: Decimal,
-) -> PnLAttribution {
-    let delta_pnl = Decimal::try_from(entry_greeks.delta * spot_change).unwrap_or_default();
-    let gamma_pnl =
-        Decimal::try_from(0.5 * entry_greeks.gamma * spot_change.powi(2)).unwrap_or_default();
-    let theta_pnl = Decimal::try_from(entry_greeks.theta * days_held).unwrap_or_default();
-    let vega_pnl = Decimal::try_from(entry_greeks.vega * iv_change * 100.0).unwrap_or_default();
-
-    let explained = delta_pnl + gamma_pnl + theta_pnl + vega_pnl;
-    let unexplained = total_pnl - explained;
-
-    PnLAttribution {
-        total: total_pnl,
-        delta: delta_pnl,
-        gamma: gamma_pnl,
-        theta: theta_pnl,
-        vega: vega_pnl,
-        unexplained,
-    }
-}
-
 /// Calculate P&L attribution for a spread with separate legs
 ///
 /// This is the CORRECT calculation for multi-leg strategies where each leg
@@ -164,145 +137,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_pnl_attribution_delta() {
-        let greeks = Greeks {
-            delta: 0.5,
-            gamma: 0.0,
-            theta: 0.0,
-            vega: 0.0,
-            rho: 0.0,
-        };
-
-        let attr = calculate_pnl_attribution(
-            &greeks,
-            2.0,                // $2 spot increase
-            0.0,                // No IV change
-            0.0,                // No time passed
-            Decimal::new(1, 0), // $1 total P&L
-        );
-
-        assert_eq!(attr.delta, Decimal::new(1, 0)); // 0.5 * 2.0 = 1.0
-        assert_eq!(attr.gamma, Decimal::ZERO);
-        assert_eq!(attr.theta, Decimal::ZERO);
-        assert_eq!(attr.vega, Decimal::ZERO);
-        assert_eq!(attr.unexplained, Decimal::ZERO);
-    }
-
-    #[test]
-    fn test_pnl_attribution_gamma() {
-        let greeks = Greeks {
-            delta: 0.0,
-            gamma: 0.1,
-            theta: 0.0,
-            vega: 0.0,
-            rho: 0.0,
-        };
-
-        let attr = calculate_pnl_attribution(
-            &greeks,
-            10.0, // $10 spot change
-            0.0,
-            0.0,
-            Decimal::new(5, 0),
-        );
-
-        // 0.5 * 0.1 * 10^2 = 5.0
-        assert_eq!(attr.gamma, Decimal::new(5, 0));
-    }
-
-    #[test]
-    fn test_pnl_attribution_theta() {
-        let greeks = Greeks {
-            delta: 0.0,
-            gamma: 0.0,
-            theta: -0.05, // -$0.05 per day
-            vega: 0.0,
-            rho: 0.0,
-        };
-
-        let attr = calculate_pnl_attribution(
-            &greeks,
-            0.0,
-            0.0,
-            1.0,                 // 1 day
-            Decimal::new(-5, 2), // -$0.05
-        );
-
-        assert_eq!(attr.theta, Decimal::new(-5, 2));
-        assert_eq!(attr.unexplained, Decimal::ZERO);
-    }
-
-    #[test]
-    fn test_pnl_attribution_vega() {
-        let greeks = Greeks {
-            delta: 0.0,
-            gamma: 0.0,
-            theta: 0.0,
-            vega: 0.2, // $0.20 per 1% IV change
-            rho: 0.0,
-        };
-
-        let attr = calculate_pnl_attribution(
-            &greeks,
-            0.0,
-            0.05, // 5% IV increase (0.30 -> 0.35)
-            0.0,
-            Decimal::new(1, 0),
-        );
-
-        // 0.2 * 0.05 * 100 = 1.0
-        assert_eq!(attr.vega, Decimal::new(1, 0));
-    }
-
-    #[test]
-    fn test_pnl_attribution_combined() {
-        let greeks = Greeks {
-            delta: 0.5,
-            gamma: 0.05,
-            theta: -0.1,
-            vega: 0.3,
-            rho: 0.0,
-        };
-
-        let attr = calculate_pnl_attribution(
-            &greeks,
-            5.0,                 // $5 spot increase
-            0.02,                // 2% IV increase
-            1.0,                 // 1 day
-            Decimal::new(35, 1), // $3.50
-        );
-
-        // Delta: 0.5 * 5 = 2.5
-        // Gamma: 0.5 * 0.05 * 25 = 0.625
-        // Theta: -0.1 * 1 = -0.1
-        // Vega: 0.3 * 0.02 * 100 = 0.6
-        // Total explained: 2.5 + 0.625 - 0.1 + 0.6 = 3.625
-        // Unexplained: 3.5 - 3.625 = -0.125
-
-        assert!(attr.delta > Decimal::ZERO);
-        assert!(attr.gamma > Decimal::ZERO);
-        assert!(attr.theta < Decimal::ZERO);
-        assert!(attr.vega > Decimal::ZERO);
-    }
-
-    #[test]
-    fn test_pnl_attribution_unexplained() {
-        let greeks = Greeks::ZERO;
-
-        let attr = calculate_pnl_attribution(
-            &greeks,
-            0.0,
-            0.0,
-            0.0,
-            Decimal::new(100, 0), // $100 P&L but no Greeks explanation
-        );
-
-        assert_eq!(attr.unexplained, Decimal::new(100, 0));
-    }
-
-    #[test]
-    fn test_calendar_spread_vega_bug() {
-        // This test demonstrates the bug in the original implementation
+    fn test_calendar_spread_vega_with_opposite_iv_moves() {
         // Based on NTAP trade: short IV increased, long IV decreased
         let short_greeks = Greeks {
             delta: 0.5019,
@@ -326,16 +161,6 @@ mod tests {
         let days_held = 1.433;
         let actual_pnl = Decimal::try_from(-0.586357098815967).unwrap();
 
-        // OLD (BUGGY) METHOD: Using only short IV change
-        let spread_greeks = long_greeks - short_greeks;
-        let buggy_attr = calculate_pnl_attribution(
-            &spread_greeks,
-            spot_change,
-            short_iv_change, // Only using short leg IV change!
-            days_held,
-            actual_pnl,
-        );
-
         // CORRECT METHOD: Using per-leg IV changes
         let correct_attr = calculate_spread_pnl_attribution(
             &short_greeks,
@@ -347,24 +172,8 @@ mod tests {
             actual_pnl,
         );
 
-        // Delta and gamma should be the same
-        assert_eq!(buggy_attr.delta, correct_attr.delta);
-        assert_eq!(buggy_attr.gamma, correct_attr.gamma);
-        assert_eq!(buggy_attr.theta, correct_attr.theta);
-
-        // Vega should be VERY different
-        // Buggy: +1.27 (positive, thinks we benefited from IV increase)
-        // Correct: -1.17 (negative, we lost money from IV changes)
-        assert!(buggy_attr.vega > Decimal::ZERO); // Buggy shows positive
-        assert!(correct_attr.vega < Decimal::ZERO); // Correct shows negative
-
-        // The difference should be about $2.44
-        let vega_diff = buggy_attr.vega - correct_attr.vega;
-        assert!(vega_diff > Decimal::try_from(2.0).unwrap());
-        assert!(vega_diff < Decimal::try_from(3.0).unwrap());
-
-        // Unexplained should be much smaller with correct method
-        assert!(correct_attr.unexplained.abs() < buggy_attr.unexplained.abs());
+        // Short IV rose 22 pts and long IV fell 2 pts: net vega P&L is negative
+        assert!(correct_attr.vega < Decimal::ZERO);
     }
 
     #[test]
