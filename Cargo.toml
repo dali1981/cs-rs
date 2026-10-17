@@ -39,8 +39,6 @@ async-trait = "0.1"
 
 # Data processing (match finq-rs versions)
 polars = { version = "0.41", features = ["parquet", "lazy", "temporal"] }
-arrow = "53"
-parquet = { version = "53", features = ["async"] }
 
 # Math & numerics
 rust_decimal = { version = "1.33", features = ["serde", "serde-with-str"] }
