@@ -17,7 +17,6 @@ finq-core = { workspace = true }
 earnings-rs = { workspace = true, optional = true }
 tokio = { workspace = true }
 futures = { workspace = true }
-rayon = { workspace = true }
 polars = { workspace = true }
 rust_decimal = { workspace = true }
 chrono = { workspace = true }

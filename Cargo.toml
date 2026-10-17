@@ -60,12 +60,10 @@ thiserror = "1.0"
 anyhow = "1.0"
 
 # Parallelism
-rayon = "1.8"
 
 # CLI
 clap = { version = "4.4", features = ["derive", "env"] }
 tabled = "0.15"
-indicatif = "0.17"
 console = "0.15"
 dirs = "5.0"
 
