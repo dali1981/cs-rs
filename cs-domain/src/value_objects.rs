@@ -11,6 +11,8 @@ pub enum ValidationError {
     ExpirationMismatch { short: NaiveDate, long: NaiveDate },
     #[error("Symbol mismatch: {0} != {1}")]
     SymbolMismatch(String, String),
+    #[error("Option type mismatch: short leg is a {short}, long leg is a {long}")]
+    OptionTypeMismatch { short: String, long: String },
     #[error("Strike mismatch: call strike != put strike")]
     StrikeMismatch { call: Strike, put: Strike },
     #[error("Invalid strike order: {0}")]
