@@ -68,6 +68,7 @@ mlruns/
 # Documentation (keep only README.md and versioned docs)
 *.md
 !README.md
+!CONSTRAINTS.md
 !docs/adr/*.md
 !docs/architecture/*.md
 !docs/ARCHITECTURE_AND_RUN_SPEC.md
@@ -82,8 +83,9 @@ docs/*
 !docs/run_contract.md
 !docs/execution_paths.md
 specs/
-scripts/
+scripts/*
 !scripts/check_arch.sh
+!scripts/check.sh
 simulation/
 tickets/
 
