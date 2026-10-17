@@ -621,7 +621,8 @@ where
     let entry_context = EntryPricingContext {
         pricing: entry_pricing,
         spot: data.spot.to_f64(),
-        surface_time: Some(data.surface.as_of_time()),
+        // the surface that priced the entry: the long-window one under density
+        surface_time: pricing_surface.map(|s| s.as_of_time()),
     };
     let sim = match simulate_with_hedging_prepriced(
         &trade,
@@ -1461,6 +1462,8 @@ mod tests {
         chain: Vec<OptionBar>,
         spot: Option<Decimal>,
         serves_exit: bool,
+        /// The age-bounded chain (density pricing) is missing although the entry chain is served
+        within_missing: bool,
     }
 
     fn not_found<T>() -> Result<T, RepositoryError> {
@@ -1469,6 +1472,19 @@ mod tests {
 
     #[async_trait::async_trait]
     impl OptionsDataRepository for FixedMarket {
+        async fn get_option_bars_at_time_within(
+            &self,
+            _: &str,
+            _: chrono::DateTime<chrono::Utc>,
+            _: chrono::Duration,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            if self.within_missing || self.chain.is_empty() {
+                not_found()
+            } else {
+                Ok(self.chain.clone())
+            }
+        }
+
         async fn get_option_bars(
             &self,
             _: &str,
@@ -1582,6 +1598,7 @@ mod tests {
             chain: Vec::new(),
             spot: Some(Decimal::new(100, 0)),
             serves_exit: false,
+            within_missing: false,
         }));
 
         assert_eq!(reason, "NO_MARKET_DATA");
@@ -1606,6 +1623,7 @@ mod tests {
             chain,
             spot: Some(Decimal::new(100, 0)),
             serves_exit: false,
+            within_missing: false,
         }));
 
         assert_eq!(reason, "SELECTION_FAILED");
@@ -1656,6 +1674,66 @@ mod tests {
         ))
     }
 
+    /// Execute a debit calendar under the given fill policy; returns the drop's (reason, phase),
+    /// or None when the trade executed
+    fn execute_under(
+        fill_policy: cs_domain::FillPolicy,
+        within_missing: bool,
+    ) -> Option<(String, String)> {
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let exit = ymd(2025, 1, 28).and_hms_opt(20, 45, 0).unwrap().and_utc();
+        let market = Arc::new(FixedMarket {
+            chain: chain(entry, &[(ymd(2025, 1, 31), 1.00), (ymd(2025, 2, 14), 2.00)]),
+            spot: Some(Decimal::new(100, 0)),
+            serves_exit: true,
+            within_missing,
+        });
+        let config = BacktestConfig {
+            fill_policy,
+            ..BacktestConfig::default()
+        };
+        let strategy = CalendarSpreadStrategy::new(&config).unwrap();
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 1, 28),
+            EarningsTime::BeforeMarketOpen,
+        );
+        match tokio_test::block_on(strategy.execute_trade(
+            market.clone(),
+            market,
+            &crate::strike_selection::ATMStrategy::default(),
+            &ExpirationCriteria::new(3, 45, 14, 90),
+            &ExecutionConfig::for_calendar_spread(None),
+            &event,
+            entry,
+            exit,
+        )) {
+            TradeExecutionOutcome::Dropped(e) => Some((e.reason, e.phase)),
+            TradeExecutionOutcome::Executed(_) => None,
+        }
+    }
+
+    /// Density pricing reads the long-window chain at entry: when it is missing the trade is
+    /// dropped at entry as PRICING_FAILED; legacy never asks for it (task A4)
+    #[test]
+    fn density_entry_needs_the_long_window_chain_and_legacy_does_not() {
+        let density = cs_domain::FillPolicy::Density(cs_domain::DensityFill::default());
+        assert_eq!(
+            execute_under(density, true),
+            Some(("PRICING_FAILED".to_string(), "entry".to_string()))
+        );
+        let with_chain = execute_under(density, false);
+        assert!(
+            !matches!(&with_chain, Some((_, phase)) if phase == "entry"),
+            "{with_chain:?}"
+        );
+        let legacy = execute_under(cs_domain::FillPolicy::Legacy, true);
+        assert!(
+            !matches!(&legacy, Some((_, phase)) if phase == "entry"),
+            "{legacy:?}"
+        );
+    }
+
     #[test]
     fn execute_common_drops_credit_calendar() {
         // CL 2025-01-27: short Feb-07 at 5.37, long Feb-21 at 2.54, a $2.83 credit.
@@ -1665,6 +1743,7 @@ mod tests {
             chain: chain(entry, &[(ymd(2025, 1, 31), 5.37), (ymd(2025, 2, 14), 2.54)]),
             spot: Some(Decimal::new(100, 0)),
             serves_exit: false,
+            within_missing: false,
         };
 
         let (reason, details) = dropped_reason(execute_calendar_with(
@@ -1684,6 +1763,7 @@ mod tests {
             chain: chain(entry, &[(ymd(2025, 1, 31), 0.18), (ymd(2025, 2, 14), 0.19)]),
             spot: Some(Decimal::new(100, 0)),
             serves_exit: false,
+            within_missing: false,
         };
         let with_min =
             |min: Decimal| ExecutionConfig::for_calendar_spread(None).with_min_entry_cost(min);
@@ -1730,6 +1810,7 @@ mod tests {
             chain: Vec::new(),
             spot: Some(Decimal::new(100, 0)),
             serves_exit: false,
+            within_missing: false,
         });
         let event = EarningsEvent::new(
             "TEST".into(),
@@ -1801,6 +1882,7 @@ mod tests {
             chain: Vec::new(),
             spot: None,
             serves_exit: false,
+            within_missing: false,
         });
         let at = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
 
@@ -1833,6 +1915,7 @@ mod tests {
             chain: chain(entry, &[(ymd(2025, 1, 31), 2.00), (ymd(2025, 2, 14), 3.00)]),
             spot: Some(Decimal::new(100, 0)),
             serves_exit: true,
+            within_missing: false,
         };
         let hedged =
             |mode| ExecutionConfig::for_calendar_spread(None).with_hedging(hedge_with(mode));

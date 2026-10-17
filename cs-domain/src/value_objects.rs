@@ -217,6 +217,47 @@ impl Default for DensityFill {
 }
 
 impl DensityFill {
+    /// Reject values that make the policy do nothing useful without saying so: a zero age makes
+    /// every print stale or every chain empty, and a thin class below `mid_from = 0` is unreachable.
+    /// The error names the key.
+    pub fn validate(&self) -> Result<(), String> {
+        let positive = [
+            ("surface_window_minutes", self.surface_window_minutes),
+            ("density_window_minutes", self.density_window_minutes),
+            ("dense_max_age_minutes", self.dense_max_age_minutes),
+            ("active_max_age_minutes", self.active_max_age_minutes),
+            ("mid_max_age_minutes", self.mid_max_age_minutes),
+            ("thin_max_age_minutes", self.thin_max_age_minutes),
+        ];
+        if let Some((key, _)) = positive.iter().find(|(_, v)| *v == 0) {
+            return Err(format!("{key} must be greater than 0"));
+        }
+        if self.mid_from == 0 {
+            return Err("mid_from must be at least 1 (0 makes the thin class unreachable)".into());
+        }
+        if self.mid_from > self.active_from {
+            return Err(format!(
+                "mid_from <= active_from is required (got {} and {})",
+                self.mid_from, self.active_from
+            ));
+        }
+        if self.active_from > self.dense_from {
+            return Err(format!(
+                "active_from <= dense_from is required (got {} and {})",
+                self.active_from, self.dense_from
+            ));
+        }
+        // the chain is read no further back than the surface window
+        let longest = positive[2..].iter().max_by_key(|(_, v)| *v).unwrap();
+        if longest.1 > self.surface_window_minutes {
+            return Err(format!(
+                "{} ({}) is longer than surface_window_minutes ({}): older prints are not in the chain",
+                longest.0, longest.1, self.surface_window_minutes
+            ));
+        }
+        Ok(())
+    }
+
     /// The oldest print, in minutes, accepted as the price in a chain with `density` fresh contracts
     pub fn max_print_age_minutes(&self, density: usize) -> u32 {
         if density >= self.dense_from {
@@ -1377,6 +1418,27 @@ mod tests {
             .map(|d| fill.max_print_age_minutes(d))
             .collect();
         assert_eq!(ages, vec![3, 3, 15, 15, 20, 20, 60, 60]);
+    }
+
+    #[test]
+    fn density_fill_validate_names_the_key_it_rejects() {
+        assert!(DensityFill::default().validate().is_ok());
+        let bad = |f: fn(&mut DensityFill)| {
+            let mut d = DensityFill::default();
+            f(&mut d);
+            d.validate().unwrap_err()
+        };
+        // zero ages make every print stale or every chain empty
+        assert!(bad(|d| d.dense_max_age_minutes = 0).contains("dense_max_age_minutes"));
+        assert!(bad(|d| d.surface_window_minutes = 0).contains("surface_window_minutes"));
+        assert!(bad(|d| d.density_window_minutes = 0).contains("density_window_minutes"));
+        // mid_from = 0 makes the thin class unreachable
+        assert!(bad(|d| d.mid_from = 0).contains("mid_from"));
+        // the class boundaries must rise: mid <= active <= dense
+        assert!(bad(|d| d.active_from = 5).contains("mid_from <= active_from"));
+        assert!(bad(|d| d.dense_from = 10).contains("active_from <= dense_from"));
+        // a print older than the surface window is not in the chain, so a longer age is a lie
+        assert!(bad(|d| d.surface_window_minutes = 30).contains("thin_max_age_minutes"));
     }
 
     #[test]

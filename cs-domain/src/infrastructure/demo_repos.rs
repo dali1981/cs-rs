@@ -58,6 +58,15 @@ impl Default for DemoOptionsRepository {
 
 #[async_trait]
 impl OptionsDataRepository for DemoOptionsRepository {
+    async fn get_option_bars_at_time_within(
+        &self,
+        underlying: &str,
+        target_time: DateTime<Utc>,
+        max_age: chrono::Duration,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        crate::repositories::within_from_minute_bars(self, underlying, target_time, max_age).await
+    }
+
     async fn get_option_bars(
         &self,
         underlying: &str,

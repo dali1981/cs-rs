@@ -515,6 +515,15 @@ mod tests {
     struct MockOptionsRepo;
     #[async_trait]
     impl OptionsDataRepository for MockOptionsRepo {
+        async fn get_option_bars_at_time_within(
+            &self,
+            _: &str,
+            _: chrono::DateTime<chrono::Utc>,
+            _: chrono::Duration,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            Err(RepositoryError::NotFound("mock".into()))
+        }
+
         async fn get_option_bars(
             &self,
             _symbol: &str,

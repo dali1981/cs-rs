@@ -39,6 +39,54 @@ impl IbOptionsRepository {
         self
     }
 
+    /// Each contract's latest usable bid/ask mid at `target_time`, no older than `max_age`
+    fn chain_at(
+        &self,
+        underlying: &str,
+        target_time: DateTime<Utc>,
+        max_age: Duration,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        let grouped = self.group_contracts(underlying)?;
+        let mut snapshots = Vec::new();
+
+        for ((expiration, strike, option_type), contracts) in grouped {
+            // Find bid and ask contracts
+            let bid_contract = contracts.iter().find(|c| c.bar_type == BarType::Bids);
+            let ask_contract = contracts.iter().find(|c| c.bar_type == BarType::Asks);
+
+            if let (Some(bid_c), Some(ask_c)) = (bid_contract, ask_contract) {
+                // Read bars
+                let bid_bars = self.db.read_bars(bid_c).map_err(|e| {
+                    RepositoryError::NotFound(format!("Failed to read bid bars: {}", e))
+                })?;
+                let ask_bars = self.db.read_bars(ask_c).map_err(|e| {
+                    RepositoryError::NotFound(format!("Failed to read ask bars: {}", e))
+                })?;
+
+                if let Some((timestamp, mid)) =
+                    Self::latest_mid(&bid_bars, &ask_bars, target_time, max_age)
+                {
+                    snapshots.push(OptionSnapshot {
+                        expiration,
+                        strike,
+                        option_type,
+                        timestamp,
+                        close: mid,
+                    });
+                }
+            }
+        }
+
+        if snapshots.is_empty() {
+            return Err(RepositoryError::NotFound(format!(
+                "No option data found for {} at {}",
+                underlying, target_time
+            )));
+        }
+
+        Ok(snapshots_to_option_bars(snapshots))
+    }
+
     /// Group contracts by (expiration, strike, option_type)
     fn group_contracts(
         &self,
@@ -159,45 +207,18 @@ impl OptionsDataRepository for IbOptionsRepository {
         underlying: &str,
         target_time: DateTime<Utc>,
     ) -> Result<Vec<OptionBar>, RepositoryError> {
-        let grouped = self.group_contracts(underlying)?;
-        let mut snapshots = Vec::new();
+        self.chain_at(underlying, target_time, self.max_bar_age)
+    }
 
-        for ((expiration, strike, option_type), contracts) in grouped {
-            // Find bid and ask contracts
-            let bid_contract = contracts.iter().find(|c| c.bar_type == BarType::Bids);
-            let ask_contract = contracts.iter().find(|c| c.bar_type == BarType::Asks);
-
-            if let (Some(bid_c), Some(ask_c)) = (bid_contract, ask_contract) {
-                // Read bars
-                let bid_bars = self.db.read_bars(bid_c).map_err(|e| {
-                    RepositoryError::NotFound(format!("Failed to read bid bars: {}", e))
-                })?;
-                let ask_bars = self.db.read_bars(ask_c).map_err(|e| {
-                    RepositoryError::NotFound(format!("Failed to read ask bars: {}", e))
-                })?;
-
-                if let Some((timestamp, mid)) =
-                    Self::latest_mid(&bid_bars, &ask_bars, target_time, self.max_bar_age)
-                {
-                    snapshots.push(OptionSnapshot {
-                        expiration,
-                        strike,
-                        option_type,
-                        timestamp,
-                        close: mid,
-                    });
-                }
-            }
-        }
-
-        if snapshots.is_empty() {
-            return Err(RepositoryError::NotFound(format!(
-                "No option data found for {} at {}",
-                underlying, target_time
-            )));
-        }
-
-        Ok(snapshots_to_option_bars(snapshots))
+    /// IB stores bid and ask minute bars per contract, not trade bars, so it answers the
+    /// age-bounded chain from its own mids rather than from `get_option_minute_bars`.
+    async fn get_option_bars_at_time_within(
+        &self,
+        underlying: &str,
+        target_time: DateTime<Utc>,
+        max_age: Duration,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        self.chain_at(underlying, target_time, max_age)
     }
 
     async fn get_option_bars_at_or_after_time(

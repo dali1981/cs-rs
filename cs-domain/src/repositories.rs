@@ -47,7 +47,9 @@ pub fn snapshot_time(bars: &[OptionBar], fallback: DateTime<Utc>) -> DateTime<Ut
 
 /// Each contract's last bar that had closed by `target` and closed at most `max_age`
 /// before it. A bar stamped 09:34 closes at 09:35; bars without a timestamp or a
-/// positive close are skipped.
+/// positive close (null, zero, negative, NaN) are skipped first, so an older valid print
+/// stands in for a newer unusable one. This is the density rule; the legacy as-of chain
+/// takes the latest bar first.
 pub fn last_prints_within(
     bars: &[OptionBar],
     target: DateTime<Utc>,
@@ -60,7 +62,8 @@ pub fn last_prints_within(
             continue;
         };
         let closed = start + Duration::minutes(1);
-        if close <= 0.0 || closed > target || target - closed > max_age {
+        // `!(close > 0.0)` also rejects NaN, which `close <= 0.0` lets through
+        if !(close > 0.0) || closed > target || target - closed > max_age {
             continue;
         }
         let key = (
@@ -76,6 +79,29 @@ pub fn last_prints_within(
         }
     }
     last.into_values().cloned().collect()
+}
+
+/// The `within` chain for an adapter whose storage is the day's minute bars:
+/// [`last_prints_within`] over `get_option_minute_bars`, or NotFound when nothing qualifies.
+pub async fn within_from_minute_bars<R: OptionsDataRepository + ?Sized>(
+    repo: &R,
+    underlying: &str,
+    target_time: DateTime<Utc>,
+    max_age: Duration,
+) -> Result<Vec<OptionBar>, RepositoryError> {
+    let bars = repo
+        .get_option_minute_bars(underlying, target_time.date_naive())
+        .await?;
+    let chain = last_prints_within(&bars, target_time, max_age);
+    if chain.is_empty() {
+        return Err(RepositoryError::NotFound(format!(
+            "No option bars closed within {} minutes before {} for {}",
+            max_age.num_minutes(),
+            target_time,
+            underlying
+        )));
+    }
+    Ok(chain)
 }
 
 /// Options data repository
@@ -112,31 +138,19 @@ pub trait OptionsDataRepository: Send + Sync {
         target_time: DateTime<Utc>,
     ) -> Result<Vec<OptionBar>, RepositoryError>;
 
-    /// The chain at `target_time` with an explicit age bound: each contract's last bar that
-    /// closed by it and no more than `max_age` before it, with its timestamp.
+    /// The chain at `target_time` with an explicit age bound: each contract's last usable bar
+    /// that closed by it and no more than `max_age` before it, with its timestamp.
     ///
     /// For pricing, which reads a longer window than trade selection does (the repository's
-    /// own bound). One rule for every adapter, built on the day's minute bars.
+    /// own bound). No default body: every adapter states how its own storage answers this,
+    /// so a new adapter cannot silently fail at run time. Adapters built on minute bars call
+    /// [`within_from_minute_bars`]; the age rule itself is [`last_prints_within`] (ADR-0011).
     async fn get_option_bars_at_time_within(
         &self,
         underlying: &str,
         target_time: DateTime<Utc>,
         max_age: Duration,
-    ) -> Result<Vec<OptionBar>, RepositoryError> {
-        let bars = self
-            .get_option_minute_bars(underlying, target_time.date_naive())
-            .await?;
-        let chain = last_prints_within(&bars, target_time, max_age);
-        if chain.is_empty() {
-            return Err(RepositoryError::NotFound(format!(
-                "No option bars closed within {} minutes before {} for {}",
-                max_age.num_minutes(),
-                target_time,
-                underlying
-            )));
-        }
-        Ok(chain)
-    }
+    ) -> Result<Vec<OptionBar>, RepositoryError>;
 
     /// Get option chain snapshot at or after a specific time (forward-looking).
     ///
@@ -337,6 +351,101 @@ mod tests {
                     + Duration::minutes(start_minute),
             ),
         }
+    }
+
+    /// A bar without a usable close is skipped, so an older valid print stands: bars at 15:40
+    /// (1.20) and 15:43 (null or NaN) with the target at 15:45 give 1.20. The legacy as-of chain
+    /// takes the latest bar first and would carry no price here; `within` is the density rule.
+    #[test]
+    fn last_prints_within_skips_unusable_closes_and_keeps_the_last_valid_print() {
+        let target = Utc.with_ymd_and_hms(2025, 3, 3, 18, 0, 0).unwrap();
+        let at = |minutes_before_target: i64, close: Option<f64>| OptionBar {
+            close,
+            ..print(100.0, 60 - minutes_before_target - 1, 0.0)
+        };
+        for bad in [None, Some(f64::NAN), Some(0.0), Some(-1.0)] {
+            let bars = vec![at(5, Some(1.20)), at(2, bad)];
+            let chain = last_prints_within(&bars, target, Duration::minutes(30));
+            assert_eq!(chain.len(), 1, "{bad:?}");
+            assert_eq!(chain[0].close, Some(1.20), "{bad:?}");
+        }
+    }
+
+    /// A repository that holds one day of minute bars and nothing else
+    struct MinuteRepo(Vec<OptionBar>);
+
+    #[async_trait]
+    impl OptionsDataRepository for MinuteRepo {
+        async fn get_option_bars(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            Err(RepositoryError::NotFound("minute repo".into()))
+        }
+        async fn get_option_minute_bars(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            Ok(self.0.clone())
+        }
+        async fn get_option_bars_at_time(
+            &self,
+            _: &str,
+            _: DateTime<Utc>,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            Err(RepositoryError::NotFound("minute repo".into()))
+        }
+        async fn get_option_bars_at_time_within(
+            &self,
+            u: &str,
+            t: DateTime<Utc>,
+            a: Duration,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            within_from_minute_bars(self, u, t, a).await
+        }
+        async fn get_option_bars_at_or_after_time(
+            &self,
+            _: &str,
+            _: DateTime<Utc>,
+            _: u32,
+        ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
+            Err(RepositoryError::NotFound("minute repo".into()))
+        }
+        async fn get_available_expirations(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<NaiveDate>, RepositoryError> {
+            Err(RepositoryError::NotFound("minute repo".into()))
+        }
+        async fn get_available_strikes(
+            &self,
+            _: &str,
+            _: NaiveDate,
+            _: NaiveDate,
+        ) -> Result<Vec<Strike>, RepositoryError> {
+            Err(RepositoryError::NotFound("minute repo".into()))
+        }
+    }
+
+    /// The adapter-level answer is the shared age rule, and "nothing qualifies" is NotFound,
+    /// never an empty chain returned as Ok
+    #[tokio::test]
+    async fn within_from_minute_bars_applies_the_age_rule_and_never_returns_an_empty_ok() {
+        let target = Utc.with_ymd_and_hms(2025, 3, 3, 18, 0, 0).unwrap();
+        let repo = MinuteRepo(vec![print(100.0, 40, 2.0), print(105.0, 5, 9.0)]);
+        let chain = repo
+            .get_option_bars_at_time_within("X", target, Duration::minutes(30))
+            .await
+            .unwrap();
+        assert_eq!(chain.len(), 1);
+        assert_eq!(chain[0].strike, 100.0);
+        let none = repo
+            .get_option_bars_at_time_within("X", target, Duration::minutes(5))
+            .await;
+        assert!(matches!(none, Err(RepositoryError::NotFound(_))));
     }
 
     /// The last bar per contract that closed in (target - max_age, target]
