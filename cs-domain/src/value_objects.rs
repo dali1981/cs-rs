@@ -133,6 +133,8 @@ pub enum PriceSource {
     Parity,
     /// Black-Scholes at an IV interpolated from the surface
     Surface,
+    /// A print older than the policy accepts, used because no surface price existed
+    StalePrint,
 }
 
 /// How many legs of a trade took each [`PriceSource`]
@@ -141,6 +143,9 @@ pub struct LegSources {
     pub print: u8,
     pub parity: u8,
     pub surface: u8,
+    /// A print older than the policy accepts, kept as a last resort
+    #[serde(default)]
+    pub stale: u8,
 }
 
 impl LegSources {
@@ -149,6 +154,7 @@ impl LegSources {
             PriceSource::Print => self.print += 1,
             PriceSource::Parity => self.parity += 1,
             PriceSource::Surface => self.surface += 1,
+            PriceSource::StalePrint => self.stale += 1,
         }
         self
     }
@@ -156,6 +162,72 @@ impl LegSources {
     /// Legs priced by a model rather than a print
     pub fn modelled(&self) -> u8 {
         self.parity + self.surface
+    }
+}
+
+/// How a leg takes its price from the option chain at the pricing time
+///
+/// Two ages are separate: how old a print may be and still be the price, and how far back
+/// the prints go that build the surface (`docs/execution_price_policy.md`, sections 10-11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum FillPolicy {
+    /// A print in the chain is the price; else parity; else the surface. The chain's own
+    /// age bound is the only freshness test.
+    #[default]
+    Legacy,
+    /// A print is the price if it is fresh for the chain's density; else the surface
+    /// built from the long window; else the stale print.
+    Density(DensityFill),
+}
+
+/// Parameters of [`FillPolicy::Density`]; defaults are the crossover ages measured by the pricing study
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DensityFill {
+    /// Prints this old build the surface (minutes)
+    pub surface_window_minutes: u32,
+    /// Chain density is the number of contracts with a print this recent (minutes)
+    pub density_window_minutes: u32,
+    /// Chain density from which the chain is "dense", "active" and "mid"; below mid it is "thin"
+    pub dense_from: usize,
+    pub active_from: usize,
+    pub mid_from: usize,
+    /// Oldest print accepted as the price, by class (minutes)
+    pub dense_max_age_minutes: u32,
+    pub active_max_age_minutes: u32,
+    pub mid_max_age_minutes: u32,
+    pub thin_max_age_minutes: u32,
+}
+
+impl Default for DensityFill {
+    fn default() -> Self {
+        Self {
+            surface_window_minutes: 120,
+            density_window_minutes: 15,
+            dense_from: 110,
+            active_from: 45,
+            mid_from: 9,
+            dense_max_age_minutes: 3,
+            active_max_age_minutes: 15,
+            mid_max_age_minutes: 20,
+            thin_max_age_minutes: 60,
+        }
+    }
+}
+
+impl DensityFill {
+    /// The oldest print, in minutes, accepted as the price in a chain with `density` fresh contracts
+    pub fn max_print_age_minutes(&self, density: usize) -> u32 {
+        if density >= self.dense_from {
+            self.dense_max_age_minutes
+        } else if density >= self.active_from {
+            self.active_max_age_minutes
+        } else if density >= self.mid_from {
+            self.mid_max_age_minutes
+        } else {
+            self.thin_max_age_minutes
+        }
     }
 }
 
@@ -1298,11 +1370,35 @@ mod tests {
     }
 
     #[test]
+    fn density_fill_accepts_older_prints_in_thinner_chains() {
+        let fill = DensityFill::default();
+        let ages: Vec<u32> = [200, 110, 109, 45, 44, 9, 8, 0]
+            .into_iter()
+            .map(|d| fill.max_print_age_minutes(d))
+            .collect();
+        assert_eq!(ages, vec![3, 3, 15, 15, 20, 20, 60, 60]);
+    }
+
+    #[test]
+    fn fill_policy_defaults_to_legacy_and_reads_from_toml_style_json() {
+        assert_eq!(FillPolicy::default(), FillPolicy::Legacy);
+        let p: FillPolicy = serde_json::from_str(r#"{"kind":"density","surface_window_minutes":60}"#).unwrap();
+        match p {
+            FillPolicy::Density(d) => {
+                assert_eq!(d.surface_window_minutes, 60);
+                assert_eq!(d.dense_max_age_minutes, 3, "unset fields keep their defaults");
+            }
+            FillPolicy::Legacy => panic!("expected density"),
+        }
+        assert!(serde_json::from_str::<FillPolicy>(r#"{"kind":"density","typo":1}"#).is_err());
+    }
+
+    #[test]
     fn leg_sources_count_each_source() {
         let sources = [PriceSource::Print, PriceSource::Parity, PriceSource::Surface, PriceSource::Print]
             .into_iter()
             .fold(LegSources::default(), LegSources::add);
-        assert_eq!(sources, LegSources { print: 2, parity: 1, surface: 1 });
+        assert_eq!(sources, LegSources { print: 2, parity: 1, surface: 1, stale: 0 });
         assert_eq!(sources.modelled(), 2);
     }
 
