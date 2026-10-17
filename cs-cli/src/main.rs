@@ -19,7 +19,7 @@ pub mod factory;
 pub mod mapping;
 pub mod output;
 
-use args::BacktestArgs;
+use args::{BacktestArgs, PricingStudyArgs};
 #[cfg(feature = "experimental-cli")]
 use args::{AnalyzeArgs, AtmIvArgs, CampaignArgs, EarningsAnalysisArgs, PriceArgs};
 use cli::{Cli, Commands};
@@ -51,6 +51,7 @@ async fn main() -> Result<()> {
     // Dispatch to the appropriate command handler
     match &cli.command {
         Commands::Backtest(args) => handle_backtest(args, cli.global).await,
+        Commands::PricingStudy(args) => handle_pricing_study(args, cli.global).await,
         #[cfg(feature = "experimental-cli")]
         Commands::Analyze(args) => handle_analyze(args, cli.global).await,
         #[cfg(feature = "experimental-cli")]
@@ -73,10 +74,15 @@ use commands::{
     analyze::AnalyzeCommand, atm_iv::AtmIvCommand, campaign::CampaignCommand,
     earnings::EarningsAnalysisCommand, price::PriceCommand,
 };
-use commands::{backtest::BacktestCommand, CommandHandler};
+use commands::{backtest::BacktestCommand, pricing_study::PricingStudyCommand, CommandHandler};
 
 async fn handle_backtest(args: &BacktestArgs, global: GlobalArgs) -> Result<()> {
     let command = BacktestCommand::new(args.clone(), global);
+    command.execute().await
+}
+
+async fn handle_pricing_study(args: &PricingStudyArgs, global: GlobalArgs) -> Result<()> {
+    let command = PricingStudyCommand::new(args.clone(), global);
     command.execute().await
 }
 

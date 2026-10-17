@@ -23,6 +23,7 @@ pub mod hedging_simulator; // Trade simulation with integrated hedging
 pub mod historical_volatility; // Close-to-close HV over the daily-close port
 pub mod iron_butterfly_pricer;
 pub mod iv_surface_builder;
+pub mod pricing_study;
 pub mod iv_validation; // IV validation and bounds checking
 pub mod minute_aligned_iv_use_case;
 pub mod multi_leg_pricer;
