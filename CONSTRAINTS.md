@@ -17,6 +17,7 @@ a task is not done while `scripts/check.sh task` fails.
 |------|---------|-----|
 | The workspace builds, including `cs-python` | `scripts/check.sh fast` (sets `PYO3_PYTHON` to Python 3.13; PyO3 0.22 rejects 3.14) | A broken build hides every other result |
 | No failing test, and no more ignored tests than the baseline (19) | `cargo test -p <changed crate> --no-fail-fast` (task), `cargo test --workspace --no-fail-fast` (full) | Measured 2026-10-17 (`tasks/baseline.md`): 652 pass, 0 fail, 19 ignored. An ignored test is a test nobody runs |
+| Formatting is clean | `cargo fmt -p cs-analytics -p cs-domain -p cs-backtest -p cs-cli -p cs-python -- --check` (in `fast`; `--all` fails on the sibling `ib-data` path dependency) | One style, so diffs show only changes. Formatted in one commit, 2026-10-17 |
 | No new `#[ignore]`, `#[allow(..)]`, `todo!()`, `unimplemented!()`; no raised warning baseline | `scripts/check.sh guard` | These are how a bar gets lowered quietly. Skipped or deleted tests are checked by reading the diff at review |
 | No `target/` or `results/` committed | `git ls-files target results` prints nothing | Build output and run output are not source |
 
@@ -33,7 +34,6 @@ a task is not done while `scripts/check.sh task` fails.
 
 | Metric | Today | Command | Note |
 |--------|-------|---------|------|
-| Files failing `cargo fmt --check` | 30 | `cargo fmt --all -- --check 2>&1 \| grep -c '^Diff in'` | Becomes a floor rule after task T0.3 formats the tree in one commit |
 | Clippy errors in `cs-domain` | 45 (review item 3.8) | `cargo clippy -p cs-domain` | Task F10 removes them; then it becomes a floor rule |
 | Source lines | 61,935 | `git ls-files '*.rs' \| xargs wc -l` | The lean phase should remove about 1,700 |
 
@@ -60,7 +60,7 @@ Known upcoming moves: C2 (one trade prints `n/a`, not 0.00, for Std Dev and Shar
 
 | Constraint | Exception | Owner | Expires | Reason |
 |------------|-----------|-------|---------|--------|
-| Format check | 30 files not formatted | Mo | 2026-11-30 | One formatting commit (T0.3) before more feature work |
+| (none) | | | | |
 
 ## Time budget
 

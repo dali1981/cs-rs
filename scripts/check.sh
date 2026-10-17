@@ -14,7 +14,11 @@ changed_crates() {
     cut -d/ -f1 | grep -E '^cs-(analytics|domain|backtest|cli|python)$' | sort -u || true
 }
 
+# cargo fmt --all also walks the sibling ib-data path dependency, whose bin file is missing
+fmt_check() { cargo fmt -p cs-analytics -p cs-domain -p cs-backtest -p cs-cli -p cs-python -- --check; }
+
 fast() {
+  fmt_check
   python3 scripts/check_dependencies.py
   bash scripts/check_public_api.sh
   for c in $(changed_crates); do cargo check -q -p "$c"; done
@@ -32,7 +36,6 @@ task() {
 full() {
   bash scripts/check_arch.sh
   cargo test --workspace --no-fail-fast
-  cargo fmt --all -- --check
 }
 
 guard() {
