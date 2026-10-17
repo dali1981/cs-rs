@@ -14,6 +14,10 @@ pub struct SVIFitterConfig {
     pub tolerance: f64,
     /// Initial step size for gradient descent
     pub learning_rate: f64,
+    /// Largest accepted root-mean-square residual, as a fraction of the mean market total
+    /// variance. shortcut: 0.15 is not calibrated on real smiles; tune it from the first real
+    /// `--vol-model svi` run.
+    pub max_relative_rmse: f64,
 }
 
 impl Default for SVIFitterConfig {
@@ -22,6 +26,7 @@ impl Default for SVIFitterConfig {
             max_iter: 500,
             tolerance: 1e-8,
             learning_rate: 0.01,
+            max_relative_rmse: 0.15,
         }
     }
 }
@@ -54,6 +59,28 @@ impl SVIFitter {
             return Err(SVIError::InsufficientData(data.len()));
         }
 
+        // Fit on variance scaled to mean 1: the tolerance, step size and floors are then the same
+        // for a 4-day expiry (total variance ~1e-3) as for a 90-day one. SVI is linear in (a, b),
+        // so the parameters scale back exactly.
+        let scale = data.iter().map(|(_, w)| w).sum::<f64>() / data.len() as f64;
+        if !scale.is_finite() || scale <= 0.0 {
+            return Err(SVIError::InvalidParams(format!(
+                "mean total variance must be positive, got {scale}"
+            )));
+        }
+        let scaled: Vec<(f64, f64)> = data.iter().map(|(k, w)| (*k, w / scale)).collect();
+        let p = self.fit_scaled(&scaled)?;
+        Ok(SVIParams::new(
+            p.a * scale,
+            p.b * scale,
+            p.rho,
+            p.m,
+            p.sigma,
+        ))
+    }
+
+    /// The fit, on data whose mean total variance is 1
+    fn fit_scaled(&self, data: &[(f64, f64)]) -> Result<SVIParams, SVIError> {
         // Get initial guess
         let mut params = self.initial_guess(data);
 
@@ -87,6 +114,19 @@ impl SVIFitter {
 
             // Project to valid region
             params = self.project_to_valid(params);
+        }
+
+        // A fit that does not reproduce the data is a failure, not parameters
+        let n = data.len() as f64;
+        let rmse = (self.compute_cost(data, &params) / n).sqrt();
+        let mean_w = data.iter().map(|(_, w)| w).sum::<f64>() / n;
+        let relative = rmse / mean_w;
+        if !relative.is_finite() || relative > self.config.max_relative_rmse {
+            return Err(SVIError::OptimizationFailed(format!(
+                "the fit misses the data by {:.0}% of the mean total variance (limit {:.0}%)",
+                relative * 100.0,
+                self.config.max_relative_rmse * 100.0
+            )));
         }
 
         // Final validation
@@ -264,6 +304,36 @@ mod tests {
             let fitted_var = fitted.total_variance(k);
             assert_relative_eq!(true_var, fitted_var, epsilon = 0.02);
         }
+    }
+
+    /// The convergence tolerance was absolute (1e-8 on the cost), so a short expiry, whose total
+    /// variance is around 1e-3, "converged" at the first step on a poor fit. The fit is now done on
+    /// variance scaled to mean 1 and scaled back.
+    #[test]
+    fn a_short_expiry_smile_with_small_total_variance_is_recovered() {
+        let true_params = SVIParams::new(0.001, 0.004, -0.4, 0.02, 0.12);
+        let data = generate_svi_data(&true_params, (-0.5, 0.5), 21);
+        assert!(data.iter().all(|(_, w)| *w < 0.01));
+
+        let fitted = SVIFitter::new().fit(&data).expect("a clean smile fits");
+        for k in [-0.3, 0.0, 0.3] {
+            let true_var = true_params.total_variance(k);
+            assert_relative_eq!(fitted.total_variance(k), true_var, max_relative = 0.05);
+        }
+    }
+
+    /// Any five or more points returned Ok, however badly the model fitted them
+    #[test]
+    fn a_fit_that_does_not_reproduce_the_data_is_an_error() {
+        // alternating high and low variance across strikes: no SVI smile looks like this
+        let data: Vec<(f64, f64)> = (0..11)
+            .map(|i| {
+                let k = -0.5 + i as f64 * 0.1;
+                (k, if i % 2 == 0 { 0.01 } else { 0.40 })
+            })
+            .collect();
+        let err = SVIFitter::new().fit(&data).unwrap_err();
+        assert!(matches!(err, SVIError::OptimizationFailed(_)), "{err}");
     }
 
     #[test]
