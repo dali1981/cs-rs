@@ -537,46 +537,42 @@ where
 {
     // 1. Price entry. Selection used the fresh chain in `data`; the density policy prices
     // from a longer window of prints (its surface carries IV, which ages slowly)
-    let dense_window;
-    let (pricing_chain, pricing_surface): (
-        &[cs_domain::OptionBar],
-        Option<&cs_analytics::IVSurface>,
-    );
-    match pricer.fill_policy() {
-        cs_domain::FillPolicy::Legacy => {
-            dense_window = None;
-            (pricing_chain, pricing_surface) = (&data.entry_chain, Some(&data.surface));
-        }
-        cs_domain::FillPolicy::Density(fill) => {
-            let chain = match options_repo
-                .get_option_bars_at_time_within(
-                    ExecutableTrade::symbol(&trade),
-                    entry_time,
-                    chrono::Duration::minutes(fill.surface_window_minutes.into()),
+    let long_window: Option<(Vec<cs_domain::OptionBar>, Option<cs_analytics::IVSurface>)> =
+        match pricer.fill_policy() {
+            cs_domain::FillPolicy::Legacy => None,
+            cs_domain::FillPolicy::Density(fill) => {
+                let symbol = ExecutableTrade::symbol(&trade);
+                let chain = match options_repo
+                    .get_option_bars_at_time_within(
+                        symbol,
+                        entry_time,
+                        chrono::Duration::minutes(fill.surface_window_minutes.into()),
+                    )
+                    .await
+                {
+                    Ok(chain) => chain,
+                    Err(err) => {
+                        return TradeExecutionOutcome::Dropped(drop_error(
+                            event,
+                            "PRICING_FAILED",
+                            err.to_string(),
+                            "entry",
+                        ));
+                    }
+                };
+                let surface = crate::iv_surface_builder::build_iv_surface_minute_aligned(
+                    &chain,
+                    equity_repo.as_ref(),
+                    symbol,
                 )
-                .await
-            {
-                Ok(chain) => chain,
-                Err(err) => {
-                    return TradeExecutionOutcome::Dropped(drop_error(
-                        event,
-                        "PRICING_FAILED",
-                        err.to_string(),
-                        "entry",
-                    ));
-                }
-            };
-            let surface = crate::iv_surface_builder::build_iv_surface_minute_aligned(
-                &chain,
-                equity_repo.as_ref(),
-                ExecutableTrade::symbol(&trade),
-            )
-            .await;
-            dense_window = Some((chain, surface));
-            let (chain, surface) = dense_window.as_ref().expect("just set");
-            (pricing_chain, pricing_surface) = (chain.as_slice(), surface.as_ref());
-        }
-    }
+                .await;
+                Some((chain, surface))
+            }
+        };
+    let (pricing_chain, pricing_surface) = match &long_window {
+        Some((chain, surface)) => (chain.as_slice(), surface.as_ref()),
+        None => (data.entry_chain.as_slice(), Some(&data.surface)),
+    };
     let entry_pricing = match pricer.price_with_surface(
         &trade,
         pricing_chain,
