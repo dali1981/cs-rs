@@ -168,21 +168,7 @@ impl TradeStatistics {
             }
         };
 
-        // Time-weighted return (geometric mean)
-        let time_weighted_return = if !returns.is_empty() {
-            let product: f64 = returns
-                .iter()
-                .map(|r| 1.0 + r)
-                .filter(|x| *x > 0.0) // Avoid log of negative
-                .product();
-            if product > 0.0 {
-                product.powf(1.0 / returns.len() as f64) - 1.0
-            } else {
-                -1.0 // Total loss
-            }
-        } else {
-            0.0
-        };
+        let time_weighted_return = time_weighted_return(&returns);
 
         // Dispersion and Sharpe of the per-trade returns, about their own mean
         let std_deviation = sample_std(&returns).unwrap_or(0.0);
@@ -393,10 +379,38 @@ impl Default for TradeStatisticsBuilder {
     }
 }
 
+/// Geometric mean of the per-trade growth factors (1 + return), minus 1. A return of -100% or
+/// worse leaves nothing to compound, so the result is -100%.
+fn time_weighted_return(returns: &[f64]) -> f64 {
+    if returns.is_empty() {
+        return 0.0;
+    }
+    if returns.iter().any(|r| 1.0 + r <= 0.0) {
+        return -1.0;
+    }
+    let product: f64 = returns.iter().map(|r| 1.0 + r).product();
+    product.powf(1.0 / returns.len() as f64) - 1.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use rust_decimal_macros::dec;
+
+    /// The geometric mean of per-trade growth, minus 1. A return of -100% or worse wipes the
+    /// compounding out: [-1.0, 0.5] used to report +22.5% because the zero was dropped from the
+    /// product while the count stayed 2.
+    #[test]
+    fn time_weighted_return_of_a_total_loss_is_minus_one() {
+        assert_eq!(time_weighted_return(&[]), 0.0);
+        assert_eq!(time_weighted_return(&[-1.0]), -1.0);
+        assert_eq!(time_weighted_return(&[-1.0, 0.5]), -1.0);
+        assert_eq!(time_weighted_return(&[0.5, -1.5]), -1.0);
+        // ordinary case: growth 1.1 and 1.21 -> geometric mean 1.1^1.5 ... sqrt(1.331)
+        let twr = time_weighted_return(&[0.10, 0.21]);
+        assert!((twr - (1.1f64 * 1.21).sqrt() + 1.0).abs() < 1e-12, "{twr}");
+        assert!((time_weighted_return(&[0.1, 0.1, 0.1]) - 0.1).abs() < 1e-12);
+    }
 
     fn make_trade(entry: Decimal, pnl: Decimal) -> TradeAccounting {
         TradeAccounting::from_pnl(entry, entry + pnl, pnl)
