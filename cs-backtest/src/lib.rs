@@ -7,7 +7,6 @@ pub mod attribution;
 pub mod backtest_use_case;
 mod backtest_use_case_helpers;
 pub mod bpr;
-pub mod calendar_straddle_pricer;
 pub mod campaign_config;
 pub mod campaign_use_case;
 pub mod commands;
@@ -21,7 +20,6 @@ pub mod hedging_analytics;
 pub mod hedging_executor; // Hedging support for BacktestUseCase strategies
 pub mod hedging_simulator; // Trade simulation with integrated hedging
 pub mod historical_volatility; // Close-to-close HV over the daily-close port
-pub mod iron_butterfly_pricer;
 pub mod iv_surface_builder;
 pub mod iv_validation; // IV validation and bounds checking
 pub mod minute_aligned_iv_use_case;
@@ -94,8 +92,6 @@ pub use multi_leg_pricer::{
 pub use spread_pricer::{LegPricing, PricingError, SpreadPricer, SpreadPricing};
 
 // Legacy pricers (deprecated - use CompositePricer instead)
-pub use calendar_straddle_pricer::{CalendarStraddlePricer, CalendarStraddlePricing};
-pub use iron_butterfly_pricer::{IronButterflyPricer, IronButterflyPricing};
 pub use straddle_pricer::{StraddlePricer, StraddlePricing};
 
 // Utilities

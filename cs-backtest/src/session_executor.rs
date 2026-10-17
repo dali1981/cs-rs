@@ -3,8 +3,6 @@
 //! This module provides a higher-level interface for executing trades based on TradingSession.
 //! It bridges the gap between campaign planning (TradingSession) and trade execution (TradeExecutor).
 
-use chrono::NaiveDate;
-use std::collections::HashMap;
 use std::sync::Arc;
 use tracing::info;
 
@@ -403,42 +401,6 @@ impl SessionExecutor {
         batch_result.print_summary();
 
         batch_result
-    }
-
-    /// Execute sessions grouped by date
-    ///
-    /// This is useful for multi-stock backtests where you want to
-    /// execute all sessions on the same date together.
-    pub async fn execute_by_date(
-        &self,
-        sessions: &[TradingSession],
-    ) -> HashMap<NaiveDate, BatchResult> {
-        // Group sessions by entry date
-        let mut by_date: HashMap<NaiveDate, Vec<TradingSession>> = HashMap::new();
-
-        for session in sessions {
-            by_date
-                .entry(session.entry_date())
-                .or_default()
-                .push(session.clone());
-        }
-
-        info!(
-            "Executing {} sessions across {} dates",
-            sessions.len(),
-            by_date.len()
-        );
-
-        // Execute each date's sessions
-        let mut results = HashMap::new();
-
-        for (date, date_sessions) in by_date {
-            info!("Executing {} sessions for {}", date_sessions.len(), date);
-            let batch_result = self.execute_batch(&date_sessions).await;
-            results.insert(date, batch_result);
-        }
-
-        results
     }
 
     // =========================================================================

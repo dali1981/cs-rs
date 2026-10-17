@@ -219,8 +219,6 @@ context owns pricing, fill simulation, hedging, rolling, and session lifecycle m
 | `spread_pricer.rs` | `cs-backtest` | ✅ |
 | `composite_pricer.rs` | `cs-backtest` | ✅ |
 | `straddle_pricer.rs` | `cs-backtest` | ✅ |
-| `iron_butterfly_pricer.rs` | `cs-backtest` | ✅ |
-| `calendar_straddle_pricer.rs` | `cs-backtest` | ✅ |
 | `multi_leg_pricer.rs` | `cs-backtest` | ✅ |
 | `trade_executor.rs` | `cs-backtest` | ✅ |
 | `trade_executor_factory.rs` | `cs-backtest` | ✅ |

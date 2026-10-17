@@ -58,44 +58,6 @@ impl RuleEvaluator {
         true
     }
 
-    /// Evaluate all market-level rules (AND logic)
-    ///
-    /// Returns Ok(true) if all rules pass, Ok(false) if any rule fails.
-    /// Returns Ok(true) if no market rules are configured.
-    pub fn eval_market_rules(
-        &self,
-        event: &EarningsEvent,
-        data: &PreparedData,
-    ) -> Result<bool, RuleError> {
-        if self.config.market.is_empty() {
-            return Ok(true);
-        }
-
-        for rule in &self.config.market {
-            match self.eval_market_rule(rule, data) {
-                Ok(true) => continue,
-                Ok(false) => {
-                    tracing::debug!(
-                        symbol = %event.symbol,
-                        rule = rule.name(),
-                        "Market rule failed"
-                    );
-                    return Ok(false);
-                }
-                Err(e) => {
-                    tracing::debug!(
-                        symbol = %event.symbol,
-                        rule = rule.name(),
-                        error = %e,
-                        "Market rule evaluation error"
-                    );
-                    return Err(e);
-                }
-            }
-        }
-        Ok(true)
-    }
-
     /// Evaluate market rules and return the first failed rule name (if any)
     ///
     /// Returns Ok(None) if all rules pass or if no market rules are configured.
