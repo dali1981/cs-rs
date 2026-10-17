@@ -379,6 +379,10 @@ impl BacktestConfigBuilder {
                 pricing.vol_model = Some(vol_model.into());
                 has_pricing_override = true;
             }
+            if let Some(fill_policy) = args.fill_policy {
+                pricing.fill = Some(fill_policy.into());
+                has_pricing_override = true;
+            }
             if has_pricing_override {
                 overrides.pricing = Some(pricing);
             }
@@ -503,6 +507,7 @@ mod tests {
             symbols: None,
             output: None,
             pricing_model: None,
+            fill_policy: None,
             vol_model: None,
             strike_match_mode: None,
             no_parallel: false,
@@ -739,6 +744,48 @@ calendar = 0.10
         let from_toml = build(&minimal_backtest_args(vec![conf_path.clone()]));
         let _ = fs::remove_file(conf_path);
         assert_eq!(from_toml, 30);
+    }
+
+    /// The fill policy is legacy unless the flag or `[pricing.fill]` says otherwise
+    #[test]
+    fn fill_policy_reaches_config() {
+        use cs_domain::{DensityFill, FillPolicy};
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+        let build = |args: &crate::args::BacktestArgs| {
+            BacktestConfigBuilder::from_args(args)
+                .without_system_config()
+                .with_global(&global)
+                .with_config_files(&args.conf)
+                .unwrap()
+                .build_raw_config()
+                .unwrap()
+                .fill_policy
+        };
+
+        assert_eq!(
+            build(&minimal_backtest_args(Vec::new())),
+            FillPolicy::Legacy
+        );
+
+        let mut args = minimal_backtest_args(Vec::new());
+        args.fill_policy = Some(crate::args::FillPolicyArg::Density);
+        assert_eq!(build(&args), FillPolicy::Density(DensityFill::default()));
+
+        let conf_path = unique_test_path("fill_policy.toml");
+        fs::write(
+            &conf_path,
+            "[pricing.fill]\nkind = \"density\"\nsurface_window_minutes = 60\n",
+        )
+        .unwrap();
+        let from_toml = build(&minimal_backtest_args(vec![conf_path.clone()]));
+        let _ = fs::remove_file(conf_path);
+        match from_toml {
+            FillPolicy::Density(d) => assert_eq!(d.surface_window_minutes, 60),
+            FillPolicy::Legacy => panic!("expected the density policy from the TOML"),
+        }
     }
 
     #[test]

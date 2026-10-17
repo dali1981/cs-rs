@@ -427,9 +427,25 @@ where
     let exit_spot_f64 = exit_spot.to_f64();
 
     // Get option chain at exit (with tolerance for timing)
-    let (exit_chain, exit_surface_time) = options_repo
-        .get_option_bars_at_or_after_time(symbol, exit_time, 30)
-        .await?;
+    let (exit_chain, exit_surface_time) = match pricer.fill_policy() {
+        cs_domain::FillPolicy::Legacy => {
+            options_repo
+                .get_option_bars_at_or_after_time(symbol, exit_time, 30)
+                .await?
+        }
+        // No look-ahead: the chain is the prints up to the exit time, over the surface window
+        cs_domain::FillPolicy::Density(fill) => {
+            let chain = options_repo
+                .get_option_bars_at_time_within(
+                    symbol,
+                    exit_time,
+                    chrono::Duration::minutes(fill.surface_window_minutes.into()),
+                )
+                .await?;
+            let time = cs_domain::repositories::snapshot_time(&chain, exit_time);
+            (chain, time)
+        }
+    };
 
     // Build exit IV surface
     let exit_surface = build_iv_surface_minute_aligned(&exit_chain, equity_repo, symbol).await;
@@ -684,9 +700,7 @@ mod tests {
     use async_trait::async_trait;
     use chrono::{Duration, NaiveDate};
     use cs_domain::datetime::eastern_to_utc;
-    use cs_domain::{
-        EquityBar, HedgeStrategy, RepositoryError, SpotPrice, TimingConfig,
-    };
+    use cs_domain::{EquityBar, HedgeStrategy, RepositoryError, SpotPrice, TimingConfig};
 
     use crate::delta_providers::GammaApproximationProvider;
 
@@ -712,9 +726,7 @@ mod tests {
         }
     }
 
-    async fn hedge_with_spot_failing_at(
-        fail_at: DateTime<Utc>,
-    ) -> Result<HedgePosition, String> {
+    async fn hedge_with_spot_failing_at(fail_at: DateTime<Utc>) -> Result<HedgePosition, String> {
         let day = NaiveDate::from_ymd_opt(2025, 1, 27).unwrap();
         let t = |h, m| eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(h, m, 0).unwrap());
         let config = HedgeConfig {

@@ -135,6 +135,9 @@ pub struct BacktestConfig {
     /// Pricing IV interpolation model
     #[serde(default)]
     pub pricing_model: PricingModel,
+    /// How a leg takes its price from the chain: legacy, or by chain density
+    #[serde(default)]
+    pub fill_policy: cs_domain::FillPolicy,
     /// Target delta for delta strategies (default: 0.50)
     #[serde(default = "default_target_delta")]
     pub target_delta: f64,
@@ -336,6 +339,7 @@ impl Default for BacktestConfig {
             min_market_cap: None,
             parallel: true,
             pricing_model: PricingModel::default(),
+            fill_policy: cs_domain::FillPolicy::default(),
             target_delta: default_target_delta(),
             delta_range: default_delta_range(),
             delta_scan_steps: default_delta_scan_steps(),

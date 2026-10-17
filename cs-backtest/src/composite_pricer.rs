@@ -30,7 +30,9 @@ impl CompositePricing {
     pub fn leg_sources(&self) -> cs_domain::LegSources {
         self.legs
             .iter()
-            .fold(cs_domain::LegSources::default(), |acc, (leg, _)| acc.add(leg.source))
+            .fold(cs_domain::LegSources::default(), |acc, (leg, _)| {
+                acc.add(leg.source)
+            })
     }
 
     /// Construct CompositePricing from leg pricings and positions
@@ -194,6 +196,12 @@ impl CompositePricer {
         Self::new(SpreadPricer::new().with_pricing_model(pricing_model))
     }
 
+    /// How a leg takes its price from the chain
+    pub fn with_fill_policy(mut self, fill_policy: cs_domain::FillPolicy) -> Self {
+        self.inner = self.inner.with_fill_policy(fill_policy);
+        self
+    }
+
     /// Price any composite trade
     pub fn price<T: CompositeTrade>(
         &self,
@@ -256,6 +264,10 @@ impl TradePricer for CompositePricer {
     type Trade = LongStraddle;
     type Pricing = CompositePricing;
 
+    fn fill_policy(&self) -> cs_domain::FillPolicy {
+        self.inner.fill_policy()
+    }
+
     fn price_with_surface(
         &self,
         trade: &LongStraddle,
@@ -287,6 +299,10 @@ impl Default for ShortStraddlePricer {
 impl TradePricer for ShortStraddlePricer {
     type Trade = ShortStraddle;
     type Pricing = CompositePricing;
+
+    fn fill_policy(&self) -> cs_domain::FillPolicy {
+        self.0.inner().fill_policy()
+    }
 
     fn price_with_surface(
         &self,
@@ -320,6 +336,10 @@ impl TradePricer for CalendarSpreadPricer {
     type Trade = CalendarSpread;
     type Pricing = CompositePricing;
 
+    fn fill_policy(&self) -> cs_domain::FillPolicy {
+        self.0.inner().fill_policy()
+    }
+
     fn price_with_surface(
         &self,
         trade: &CalendarSpread,
@@ -351,6 +371,10 @@ impl Default for IronButterflyCompositePricer {
 impl TradePricer for IronButterflyCompositePricer {
     type Trade = IronButterfly;
     type Pricing = CompositePricing;
+
+    fn fill_policy(&self) -> cs_domain::FillPolicy {
+        self.0.inner().fill_policy()
+    }
 
     fn price_with_surface(
         &self,
@@ -384,6 +408,10 @@ impl TradePricer for LongIronButterflyCompositePricer {
     type Trade = LongIronButterfly;
     type Pricing = CompositePricing;
 
+    fn fill_policy(&self) -> cs_domain::FillPolicy {
+        self.0.inner().fill_policy()
+    }
+
     fn price_with_surface(
         &self,
         trade: &LongIronButterfly,
@@ -415,6 +443,10 @@ impl Default for CalendarStraddleCompositePricer {
 impl TradePricer for CalendarStraddleCompositePricer {
     type Trade = CalendarStraddle;
     type Pricing = CompositePricing;
+
+    fn fill_policy(&self) -> cs_domain::FillPolicy {
+        self.0.inner().fill_policy()
+    }
 
     fn price_with_surface(
         &self,

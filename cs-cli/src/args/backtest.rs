@@ -1,8 +1,8 @@
 //! Backtest command arguments
 
 use super::{
-    AttributionArgs, EarningsSourceArg, HedgingArgs, MetricsArgs, PricingModelArg, RulesArgs,
-    SelectionArgs, StrategyArgs, StrikeMatchModeArg, TimingArgs, VolModelArg,
+    AttributionArgs, EarningsSourceArg, FillPolicyArg, HedgingArgs, MetricsArgs, PricingModelArg,
+    RulesArgs, SelectionArgs, StrategyArgs, StrikeMatchModeArg, TimingArgs, VolModelArg,
 };
 use clap::Args;
 use std::path::PathBuf;
@@ -56,6 +56,10 @@ pub struct BacktestArgs {
     /// Pricing IV interpolation model
     #[arg(long)]
     pub pricing_model: Option<PricingModelArg>,
+
+    /// How a leg takes its price from the chain (density parameters: `[pricing.fill]` in the config)
+    #[arg(long)]
+    pub fill_policy: Option<FillPolicyArg>,
 
     /// Volatility interpolation mode for delta selection
     #[arg(long)]
