@@ -9,17 +9,21 @@ pub const EASTERN: Tz = New_York;
 /// Convert Eastern time to UTC
 ///
 /// Takes a date and time in US Eastern timezone and returns the equivalent UTC datetime.
-/// Automatically handles EST/EDT transitions.
-///
-/// # Panics
-/// Panics if the time is ambiguous (during DST transition). This should not happen
-/// for typical market hours (9:30 AM - 4:00 PM ET).
+/// Automatically handles EST/EDT transitions. A local time that happens twice (the autumn
+/// overlap) is read as its first occurrence; one that does not exist (the spring gap) is read
+/// as the instant the clock jumps to. Neither panics.
 pub fn eastern_to_utc(date: NaiveDate, time: NaiveTime) -> DateTime<Utc> {
     let naive_dt = date.and_time(time);
     EASTERN
         .from_local_datetime(&naive_dt)
-        .single()
-        .expect("Unambiguous Eastern time")
+        .earliest()
+        // in a gap: one hour later is a real local time
+        .or_else(|| {
+            EASTERN
+                .from_local_datetime(&(naive_dt + Duration::hours(1)))
+                .earliest()
+        })
+        .expect("a local time one hour later than a DST gap exists")
         .with_timezone(&Utc)
 }
 
@@ -245,6 +249,28 @@ impl std::fmt::Display for MarketTime {
 mod tests {
     use super::*;
     use chrono::Timelike;
+
+    /// 02:30 ET on 2025-03-09 does not exist (the clock jumps 02:00 -> 03:00); 01:30 ET on
+    /// 2025-11-02 happens twice. Both used to panic.
+    #[test]
+    fn eastern_to_utc_resolves_dst_gaps_and_overlaps() {
+        let at = |m, d, h, min| {
+            eastern_to_utc(
+                NaiveDate::from_ymd_opt(2025, m, d).unwrap(),
+                NaiveTime::from_hms_opt(h, min, 0).unwrap(),
+            )
+        };
+        // the gap reads as the instant the clock jumps to: 03:30 EDT = 07:30Z
+        assert_eq!(
+            at(3, 9, 2, 30),
+            Utc.with_ymd_and_hms(2025, 3, 9, 7, 30, 0).unwrap()
+        );
+        // the overlap reads as its first occurrence: 01:30 EDT = 05:30Z
+        assert_eq!(
+            at(11, 2, 1, 30),
+            Utc.with_ymd_and_hms(2025, 11, 2, 5, 30, 0).unwrap()
+        );
+    }
 
     #[test]
     fn test_eastern_to_utc_est() {

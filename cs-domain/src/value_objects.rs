@@ -74,6 +74,23 @@ impl Default for TimingConfig {
 }
 
 impl TimingConfig {
+    /// Reject an hour or minute that is not a time of day. `entry_time` and `exit_time`
+    /// unwrap, so every boundary that builds a `TimingConfig` from user input calls this first.
+    pub fn validate(&self) -> Result<(), String> {
+        for (key, hour, minute) in [
+            ("entry", self.entry_hour, self.entry_minute),
+            ("exit", self.exit_hour, self.exit_minute),
+        ] {
+            if hour > 23 {
+                return Err(format!("{key}_hour must be 0-23 (got {hour})"));
+            }
+            if minute > 59 {
+                return Err(format!("{key}_minute must be 0-59 (got {minute})"));
+            }
+        }
+        Ok(())
+    }
+
     pub fn entry_time(&self) -> NaiveTime {
         NaiveTime::from_hms_opt(self.entry_hour, self.entry_minute, 0).unwrap()
     }
@@ -1408,6 +1425,44 @@ mod tests {
             EarningsTime::AfterMarketClose
         );
         assert_eq!(EarningsTime::from_str("unknown"), EarningsTime::Unknown);
+    }
+
+    #[test]
+    fn timing_config_validate_names_the_bad_field() {
+        assert!(TimingConfig::default().validate().is_ok());
+        for (field, config) in [
+            (
+                "entry_hour",
+                TimingConfig {
+                    entry_hour: 25,
+                    ..TimingConfig::default()
+                },
+            ),
+            (
+                "entry_minute",
+                TimingConfig {
+                    entry_minute: 60,
+                    ..TimingConfig::default()
+                },
+            ),
+            (
+                "exit_hour",
+                TimingConfig {
+                    exit_hour: 24,
+                    ..TimingConfig::default()
+                },
+            ),
+            (
+                "exit_minute",
+                TimingConfig {
+                    exit_minute: 99,
+                    ..TimingConfig::default()
+                },
+            ),
+        ] {
+            let err = config.validate().unwrap_err();
+            assert!(err.contains(field), "{err}");
+        }
     }
 
     #[test]

@@ -448,6 +448,16 @@ impl AppConfig {
     pub fn to_backtest_config(&self) -> Result<cs_backtest::BacktestConfig> {
         use chrono::NaiveDate;
 
+        let timing = cs_domain::TimingConfig {
+            entry_hour: self.timing.entry_hour,
+            entry_minute: self.timing.entry_minute,
+            exit_hour: self.timing.exit_hour,
+            exit_minute: self.timing.exit_minute,
+        };
+        timing
+            .validate()
+            .map_err(|reason| anyhow::anyhow!("[timing] {reason}"))?;
+
         Ok(cs_backtest::BacktestConfig {
             // data_source will be set by BacktestConfigBuilder based on CLI args
             data_source: cs_backtest::DataSourceConfig::default(),
@@ -456,12 +466,7 @@ impl AppConfig {
             earnings_source: cs_backtest::EarningsSourceConfig::default(),
             start_date: NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
             end_date: NaiveDate::from_ymd_opt(2020, 12, 31).unwrap(),
-            timing: cs_domain::TimingConfig {
-                entry_hour: self.timing.entry_hour,
-                entry_minute: self.timing.entry_minute,
-                exit_hour: self.timing.exit_hour,
-                exit_minute: self.timing.exit_minute,
-            },
+            timing,
             // Generic timing fields
             timing_strategy: self.timing.timing_strategy.clone(),
             entry_days_before: self.timing.entry_days_before,
@@ -601,6 +606,14 @@ fn parse_delta_mode(mode: &str, hv_window: u32) -> Result<cs_domain::DeltaComput
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_impossible_entry_hour_is_an_error_not_a_panic() {
+        let mut config = AppConfig::default();
+        config.timing.entry_hour = 25;
+        let err = config.to_backtest_config().unwrap_err().to_string();
+        assert!(err.contains("entry_hour"), "{err}");
+    }
 
     #[test]
     fn a_zero_hedge_interval_is_an_error() {

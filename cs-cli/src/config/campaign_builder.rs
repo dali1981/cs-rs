@@ -107,12 +107,16 @@ impl CampaignConfigBuilder {
         let default = TimingConfig::default();
         let (entry_hour, entry_minute) = parse_time(args.entry_time.clone())?;
         let (exit_hour, exit_minute) = parse_time(args.exit_time.clone())?;
-        Ok(TimingConfig {
+        let timing = TimingConfig {
             entry_hour: entry_hour.unwrap_or(default.entry_hour),
             entry_minute: entry_minute.unwrap_or(default.entry_minute),
             exit_hour: exit_hour.unwrap_or(default.exit_hour),
             exit_minute: exit_minute.unwrap_or(default.exit_minute),
-        })
+        };
+        timing
+            .validate()
+            .map_err(|reason| anyhow::anyhow!(reason))?;
+        Ok(timing)
     }
 
     /// The period policy the flags describe. A flag the chosen policy does
