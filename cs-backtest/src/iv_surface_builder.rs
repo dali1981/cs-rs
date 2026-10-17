@@ -99,6 +99,29 @@ pub async fn build_iv_surface_minute_aligned<R: EquityDataRepository + ?Sized>(
     equity_repo: &R,
     symbol: &str,
 ) -> Option<IVSurface> {
+    let mut spots: std::collections::HashMap<DateTime<Utc>, f64> = std::collections::HashMap::new();
+    for ts in chain.iter().filter_map(|bar| bar.timestamp) {
+        if spots.contains_key(&ts) {
+            continue;
+        }
+        match equity_repo.get_spot_price(symbol, ts).await {
+            Ok(sp) => {
+                spots.insert(ts, sp.to_f64());
+            }
+            Err(e) => debug!("No spot price at {} for {} - {}", ts, symbol, e),
+        }
+    }
+    build_iv_surface_with_spots(chain, &|ts| spots.get(&ts).copied(), symbol)
+}
+
+/// The surface of [`build_iv_surface_minute_aligned`] with the spot at each
+/// option's timestamp given by `spot_at`, so a caller that holds the day's
+/// equity bars does not look every timestamp up in a repository.
+pub fn build_iv_surface_with_spots(
+    chain: &[OptionBar],
+    spot_at: &dyn Fn(DateTime<Utc>) -> Option<f64>,
+    symbol: &str,
+) -> Option<IVSurface> {
     let bs_config = BSConfig::default();
     let market_close = MarketTime::new(16, 0);
 
@@ -144,18 +167,14 @@ pub async fn build_iv_surface_minute_aligned<R: EquityDataRepository + ?Sized>(
             }
         };
 
-        // Look up spot price at this option's trade timestamp
-        let spot_price = match equity_repo.get_spot_price(symbol, opt_timestamp).await {
-            Ok(sp) => sp,
-            Err(e) => {
+        // Spot at this option's trade timestamp
+        let spot_f64 = match spot_at(opt_timestamp) {
+            Some(sp) => sp,
+            None => {
                 skipped_no_spot += 1;
-                if skipped_no_spot <= 3 {
-                    debug!("No spot price at {} for {} - {}", opt_timestamp, symbol, e);
-                }
                 continue;
             }
         };
-        let spot_f64 = spot_price.to_f64();
         let spot_decimal = match Decimal::try_from(spot_f64) {
             Ok(d) => d,
             Err(e) => {
@@ -277,7 +296,7 @@ pub async fn build_iv_surface_minute_aligned<R: EquityDataRepository + ?Sized>(
     ))
 }
 
-fn calculate_ttm(from: DateTime<Utc>, to_date: NaiveDate, market_close: &MarketTime) -> f64 {
+pub(crate) fn calculate_ttm(from: DateTime<Utc>, to_date: NaiveDate, market_close: &MarketTime) -> f64 {
     let from_ts = TradingTimestamp::from_datetime_utc(from);
     let to_date_trading = TradingDate::from_naive_date(to_date);
     from_ts.time_to_expiry(&to_date_trading, market_close)

@@ -21,6 +21,7 @@ pub mod campaign;
 #[cfg(feature = "experimental-cli")]
 pub mod earnings;
 pub mod handler;
+pub mod pricing_study;
 #[cfg(feature = "experimental-cli")]
 pub mod price;
 
