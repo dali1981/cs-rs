@@ -78,7 +78,6 @@ pyo3 = { version = "0.22", features = ["extension-module"] }
 
 # Testing
 tokio-test = "0.4"
-criterion = "0.5"
 approx = "0.5"
 
 [profile.release]

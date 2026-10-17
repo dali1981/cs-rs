@@ -13,10 +13,4 @@ thiserror = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]
-criterion = { workspace = true }
 approx = { workspace = true }
-
-# Benchmarks will be added in Phase 1
-# [[bench]]
-# name = "black_scholes"
-# harness = false
