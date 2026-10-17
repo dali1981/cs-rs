@@ -621,7 +621,8 @@ where
     let entry_context = EntryPricingContext {
         pricing: entry_pricing,
         spot: data.spot.to_f64(),
-        surface_time: Some(data.surface.as_of_time()),
+        // the surface that priced the entry: the long-window one under density
+        surface_time: pricing_surface.map(|s| s.as_of_time()),
     };
     let sim = match simulate_with_hedging_prepriced(
         &trade,

@@ -231,6 +231,7 @@ impl SpreadPricer {
         if let FillPolicy::Density(fill) = self.fill_policy {
             return self.price_leg_by_density(
                 &fill,
+                strike,
                 &point,
                 chain_df,
                 iv_surface,
@@ -330,7 +331,7 @@ impl SpreadPricer {
                     expiration
                 )))?;
 
-            return Ok(self.leg_from_surface_iv(&point, estimated_iv)?);
+            return self.leg_from_surface_iv(&point, estimated_iv);
         }
 
         // Use mid price from market data
@@ -352,6 +353,7 @@ impl SpreadPricer {
     fn price_leg_by_density(
         &self,
         fill: &DensityFill,
+        strike: &Strike,
         p: &PricingPoint,
         chain_df: &DataFrame,
         iv_surface: Option<&IVSurface>,
@@ -413,13 +415,8 @@ impl SpreadPricer {
             }
         }
 
-        let strike_dec = Strike::new(
-            rust_decimal::Decimal::try_from(p.strike)
-                .map_err(|_| PricingError::InvalidIV(format!("strike {}", p.strike)))?,
-        )
-        .map_err(|_| PricingError::InvalidIV(format!("strike {}", p.strike)))?;
         if let Some(iv) =
-            iv_surface.and_then(|s| provider.get_iv(s, strike_dec.value(), p.expiration, is_call))
+            iv_surface.and_then(|s| provider.get_iv(s, strike.value(), p.expiration, is_call))
         {
             return self.leg_from_surface_iv(p, iv);
         }

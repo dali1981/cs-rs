@@ -38,7 +38,7 @@ pub fn to_dataframe(chain: &[OptionBar]) -> DataFrame {
 
     let expiration_series = Series::new("expiration".into(), expirations)
         .cast(&DataType::Date)
-        .unwrap_or_else(|_| Series::new("expiration".into(), Vec::<i32>::new()));
+        .expect("expiration days cast to a Date column");
 
     DataFrame::new(vec![
         Series::new("strike".into(), strikes),
@@ -47,5 +47,5 @@ pub fn to_dataframe(chain: &[OptionBar]) -> DataFrame {
         Series::new("close".into(), closes),
         Series::new("closed_ns".into(), closed_ns),
     ])
-    .unwrap_or_else(|_| DataFrame::default())
+    .expect("every column is built from the same chain, so the lengths agree")
 }

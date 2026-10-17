@@ -130,34 +130,32 @@ impl TradingCampaign {
         let mut sessions = Vec::new();
 
         for event in earnings {
-            {
-                let period = timing.build(Some(event)).map_err(|source| SessionError {
-                    symbol: self.symbol.clone(),
-                    date: event.earnings_date,
-                    source,
-                })?;
-                let timing_type = match timing {
-                    TradingPeriodSpec::PreEarnings { .. } => EarningsTimingType::PreEarnings,
-                    TradingPeriodSpec::PostEarnings { .. } => EarningsTimingType::PostEarnings,
-                    TradingPeriodSpec::CrossEarnings { .. } => EarningsTimingType::CrossEarnings,
-                    _ => EarningsTimingType::CrossEarnings, // Default
-                };
+            let period = timing.build(Some(event)).map_err(|source| SessionError {
+                symbol: self.symbol.clone(),
+                date: event.earnings_date,
+                source,
+            })?;
+            let timing_type = match timing {
+                TradingPeriodSpec::PreEarnings { .. } => EarningsTimingType::PreEarnings,
+                TradingPeriodSpec::PostEarnings { .. } => EarningsTimingType::PostEarnings,
+                TradingPeriodSpec::CrossEarnings { .. } => EarningsTimingType::CrossEarnings,
+                _ => EarningsTimingType::CrossEarnings, // Default
+            };
 
-                sessions.push(TradingSession {
-                    symbol: self.symbol.clone(),
-                    strategy: self.strategy,
-                    entry_datetime: period.entry_datetime(),
-                    exit_datetime: period.exit_datetime(),
-                    action: SessionAction::OpenNew,
-                    context: SessionContext::Earnings {
-                        event: (*event).clone(),
-                        timing_type,
-                    },
-                    iron_butterfly_config: self.iron_butterfly_config.clone(),
-                    multi_leg_strategy_config: self.multi_leg_strategy_config.clone(),
-                    trade_direction: self.trade_direction,
-                });
-            }
+            sessions.push(TradingSession {
+                symbol: self.symbol.clone(),
+                strategy: self.strategy,
+                entry_datetime: period.entry_datetime(),
+                exit_datetime: period.exit_datetime(),
+                action: SessionAction::OpenNew,
+                context: SessionContext::Earnings {
+                    event: (*event).clone(),
+                    timing_type,
+                },
+                iron_butterfly_config: self.iron_butterfly_config.clone(),
+                multi_leg_strategy_config: self.multi_leg_strategy_config.clone(),
+                trade_direction: self.trade_direction,
+            });
         }
 
         Ok(sessions)
