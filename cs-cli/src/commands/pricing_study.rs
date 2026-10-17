@@ -24,14 +24,22 @@ impl PricingStudyCommand {
     fn config(&self) -> Result<StudyConfig> {
         let a = &self.args;
         let date = |s: &str| {
-            NaiveDate::parse_from_str(s, "%Y-%m-%d").with_context(|| format!("Invalid date {s}, use YYYY-MM-DD"))
+            NaiveDate::parse_from_str(s, "%Y-%m-%d")
+                .with_context(|| format!("Invalid date {s}, use YYYY-MM-DD"))
         };
         let times = a
             .times
             .iter()
-            .map(|s| NaiveTime::parse_from_str(s, "%H:%M").with_context(|| format!("Invalid time {s}, use HH:MM")))
+            .map(|s| {
+                NaiveTime::parse_from_str(s, "%H:%M")
+                    .with_context(|| format!("Invalid time {s}, use HH:MM"))
+            })
             .collect::<Result<Vec<_>>>()?;
-        if a.every_n_days == 0 || a.contracts == 0 || a.window_minutes <= 0 || a.horizon_minutes <= 0 {
+        if a.every_n_days == 0
+            || a.contracts == 0
+            || a.window_minutes <= 0
+            || a.horizon_minutes <= 0
+        {
             bail!("--every-n-days, --contracts, --window-minutes and --horizon-minutes must be positive");
         }
         Ok(StudyConfig {
@@ -44,6 +52,7 @@ impl PricingStudyCommand {
             window: Duration::minutes(a.window_minutes),
             horizon: Duration::minutes(a.horizon_minutes),
             pricing_model: a.pricing_model.into(),
+            merge_types: a.merge_types,
         })
     }
 }

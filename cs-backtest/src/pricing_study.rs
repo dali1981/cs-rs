@@ -46,6 +46,8 @@ pub struct StudyConfig {
     /// How far ahead the next print is looked for
     pub horizon: Duration,
     pub pricing_model: PricingModel,
+    /// Put and call prints inform one surface: each point is also entered as the other type
+    pub merge_types: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -208,12 +210,23 @@ pub fn rows_for_sample(
     keys.truncate(cfg.contracts_per_sample);
 
     let surface_without = |drop: &dyn Fn(&IVPoint) -> bool| {
-        let points = surface
+        let mut points = surface
             .points()
             .iter()
             .filter(|p| !drop(p))
             .cloned()
             .collect::<Vec<_>>();
+        if cfg.merge_types {
+            // An option's IV is the same for its put and call: enter every point as both
+            let flipped = points
+                .iter()
+                .map(|p| IVPoint {
+                    is_call: !p.is_call,
+                    ..p.clone()
+                })
+                .collect::<Vec<_>>();
+            points.extend(flipped);
+        }
         IVSurface::new(
             points,
             symbol.to_string(),
@@ -236,8 +249,9 @@ pub fn rows_for_sample(
         let last = last_at_or_before(own, t);
         let next = first_after(own, t).filter(|p| p.closed - t <= cfg.horizon);
 
-        let same_contract =
-            |p: &IVPoint| p.strike == strike_dec && p.expiration == expiration && p.is_call == is_call;
+        let same_contract = |p: &IVPoint| {
+            p.strike == strike_dec && p.expiration == expiration && p.is_call == is_call
+        };
         let same_strike = |p: &IVPoint| p.strike == strike_dec && p.expiration == expiration;
         let loo = surface_without(&same_contract);
         let loo_nt = surface_without(&same_strike);
@@ -314,9 +328,10 @@ pub async fn run(
     let mut trading_day_index = 0usize;
     while day <= cfg.end {
         if TradingCalendar::is_trading_day(day) {
-            if trading_day_index % cfg.every_n_days.max(1) == 0 {
+            if trading_day_index.is_multiple_of(cfg.every_n_days.max(1)) {
                 for symbol in &cfg.symbols {
-                    let Some((bars, equity)) = read_day(options_repo, equity_repo, symbol, day).await?
+                    let Some((bars, equity)) =
+                        read_day(options_repo, equity_repo, symbol, day).await?
                     else {
                         counts.days_missing += 1;
                         continue;
@@ -327,7 +342,13 @@ pub async fn run(
                     };
                     for time in &cfg.times {
                         rows.extend(rows_for_sample(
-                            symbol, day, *time, &bars, &spot_at, cfg, &mut counts,
+                            symbol,
+                            day,
+                            *time,
+                            &bars,
+                            &spot_at,
+                            cfg,
+                            &mut counts,
                         ));
                     }
                 }
@@ -426,12 +447,21 @@ mod tests {
             window: Duration::minutes(15),
             horizon: Duration::minutes(30),
             pricing_model: PricingModel::StickyStrike,
+            merge_types: false,
         }
     }
 
     fn rows_of(bars: &[OptionBar]) -> Vec<Row> {
         let mut counts = StudyCounts::default();
-        rows_for_sample("T", ymd(2025, 3, 3), noon(), bars, &|_| Some(100.0), &cfg(), &mut counts)
+        rows_for_sample(
+            "T",
+            ymd(2025, 3, 3),
+            noon(),
+            bars,
+            &|_| Some(100.0),
+            &cfg(),
+            &mut counts,
+        )
     }
 
     /// A bar priced by Black-Scholes at a flat 40% vol, so a surface built from the
@@ -462,7 +492,11 @@ mod tests {
         assert!(rows.iter().all(|r| r.day_prints == 1 && r.hour_prints == 1));
         for row in &rows {
             let (printed, model) = (row.last_close.unwrap(), row.surface_px_at_last.unwrap());
-            assert!((printed - model).abs() < 1e-3 * printed.max(1.0), "{} {printed} {model}", row.strike);
+            assert!(
+                (printed - model).abs() < 1e-3 * printed.max(1.0),
+                "{} {printed} {model}",
+                row.strike
+            );
             assert_eq!(row.surface_points, 4, "the contract itself is left out");
             assert!((row.last_age_min.unwrap() - 2.0).abs() < 1e-9);
             assert!(row.next_close.is_none());
@@ -480,7 +514,11 @@ mod tests {
         let rows = rows_of(&bars);
         let at = |k: f64| rows.iter().find(|r| r.strike == k).unwrap();
         assert_eq!(at(100.0).next_wait_min, Some(10.0));
-        assert_eq!(at(105.0).next_wait_min, None, "45 minutes is past the horizon");
+        assert_eq!(
+            at(105.0).next_wait_min,
+            None,
+            "45 minutes is past the horizon"
+        );
         assert_eq!(at(95.0).next_wait_min, None);
     }
 
@@ -501,7 +539,15 @@ mod tests {
     #[test]
     fn missing_spot_gives_no_rows() {
         let mut counts = StudyCounts::default();
-        let rows = rows_for_sample("T", ymd(2025, 3, 3), noon(), &[], &|_| None, &cfg(), &mut counts);
+        let rows = rows_for_sample(
+            "T",
+            ymd(2025, 3, 3),
+            noon(),
+            &[],
+            &|_| None,
+            &cfg(),
+            &mut counts,
+        );
         assert!(rows.is_empty());
         assert_eq!(counts.samples_without_spot, 1);
     }
@@ -516,12 +562,52 @@ mod tests {
         bars.push(flat_vol_bar(100.0, false, start)); // the put prints, its call does not
         bars.push(flat_vol_bar(100.0, true, t0() + Duration::minutes(5))); // call prints later
         let rows = rows_of(&bars);
-        let call = rows.iter().find(|r| r.strike == 100.0 && r.is_call).unwrap();
+        let call = rows
+            .iter()
+            .find(|r| r.strike == 100.0 && r.is_call)
+            .unwrap();
         // no call print before t, a fresh put twin: parity gives the call a price near
         // the flat-vol model price (spot unchanged, 3 minutes of time decay)
         assert!(call.last_close.is_none());
         assert!(call.twin_age_min.is_some());
         let (parity, model) = (call.parity_px.unwrap(), call.surface_px.unwrap());
-        assert!((parity - model).abs() < 0.02 * model, "parity {parity} model {model}");
+        assert!(
+            (parity - model).abs() < 0.02 * model,
+            "parity {parity} model {model}"
+        );
+    }
+
+    /// With put and call merged, a call with no print is priced from the put at its strike
+    #[test]
+    fn merged_types_price_a_call_from_its_twin() {
+        let start = t0() - Duration::minutes(3);
+        let mut bars: Vec<OptionBar> = vec![flat_vol_bar(100.0, false, start)]; // only the put prints
+        bars.push(flat_vol_bar(100.0, true, t0() + Duration::minutes(5))); // call prints later
+        let call_px = |merge: bool| {
+            let mut counts = StudyCounts::default();
+            let c = StudyConfig {
+                merge_types: merge,
+                pricing_model: PricingModel::StickyMoneyness,
+                ..cfg()
+            };
+            rows_for_sample(
+                "T",
+                ymd(2025, 3, 3),
+                noon(),
+                &bars,
+                &|_| Some(100.0),
+                &c,
+                &mut counts,
+            )
+            .into_iter()
+            .find(|r| r.is_call)
+            .and_then(|r| r.surface_px)
+        };
+        assert!(
+            call_px(false).is_none(),
+            "same-type surface has no call point"
+        );
+        let merged = call_px(true).expect("priced from the put's IV");
+        assert!(merged > 0.0);
     }
 }
