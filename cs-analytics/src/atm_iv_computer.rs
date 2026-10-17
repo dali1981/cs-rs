@@ -380,14 +380,18 @@ impl AtmIvComputer {
                     continue;
                 }
 
-                let iv = bs_implied_volatility(
+                // An option that does not solve (price outside the no-arbitrage bounds) is
+                // skipped like an out-of-range IV, so the other side can still price the maturity
+                let Some(iv) = bs_implied_volatility(
                     opt.price,
                     spot_price,
                     opt.strike,
                     ttm,
                     opt.is_call,
                     &self.bs_config,
-                )?;
+                ) else {
+                    continue;
+                };
 
                 // Skip unreasonable IVs
                 if iv < self.bs_config.min_iv || iv > self.bs_config.max_iv {
@@ -576,5 +580,44 @@ mod tests {
         // Spot at 102 -> above is 105
         let atm = computer.select_atm_strike(&refs, 102.0, AtmMethod::AboveSpot);
         assert_eq!(atm, Some(105.0));
+    }
+
+    /// One option at the ATM strike that cannot be solved must not drop the maturity
+    #[test]
+    fn an_unsolvable_call_leaves_the_put_to_price_the_maturity() {
+        use chrono::TimeZone;
+        let computer = AtmIvComputer::new();
+        let exp = NaiveDate::from_ymd_opt(2025, 2, 21).unwrap();
+        let pricing_time = Utc.with_ymd_and_hms(2025, 1, 22, 15, 0, 0).unwrap();
+        let ttm = 30.0 / 365.25;
+        let put_price = crate::bs_price(100.0, 100.0, ttm, 0.30, false, 0.05);
+        // Below the call's intrinsic value, so no volatility reproduces it
+        let call = OptionPoint {
+            strike: 100.0,
+            expiration: exp,
+            price: 0.05,
+            is_call: true,
+        };
+        let put = OptionPoint {
+            strike: 100.0,
+            expiration: exp,
+            price: put_price,
+            is_call: false,
+        };
+        let by_expiration = HashMap::from([(exp, vec![&call, &put])]);
+
+        let result = computer
+            .compute_atm_iv_for_target(
+                &by_expiration,
+                100.0,
+                pricing_time,
+                30,
+                5,
+                AtmMethod::Closest,
+            )
+            .expect("the put prices the maturity");
+        assert_eq!(result.call_iv, None);
+        assert!((result.put_iv.unwrap() - 0.30).abs() < 1e-3);
+        assert_eq!(result.avg_iv, result.put_iv);
     }
 }
