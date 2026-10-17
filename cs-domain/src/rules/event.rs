@@ -35,7 +35,7 @@ impl EventRule {
     pub fn eval(&self, event: &EarningsEvent) -> bool {
         match self {
             Self::MinMarketCap { threshold } => {
-                event.market_cap.map_or(false, |cap| cap >= *threshold)
+                event.market_cap.is_some_and(|cap| cap >= *threshold)
             }
             Self::Symbols { include } => include
                 .iter()

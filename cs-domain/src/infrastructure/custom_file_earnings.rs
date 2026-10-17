@@ -153,8 +153,7 @@ impl CustomFileEarningsReader {
             market_cap: Option<u64>,
         }
 
-        let content =
-            std::fs::read_to_string(&self.file_path).map_err(|e| RepositoryError::Io(e))?;
+        let content = std::fs::read_to_string(&self.file_path).map_err(RepositoryError::Io)?;
 
         let json_events: Vec<JsonEarningsEvent> = serde_json::from_str(&content)
             .map_err(|e| RepositoryError::Parse(format!("Invalid JSON: {}", e)))?;

@@ -134,7 +134,7 @@ impl OptionsDataRepository for DemoOptionsRepository {
                 bar.expiration,
                 matches!(bar.option_type, crate::value_objects::CallPut::Call),
             );
-            let should_update = latest.get(&key).map_or(true, |(prev_ts, _)| ts > *prev_ts);
+            let should_update = latest.get(&key).is_none_or(|(prev_ts, _)| ts > *prev_ts);
             if should_update {
                 latest.insert(key, (ts, bar));
             }
@@ -181,9 +181,7 @@ impl OptionsDataRepository for DemoOptionsRepository {
                 bar.expiration,
                 matches!(bar.option_type, crate::value_objects::CallPut::Call),
             );
-            let should_update = earliest
-                .get(&key)
-                .map_or(true, |(prev_ts, _)| ts < *prev_ts);
+            let should_update = earliest.get(&key).is_none_or(|(prev_ts, _)| ts < *prev_ts);
             if should_update {
                 earliest.insert(key, (ts, bar));
             }
@@ -390,7 +388,7 @@ impl DemoEarningsRepository {
             let time_str = times
                 .get(i)
                 .ok_or_else(|| RepositoryError::Parse("Missing time".into()))?;
-            let earnings_time = EarningsTime::from_str(time_str);
+            let earnings_time = EarningsTime::parse(time_str);
 
             let mut event = EarningsEvent::new(symbol, earnings_date, earnings_time);
 
@@ -432,7 +430,7 @@ impl EarningsRepository for DemoEarningsRepository {
             .earnings
             .iter()
             .filter(|e| e.earnings_date >= start_date && e.earnings_date <= end_date)
-            .filter(|e| symbols.map_or(true, |s| s.contains(&e.symbol)))
+            .filter(|e| symbols.is_none_or(|s| s.contains(&e.symbol)))
             .cloned()
             .collect();
 

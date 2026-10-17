@@ -126,7 +126,7 @@ impl EarningsTime {
     /// hyphens do not matter ("BMO ", "before market", "Pre-Market"). Text that
     /// is not recognised is `Unknown`, which is timed as after-close, so a
     /// non-empty miss is logged rather than passed silently.
-    pub fn from_str(s: &str) -> Self {
+    pub fn parse(s: &str) -> Self {
         let key = s.trim().to_lowercase().replace([' ', '-'], "_");
         match key.as_str() {
             "bmo" | "before_market_open" | "before_market" | "beforemarket" | "pre_market"
@@ -168,7 +168,8 @@ pub struct LegSources {
 }
 
 impl LegSources {
-    pub fn add(mut self, source: PriceSource) -> Self {
+    /// This count with one more leg priced from `source`
+    pub fn counting(mut self, source: PriceSource) -> Self {
         match source {
             PriceSource::Print => self.print += 1,
             PriceSource::Parity => self.parity += 1,
@@ -516,9 +517,10 @@ impl AtmIvObservation {
 }
 
 /// ATM strike selection method
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum AtmMethod {
     /// Strike closest to spot (default)
+    #[default]
     Closest,
     /// Strike immediately below spot
     BelowSpot,
@@ -526,25 +528,14 @@ pub enum AtmMethod {
     AboveSpot,
 }
 
-impl Default for AtmMethod {
-    fn default() -> Self {
-        Self::Closest
-    }
-}
-
 /// Interpolation method for term structure IVs
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum IvInterpolationMethod {
     /// Rolling TTE: Use closest expiration within tolerance (existing behavior)
+    #[default]
     Rolling,
     /// Constant Maturity: Interpolate in variance space to exact target DTEs
     ConstantMaturity,
-}
-
-impl Default for IvInterpolationMethod {
-    fn default() -> Self {
-        Self::Rolling
-    }
 }
 
 /// Configuration for ATM IV computation and earnings detection
@@ -622,13 +613,14 @@ impl Default for HvConfig {
 }
 
 /// Direction of price move
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum MoveDirection {
     /// Price moved up
     Up,
     /// Price moved down
     Down,
     /// Price moved less than threshold (typically 0.5%)
+    #[default]
     Flat,
 }
 
@@ -646,12 +638,6 @@ impl MoveDirection {
         } else {
             MoveDirection::Down
         }
-    }
-}
-
-impl Default for MoveDirection {
-    fn default() -> Self {
-        Self::Flat
     }
 }
 
@@ -701,18 +687,29 @@ pub struct EarningsOutcome {
     pub gamma_dominated: bool,
 }
 
+/// The market just before an earnings event
+#[derive(Debug, Clone, Copy)]
+pub struct PreEarnings {
+    pub spot: Decimal,
+    pub straddle: Decimal,
+    pub iv_30d: f64,
+}
+
 impl EarningsOutcome {
     /// Create a new earnings outcome from pre and post data
     pub fn new(
         symbol: String,
         earnings_date: NaiveDate,
         earnings_time: EarningsTime,
-        pre_spot: Decimal,
-        pre_straddle: Decimal,
-        pre_iv_30d: f64,
+        pre: PreEarnings,
         post_spot: Decimal,
         post_iv_30d: Option<f64>,
     ) -> Self {
+        let PreEarnings {
+            spot: pre_spot,
+            straddle: pre_straddle,
+            iv_30d: pre_iv_30d,
+        } = pre;
         let pre_spot_f64: f64 = pre_spot.try_into().unwrap_or(0.0);
         let post_spot_f64: f64 = post_spot.try_into().unwrap_or(0.0);
         let pre_straddle_f64: f64 = pre_straddle.try_into().unwrap_or(0.0);
@@ -864,16 +861,11 @@ impl EarningsSummaryStats {
 }
 
 /// Direction of a multi-leg trade (long or short)
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum TradeDirection {
     Long,
+    #[default]
     Short,
-}
-
-impl Default for TradeDirection {
-    fn default() -> Self {
-        TradeDirection::Short
-    }
 }
 
 /// Strict: an unknown direction is an error. `From<&str>` mapped any
@@ -1402,31 +1394,19 @@ mod tests {
 
     #[test]
     fn test_earnings_time_from_str() {
+        assert_eq!(EarningsTime::parse("bmo"), EarningsTime::BeforeMarketOpen);
+        assert_eq!(EarningsTime::parse("BMO"), EarningsTime::BeforeMarketOpen);
         assert_eq!(
-            EarningsTime::from_str("bmo"),
+            EarningsTime::parse("before_market_open"),
             EarningsTime::BeforeMarketOpen
         );
+        assert_eq!(EarningsTime::parse("amc"), EarningsTime::AfterMarketClose);
+        assert_eq!(EarningsTime::parse("AMC"), EarningsTime::AfterMarketClose);
         assert_eq!(
-            EarningsTime::from_str("BMO"),
-            EarningsTime::BeforeMarketOpen
-        );
-        assert_eq!(
-            EarningsTime::from_str("before_market_open"),
-            EarningsTime::BeforeMarketOpen
-        );
-        assert_eq!(
-            EarningsTime::from_str("amc"),
+            EarningsTime::parse("after_market_close"),
             EarningsTime::AfterMarketClose
         );
-        assert_eq!(
-            EarningsTime::from_str("AMC"),
-            EarningsTime::AfterMarketClose
-        );
-        assert_eq!(
-            EarningsTime::from_str("after_market_close"),
-            EarningsTime::AfterMarketClose
-        );
-        assert_eq!(EarningsTime::from_str("unknown"), EarningsTime::Unknown);
+        assert_eq!(EarningsTime::parse("unknown"), EarningsTime::Unknown);
     }
 
     #[test]
@@ -1525,7 +1505,7 @@ mod tests {
             PriceSource::Print,
         ]
         .into_iter()
-        .fold(LegSources::default(), LegSources::add);
+        .fold(LegSources::default(), LegSources::counting);
         assert_eq!(
             sources,
             LegSources {
@@ -1548,14 +1528,14 @@ mod tests {
             "BEFORE_MARKET",
         ] {
             assert_eq!(
-                EarningsTime::from_str(s),
+                EarningsTime::parse(s),
                 EarningsTime::BeforeMarketOpen,
                 "{s}"
             );
         }
         for s in ["AMC\n", "after market", "Post-Market", "AfterMarket"] {
             assert_eq!(
-                EarningsTime::from_str(s),
+                EarningsTime::parse(s),
                 EarningsTime::AfterMarketClose,
                 "{s}"
             );

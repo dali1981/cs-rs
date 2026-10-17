@@ -8,8 +8,10 @@ use serde::{Deserialize, Serialize};
 /// Method used to calculate capital requirements
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum CapitalCalculationMethod {
     /// Full debit for long options (100% of premium)
+    #[default]
     LongOptionDebit,
 
     /// Long-term option margin (75% of premium for > 9 months DTE)
@@ -26,12 +28,6 @@ pub enum CapitalCalculationMethod {
 
     /// Credit received (for credit spreads, net credit acts as partial offset)
     CreditReceived,
-}
-
-impl Default for CapitalCalculationMethod {
-    fn default() -> Self {
-        Self::LongOptionDebit
-    }
 }
 
 /// Breakdown of capital requirements by component

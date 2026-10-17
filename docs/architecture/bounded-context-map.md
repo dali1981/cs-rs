@@ -84,7 +84,6 @@ domain's typed representations.
 | `atm_iv_computer.rs` | `cs-analytics` | ✅ correct |
 | `iv_surface.rs`, `iv_model.rs`, `vol_slice.rs` | `cs-analytics` | ✅ correct |
 | `realized_volatility.rs` | `cs-analytics` | ✅ correct |
-| `iv_statistics.rs` | `cs-analytics` | ✅ correct |
 | `entities.rs` → `EarningsEvent` | `cs-domain` | ✅ correct type location; adapters are not |
 | `repositories.rs` traits | `cs-domain` | ✅ correct — trait definitions belong in domain |
 | `value_objects.rs` → `AtmIvObservation`, `AtmIvConfig` | `cs-domain` | ✅ |
@@ -220,8 +219,6 @@ context owns pricing, fill simulation, hedging, rolling, and session lifecycle m
 | `spread_pricer.rs` | `cs-backtest` | ✅ |
 | `composite_pricer.rs` | `cs-backtest` | ✅ |
 | `straddle_pricer.rs` | `cs-backtest` | ✅ |
-| `iron_butterfly_pricer.rs` | `cs-backtest` | ✅ |
-| `calendar_straddle_pricer.rs` | `cs-backtest` | ✅ |
 | `multi_leg_pricer.rs` | `cs-backtest` | ✅ |
 | `trade_executor.rs` | `cs-backtest` | ✅ |
 | `trade_executor_factory.rs` | `cs-backtest` | ✅ |

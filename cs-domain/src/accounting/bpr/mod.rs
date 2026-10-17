@@ -118,7 +118,9 @@ impl BprTimeline {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum MarginMode {
+    #[default]
     Off,
     #[serde(alias = "regt")]
     #[serde(alias = "reg-t")]
@@ -127,12 +129,6 @@ pub enum MarginMode {
     #[serde(alias = "pm")]
     #[serde(alias = "portfolio-margin")]
     PortfolioMargin,
-}
-
-impl Default for MarginMode {
-    fn default() -> Self {
-        MarginMode::Off
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -249,16 +245,9 @@ impl OptionMarginEngine for OffOptionEngine {
     }
 }
 
+#[derive(Default)]
 pub struct RegTOptionEngine {
     calc: MarginCalculator,
-}
-
-impl Default for RegTOptionEngine {
-    fn default() -> Self {
-        Self {
-            calc: MarginCalculator::default(),
-        }
-    }
 }
 
 impl OptionMarginEngine for RegTOptionEngine {
@@ -295,7 +284,7 @@ impl OptionMarginEngine for RegTOptionEngine {
                     .naked_short_equity_margin(premium, spot, leg.strike, is_call)
             };
 
-            let qty = Decimal::from(leg.qty.abs() as u32);
+            let qty = Decimal::from(leg.qty.unsigned_abs());
             total += per_share_margin * contract_multiplier * qty;
         }
 
@@ -326,7 +315,7 @@ impl RegTOptionEngine {
             return None;
         }
 
-        let qty = Decimal::from(call.qty.abs() as u32);
+        let qty = Decimal::from(call.qty.unsigned_abs());
         let call_premium = call.mark_premium.abs();
         let put_premium = put.mark_premium.abs();
 
@@ -391,7 +380,7 @@ impl RegTOptionEngine {
             return None;
         }
 
-        let qty = Decimal::from(center_call.qty.abs() as u32);
+        let qty = Decimal::from(center_call.qty.unsigned_abs());
         let net_premium = legs.iter().fold(Decimal::ZERO, |acc, leg| {
             acc + (Decimal::from(leg.qty) * leg.mark_premium)
         });
@@ -427,7 +416,7 @@ impl RegTOptionEngine {
             return None;
         }
 
-        let qty = Decimal::from(left.qty.abs() as u32);
+        let qty = Decimal::from(left.qty.unsigned_abs());
         let net_premium = Decimal::from(left.qty) * left.mark_premium
             + Decimal::from(right.qty) * right.mark_premium;
         let per_share = net_premium.abs();
@@ -447,7 +436,7 @@ impl RegTOptionEngine {
             return None;
         }
 
-        let qty = legs.iter().map(|l| l.qty.abs() as u32).max().unwrap_or(1);
+        let qty = legs.iter().map(|l| l.qty.unsigned_abs()).max().unwrap_or(1);
         let net_premium = legs.iter().fold(Decimal::ZERO, |acc, leg| {
             acc + (Decimal::from(leg.qty) * leg.mark_premium)
         });
@@ -461,7 +450,7 @@ pub struct RegTStockEngine;
 
 impl StockMarginEngine for RegTStockEngine {
     fn compute(&self, hedge: &HedgeInput, cfg: &StockMarginConfig) -> (Decimal, Decimal) {
-        let notional = Decimal::from(hedge.shares.abs() as u32) * hedge.spot;
+        let notional = Decimal::from(hedge.shares.unsigned_abs()) * hedge.spot;
 
         let (long_rate_i, short_rate_i, long_rate_m, short_rate_m) = match cfg.stock_margin_mode {
             StockMarginMode::Cash => (Decimal::ONE, Decimal::ONE, Decimal::ONE, Decimal::ONE),

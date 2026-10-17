@@ -105,9 +105,9 @@ pub struct FileRulesConfig {
 impl FileRulesConfig {
     /// Check if any rules are specified in the file config
     pub fn has_rules(&self) -> bool {
-        self.event.as_ref().map_or(false, |v| !v.is_empty())
-            || self.market.as_ref().map_or(false, |v| !v.is_empty())
-            || self.trade.as_ref().map_or(false, |v| !v.is_empty())
+        self.event.as_ref().is_some_and(|v| !v.is_empty())
+            || self.market.as_ref().is_some_and(|v| !v.is_empty())
+            || self.trade.as_ref().is_some_and(|v| !v.is_empty())
     }
 }
 

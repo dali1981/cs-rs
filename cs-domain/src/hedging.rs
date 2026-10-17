@@ -335,7 +335,7 @@ impl HedgePosition {
 }
 
 /// Hedging strategy configuration
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub enum HedgeStrategy {
     /// Rehedge at fixed time intervals
     TimeBased { interval: Duration },
@@ -352,13 +352,8 @@ pub enum HedgeStrategy {
         threshold: f64, // Rehedge when |gamma × spot² × 0.01| > threshold
     },
     /// No hedging (baseline)
+    #[default]
     None,
-}
-
-impl Default for HedgeStrategy {
-    fn default() -> Self {
-        HedgeStrategy::None
-    }
 }
 
 /// Configuration for delta hedging
@@ -832,11 +827,13 @@ impl<P: DeltaProvider> GenericHedgeState<P> {
 /// whether to rehedge and how many shares to trade.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case", tag = "mode")]
+#[derive(Default)]
 pub enum DeltaComputation {
     /// Use gamma × ΔS approximation (fast, current behavior)
     ///
     /// Delta evolves incrementally: δ' = δ + γ × (S' - S)
     /// This is the fastest method but assumes constant gamma.
+    #[default]
     GammaApproximation,
 
     /// Recompute from IV at trade entry
@@ -884,13 +881,6 @@ pub enum DeltaComputation {
         #[serde(skip)]
         _marker: (),
     },
-}
-
-impl Default for DeltaComputation {
-    fn default() -> Self {
-        // Match current behavior: gamma approximation
-        DeltaComputation::GammaApproximation
-    }
 }
 
 // =============================================================================
@@ -985,8 +975,10 @@ impl RealizedVolatilityMetrics {
 /// Snapshot timing configuration for P&L attribution
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum SnapshotTimes {
     /// Market open (9:30 ET) and close (16:00 ET)
+    #[default]
     OpenClose,
     /// Only end of day (cheaper, less accurate)
     CloseOnly,
@@ -999,18 +991,13 @@ pub enum SnapshotTimes {
     },
 }
 
-impl Default for SnapshotTimes {
-    fn default() -> Self {
-        SnapshotTimes::OpenClose
-    }
-}
-
 /// Volatility source for Greeks recomputation in attribution
 ///
 /// Similar to DeltaComputation but specifically for P&L attribution analysis.
 /// Determines how Greeks are recomputed when collecting daily snapshots.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case", tag = "mode")]
+#[derive(Default)]
 pub enum VolatilitySource {
     /// Use IV at trade entry (fixed throughout holding period)
     EntryIV,
@@ -1022,6 +1009,7 @@ pub enum VolatilitySource {
     },
 
     /// Recompute from current market IV surface (most accurate)
+    #[default]
     CurrentMarketIV,
 
     /// Recompute HV at each snapshot
@@ -1035,12 +1023,6 @@ pub enum VolatilitySource {
         /// Lookback period in days
         lookback_days: u32,
     },
-}
-
-impl Default for VolatilitySource {
-    fn default() -> Self {
-        VolatilitySource::CurrentMarketIV
-    }
 }
 
 /// Configuration for P&L attribution computation

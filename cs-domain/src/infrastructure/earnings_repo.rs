@@ -174,13 +174,11 @@ mod tests {
 
         let result = repo.load_earnings(start, end, None).await;
 
-        if result.is_ok() {
-            let events = result.unwrap();
-            // Events should be within date range
-            for event in &events {
-                assert!(event.earnings_date >= start);
-                assert!(event.earnings_date <= end);
-            }
+        let events = result.expect("earnings for January 2024 (set EARNINGS_DATA_DIR)");
+        // Events should be within date range
+        for event in &events {
+            assert!(event.earnings_date >= start);
+            assert!(event.earnings_date <= end);
         }
     }
 }

@@ -12,56 +12,14 @@ use std::sync::Arc;
 
 use cs_domain::{
     CompositeTrade, EarningsEvent, EquityDataRepository, HedgeConfig, MarketTime,
-    OptionsDataRepository, RealizedVolatilityMetrics, RollPeriod, RollPolicy, RollReason,
-    RollableTrade, RollingResult, TradeFactory, TradeResult, TradingCalendar,
+    OptionsDataRepository, RollPeriod, RollPolicy, RollReason, RollableTrade, RollingResult,
+    TradeFactory, TradeResult, TradingCalendar,
 };
 
 use crate::backtest_use_case_helpers::TradeSimulator;
 use crate::execution::{ExecutableTrade, ExecutionConfig};
 use crate::historical_volatility::historical_volatility;
 use crate::timing_strategy::TimingStrategy;
-
-/// Tracks spot prices during hedging for realized volatility computation
-#[allow(dead_code)]
-struct RealizedVolatilityTracker {
-    spot_history: Vec<(DateTime<Utc>, f64)>,
-    entry_hv: Option<f64>,
-    entry_iv: Option<f64>,
-}
-
-impl RealizedVolatilityTracker {
-    #[allow(dead_code)]
-    fn new(entry_hv: Option<f64>, entry_iv: Option<f64>) -> Self {
-        Self {
-            spot_history: Vec::new(),
-            entry_hv,
-            entry_iv,
-        }
-    }
-
-    /// Record a spot observation
-    #[allow(dead_code)]
-    fn record(&mut self, timestamp: DateTime<Utc>, spot: f64) {
-        self.spot_history.push((timestamp, spot));
-    }
-
-    /// Compute final metrics
-    #[allow(dead_code)]
-    fn finalize(self, exit_iv: Option<f64>) -> RealizedVolatilityMetrics {
-        RealizedVolatilityMetrics::from_spot_history(
-            &self.spot_history,
-            self.entry_hv,
-            self.entry_iv,
-            exit_iv,
-        )
-    }
-
-    /// Get the spot history for attaching to HedgePosition
-    #[allow(dead_code)]
-    fn into_spot_history(self) -> Vec<(DateTime<Utc>, f64)> {
-        self.spot_history
-    }
-}
 
 /// Unified executor for any trade type with optional hedging
 ///

@@ -64,7 +64,6 @@ The table below classifies all audited executable surfaces (entrypoints, orchest
 | `cs-cli/tests/command_mapper.rs` | `test-support` | Verifies command mapping invariants only in tests. |
 | `cs-cli/tests/demo_smoke.rs` | `test-support` | Demo smoke contract test, not runtime production code. |
 | `cs-backtest/tests/run_contract_spec.rs` | `test-support` | Run-contract and docs guard tests. |
-| `cs-backtest/tests/test_crbg_execution.rs` | `test-support` | Data-dependent integration test guarded by feature flags. |
 | `cs-cli/src/parsing/time_config.rs` test module (`#[cfg(test)]`) | `test-support` | Test-only validation of parsing helpers. |
 | `cs-cli/src/commands/atm_iv.rs` | `experimental` | Runnable command, but outside canonical `cs backtest` production path. |
 | `cs-backtest/src/atm_iv_use_case.rs` | `experimental` | Supports `atm-iv` command, not canonical backtest path. |

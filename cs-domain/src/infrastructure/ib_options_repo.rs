@@ -13,6 +13,9 @@ use crate::repositories::{
 };
 use crate::value_objects::{CallPut, OptionBar, Strike};
 
+/// Contracts grouped by (expiration, strike, option type)
+type ContractGroups = HashMap<(NaiveDate, Decimal, IbOptionType), Vec<Contract>>;
+
 pub struct IbOptionsRepository {
     db: ParquetDatabase,
     max_bar_age: Duration,
@@ -88,10 +91,7 @@ impl IbOptionsRepository {
     }
 
     /// Group contracts by (expiration, strike, option_type)
-    fn group_contracts(
-        &self,
-        symbol: &str,
-    ) -> Result<HashMap<(NaiveDate, Decimal, IbOptionType), Vec<Contract>>, RepositoryError> {
+    fn group_contracts(&self, symbol: &str) -> Result<ContractGroups, RepositoryError> {
         let contracts = self.db.get_symbol_contracts(symbol).map_err(|e| {
             RepositoryError::NotFound(format!("Failed to get contracts for {}: {}", symbol, e))
         })?;
@@ -240,7 +240,7 @@ impl OptionsDataRepository for IbOptionsRepository {
 
         let mut current_time = target_time;
         while current_time <= max_time {
-            current_time = current_time + chrono::Duration::minutes(1);
+            current_time += chrono::Duration::minutes(1);
 
             if let Ok(bars) = self.get_option_bars_at_time(underlying, current_time).await {
                 let snapshot = snapshot_time(&bars, current_time);

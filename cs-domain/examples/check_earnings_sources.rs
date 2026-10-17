@@ -5,7 +5,11 @@ use std::path::PathBuf;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let earnings_dir = PathBuf::from("/Users/mohamedali/trading_project/nasdaq_earnings/data");
+    let earnings_dir = PathBuf::from(
+        std::env::args()
+            .nth(1)
+            .ok_or("usage: check_earnings_sources <nasdaq earnings data directory>")?,
+    );
 
     let start = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
     let end = NaiveDate::from_ymd_opt(2026, 1, 15).unwrap();

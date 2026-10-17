@@ -62,8 +62,8 @@ pub fn last_prints_within(
             continue;
         };
         let closed = start + Duration::minutes(1);
-        // `!(close > 0.0)` also rejects NaN, which `close <= 0.0` lets through
-        if !(close > 0.0) || closed > target || target - closed > max_age {
+        // `close <= 0.0` alone lets NaN through
+        if close.is_nan() || close <= 0.0 || closed > target || target - closed > max_age {
             continue;
         }
         let key = (

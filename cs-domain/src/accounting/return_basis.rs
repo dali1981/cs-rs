@@ -5,10 +5,12 @@ use serde::{Deserialize, Serialize};
 /// Denominator used for return calculations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[derive(Default)]
 pub enum ReturnBasis {
     /// Premium magnitude (absolute entry cash flow).
     Premium,
     /// Capital requirement (margin/buying power reduction).
+    #[default]
     CapitalRequired,
     /// Maximum loss (defined-risk strategies).
     MaxLoss,
@@ -18,12 +20,6 @@ pub enum ReturnBasis {
     /// Average BPR over the trade lifetime.
     #[serde(rename = "bpr-avg")]
     BprAvg,
-}
-
-impl Default for ReturnBasis {
-    fn default() -> Self {
-        ReturnBasis::CapitalRequired
-    }
 }
 
 impl ReturnBasis {

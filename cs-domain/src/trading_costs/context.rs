@@ -48,6 +48,7 @@ pub struct LegContext {
 /// Type of trade structure
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum TradeType {
     Straddle,
     Strangle,
@@ -61,6 +62,7 @@ pub enum TradeType {
     /// Single option
     Single,
     /// Custom/unknown structure
+    #[default]
     Custom,
 }
 
@@ -136,12 +138,6 @@ impl LegContext {
             iv,
             is_long: false,
         }
-    }
-}
-
-impl Default for TradeType {
-    fn default() -> Self {
-        Self::Custom
     }
 }
 

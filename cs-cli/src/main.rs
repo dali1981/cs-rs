@@ -5,29 +5,12 @@ use clap::Parser;
 use console::style;
 use tracing_subscriber::EnvFilter;
 
-// Keep existing modules for handler logic
-mod cli_args;
-mod config;
-mod display;
-mod parsing;
-
-// New refactored modules
-pub mod args;
-pub mod cli;
-pub mod commands;
-pub mod factory;
-pub mod mapping;
-pub mod output;
-
-use args::BacktestArgs;
 #[cfg(feature = "experimental-cli")]
-use args::{
+use cs_cli::args::{
     AnalyzeArgs, AtmIvArgs, CampaignArgs, EarningsAnalysisArgs, PriceArgs, PricingStudyArgs,
 };
-use cli::{Cli, Commands};
-
-// Re-export for use in this file
-use args::GlobalArgs;
+use cs_cli::args::{BacktestArgs, GlobalArgs};
+use cs_cli::cli::{Cli, Commands};
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -73,11 +56,11 @@ async fn main() -> Result<()> {
 // ============================================================================
 
 #[cfg(feature = "experimental-cli")]
-use commands::{
+use cs_cli::commands::{
     analyze::AnalyzeCommand, atm_iv::AtmIvCommand, campaign::CampaignCommand,
     earnings::EarningsAnalysisCommand, price::PriceCommand, pricing_study::PricingStudyCommand,
 };
-use commands::{backtest::BacktestCommand, CommandHandler};
+use cs_cli::commands::{backtest::BacktestCommand, CommandHandler};
 
 async fn handle_backtest(args: &BacktestArgs, global: GlobalArgs) -> Result<()> {
     let command = BacktestCommand::new(args.clone(), global);

@@ -1,6 +1,6 @@
 // cs-domain/src/campaign/schedule.rs
 
-use super::{campaign::SessionError, TradingCampaign, TradingSession};
+use super::{trading_campaign::SessionError, TradingCampaign, TradingSession};
 use crate::EarningsEvent;
 use chrono::NaiveDate;
 use std::collections::BTreeMap;

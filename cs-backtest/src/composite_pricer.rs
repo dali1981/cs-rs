@@ -31,7 +31,7 @@ impl CompositePricing {
         self.legs
             .iter()
             .fold(cs_domain::LegSources::default(), |acc, (leg, _)| {
-                acc.add(leg.source)
+                acc.counting(leg.source)
             })
     }
 

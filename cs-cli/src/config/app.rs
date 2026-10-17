@@ -40,6 +40,8 @@ pub struct AppConfig {
     pub strike_match_mode: StrikeMatchMode,
     pub symbols: Option<Vec<String>>,
     pub min_market_cap: Option<u64>,
+    /// Run the trades of a batch concurrently (interleaved async tasks on one thread, not
+    /// several threads) instead of one after another.
     pub parallel: bool,
     /// Skip an event whose front-month at-the-money IV is above this (1.5 = 150%): a strategy
     /// filter, "do not trade when volatility is already extreme". Off when absent (ADR-0007).

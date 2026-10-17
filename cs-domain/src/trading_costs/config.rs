@@ -48,8 +48,10 @@ use super::TradingCostCalculator;
 /// ```
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "model", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Default)]
 pub enum TradingCostConfig {
     /// No costs
+    #[default]
     None,
 
     /// Fixed cost per leg
@@ -118,10 +120,12 @@ fn default_max_spread() -> f64 {
 /// Preset cost configurations
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum CostPreset {
     /// Tight markets, low costs
     Tight,
     /// Normal market conditions
+    #[default]
     Normal,
     /// Wide spreads, illiquid
     Wide,
@@ -228,18 +232,6 @@ impl CostPreset {
             Self::Tastytrade => Box::new(CompositeCostCalculator::tastytrade()),
             Self::IvSensitive => Box::new(IVBasedSlippage::moderate()),
         }
-    }
-}
-
-impl Default for TradingCostConfig {
-    fn default() -> Self {
-        Self::None // Explicit opt-in for costs
-    }
-}
-
-impl Default for CostPreset {
-    fn default() -> Self {
-        Self::Normal
     }
 }
 

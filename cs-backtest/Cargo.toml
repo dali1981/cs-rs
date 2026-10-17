@@ -17,7 +17,6 @@ finq-core = { workspace = true }
 earnings-rs = { workspace = true, optional = true }
 tokio = { workspace = true }
 futures = { workspace = true }
-rayon = { workspace = true }
 polars = { workspace = true }
 rust_decimal = { workspace = true }
 chrono = { workspace = true }
@@ -25,7 +24,6 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-parquet = { workspace = true }
 dirs = { workspace = true }
 async-trait = { workspace = true }
 

@@ -118,11 +118,11 @@ impl OptionLeg {
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(0);
         format!(
-            "O:{}{}{}{}",
+            "O:{}{}{}{:08}",
             self.symbol,
             self.expiration.format("%y%m%d"),
             opt_char,
-            format!("{:08}", strike_int)
+            strike_int
         )
     }
 
@@ -194,15 +194,11 @@ pub struct IronButterfly {
 /// Straddle trade direction (for result serialization)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum StraddleDirection {
+    #[default]
     Long,
     Short,
-}
-
-impl Default for StraddleDirection {
-    fn default() -> Self {
-        StraddleDirection::Long
-    }
 }
 
 /// Trait for straddle trades (long or short)
@@ -292,17 +288,13 @@ pub struct ShortStraddle {
 /// Iron butterfly trade direction (for result serialization)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum IronButterflyDirection {
     /// Short iron butterfly: sell ATM straddle, buy OTM wings (credit)
+    #[default]
     Short,
     /// Long iron butterfly: buy ATM straddle, sell OTM wings (debit)
     Long,
-}
-
-impl Default for IronButterflyDirection {
-    fn default() -> Self {
-        IronButterflyDirection::Short
-    }
 }
 
 /// Trait for iron butterfly trades (short or long)

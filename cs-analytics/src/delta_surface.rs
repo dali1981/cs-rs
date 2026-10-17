@@ -260,20 +260,6 @@ impl DeltaVolSurface {
         let var_far = self.get_total_variance(delta, far_expiry)?;
         Some(var_far - var_near)
     }
-
-    /// Check if there's calendar arbitrage at a given delta between two expiries
-    ///
-    /// Calendar arbitrage exists if forward variance is negative.
-    pub fn has_calendar_arbitrage(
-        &self,
-        delta: f64,
-        near_expiry: NaiveDate,
-        far_expiry: NaiveDate,
-    ) -> bool {
-        self.forward_variance(delta, near_expiry, far_expiry)
-            .map(|fv| fv < -1e-10)
-            .unwrap_or(false)
-    }
 }
 
 #[cfg(test)]
@@ -476,17 +462,6 @@ mod tests {
             fwd_var.unwrap() >= 0.0,
             "Forward variance should be non-negative"
         );
-    }
-
-    #[test]
-    fn test_delta_surface_no_calendar_arbitrage() {
-        let surface = create_test_surface();
-        let expirations = surface.expirations();
-        let exp1 = expirations[0];
-        let exp2 = expirations[1];
-
-        // Normal term structure should not have calendar arbitrage
-        assert!(!surface.has_calendar_arbitrage(0.50, exp1, exp2));
     }
 
     #[test]

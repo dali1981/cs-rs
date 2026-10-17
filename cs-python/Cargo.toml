@@ -17,7 +17,6 @@ cs-domain = { workspace = true, features = ["full"] }
 cs-backtest = { workspace = true, features = ["full"] }
 pyo3 = { workspace = true }
 tokio = { workspace = true }
-rust_decimal = { workspace = true }
 chrono = { workspace = true }
 finq-core = { workspace = true }
 
