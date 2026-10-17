@@ -181,7 +181,7 @@ impl BacktestConfigBuilder {
             // other flag: a CLI rule replaces the file's rule of the same
             // type, and the file's other rules stay. Replacing the whole list
             // used to drop them silently (found with RS-1.6).
-            let cli_market_rules = Self::market_rules_from_cli(&args.rules);
+            let cli_market_rules = Self::market_rules_from_cli(&args.rules)?;
             if !cli_market_rules.is_empty() {
                 let mut market = config.rules.market.take().unwrap_or_default();
                 for rule in cli_market_rules {
@@ -196,8 +196,23 @@ impl BacktestConfigBuilder {
     }
 
     /// Market rules requested by CLI flags
-    fn market_rules_from_cli(args: &crate::args::RulesArgs) -> Vec<cs_domain::MarketRule> {
+    fn market_rules_from_cli(args: &crate::args::RulesArgs) -> Result<Vec<cs_domain::MarketRule>> {
         use cs_domain::MarketRule;
+
+        // A tuning flag does nothing without the flag that enables its rule; it used to be
+        // dropped silently
+        let tuned_slope = args.iv_slope_short_dte.is_some()
+            || args.iv_slope_long_dte.is_some()
+            || args.iv_slope_threshold.is_some();
+        anyhow::ensure!(
+            args.entry_iv_slope || !tuned_slope,
+            "--iv-slope-short-dte, --iv-slope-long-dte and --iv-slope-threshold need --entry-iv-slope"
+        );
+        let tuned_hv = args.iv_hv_window.is_some() || args.iv_hv_ratio.is_some();
+        anyhow::ensure!(
+            args.entry_iv_vs_hv || !tuned_hv,
+            "--iv-hv-window and --iv-hv-ratio need --entry-iv-vs-hv"
+        );
 
         let mut market_rules = Vec::new();
 
@@ -218,7 +233,7 @@ impl BacktestConfigBuilder {
             });
         }
 
-        market_rules
+        Ok(market_rules)
     }
 
     /// Parse date string to NaiveDate
@@ -449,19 +464,6 @@ impl BacktestConfigBuilder {
                 vol_source: args.attribution.attribution_vol_source.clone(),
                 snapshot_times: args.attribution.attribution_snapshots.clone(),
             });
-
-            // Rules - only populate if any rule flags are set
-            if args.rules.has_rules() {
-                overrides.rules = Some(crate::cli_args::CliRules {
-                    iv_slope_enabled: args.rules.entry_iv_slope,
-                    iv_slope_short_dte: args.rules.iv_slope_short_dte,
-                    iv_slope_long_dte: args.rules.iv_slope_long_dte,
-                    iv_slope_threshold: args.rules.iv_slope_threshold,
-                    iv_vs_hv_enabled: args.rules.entry_iv_vs_hv,
-                    iv_hv_window: args.rules.iv_hv_window,
-                    iv_hv_ratio: args.rules.iv_hv_ratio,
-                });
-            }
         }
 
         Ok(overrides)
@@ -786,6 +788,42 @@ calendar = 0.10
             FillPolicy::Density(d) => assert_eq!(d.surface_window_minutes, 60),
             FillPolicy::Legacy => panic!("expected the density policy from the TOML"),
         }
+    }
+
+    /// A rule's tuning flag without the flag that enables the rule used to be dropped silently
+    #[test]
+    fn a_rule_tuning_flag_without_its_rule_flag_is_an_error() {
+        let global = GlobalArgs {
+            data_dir: None,
+            verbose: false,
+        };
+        let build = |args: &crate::args::BacktestArgs| {
+            BacktestConfigBuilder::from_args(args)
+                .without_system_config()
+                .with_global(&global)
+                .with_config_files(&args.conf)
+                .unwrap()
+                .build_raw_config()
+        };
+        let cases: [(&str, fn(&mut crate::args::BacktestArgs)); 4] = [
+            ("--entry-iv-vs-hv", |a| a.rules.iv_hv_ratio = Some(1.5)),
+            ("--entry-iv-vs-hv", |a| a.rules.iv_hv_window = Some(30)),
+            ("--entry-iv-slope", |a| {
+                a.rules.iv_slope_threshold = Some(0.1)
+            }),
+            ("--entry-iv-slope", |a| a.rules.iv_slope_short_dte = Some(5)),
+        ];
+        for (parent, set) in cases {
+            let mut args = minimal_backtest_args(Vec::new());
+            set(&mut args);
+            let err = build(&args).unwrap_err().to_string();
+            assert!(err.contains(parent), "{parent}: {err}");
+        }
+        // with the parent flag the same tuning is accepted
+        let mut args = minimal_backtest_args(Vec::new());
+        args.rules.entry_iv_vs_hv = true;
+        args.rules.iv_hv_ratio = Some(1.5);
+        assert!(build(&args).is_ok());
     }
 
     #[test]
