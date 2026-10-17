@@ -20,7 +20,7 @@ pub fn market_cap_as_u64(df: &polars::prelude::DataFrame) -> Option<polars::prel
 
 /// Parse any known earnings time string; see [`EarningsTime::from_str`].
 pub fn parse_earnings_time(s: &str) -> EarningsTime {
-    EarningsTime::from_str(s)
+    EarningsTime::parse(s)
 }
 
 /// Map an `earnings_rs::ReportTime` to the canonical [`EarningsTime`].

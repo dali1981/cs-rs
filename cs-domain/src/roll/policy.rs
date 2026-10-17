@@ -3,9 +3,10 @@ use chrono::{Datelike, NaiveDate, Weekday};
 use serde::{Deserialize, Serialize};
 
 /// Policy for rolling (renewing) positions
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum RollPolicy {
     /// No rolling - hold position until exit
+    #[default]
     None,
 
     /// Roll every week on specified day
@@ -306,10 +307,4 @@ fn next_weekday(from: NaiveDate, target: Weekday) -> NaiveDate {
     let days_ahead = (target.num_days_from_monday() + 7 - current.num_days_from_monday()) % 7;
     let days_ahead = if days_ahead == 0 { 7 } else { days_ahead }; // If today is the target, next week
     from + chrono::Duration::days(days_ahead as i64)
-}
-
-impl Default for RollPolicy {
-    fn default() -> Self {
-        Self::None
-    }
 }

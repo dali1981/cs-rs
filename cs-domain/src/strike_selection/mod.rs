@@ -108,21 +108,17 @@ impl Default for TradeSelectionCriteria {
 /// Strike matching mode for calendar/diagonal spreads
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum StrikeMatchMode {
     /// Same strike for both legs (true calendar spread)
+    #[default]
     SameStrike,
     /// Same delta for both legs (diagonal spread)
     SameDelta,
 }
 
-impl Default for StrikeMatchMode {
-    fn default() -> Self {
-        Self::SameStrike
-    }
-}
-
 impl StrikeMatchMode {
-    pub fn from_str(s: &str) -> Option<Self> {
+    pub fn parse(s: &str) -> Option<Self> {
         match s.to_lowercase().replace('-', "_").as_str() {
             "same_strike" | "samestrike" | "calendar" => Some(Self::SameStrike),
             "same_delta" | "samedelta" | "diagonal" => Some(Self::SameDelta),
@@ -179,7 +175,9 @@ pub struct MultiLegStrikeSelection {
 /// Option strategy type (the trade structure)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum OptionStrategy {
+    #[default]
     CalendarSpread,
     IronButterfly,
     Straddle,
@@ -188,12 +186,6 @@ pub enum OptionStrategy {
     Butterfly,
     Condor,
     IronCondor,
-}
-
-impl Default for OptionStrategy {
-    fn default() -> Self {
-        Self::CalendarSpread
-    }
 }
 
 /// Select short and long expirations for calendar/diagonal spreads

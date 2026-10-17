@@ -11,7 +11,8 @@ use cs_domain::{
     },
     timing::EarningsTradeTiming,
     value_objects::{
-        AtmIvConfig, CallPut, EarningsOutcome, EarningsSummaryStats, OptionBar, TimingConfig,
+        AtmIvConfig, CallPut, EarningsOutcome, EarningsSummaryStats, OptionBar, PreEarnings,
+        TimingConfig,
     },
 };
 use rust_decimal::Decimal;
@@ -229,9 +230,11 @@ where
             event.symbol.clone(),
             event.earnings_date,
             event.earnings_time,
-            pre_spot.value,
-            pre_straddle,
-            pre_iv_30d,
+            PreEarnings {
+                spot: pre_spot.value,
+                straddle: pre_straddle,
+                iv_30d: pre_iv_30d,
+            },
             post_spot.value,
             post_iv_30d,
         );

@@ -37,8 +37,8 @@ impl TradeRule {
     pub fn eval_price(&self, entry_price: f64) -> bool {
         match self {
             Self::EntryPriceRange { min, max } => {
-                let min_ok = min.map_or(true, |m| entry_price >= m);
-                let max_ok = max.map_or(true, |m| entry_price <= m);
+                let min_ok = min.is_none_or(|m| entry_price >= m);
+                let max_ok = max.is_none_or(|m| entry_price <= m);
                 min_ok && max_ok
             }
         }
