@@ -47,7 +47,9 @@ pub fn snapshot_time(bars: &[OptionBar], fallback: DateTime<Utc>) -> DateTime<Ut
 
 /// Each contract's last bar that had closed by `target` and closed at most `max_age`
 /// before it. A bar stamped 09:34 closes at 09:35; bars without a timestamp or a
-/// positive close are skipped.
+/// positive close (null, zero, negative, NaN) are skipped first, so an older valid print
+/// stands in for a newer unusable one. This is the density rule; the legacy as-of chain
+/// takes the latest bar first.
 pub fn last_prints_within(
     bars: &[OptionBar],
     target: DateTime<Utc>,
@@ -60,7 +62,8 @@ pub fn last_prints_within(
             continue;
         };
         let closed = start + Duration::minutes(1);
-        if close <= 0.0 || closed > target || target - closed > max_age {
+        // `!(close > 0.0)` also rejects NaN, which `close <= 0.0` lets through
+        if !(close > 0.0) || closed > target || target - closed > max_age {
             continue;
         }
         let key = (
@@ -336,6 +339,24 @@ mod tests {
                 Utc.with_ymd_and_hms(2025, 3, 3, 17, 0, 0).unwrap()
                     + Duration::minutes(start_minute),
             ),
+        }
+    }
+
+    /// A bar without a usable close is skipped, so an older valid print stands: bars at 15:40
+    /// (1.20) and 15:43 (null or NaN) with the target at 15:45 give 1.20. The legacy as-of chain
+    /// takes the latest bar first and would carry no price here; `within` is the density rule.
+    #[test]
+    fn last_prints_within_skips_unusable_closes_and_keeps_the_last_valid_print() {
+        let target = Utc.with_ymd_and_hms(2025, 3, 3, 18, 0, 0).unwrap();
+        let at = |minutes_before_target: i64, close: Option<f64>| OptionBar {
+            close,
+            ..print(100.0, 60 - minutes_before_target - 1, 0.0)
+        };
+        for bad in [None, Some(f64::NAN), Some(0.0), Some(-1.0)] {
+            let bars = vec![at(5, Some(1.20)), at(2, bad)];
+            let chain = last_prints_within(&bars, target, Duration::minutes(30));
+            assert_eq!(chain.len(), 1, "{bad:?}");
+            assert_eq!(chain[0].close, Some(1.20), "{bad:?}");
         }
     }
 
