@@ -17,6 +17,7 @@ a task is not done while `scripts/check.sh task` fails.
 |------|---------|-----|
 | The workspace builds, including `cs-python` | `scripts/check.sh fast` (sets `PYO3_PYTHON` to Python 3.13; PyO3 0.22 rejects 3.14) | A broken build hides every other result |
 | No failing test, and no more ignored tests than the baseline (19) | `cargo test -p <changed crate> --no-fail-fast` (task), `cargo test --workspace --no-fail-fast` (full) | Measured 2026-10-17 (`tasks/baseline.md`): 652 pass, 0 fail, 19 ignored. An ignored test is a test nobody runs |
+| The experimental campaign tests pass when `cs-cli` changes | `cargo test -p cs-cli --features experimental-cli --lib --bin cs` (in `task` and `full`; 68 pass today) | The campaign command is behind a feature, so the default run never compiles it. Its two debug bins (`debug_idxx` and one more) do not build and are excluded |
 | Formatting is clean | `cargo fmt -p cs-analytics -p cs-domain -p cs-backtest -p cs-cli -p cs-python -- --check` (in `fast`; `--all` fails on the sibling `ib-data` path dependency) | One style, so diffs show only changes. Formatted in one commit, 2026-10-17 |
 | No new `#[ignore]`, `#[allow(..)]`, `todo!()`, `unimplemented!()`; no raised warning baseline | `scripts/check.sh guard` | These are how a bar gets lowered quietly. Skipped or deleted tests are checked by reading the diff at review |
 | No `target/` or `results/` committed | `git ls-files target results` prints nothing | Build output and run output are not source |

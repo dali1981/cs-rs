@@ -17,6 +17,14 @@ changed_crates() {
 # cargo fmt --all also walks the sibling ib-data path dependency, whose bin file is missing
 fmt_check() { cargo fmt -p cs-analytics -p cs-domain -p cs-backtest -p cs-cli -p cs-python -- --check; }
 
+# the campaign command is behind --features experimental-cli, so the default test run never compiles
+# it; its two debug bins do not build, hence --lib --bin cs
+experimental_cli_tests() {
+  case " $(changed_crates | tr '\n' ' ') " in
+    *" cs-cli "*) cargo test -q -p cs-cli --features experimental-cli --lib --bin cs ;;
+  esac
+}
+
 fast() {
   fmt_check
   python3 scripts/check_dependencies.py
@@ -30,12 +38,14 @@ task() {
   for c in $(changed_crates); do
     [ "$c" = cs-python ] || cargo test -q -p "$c" --no-fail-fast
   done
+  experimental_cli_tests
   guard
 }
 
 full() {
   bash scripts/check_arch.sh
   cargo test --workspace --no-fail-fast
+  experimental_cli_tests
 }
 
 guard() {
