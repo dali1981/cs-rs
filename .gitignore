@@ -110,3 +110,6 @@ test_*/
 
 # Data files
 straddle_ypf
+
+# sed -i backups (macOS leaves "-E" when the flag is mis-ordered)
+*-E
