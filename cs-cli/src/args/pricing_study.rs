@@ -44,6 +44,10 @@ pub struct PricingStudyArgs {
     #[arg(long, value_enum, default_value = "sticky-moneyness")]
     pub pricing_model: PricingModelArg,
 
+    /// Let put and call prints inform one surface (each point entered as both types)
+    #[arg(long)]
+    pub merge_types: bool,
+
     /// Output CSV, one row per contract and decision time
     #[arg(long)]
     pub output: PathBuf,
