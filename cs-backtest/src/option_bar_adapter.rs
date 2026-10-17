@@ -5,13 +5,15 @@
 //! Only call this at the top of `price_with_surface` implementations; do not spread
 //! DataFrame construction throughout the pricer logic.
 
-use cs_domain::{CallPut, OptionBar, TradingDate};
+use chrono::Duration;
+use cs_domain::{CallPut, OptionBar, TradingDate, TradingTimestamp};
 use polars::prelude::*;
 
 /// Convert a slice of `OptionBar` to a polars `DataFrame`.
 ///
 /// Produces columns: `strike` (f64), `expiration` (Date), `option_type` (str),
-/// `close` (f64, nullable). This matches the schema expected by all pricer internals.
+/// `close` (f64, nullable), `closed_ns` (i64 nanoseconds since the epoch at which the bar
+/// closed: its timestamp is the start of its minute; null without a timestamp). This matches the schema expected by all pricer internals.
 pub fn to_dataframe(chain: &[OptionBar]) -> DataFrame {
     let strikes: Vec<f64> = chain.iter().map(|b| b.strike).collect();
     let expirations: Vec<i32> = chain
@@ -26,6 +28,13 @@ pub fn to_dataframe(chain: &[OptionBar]) -> DataFrame {
         })
         .collect();
     let closes: Vec<Option<f64>> = chain.iter().map(|b| b.close).collect();
+    let closed_ns: Vec<Option<i64>> = chain
+        .iter()
+        .map(|b| {
+            b.timestamp
+                .map(|t| TradingTimestamp::from_datetime_utc(t + Duration::minutes(1)).to_nanos())
+        })
+        .collect();
 
     let expiration_series = Series::new("expiration".into(), expirations)
         .cast(&DataType::Date)
@@ -36,6 +45,7 @@ pub fn to_dataframe(chain: &[OptionBar]) -> DataFrame {
         expiration_series,
         Series::new("option_type".into(), option_types),
         Series::new("close".into(), closes),
+        Series::new("closed_ns".into(), closed_ns),
     ])
     .unwrap_or_else(|_| DataFrame::default())
 }

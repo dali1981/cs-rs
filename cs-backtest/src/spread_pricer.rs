@@ -9,7 +9,10 @@ use cs_analytics::{
     bs_greeks, bs_implied_volatility, bs_price, BSConfig, Greeks, IVPoint, IVSurface,
     PricingIVProvider, PricingModel,
 };
-use cs_domain::{CalendarSpread, MarketTime, PriceSource, Strike, TradingDate, TradingTimestamp};
+use cs_domain::{
+    CalendarSpread, DensityFill, FillPolicy, MarketTime, PriceSource, Strike, TradingDate,
+    TradingTimestamp,
+};
 
 /// Error type for pricing operations
 #[derive(Debug, thiserror::Error)]
@@ -39,6 +42,17 @@ fn price_to_decimal(price: f64, what: &str) -> Result<Decimal, PricingError> {
     Decimal::try_from(price).map_err(|_| PricingError::InvalidPrice(format!("{what}: {price}")))
 }
 
+/// The contract and moment a leg is priced at
+struct PricingPoint<'a> {
+    symbol: &'a str,
+    strike: f64,
+    expiration: NaiveDate,
+    option_type: OptionType,
+    spot: f64,
+    ttm: f64,
+    time: DateTime<Utc>,
+}
+
 /// Pricing result for a single option leg
 #[derive(Debug, Clone)]
 pub struct LegPricing {
@@ -62,6 +76,7 @@ pub struct SpreadPricer {
     bs_config: BSConfig,
     market_close: MarketTime,
     pricing_model: PricingModel,
+    fill_policy: FillPolicy,
 }
 
 impl SpreadPricer {
@@ -70,6 +85,7 @@ impl SpreadPricer {
             bs_config: BSConfig::default(),
             market_close: MarketTime::new(16, 0), // Default 4 PM
             pricing_model: PricingModel::default(), // Sticky moneyness
+            fill_policy: FillPolicy::default(),
         }
     }
 
@@ -86,6 +102,16 @@ impl SpreadPricer {
     pub fn with_pricing_model(mut self, pricing_model: PricingModel) -> Self {
         self.pricing_model = pricing_model;
         self
+    }
+
+    /// How a leg takes its price from the chain (default: the legacy rule)
+    pub fn with_fill_policy(mut self, fill_policy: FillPolicy) -> Self {
+        self.fill_policy = fill_policy;
+        self
+    }
+
+    pub fn fill_policy(&self) -> FillPolicy {
+        self.fill_policy
     }
 
     /// Get the current pricing model
@@ -192,6 +218,25 @@ impl SpreadPricer {
             OptionType::Call => "call",
             OptionType::Put => "put",
         };
+        let point = PricingPoint {
+            symbol,
+            strike: strike_f64,
+            expiration,
+            option_type,
+            spot: spot_price,
+            ttm,
+            time: pricing_time,
+        };
+
+        if let FillPolicy::Density(fill) = self.fill_policy {
+            return self.price_leg_by_density(
+                &fill,
+                &point,
+                chain_df,
+                iv_surface,
+                pricing_provider,
+            );
+        }
 
         let filtered = chain_df
             .clone()
@@ -285,31 +330,7 @@ impl SpreadPricer {
                     expiration
                 )))?;
 
-            let price = bs_price(
-                spot_price,
-                strike_f64,
-                ttm,
-                estimated_iv,
-                option_type == OptionType::Call,
-                self.bs_config.risk_free_rate,
-            );
-
-            let greeks = bs_greeks(
-                spot_price,
-                strike_f64,
-                ttm,
-                estimated_iv,
-                option_type == OptionType::Call,
-                self.bs_config.risk_free_rate,
-            );
-
-            return Ok(LegPricing {
-                price: price_to_decimal(price, "estimated price")?,
-                iv: Some(estimated_iv),
-                greeks: Some(greeks),
-                expiration,
-                source: PriceSource::Surface,
-            });
+            return Ok(self.leg_from_surface_iv(&point, estimated_iv)?);
         }
 
         // Use mid price from market data
@@ -323,13 +344,136 @@ impl SpreadPricer {
             PricingError::NoPriceFound(format!("{} {} {}", strike_f64, expiration, opt_type_str))
         })?;
 
-        // Calculate IV from market price (using ttm from validation)
+        self.leg_from_print(&point, market_price, PriceSource::Print)
+    }
+
+    /// The density policy: a print that is fresh for the chain's density is the price; else
+    /// the surface; else the stale print; else parity; else an error (RS-0.12, pricing study).
+    fn price_leg_by_density(
+        &self,
+        fill: &DensityFill,
+        p: &PricingPoint,
+        chain_df: &DataFrame,
+        iv_surface: Option<&IVSurface>,
+        provider: &dyn PricingIVProvider,
+    ) -> Result<LegPricing, PricingError> {
+        const NANOS_PER_MINUTE: i64 = 60 * 1_000_000_000;
+        let now = TradingTimestamp::from_datetime_utc(p.time).to_nanos();
+        let closed = chain_df
+            .column("closed_ns")
+            .map_err(|_| PricingError::MissingColumn("closed_ns".to_string()))?
+            .i64()
+            .map_err(|e| PricingError::Polars(e.to_string()))?;
+
+        // Chain density: contracts with a print in the last `density_window` minutes
+        let density_window = i64::from(fill.density_window_minutes) * NANOS_PER_MINUTE;
+        let density = closed
+            .into_iter()
+            .flatten()
+            .filter(|c| *c <= now && now - *c <= density_window)
+            .count();
+
+        // The contract's latest print and its age
+        let is_call = p.option_type == OptionType::Call;
+        let expiration_polars = TradingDate::from_naive_date(p.expiration).to_polars_date();
+        let rows = chain_df
+            .clone()
+            .lazy()
+            .filter(
+                col("strike")
+                    .eq(lit(p.strike))
+                    .and(col("expiration").eq(lit(expiration_polars)))
+                    .and(col("option_type").eq(lit(if is_call { "call" } else { "put" }))),
+            )
+            .collect()
+            .map_err(|e| PricingError::Polars(e.to_string()))?;
+        let print = if rows.is_empty() {
+            None
+        } else {
+            let closes = rows
+                .column("close")
+                .map_err(|_| PricingError::MissingColumn("close".to_string()))?
+                .f64()
+                .map_err(|e| PricingError::Polars(e.to_string()))?;
+            let times = rows
+                .column("closed_ns")
+                .map_err(|_| PricingError::MissingColumn("closed_ns".to_string()))?
+                .i64()
+                .map_err(|e| PricingError::Polars(e.to_string()))?;
+            (0..rows.height())
+                .filter_map(|i| Some((times.get(i)?, closes.get(i).filter(|c| *c > 0.0)?)))
+                .max_by_key(|(t, _)| *t)
+                .map(|(t, c)| (c, now - t))
+        };
+
+        let max_age = i64::from(fill.max_print_age_minutes(density)) * NANOS_PER_MINUTE;
+        if let Some((price, age)) = print {
+            if age <= max_age {
+                return self.leg_from_print(p, price, PriceSource::Print);
+            }
+        }
+
+        let strike_dec = Strike::new(
+            rust_decimal::Decimal::try_from(p.strike)
+                .map_err(|_| PricingError::InvalidIV(format!("strike {}", p.strike)))?,
+        )
+        .map_err(|_| PricingError::InvalidIV(format!("strike {}", p.strike)))?;
+        if let Some(iv) =
+            iv_surface.and_then(|s| provider.get_iv(s, strike_dec.value(), p.expiration, is_call))
+        {
+            return self.leg_from_surface_iv(p, iv);
+        }
+        if let Some((price, _)) = print {
+            return self.leg_from_print(p, price, PriceSource::StalePrint);
+        }
+        self.try_put_call_parity(
+            p.strike,
+            p.expiration,
+            p.option_type,
+            chain_df,
+            p.spot,
+            p.ttm,
+        )
+        .ok_or_else(|| {
+            PricingError::InvalidIV(format!(
+                "Cannot price {} strike {} expiration {}: no print, no surface point, no parity",
+                if is_call { "call" } else { "put" },
+                p.strike,
+                p.expiration
+            ))
+        })
+    }
+
+    /// The leg priced by Black-Scholes at `iv` read off the surface
+    fn leg_from_surface_iv(&self, p: &PricingPoint, iv: f64) -> Result<LegPricing, PricingError> {
+        let is_call = p.option_type == OptionType::Call;
+        let r = self.bs_config.risk_free_rate;
+        let price = bs_price(p.spot, p.strike, p.ttm, iv, is_call, r);
+        let greeks = bs_greeks(p.spot, p.strike, p.ttm, iv, is_call, r);
+        Ok(LegPricing {
+            price: price_to_decimal(price, "estimated price")?,
+            iv: Some(iv),
+            greeks: Some(greeks),
+            expiration: p.expiration,
+            source: PriceSource::Surface,
+        })
+    }
+
+    /// The leg priced at a traded `market_price`, with the IV and Greeks it implies
+    fn leg_from_print(
+        &self,
+        p: &PricingPoint,
+        market_price: f64,
+        source: PriceSource,
+    ) -> Result<LegPricing, PricingError> {
+        let (spot_price, strike_f64, ttm, expiration) = (p.spot, p.strike, p.ttm, p.expiration);
+        let is_call = p.option_type == OptionType::Call;
         let iv = bs_implied_volatility(
             market_price,
             spot_price,
             strike_f64,
             ttm,
-            option_type == OptionType::Call,
+            is_call,
             &self.bs_config,
         );
 
@@ -344,13 +488,13 @@ impl SpreadPricer {
                 0.30 // Default 30% IV
             };
             debug!(
-                symbol = symbol,
+                symbol = p.symbol,
                 strike = strike_f64,
                 expiration = %expiration,
-                option_type = opt_type_str,
+                option_type = if is_call { "call" } else { "put" },
                 market_price = market_price,
                 spot = spot_price,
-                pricing_time = %pricing_time,
+                pricing_time = %p.time,
                 ttm = ttm,
                 iv_estimate = atm_estimate,
                 "Using estimated IV for Greeks (market IV computation failed)"
@@ -363,7 +507,7 @@ impl SpreadPricer {
             strike_f64,
             ttm,
             vol_for_greeks,
-            option_type == OptionType::Call,
+            is_call,
             self.bs_config.risk_free_rate,
         );
 
@@ -372,7 +516,7 @@ impl SpreadPricer {
             iv,                   // Keep original IV (may be None)
             greeks: Some(greeks), // Always provide Greeks
             expiration,
-            source: PriceSource::Print,
+            source,
         })
     }
 
@@ -786,5 +930,125 @@ mod tests {
         );
         let ttm = result.unwrap();
         assert!(ttm > 0.0, "TTM should be positive at market close");
+    }
+
+    // ---- fill policy: density ------------------------------------------------
+
+    use crate::iv_surface_builder::build_iv_surface_with_spots;
+    use crate::option_bar_adapter::to_dataframe;
+    use cs_domain::{CallPut, OptionBar};
+
+    fn pricing_time() -> DateTime<Utc> {
+        use chrono::TimeZone;
+        Utc.with_ymd_and_hms(2025, 3, 3, 17, 0, 0).unwrap() // 12:00 ET
+    }
+
+    fn call_bar(strike: f64, minutes_before_close: i64) -> OptionBar {
+        let exp = NaiveDate::from_ymd_opt(2025, 4, 18).unwrap();
+        let closed = pricing_time() - chrono::Duration::minutes(minutes_before_close);
+        let ttm = crate::iv_surface_builder::calculate_ttm(closed, exp, &MarketTime::new(16, 0));
+        OptionBar {
+            strike,
+            expiration: exp,
+            option_type: CallPut::Call,
+            close: Some(bs_price(100.0, strike, ttm, 0.40, true, 0.05)),
+            timestamp: Some(closed - chrono::Duration::minutes(1)),
+        }
+    }
+
+    /// Classes by density: >=100 dense (3 min), >=50 active (15), >=3 mid (20), else thin (60)
+    fn fill() -> FillPolicy {
+        FillPolicy::Density(DensityFill {
+            dense_from: 100,
+            active_from: 50,
+            mid_from: 3,
+            ..DensityFill::default()
+        })
+    }
+
+    fn leg(
+        chain: &[OptionBar],
+        strike: f64,
+        with_surface: bool,
+    ) -> Result<LegPricing, PricingError> {
+        let pricer = SpreadPricer::new().with_fill_policy(fill());
+        let surface = with_surface
+            .then(|| build_iv_surface_with_spots(chain, &|_| Some(100.0), "T"))
+            .flatten();
+        let provider = PricingModel::StickyStrike.to_provider();
+        pricer.price_leg(
+            "T",
+            &Strike::new(rust_decimal::Decimal::try_from(strike).unwrap()).unwrap(),
+            NaiveDate::from_ymd_opt(2025, 4, 18).unwrap(),
+            OptionType::Call,
+            &to_dataframe(chain),
+            100.0,
+            pricing_time(),
+            surface.as_ref(),
+            provider.as_ref(),
+        )
+    }
+
+    /// Four fresh strikes (density 4: a "mid" chain, prints accepted up to 20 minutes)
+    fn fresh_chain() -> Vec<OptionBar> {
+        [90.0, 95.0, 105.0, 110.0]
+            .into_iter()
+            .map(|k| call_bar(k, 2))
+            .collect()
+    }
+
+    #[test]
+    fn density_policy_takes_a_fresh_print() {
+        let mut chain = fresh_chain();
+        chain.push(call_bar(100.0, 10)); // 10 minutes old, inside the mid class's 20
+        let priced = leg(&chain, 100.0, true).unwrap();
+        assert_eq!(priced.source, PriceSource::Print);
+    }
+
+    #[test]
+    fn density_policy_prices_an_old_print_off_the_surface() {
+        let mut chain = fresh_chain();
+        chain.push(call_bar(100.0, 40)); // older than the mid class accepts
+        let priced = leg(&chain, 100.0, true).unwrap();
+        assert_eq!(priced.source, PriceSource::Surface);
+        // a flat 40 % surface prices the strike at about the Black-Scholes value
+        assert!(priced.price > rust_decimal::Decimal::ZERO);
+    }
+
+    #[test]
+    fn density_policy_falls_back_to_the_stale_print_without_a_surface() {
+        let mut chain = fresh_chain();
+        chain.push(call_bar(100.0, 40));
+        assert_eq!(
+            leg(&chain, 100.0, false).unwrap().source,
+            PriceSource::StalePrint
+        );
+    }
+
+    #[test]
+    fn density_policy_without_print_surface_or_twin_is_an_error() {
+        assert!(leg(&fresh_chain(), 100.0, false).is_err());
+    }
+
+    #[test]
+    fn density_policy_needs_the_close_time_column() {
+        let pricer = SpreadPricer::new().with_fill_policy(fill());
+        let mut df = to_dataframe(&fresh_chain());
+        let _ = df.drop_in_place("closed_ns");
+        let provider = PricingModel::StickyStrike.to_provider();
+        let err = pricer
+            .price_leg(
+                "T",
+                &Strike::new(rust_decimal::Decimal::from(100)).unwrap(),
+                NaiveDate::from_ymd_opt(2025, 4, 18).unwrap(),
+                OptionType::Call,
+                &df,
+                100.0,
+                pricing_time(),
+                None,
+                provider.as_ref(),
+            )
+            .unwrap_err();
+        assert!(matches!(err, PricingError::MissingColumn(_)), "{err}");
     }
 }

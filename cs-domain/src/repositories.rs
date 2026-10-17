@@ -70,7 +70,7 @@ pub fn last_prints_within(
         );
         if last
             .get(&key)
-            .map_or(true, |prev| prev.timestamp < bar.timestamp)
+            .is_none_or(|prev| prev.timestamp < bar.timestamp)
         {
             last.insert(key, bar);
         }
