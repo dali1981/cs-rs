@@ -1308,6 +1308,8 @@ mod tests {
             long_exit_price: Decimal::new(150, 2),
             exit_value: Decimal::new(100, 2),
             entry_surface_time: None,
+            entry_leg_sources: cs_domain::LegSources::default(),
+            exit_leg_sources: cs_domain::LegSources::default(),
             exit_surface_time: None,
             pnl: Decimal::ZERO,
             pnl_per_contract: Decimal::ZERO,
@@ -1721,6 +1723,7 @@ mod tests {
             iv: None,
             greeks: None,
             expiration,
+            source: cs_domain::PriceSource::Print,
         };
         let pricing = CompositePricing::from_legs(vec![
             (no_iv(200, ymd(2025, 1, 31)), LegPosition::Short),

@@ -1155,6 +1155,12 @@ pub struct CalendarSpreadResult {
     /// Actual timestamp of IV surface used for entry pricing
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry_surface_time: Option<DateTime<Utc>>,
+    /// Legs of the entry priced by a print, parity or the surface
+    #[serde(default)]
+    pub entry_leg_sources: LegSources,
+    /// Legs of the exit priced by a print, parity or the surface
+    #[serde(default)]
+    pub exit_leg_sources: LegSources,
     /// Actual timestamp of IV surface used for exit pricing (may differ if forward-lookup was used)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_surface_time: Option<DateTime<Utc>>,
@@ -1281,6 +1287,12 @@ pub struct IronButterflyResult {
     /// Actual timestamp of IV surface used for entry pricing
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry_surface_time: Option<DateTime<Utc>>,
+    /// Legs of the entry priced by a print, parity or the surface
+    #[serde(default)]
+    pub entry_leg_sources: LegSources,
+    /// Legs of the exit priced by a print, parity or the surface
+    #[serde(default)]
+    pub exit_leg_sources: LegSources,
     /// Actual timestamp of IV surface used for exit pricing (may differ if forward-lookup was used)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_surface_time: Option<DateTime<Utc>>,
@@ -1394,6 +1406,12 @@ pub struct StraddleResult {
     /// Actual timestamp of IV surface used for entry pricing
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry_surface_time: Option<DateTime<Utc>>,
+    /// Legs of the entry priced by a print, parity or the surface
+    #[serde(default)]
+    pub entry_leg_sources: LegSources,
+    /// Legs of the exit priced by a print, parity or the surface
+    #[serde(default)]
+    pub exit_leg_sources: LegSources,
     /// Actual timestamp of IV surface used for exit pricing (may differ if forward-lookup was used)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_surface_time: Option<DateTime<Utc>>,
@@ -1504,6 +1522,12 @@ pub struct CalendarStraddleResult {
     /// Actual timestamp of IV surface used for entry pricing
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry_surface_time: Option<DateTime<Utc>>,
+    /// Legs of the entry priced by a print, parity or the surface
+    #[serde(default)]
+    pub entry_leg_sources: LegSources,
+    /// Legs of the exit priced by a print, parity or the surface
+    #[serde(default)]
+    pub exit_leg_sources: LegSources,
     /// Actual timestamp of IV surface used for exit pricing (may differ if forward-lookup was used)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_surface_time: Option<DateTime<Utc>>,
@@ -2322,6 +2346,8 @@ mod tests {
             long_exit_price: Decimal::new(4, 0),
             exit_value: Decimal::new(2, 0),
             entry_surface_time: None,
+            entry_leg_sources: LegSources::default(),
+            exit_leg_sources: LegSources::default(),
             exit_surface_time: None,
             pnl: Decimal::new(1, 0),
             pnl_per_contract: Decimal::new(1, 0),
@@ -2394,6 +2420,8 @@ mod tests {
             long_exit_price: Decimal::new(4, 0),
             exit_value: Decimal::new(2, 0),
             entry_surface_time: None,
+            entry_leg_sources: LegSources::default(),
+            exit_leg_sources: LegSources::default(),
             exit_surface_time: None,
             pnl: Decimal::new(1, 0),
             pnl_per_contract: Decimal::new(1, 0),
@@ -2613,6 +2641,8 @@ mod tests {
             long_put_exit: Decimal::new(4, 0),
             exit_value: Decimal::new(6, 0), // (4+4) - (1+1) = 6
             entry_surface_time: None,
+            entry_leg_sources: LegSources::default(),
+            exit_leg_sources: LegSources::default(),
             exit_surface_time: None,
             pnl: Decimal::new(2, 0), // 6 - 4 = 2
             pnl_pct: Decimal::new(50, 0),
