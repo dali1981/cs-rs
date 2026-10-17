@@ -44,18 +44,47 @@ impl DeltaVolSurface {
         let spot: f64 = surface.spot_price().try_into().unwrap_or(0.0);
         let as_of = surface.as_of_time();
 
-        // Group points by expiration
-        let mut by_expiry: BTreeMap<NaiveDate, Vec<(f64, f64)>> = BTreeMap::new();
+        // One quote per strike and expiry: a call and a put at the same strike would be two points
+        // at the same call-delta with different IVs. Keep the out-of-the-money quote (the put below
+        // spot, the call at or above it), the liquid one; fall back to the other type if it is all
+        // there is.
+        type Quotes = (Option<f64>, Option<f64>); // (call iv, put iv)
+        let mut by_expiry: BTreeMap<NaiveDate, BTreeMap<u64, (f64, Quotes)>> = BTreeMap::new();
 
         for point in surface.points() {
             let strike: f64 = point.strike.try_into().unwrap_or(0.0);
             if point.iv > 0.0 && strike > 0.0 {
-                by_expiry
+                let quotes = &mut by_expiry
                     .entry(point.expiration)
                     .or_default()
-                    .push((strike, point.iv));
+                    .entry(strike.to_bits())
+                    .or_insert((strike, (None, None)))
+                    .1;
+                let slot = if point.is_call {
+                    &mut quotes.0
+                } else {
+                    &mut quotes.1
+                };
+                slot.get_or_insert(point.iv);
             }
         }
+        let by_expiry: BTreeMap<NaiveDate, Vec<(f64, f64)>> = by_expiry
+            .into_iter()
+            .map(|(exp, strikes)| {
+                let points = strikes
+                    .into_values()
+                    .filter_map(|(strike, (call, put))| {
+                        let (otm, other) = if strike >= spot {
+                            (call, put)
+                        } else {
+                            (put, call)
+                        };
+                        otm.or(other).map(|iv| (strike, iv))
+                    })
+                    .collect();
+                (exp, points)
+            })
+            .collect();
 
         // Build slices
         let mut slices = BTreeMap::new();
@@ -319,6 +348,43 @@ mod tests {
 
         assert_eq!(delta_surface.symbol(), "TEST");
         assert_eq!(delta_surface.expirations().len(), 1);
+    }
+
+    /// A call and a put at one strike both entered one call-delta smile (ADR-free review 2.1):
+    /// two points at the same delta with different IVs. The out-of-the-money quote is kept.
+    #[test]
+    fn from_iv_surface_keeps_one_quote_per_strike_the_out_of_the_money_one() {
+        use rust_decimal::Decimal;
+        let now = chrono::Utc::now();
+        let exp = now.date_naive() + chrono::Duration::days(30);
+        let point = |strike: i64, iv: f64, is_call: bool| crate::iv_surface::IVPoint {
+            strike: Decimal::new(strike, 0),
+            expiration: exp,
+            iv,
+            timestamp: now,
+            underlying_price: Decimal::new(100, 0),
+            is_call,
+            contract_ticker: format!("T{strike}{}", if is_call { "C" } else { "P" }),
+        };
+        let surface = IVSurface::new(
+            vec![
+                point(90, 0.50, true),  // in-the-money call at 90: dropped for the put
+                point(90, 0.32, false), // out-of-the-money put at 90: kept
+                point(100, 0.25, true), // at the money: the call is kept
+                point(100, 0.27, false),
+                point(110, 0.28, true), // out-of-the-money call at 110: kept
+                point(110, 0.40, false),
+            ],
+            "TEST".to_string(),
+            now,
+            Decimal::new(100, 0),
+        );
+
+        let delta_surface = DeltaVolSurface::from_iv_surface(&surface, 0.05);
+        let slice = delta_surface.slice(exp).unwrap();
+        let mut ivs: Vec<f64> = slice.smile_points().iter().map(|p| p.1).collect();
+        ivs.sort_by(f64::total_cmp);
+        assert_eq!(ivs, vec![0.25, 0.28, 0.32]);
     }
 
     #[test]
