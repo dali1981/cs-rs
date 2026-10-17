@@ -1,0 +1,71 @@
+# Reference configuration: every choice that has an ADR, with the value it takes by default
+# unless a line says otherwise. Copy it, delete what you do not change, pass it with --conf.
+#
+# A test (cs-cli, config::app::tests::the_reference_config_loads) loads this file through the
+# real loader, so an example here cannot go stale without the build failing. Keys that the
+# loader does not know are rejected, which is also how a typo shows up.
+#
+# Choices and their reasons live in docs/adr/. A comment below names the ADR for each one.
+
+# Run the trades of a batch concurrently: interleaved async tasks on one thread, not several
+# threads. false runs them one after another.
+parallel = true
+
+# --- Implied-volatility limits (ADR-0007) -------------------------------------------------
+# Two different jobs, two keys. Neither is a cap on the other.
+#
+# max_entry_iv is a strategy filter: skip an event whose front-month at-the-money IV is above
+# this ("do not sell volatility when it is already extreme"). 1.5 is 150%. Off when absent.
+max_entry_iv = 1.5
+#
+# max_leg_iv is a data-quality guard: drop a priced trade when any leg's IV is above this,
+# because the IV is probably a bad fit. When absent it takes the value of max_entry_iv.
+max_leg_iv = 2.0
+
+# --- Pricing and fills (ADR-0010) ----------------------------------------------------------
+[pricing]
+# "sticky_moneyness" (default), "sticky_strike" or "sticky_delta": how a strike without a
+# quote gets its IV when the surface moves with spot.
+model = "sticky_moneyness"
+# "linear" (default) or "svi": how an IV smile is interpolated between quoted strikes. An svi
+# fit that does not reproduce the quotes is an error, not a silent fallback.
+vol_model = "linear"
+# Which price a trade is filled at. "legacy" is the default and stays so until a measured run
+# shows the density policy is better (ADR-0010). A print in the chain is the price; else
+# parity; else the surface.
+fill = { kind = "legacy" }
+# The density policy takes a fresh print for the chain's density, else the surface built from
+# a longer window, else the stale print. Ages are minutes; these are the crossover ages from
+# the pricing study (docs/execution_price_policy.md). To try it, replace the line above with:
+#
+# fill = { kind = "density", surface_window_minutes = 120, density_window_minutes = 15, dense_from = 110, active_from = 45, mid_from = 9, dense_max_age_minutes = 3, active_max_age_minutes = 15, mid_max_age_minutes = 20, thin_max_age_minutes = 60 }
+
+# --- Hedging (ADR-0006) --------------------------------------------------------------------
+[hedging]
+enabled = true
+# "time" (every interval_hours), "delta" (when |net delta| > delta_threshold) or "gamma".
+strategy = "gamma"
+interval_hours = 24
+delta_threshold = 0.10
+# What strategy = "gamma" watches:
+#   "delta_drift" (default): hedge when |gamma| x spot x 0.01 > delta_threshold, that is when
+#       the delta would move by more than delta_threshold over a 1% move. It does not depend
+#       on the share price, so one threshold suits a $20 and a $2000 stock.
+#   "dollar_gamma": hedge when |gamma| x spot^2 x 0.01 > gamma_dollar_threshold, a fixed dollar
+#       exposure whatever the share price. This was the old rule; its default threshold
+#       of 10.0 was right only at a $100 stock.
+gamma_trigger = "delta_drift"
+# Read only when gamma_trigger = "dollar_gamma"
+gamma_dollar_threshold = 10.0
+cost_per_share = 0.01
+# How the hedge delta is computed: "gamma", "entry-hv", "entry-iv", "current-hv", "current-iv"
+# or "historical-iv" (the average of past days' IV from option prices, ADR-0009).
+delta_mode = "gamma"
+hv_window = 20
+
+# --- Returns -------------------------------------------------------------------------------
+[metrics]
+# What a trade's return is divided by: "capital-required" (default), "premium", "max-loss",
+# "bpr-peak" or "bpr-avg". Capital for hedged and credit trades is still being decided
+# (ADR-0008); the key for it does not exist yet.
+return_basis = "capital-required"

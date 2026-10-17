@@ -2,6 +2,10 @@
 
 This directory contains pre-configured strategy files for common backtest scenarios.
 
+## Reference
+
+`reference.toml` lists every choice that has an ADR (IV limits, fill policy, gamma trigger, return basis) with a comment on each. A test loads it, so it stays valid. Start there.
+
 ## Quick Start
 
 ### Short Straddle with IV Filtering
