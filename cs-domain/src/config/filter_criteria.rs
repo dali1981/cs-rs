@@ -60,35 +60,4 @@ impl FilterCriteria {
             (None, _) => true,        // No filter = accept all
         }
     }
-
-    /// Check if IV passes filter
-    pub fn iv_matches(&self, iv: f64) -> bool {
-        match self.max_entry_iv {
-            Some(max) => iv <= max,
-            None => true,
-        }
-    }
-
-    /// Check if notional passes filter
-    pub fn notional_matches(&self, notional: f64) -> bool {
-        match self.min_notional {
-            Some(min) => notional >= min,
-            None => true,
-        }
-    }
-
-    /// Check if entry price passes filter
-    pub fn entry_price_matches(&self, price: f64) -> bool {
-        let min_ok = self.min_entry_price.map_or(true, |min| price >= min);
-        let max_ok = self.max_entry_price.map_or(true, |max| price <= max);
-        min_ok && max_ok
-    }
-
-    /// Check if IV ratio passes filter
-    pub fn iv_ratio_matches(&self, ratio: f64) -> bool {
-        match self.min_iv_ratio {
-            Some(min) => ratio >= min,
-            None => true,
-        }
-    }
 }
