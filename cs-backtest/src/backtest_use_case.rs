@@ -235,16 +235,17 @@ impl<R: TradeResultMethods> BacktestResult<R> {
         }
     }
 
-    /// Sample standard deviation of returns
-    pub fn std_return(&self) -> f64 {
-        sample_std(&self.pnl_pcts()).unwrap_or(0.0)
+    /// Sample standard deviation of returns; `None` for fewer than two trades
+    pub fn std_return(&self) -> Option<f64> {
+        sample_std(&self.pnl_pcts())
     }
 
     /// Per-trade Sharpe of the returns: mean / sample std, not annualised.
     /// Trades overlap and last days, so sqrt(252) does not apply; the one
     /// annualised Sharpe is `pnl_statistics().sharpe_ratio`.
-    pub fn per_trade_sharpe(&self) -> f64 {
-        per_trade_sharpe(&self.pnl_pcts()).unwrap_or(0.0)
+    /// `None` for fewer than two trades or no dispersion.
+    pub fn per_trade_sharpe(&self) -> Option<f64> {
+        per_trade_sharpe(&self.pnl_pcts())
     }
 
     fn winners(&self) -> Vec<&R> {
@@ -1124,8 +1125,21 @@ mod statistics_tests {
         // +10%, -5%, +20%: mean 8.33%, sample std 12.58%
         let result = backtest(&[Decimal::from(10), Decimal::from(-5), Decimal::from(20)]);
 
-        assert!((result.std_return() - 0.12583).abs() < 1e-4);
-        assert!((result.per_trade_sharpe() - 0.662).abs() < 1e-3);
+        assert!((result.std_return().unwrap() - 0.12583).abs() < 1e-4);
+        assert!((result.per_trade_sharpe().unwrap() - 0.662).abs() < 1e-3);
+    }
+
+    /// One trade has no dispersion: undefined, not 0.00 (review 0.9)
+    #[test]
+    fn std_and_sharpe_are_undefined_for_fewer_than_two_trades() {
+        assert_eq!(backtest(&[]).std_return(), None);
+        let one = backtest(&[Decimal::from(10)]);
+        assert_eq!(one.std_return(), None);
+        assert_eq!(one.per_trade_sharpe(), None);
+        // identical returns have a std of 0 and no Sharpe
+        let flat = backtest(&[Decimal::from(5), Decimal::from(5)]);
+        assert_eq!(flat.std_return(), Some(0.0));
+        assert_eq!(flat.per_trade_sharpe(), None);
     }
 }
 
