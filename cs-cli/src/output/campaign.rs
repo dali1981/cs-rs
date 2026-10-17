@@ -153,7 +153,6 @@ impl CampaignOutputHandler {
     /// Save summary results to JSON file
     pub fn save(result: &BatchResult, output: &PathBuf) -> Result<()> {
         use serde_json::json;
-        use std::fs;
 
         // Collect summary statistics
         let summary = json!({
