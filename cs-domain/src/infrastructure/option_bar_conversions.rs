@@ -41,7 +41,8 @@ fn timestamp_nanos(column: &Series) -> Result<ChunkedArray<Int64Type>, Repositor
 /// Expected columns:
 /// - `strike` (Float64)
 /// - `expiration` (Date)
-/// - `option_type` (String: "call" or "put")
+/// - `option_type` (String: call or put, any case, or `C`/`P`; null rows are skipped, any other
+///   text is a parse error)
 /// - `close` (Float64, nullable)
 /// - `timestamp` (Datetime of any unit, or Int64 nanoseconds; optional column)
 pub(crate) fn dataframe_to_option_bars(df: &DataFrame) -> Result<Vec<OptionBar>, RepositoryError> {
@@ -81,6 +82,8 @@ pub(crate) fn dataframe_to_option_bars(df: &DataFrame) -> Result<Vec<OptionBar>,
     let to_datetime = |nanos: i64| TradingTimestamp::from_nanos(nanos).to_datetime_utc();
 
     let mut bars = Vec::with_capacity(df.height());
+    let mut unknown_types = 0usize;
+    let mut first_unknown: Option<String> = None;
 
     for i in 0..df.height() {
         let strike = match strikes.get(i) {
@@ -94,9 +97,17 @@ pub(crate) fn dataframe_to_option_bars(df: &DataFrame) -> Result<Vec<OptionBar>,
         };
 
         let option_type = match option_types.get(i) {
-            Some("call") => CallPut::Call,
-            Some("put") => CallPut::Put,
-            _ => continue,
+            Some(text) => match text.trim().to_ascii_lowercase().as_str() {
+                "call" | "c" => CallPut::Call,
+                "put" | "p" => CallPut::Put,
+                // a row whose type is not a call or a put is bad data, not an absent row
+                _ => {
+                    unknown_types += 1;
+                    first_unknown.get_or_insert_with(|| text.to_string());
+                    continue;
+                }
+            },
+            None => continue,
         };
 
         let close = closes.get(i).filter(|&c| c > 0.0);
@@ -113,6 +124,12 @@ pub(crate) fn dataframe_to_option_bars(df: &DataFrame) -> Result<Vec<OptionBar>,
             close,
             timestamp,
         });
+    }
+
+    if let Some(first) = first_unknown {
+        return Err(RepositoryError::Parse(format!(
+            "'option_type' is neither a call nor a put in {unknown_types} rows (first: '{first}')"
+        )));
     }
 
     Ok(bars)
@@ -187,6 +204,44 @@ mod tests {
         Series::new("timestamp", &[value])
             .cast(&DataType::Datetime(unit, Some("UTC".into())))
             .unwrap()
+    }
+
+    fn typed(types: &[&str]) -> DataFrame {
+        let n = types.len();
+        let expiration = (NaiveDate::from_ymd_opt(2025, 3, 21).unwrap()
+            - NaiveDate::from_ymd_opt(1970, 1, 1).unwrap())
+        .num_days() as i32;
+        DataFrame::new(vec![
+            Series::new("strike", vec![100.0f64; n]),
+            Series::new("expiration", vec![expiration; n])
+                .cast(&DataType::Date)
+                .unwrap(),
+            Series::new("option_type", types),
+            Series::new("close", vec![1.25f64; n]),
+        ])
+        .unwrap()
+    }
+
+    /// "CALL" or "C" used to drop the row, and a chain with no rows came back as Ok
+    #[test]
+    fn option_type_spellings_parse_and_an_unknown_one_is_an_error() {
+        let bars = dataframe_to_option_bars(&typed(&["call", "CALL", "c", "Put", "P"])).unwrap();
+        let types: Vec<_> = bars.iter().map(|b| b.option_type).collect();
+        assert_eq!(
+            types,
+            vec![
+                CallPut::Call,
+                CallPut::Call,
+                CallPut::Call,
+                CallPut::Put,
+                CallPut::Put
+            ]
+        );
+
+        let err = dataframe_to_option_bars(&typed(&["call", "straddle", "put", "straddle"]))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("straddle") && err.contains("2 rows"), "{err}");
     }
 
     /// A Datetime(us) value is about 1.7e15, which the magnitude guess
