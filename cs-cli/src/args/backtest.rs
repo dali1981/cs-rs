@@ -69,7 +69,8 @@ pub struct BacktestArgs {
     #[arg(long)]
     pub strike_match_mode: Option<StrikeMatchModeArg>,
 
-    /// Disable parallel processing
+    /// Run the trades of a batch one after another instead of concurrently. Concurrent means
+    /// the async tasks interleave while they wait on data, on one thread, not on several
     #[arg(long)]
     pub no_parallel: bool,
 

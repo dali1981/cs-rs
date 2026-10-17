@@ -84,7 +84,7 @@ the reasons behind the design and the config choices are in `docs/adr/`.
 
 - Rust (decimal arithmetic for financial precision)
 - Polars (DataFrame operations)
-- Rayon (parallel backtesting)
+- Tokio (concurrent async execution of a batch of trades)
 - CLI-based workflows
 
 ## Feature Flags
