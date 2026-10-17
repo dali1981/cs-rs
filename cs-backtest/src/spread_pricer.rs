@@ -9,7 +9,7 @@ use cs_analytics::{
     bs_greeks, bs_implied_volatility, bs_price, BSConfig, Greeks, IVPoint, IVSurface,
     PricingIVProvider, PricingModel,
 };
-use cs_domain::{CalendarSpread, MarketTime, Strike, TradingDate, TradingTimestamp};
+use cs_domain::{CalendarSpread, MarketTime, PriceSource, Strike, TradingDate, TradingTimestamp};
 
 /// Error type for pricing operations
 #[derive(Debug, thiserror::Error)]
@@ -46,6 +46,7 @@ pub struct LegPricing {
     pub iv: Option<f64>,
     pub greeks: Option<Greeks>,
     pub expiration: NaiveDate, // Needed for calendar detection in composite pricing
+    pub source: PriceSource,
 }
 
 /// Pricing result for a calendar spread
@@ -307,6 +308,7 @@ impl SpreadPricer {
                 iv: Some(estimated_iv),
                 greeks: Some(greeks),
                 expiration,
+                source: PriceSource::Surface,
             });
         }
 
@@ -370,6 +372,7 @@ impl SpreadPricer {
             iv,                   // Keep original IV (may be None)
             greeks: Some(greeks), // Always provide Greeks
             expiration,
+            source: PriceSource::Print,
         })
     }
 
@@ -466,6 +469,7 @@ impl SpreadPricer {
             iv,
             greeks,
             expiration,
+            source: PriceSource::Parity,
         })
     }
 

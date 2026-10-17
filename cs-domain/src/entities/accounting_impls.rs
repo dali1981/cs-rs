@@ -186,6 +186,8 @@ mod tests {
             put_exit_price: (entry_debit + pnl) / dec!(2),
             exit_credit: entry_debit + pnl,
             entry_surface_time: None,
+            entry_leg_sources: crate::value_objects::LegSources::default(),
+            exit_leg_sources: crate::value_objects::LegSources::default(),
             exit_surface_time: None,
             exit_pricing_method: PricingSource::Market,
             pnl,

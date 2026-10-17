@@ -123,6 +123,42 @@ impl EarningsTime {
     }
 }
 
+/// Where a leg's price came from
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PriceSource {
+    /// A traded print of the contract itself
+    Print,
+    /// Put-call parity from the opposite type's print
+    Parity,
+    /// Black-Scholes at an IV interpolated from the surface
+    Surface,
+}
+
+/// How many legs of a trade took each [`PriceSource`]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LegSources {
+    pub print: u8,
+    pub parity: u8,
+    pub surface: u8,
+}
+
+impl LegSources {
+    pub fn add(mut self, source: PriceSource) -> Self {
+        match source {
+            PriceSource::Print => self.print += 1,
+            PriceSource::Parity => self.parity += 1,
+            PriceSource::Surface => self.surface += 1,
+        }
+        self
+    }
+
+    /// Legs priced by a model rather than a print
+    pub fn modelled(&self) -> u8 {
+        self.parity + self.surface
+    }
+}
+
 /// Option type: Call or Put
 ///
 /// Domain enum for option type with canonical string representation.
@@ -1259,6 +1295,15 @@ mod tests {
             EarningsTime::AfterMarketClose
         );
         assert_eq!(EarningsTime::from_str("unknown"), EarningsTime::Unknown);
+    }
+
+    #[test]
+    fn leg_sources_count_each_source() {
+        let sources = [PriceSource::Print, PriceSource::Parity, PriceSource::Surface, PriceSource::Print]
+            .into_iter()
+            .fold(LegSources::default(), LegSources::add);
+        assert_eq!(sources, LegSources { print: 2, parity: 1, surface: 1 });
+        assert_eq!(sources.modelled(), 2);
     }
 
     #[test]

@@ -26,6 +26,13 @@ pub struct CompositePricing {
 }
 
 impl CompositePricing {
+    /// How many legs were priced by a print, by parity and by the surface
+    pub fn leg_sources(&self) -> cs_domain::LegSources {
+        self.legs
+            .iter()
+            .fold(cs_domain::LegSources::default(), |acc, (leg, _)| acc.add(leg.source))
+    }
+
     /// Construct CompositePricing from leg pricings and positions
     pub fn from_legs(legs: Vec<(LegPricing, LegPosition)>) -> Self {
         let mut net_cost = Decimal::ZERO;
@@ -446,6 +453,7 @@ mod tests {
                 rho: 0.1,
             }),
             expiration: exp_date,
+            source: cs_domain::PriceSource::Print,
         };
 
         let leg2 = LegPricing {
@@ -459,6 +467,7 @@ mod tests {
                 rho: 0.05,
             }),
             expiration: exp_date,
+            source: cs_domain::PriceSource::Print,
         };
 
         // Long leg1, Short leg2
