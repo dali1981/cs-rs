@@ -36,7 +36,7 @@ a task is not done while `scripts/check.sh task` fails.
 
 | Metric | Today | Command | Note |
 |--------|-------|---------|------|
-| Source lines | 61,935 | `git ls-files '*.rs' \| xargs wc -l` | The lean phase should remove about 1,700 |
+| Source lines | 61,814 (was 61,935 before the lean phase) | `git ls-files '*.rs' \| xargs cat \| wc -l` | The lean phase deleted about 1,900 lines of dead code and added about 1,800 of tests and docs, so the net is small. Hold it; do not let it grow without tests |
 
 ## Fixed-backtest regression (pending its tool)
 
