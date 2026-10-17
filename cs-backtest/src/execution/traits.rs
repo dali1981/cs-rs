@@ -6,7 +6,7 @@ use super::types::{ExecutionConfig, SimulationOutput};
 use crate::spread_pricer::PricingError;
 use chrono::{DateTime, Utc};
 use cs_analytics::IVSurface;
-use cs_domain::{ApplyCosts, EarningsEvent, OptionBar, TradeResult, TradeType};
+use cs_domain::{ApplyCosts, EarningsEvent, FillPolicy, OptionBar, TradeResult, TradeType};
 
 /// Generic pricing interface for trade pricers
 ///
@@ -35,6 +35,12 @@ pub trait TradePricer: Send + Sync {
         timestamp: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
     ) -> Result<Self::Pricing, PricingError>;
+
+    /// How this pricer takes a leg's price from the chain. Callers that choose the chain
+    /// to price from read it: the density policy prices from a longer window.
+    fn fill_policy(&self) -> FillPolicy {
+        FillPolicy::Legacy
+    }
 }
 
 /// Generic execution interface for trade types

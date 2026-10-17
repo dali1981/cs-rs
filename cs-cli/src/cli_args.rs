@@ -155,6 +155,8 @@ pub struct CliPricing {
     pub model: Option<cs_analytics::PricingModel>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vol_model: Option<cs_analytics::InterpolationMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fill: Option<cs_domain::FillPolicy>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]

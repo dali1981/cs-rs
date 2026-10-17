@@ -70,6 +70,7 @@ pub struct StrategySpec {
 pub struct ExecutionSpec {
     pub parallel: bool,
     pub pricing_model: PricingModel,
+    pub fill_policy: cs_domain::FillPolicy,
     pub vol_model: InterpolationMode,
     pub target_delta: f64,
     pub delta_range: (f64, f64),

@@ -120,6 +120,9 @@ pub struct PricingConfig {
     pub model: PricingModel,
     #[serde(default)]
     pub vol_model: InterpolationMode,
+    /// `{ kind = "legacy" }` (default) or `{ kind = "density", ... }`: see docs/execution_price_policy.md
+    #[serde(default)]
+    pub fill: cs_domain::FillPolicy,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -241,6 +244,7 @@ impl Default for PricingConfig {
         Self {
             model: PricingModel::default(),
             vol_model: InterpolationMode::default(),
+            fill: cs_domain::FillPolicy::default(),
         }
     }
 }
@@ -469,6 +473,7 @@ impl AppConfig {
             min_market_cap: self.min_market_cap,
             parallel: self.parallel,
             pricing_model: self.pricing.model,
+            fill_policy: self.pricing.fill,
             target_delta: self.strategy.target_delta,
             delta_range: self.strategy.delta_range,
             delta_scan_steps: self.strategy.delta_scan_steps,

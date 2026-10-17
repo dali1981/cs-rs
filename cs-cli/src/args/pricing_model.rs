@@ -2,6 +2,7 @@
 
 use clap::ValueEnum;
 use cs_analytics::{InterpolationMode, PricingModel};
+use cs_domain::{DensityFill, FillPolicy};
 
 /// How a leg without a market price is interpolated off the IV surface
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -23,6 +24,24 @@ impl From<PricingModelArg> for PricingModel {
             PricingModelArg::StickyStrike => PricingModel::StickyStrike,
             PricingModelArg::StickyMoneyness => PricingModel::StickyMoneyness,
             PricingModelArg::StickyDelta => PricingModel::StickyDelta,
+        }
+    }
+}
+
+/// How a leg takes its price from the option chain
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum FillPolicyArg {
+    /// A print in the chain, else parity, else the surface (default)
+    Legacy,
+    /// A print fresh for the chain's density, else the surface over a long window, else the stale print
+    Density,
+}
+
+impl From<FillPolicyArg> for FillPolicy {
+    fn from(arg: FillPolicyArg) -> Self {
+        match arg {
+            FillPolicyArg::Legacy => FillPolicy::Legacy,
+            FillPolicyArg::Density => FillPolicy::Density(DensityFill::default()),
         }
     }
 }

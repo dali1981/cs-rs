@@ -535,13 +535,54 @@ where
     Pr: TradePricer<Trade = T, Pricing = CompositePricing> + Send + Sync,
     R: TradeResultMethods + TradeResult + ApplyCosts + HasBprTimeline + Send,
 {
-    // 1. Price entry
+    // 1. Price entry. Selection used the fresh chain in `data`; the density policy prices
+    // from a longer window of prints (its surface carries IV, which ages slowly)
+    let dense_window;
+    let (pricing_chain, pricing_surface): (
+        &[cs_domain::OptionBar],
+        Option<&cs_analytics::IVSurface>,
+    );
+    match pricer.fill_policy() {
+        cs_domain::FillPolicy::Legacy => {
+            dense_window = None;
+            (pricing_chain, pricing_surface) = (&data.entry_chain, Some(&data.surface));
+        }
+        cs_domain::FillPolicy::Density(fill) => {
+            let chain = match options_repo
+                .get_option_bars_at_time_within(
+                    ExecutableTrade::symbol(&trade),
+                    entry_time,
+                    chrono::Duration::minutes(fill.surface_window_minutes.into()),
+                )
+                .await
+            {
+                Ok(chain) => chain,
+                Err(err) => {
+                    return TradeExecutionOutcome::Dropped(drop_error(
+                        event,
+                        "PRICING_FAILED",
+                        err.to_string(),
+                        "entry",
+                    ));
+                }
+            };
+            let surface = crate::iv_surface_builder::build_iv_surface_minute_aligned(
+                &chain,
+                equity_repo.as_ref(),
+                ExecutableTrade::symbol(&trade),
+            )
+            .await;
+            dense_window = Some((chain, surface));
+            let (chain, surface) = dense_window.as_ref().expect("just set");
+            (pricing_chain, pricing_surface) = (chain.as_slice(), surface.as_ref());
+        }
+    }
     let entry_pricing = match pricer.price_with_surface(
         &trade,
-        &data.entry_chain,
+        pricing_chain,
         data.spot.to_f64(),
         entry_time,
-        Some(&data.surface),
+        pricing_surface,
     ) {
         Ok(pricing) => pricing,
         // A trade that cannot be priced was never entered: counted as one
@@ -712,6 +753,7 @@ pub struct CalendarSpreadStrategy {
     timing: TimingStrategy,
     /// How a leg without a market price is interpolated off the surface
     pricing_model: PricingModel,
+    fill_policy: cs_domain::FillPolicy,
     option_type: finq_core::OptionType,
     rule_evaluator: RuleEvaluator,
 }
@@ -723,6 +765,7 @@ impl CalendarSpreadStrategy {
         Ok(Self {
             timing,
             pricing_model: config.pricing_model,
+            fill_policy: config.fill_policy,
             option_type: config.option_type.unwrap_or(finq_core::OptionType::Call),
             rule_evaluator,
         })
@@ -747,7 +790,10 @@ impl TradeStrategy<CalendarSpreadResult> for CalendarSpreadStrategy {
     }
 
     fn create_pricer(&self) -> Self::Pricer {
-        CalendarSpreadPricer(CompositePricer::with_pricing_model(self.pricing_model))
+        CalendarSpreadPricer(
+            CompositePricer::with_pricing_model(self.pricing_model)
+                .with_fill_policy(self.fill_policy),
+        )
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
@@ -779,6 +825,7 @@ pub struct IronButterflyStrategy {
     timing: TimingStrategy,
     /// How a leg without a market price is interpolated off the surface
     pricing_model: PricingModel,
+    fill_policy: cs_domain::FillPolicy,
     wing_width: Decimal,
     rule_evaluator: RuleEvaluator,
 }
@@ -790,6 +837,7 @@ impl IronButterflyStrategy {
         Ok(Self {
             timing,
             pricing_model: config.pricing_model,
+            fill_policy: config.fill_policy,
             wing_width: Decimal::from_f64_retain(config.wing_width)
                 .unwrap_or_else(|| Decimal::new(5, 0)),
             rule_evaluator,
@@ -815,7 +863,10 @@ impl TradeStrategy<IronButterflyResult> for IronButterflyStrategy {
     }
 
     fn create_pricer(&self) -> Self::Pricer {
-        IronButterflyCompositePricer(CompositePricer::with_pricing_model(self.pricing_model))
+        IronButterflyCompositePricer(
+            CompositePricer::with_pricing_model(self.pricing_model)
+                .with_fill_policy(self.fill_policy),
+        )
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
@@ -835,6 +886,7 @@ pub struct LongIronButterflyStrategy {
     timing: TimingStrategy,
     /// How a leg without a market price is interpolated off the surface
     pricing_model: PricingModel,
+    fill_policy: cs_domain::FillPolicy,
     wing_width: Decimal,
     rule_evaluator: RuleEvaluator,
 }
@@ -846,6 +898,7 @@ impl LongIronButterflyStrategy {
         Ok(Self {
             timing,
             pricing_model: config.pricing_model,
+            fill_policy: config.fill_policy,
             wing_width: Decimal::from_f64_retain(config.wing_width)
                 .unwrap_or_else(|| Decimal::new(5, 0)),
             rule_evaluator,
@@ -871,7 +924,10 @@ impl TradeStrategy<IronButterflyResult> for LongIronButterflyStrategy {
     }
 
     fn create_pricer(&self) -> Self::Pricer {
-        LongIronButterflyCompositePricer(CompositePricer::with_pricing_model(self.pricing_model))
+        LongIronButterflyCompositePricer(
+            CompositePricer::with_pricing_model(self.pricing_model)
+                .with_fill_policy(self.fill_policy),
+        )
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
@@ -891,6 +947,7 @@ pub struct LongStraddleStrategy {
     timing: TimingStrategy,
     /// How a leg without a market price is interpolated off the surface
     pricing_model: PricingModel,
+    fill_policy: cs_domain::FillPolicy,
     /// Entry rules evaluator (checks IV slope, etc.)
     rule_evaluator: RuleEvaluator,
     /// Minimum days from entry to expiration
@@ -909,6 +966,7 @@ impl LongStraddleStrategy {
         Ok(Self {
             timing,
             pricing_model: config.pricing_model,
+            fill_policy: config.fill_policy,
             rule_evaluator,
             min_straddle_dte: config.min_straddle_dte,
         })
@@ -928,7 +986,7 @@ impl TradeStrategy<StraddleResult> for LongStraddleStrategy {
     }
 
     fn create_pricer(&self) -> Self::Pricer {
-        CompositePricer::with_pricing_model(self.pricing_model)
+        CompositePricer::with_pricing_model(self.pricing_model).with_fill_policy(self.fill_policy)
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
@@ -962,6 +1020,7 @@ pub struct ShortStraddleStrategy {
     timing: TimingStrategy,
     /// How a leg without a market price is interpolated off the surface
     pricing_model: PricingModel,
+    fill_policy: cs_domain::FillPolicy,
     /// Entry rules evaluator (checks IV slope, etc.)
     rule_evaluator: RuleEvaluator,
     /// Minimum days from entry to expiration
@@ -980,6 +1039,7 @@ impl ShortStraddleStrategy {
         Ok(Self {
             timing,
             pricing_model: config.pricing_model,
+            fill_policy: config.fill_policy,
             rule_evaluator,
             min_straddle_dte: config.min_straddle_dte,
         })
@@ -999,7 +1059,10 @@ impl TradeStrategy<StraddleResult> for ShortStraddleStrategy {
     }
 
     fn create_pricer(&self) -> Self::Pricer {
-        ShortStraddlePricer(CompositePricer::with_pricing_model(self.pricing_model))
+        ShortStraddlePricer(
+            CompositePricer::with_pricing_model(self.pricing_model)
+                .with_fill_policy(self.fill_policy),
+        )
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
@@ -1033,6 +1096,7 @@ pub struct PostEarningsStraddleStrategy {
     timing: TimingStrategy,
     /// How a leg without a market price is interpolated off the surface
     pricing_model: PricingModel,
+    fill_policy: cs_domain::FillPolicy,
     rule_evaluator: RuleEvaluator,
     /// Minimum days from entry to expiration
     min_straddle_dte: i32,
@@ -1046,6 +1110,7 @@ impl PostEarningsStraddleStrategy {
         Ok(Self {
             timing,
             pricing_model: config.pricing_model,
+            fill_policy: config.fill_policy,
             rule_evaluator,
             min_straddle_dte: config.min_straddle_dte,
         })
@@ -1065,7 +1130,7 @@ impl TradeStrategy<StraddleResult> for PostEarningsStraddleStrategy {
     }
 
     fn create_pricer(&self) -> Self::Pricer {
-        CompositePricer::with_pricing_model(self.pricing_model)
+        CompositePricer::with_pricing_model(self.pricing_model).with_fill_policy(self.fill_policy)
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
@@ -1099,6 +1164,7 @@ pub struct CalendarStraddleStrategy {
     timing: TimingStrategy,
     /// How a leg without a market price is interpolated off the surface
     pricing_model: PricingModel,
+    fill_policy: cs_domain::FillPolicy,
     rule_evaluator: RuleEvaluator,
 }
 
@@ -1109,6 +1175,7 @@ impl CalendarStraddleStrategy {
         Ok(Self {
             timing,
             pricing_model: config.pricing_model,
+            fill_policy: config.fill_policy,
             rule_evaluator,
         })
     }
@@ -1127,7 +1194,10 @@ impl TradeStrategy<CalendarStraddleResult> for CalendarStraddleStrategy {
     }
 
     fn create_pricer(&self) -> Self::Pricer {
-        CalendarStraddleCompositePricer(CompositePricer::with_pricing_model(self.pricing_model))
+        CalendarStraddleCompositePricer(
+            CompositePricer::with_pricing_model(self.pricing_model)
+                .with_fill_policy(self.fill_policy),
+        )
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
