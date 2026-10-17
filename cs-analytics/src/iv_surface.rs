@@ -3,6 +3,7 @@ use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 
 use crate::iv_model::PricingIVProvider;
+use crate::YEAR_DAYS;
 
 /// Single IV observation
 #[derive(Debug, Clone)]
@@ -279,7 +280,7 @@ impl IVSurface {
                 // sqrt(time) weighted interpolation
                 let as_of = self.as_of_time.date_naive();
                 let sqrt_time = |exp: NaiveDate| -> f64 {
-                    ((exp - as_of).num_days().max(1) as f64 / 365.0).sqrt()
+                    ((exp - as_of).num_days().max(1) as f64 / YEAR_DAYS).sqrt()
                 };
 
                 let sqrt_lower = sqrt_time(l_exp);

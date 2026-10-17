@@ -2,6 +2,7 @@ use statrs::distribution::{ContinuousCDF, Normal};
 use thiserror::Error;
 
 use crate::greeks::Greeks;
+use crate::YEAR_DAYS;
 
 #[derive(Error, Debug)]
 pub enum BSError {
@@ -190,11 +191,11 @@ pub fn bs_greeks(
     let theta = if is_call {
         (-spot * n_prime_d1 * volatility / (2.0 * sqrt_t)
             - risk_free_rate * strike * discount * n_d2)
-            / 365.0
+            / YEAR_DAYS
     } else {
         (-spot * n_prime_d1 * volatility / (2.0 * sqrt_t)
             + risk_free_rate * strike * discount * norm.cdf(-d2))
-            / 365.0
+            / YEAR_DAYS
     };
 
     let rho = if is_call {

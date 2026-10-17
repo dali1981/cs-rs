@@ -1,5 +1,9 @@
 // Mathematical utility functions for options analytics
 
+/// Days in the year used to turn calendar days into years (act/365). One value for the
+/// whole workspace; `cs_domain::YEAR_DAYS` must equal it (pinned by a test in cs-backtest).
+pub const YEAR_DAYS: f64 = 365.0;
+
 /// Inverse of standard normal CDF (quantile function)
 /// Uses Abramowitz & Stegun approximation (rational approximation)
 ///

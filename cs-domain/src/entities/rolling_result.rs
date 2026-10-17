@@ -262,7 +262,7 @@ impl RollingResult {
 
         // Annualized return
         let annualized_return = if holding_days > 0 {
-            return_on_capital * 365.0 / holding_days as f64
+            return_on_capital * crate::YEAR_DAYS / holding_days as f64
         } else {
             0.0
         };

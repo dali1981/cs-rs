@@ -5,7 +5,7 @@ use cs_analytics::Greeks;
 use cs_domain::{MarketTime, TradingDate, TradingTimestamp};
 
 /// Years from `at` to 16:00 ET on `expiration`, on the pricer's clock
-/// (365.25-day years); zero or less once the leg has expired.
+/// (365-day years); zero or less once the leg has expired.
 ///
 /// Whole days over 365 made an expiring leg's time 0 all of expiry day, so
 /// hedging and attribution dropped its delta on expiry morning (RS-3.3).
@@ -236,5 +236,14 @@ mod tests {
         assert_eq!(average_iv(Some(0.25), None), Some(0.25));
         assert_eq!(average_iv(None, Some(0.30)), Some(0.30));
         assert_eq!(average_iv(None, None), None);
+    }
+}
+
+#[cfg(test)]
+mod year_days_tests {
+    /// The two crates cannot depend on each other, so each holds the day count and this pins them equal
+    #[test]
+    fn analytics_and_domain_use_the_same_year() {
+        assert_eq!(cs_analytics::YEAR_DAYS, cs_domain::YEAR_DAYS);
     }
 }
