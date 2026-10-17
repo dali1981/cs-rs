@@ -448,6 +448,17 @@ impl AppConfig {
     pub fn to_backtest_config(&self) -> Result<cs_backtest::BacktestConfig> {
         use chrono::NaiveDate;
 
+        if let Some(max_entry_iv) = self.max_entry_iv {
+            anyhow::ensure!(
+                max_entry_iv.is_finite() && max_entry_iv > 0.0,
+                "max_entry_iv must be a finite number above 0 (got {max_entry_iv})"
+            );
+        }
+        anyhow::ensure!(
+            self.hedging.cost_per_share.is_finite() && self.hedging.cost_per_share >= 0.0,
+            "[hedging] cost_per_share must be a finite number, 0 or more (got {})",
+            self.hedging.cost_per_share
+        );
         let timing = cs_domain::TimingConfig {
             entry_hour: self.timing.entry_hour,
             entry_minute: self.timing.entry_minute,
@@ -613,6 +624,29 @@ mod tests {
         config.timing.entry_hour = 25;
         let err = config.to_backtest_config().unwrap_err().to_string();
         assert!(err.contains("entry_hour"), "{err}");
+    }
+
+    #[test]
+    fn non_finite_or_negative_numbers_are_config_errors_naming_the_key() {
+        let build = |edit: fn(&mut AppConfig)| {
+            let mut config = AppConfig::default();
+            edit(&mut config);
+            config.to_backtest_config()
+        };
+        for bad in [f64::NAN, f64::INFINITY, 0.0, -1.0] {
+            let mut config = AppConfig::default();
+            config.max_entry_iv = Some(bad);
+            let err = config.to_backtest_config().unwrap_err().to_string();
+            assert!(err.contains("max_entry_iv"), "{bad}: {err}");
+        }
+        for bad in [f64::NAN, f64::NEG_INFINITY, -0.01] {
+            let mut config = AppConfig::default();
+            config.hedging.cost_per_share = bad;
+            let err = config.to_backtest_config().unwrap_err().to_string();
+            assert!(err.contains("cost_per_share"), "{bad}: {err}");
+        }
+        build(|c| c.max_entry_iv = Some(1.5)).unwrap();
+        build(|c| c.hedging.cost_per_share = 0.0).unwrap();
     }
 
     #[test]
