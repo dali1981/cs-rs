@@ -69,6 +69,7 @@ mlruns/
 *.md
 !README.md
 !CONSTRAINTS.md
+!configs/reference.toml
 !tasks/baseline.md
 !docs/adr/*.md
 !docs/architecture/*.md

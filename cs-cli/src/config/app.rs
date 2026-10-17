@@ -901,4 +901,20 @@ mod tests {
             VolatilitySource::CurrentHV { window: 10 }
         );
     }
+
+    /// configs/reference.toml is documentation that must stay loadable: it goes through the
+    /// real loader and the config-to-run conversion, with no system config in the way
+    #[test]
+    fn the_reference_config_loads() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/reference.toml");
+        let config = load_config_with_system(None, &[path], CliOverrides::default()).unwrap();
+
+        assert_eq!(config.max_entry_iv, Some(1.5));
+        assert_eq!(config.max_leg_iv, Some(2.0));
+        assert_eq!(config.pricing.fill, cs_domain::FillPolicy::Legacy);
+        assert_eq!(config.hedging.strategy, "gamma");
+        assert_eq!(config.hedging.gamma_trigger, "delta_drift");
+        assert_eq!(config.metrics.return_basis, ReturnBasis::CapitalRequired);
+        config.to_backtest_config().unwrap();
+    }
 }
