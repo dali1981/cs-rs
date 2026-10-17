@@ -45,6 +45,39 @@ pub fn snapshot_time(bars: &[OptionBar], fallback: DateTime<Utc>) -> DateTime<Ut
         .unwrap_or(fallback)
 }
 
+/// Each contract's last bar that had closed by `target` and closed at most `max_age`
+/// before it. A bar stamped 09:34 closes at 09:35; bars without a timestamp or a
+/// positive close are skipped.
+pub fn last_prints_within(
+    bars: &[OptionBar],
+    target: DateTime<Utc>,
+    max_age: Duration,
+) -> Vec<OptionBar> {
+    let mut last: std::collections::HashMap<(u64, NaiveDate, bool), &OptionBar> =
+        std::collections::HashMap::new();
+    for bar in bars {
+        let (Some(start), Some(close)) = (bar.timestamp, bar.close) else {
+            continue;
+        };
+        let closed = start + Duration::minutes(1);
+        if close <= 0.0 || closed > target || target - closed > max_age {
+            continue;
+        }
+        let key = (
+            bar.strike.to_bits(),
+            bar.expiration,
+            matches!(bar.option_type, CallPut::Call),
+        );
+        if last
+            .get(&key)
+            .map_or(true, |prev| prev.timestamp < bar.timestamp)
+        {
+            last.insert(key, bar);
+        }
+    }
+    last.into_values().cloned().collect()
+}
+
 /// Options data repository
 ///
 /// All methods return domain types (`Vec<OptionBar>`). Repository implementations
@@ -78,6 +111,32 @@ pub trait OptionsDataRepository: Send + Sync {
         underlying: &str,
         target_time: DateTime<Utc>,
     ) -> Result<Vec<OptionBar>, RepositoryError>;
+
+    /// The chain at `target_time` with an explicit age bound: each contract's last bar that
+    /// closed by it and no more than `max_age` before it, with its timestamp.
+    ///
+    /// For pricing, which reads a longer window than trade selection does (the repository's
+    /// own bound). One rule for every adapter, built on the day's minute bars.
+    async fn get_option_bars_at_time_within(
+        &self,
+        underlying: &str,
+        target_time: DateTime<Utc>,
+        max_age: Duration,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        let bars = self
+            .get_option_minute_bars(underlying, target_time.date_naive())
+            .await?;
+        let chain = last_prints_within(&bars, target_time, max_age);
+        if chain.is_empty() {
+            return Err(RepositoryError::NotFound(format!(
+                "No option bars closed within {} minutes before {} for {}",
+                max_age.num_minutes(),
+                target_time,
+                underlying
+            )));
+        }
+        Ok(chain)
+    }
 
     /// Get option chain snapshot at or after a specific time (forward-looking).
     ///
@@ -261,9 +320,40 @@ mod tests {
     fn spot_rejects_a_stale_bar() {
         let at = |hour, minute| Utc.with_ymd_and_hms(2025, 2, 25, hour, minute, 0).unwrap();
         let bars = vec![bar(35, 14, 100.0)]; // 09:35 ET, closes 09:36
-        // 15 minutes after the close is the limit
+                                             // 15 minutes after the close is the limit
         assert!(session_spot_bar(&bars, at(14, 51)).is_ok());
         assert!(session_spot_bar(&bars, at(14, 52)).is_err());
         assert!(session_spot_bar(&bars, at(19, 0)).is_err(), "14:00 ET");
+    }
+
+    fn print(strike: f64, start_minute: i64, close: f64) -> OptionBar {
+        OptionBar {
+            strike,
+            expiration: NaiveDate::from_ymd_opt(2025, 4, 18).unwrap(),
+            option_type: CallPut::Call,
+            close: Some(close),
+            timestamp: Some(
+                Utc.with_ymd_and_hms(2025, 3, 3, 17, 0, 0).unwrap()
+                    + Duration::minutes(start_minute),
+            ),
+        }
+    }
+
+    /// The last bar per contract that closed in (target - max_age, target]
+    #[test]
+    fn last_prints_within_takes_the_latest_closed_bar_inside_the_age() {
+        let target = Utc.with_ymd_and_hms(2025, 3, 3, 18, 0, 0).unwrap();
+        let bars = vec![
+            print(100.0, 20, 1.0), // closes 17:21, 39 min before
+            print(100.0, 40, 2.0), // closes 17:41, 19 min before: the latest
+            print(100.0, 59, 3.0), // closes 18:00 = target: closed by it
+            print(105.0, 61, 9.0), // closes 18:02: not closed yet
+            print(110.0, 10, 4.0), // closes 17:11, 49 min before: too old for 30
+        ];
+        let chain = last_prints_within(&bars, target, Duration::minutes(30));
+        assert_eq!(chain.len(), 1);
+        assert_eq!((chain[0].strike, chain[0].close), (100.0, Some(3.0)));
+        let wide = last_prints_within(&bars, target, Duration::minutes(60));
+        assert_eq!(wide.len(), 2, "the 110 strike comes back with a wider age");
     }
 }
