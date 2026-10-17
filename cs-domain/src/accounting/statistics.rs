@@ -49,10 +49,11 @@ pub struct TradeStatistics {
     pub time_weighted_return: f64,
 
     // === Risk Metrics ===
-    /// Sample standard deviation of per-trade returns
-    pub std_deviation: f64,
-    /// Per-trade Sharpe of the returns (not annualised; see `per_trade_sharpe`)
-    pub per_trade_sharpe: f64,
+    /// Sample standard deviation of per-trade returns; `None` for fewer than two trades
+    pub std_deviation: Option<f64>,
+    /// Per-trade Sharpe of the returns (not annualised; see `per_trade_sharpe`); `None` without
+    /// at least two trades and some dispersion
+    pub per_trade_sharpe: Option<f64>,
     /// Maximum drawdown (in dollars)
     pub max_drawdown: Decimal,
     /// Win rate (percentage of profitable trades)
@@ -171,8 +172,8 @@ impl TradeStatistics {
         let time_weighted_return = time_weighted_return(&returns);
 
         // Dispersion and Sharpe of the per-trade returns, about their own mean
-        let std_deviation = sample_std(&returns).unwrap_or(0.0);
-        let per_trade_sharpe = per_trade_sharpe(&returns).unwrap_or(0.0);
+        let std_deviation = sample_std(&returns);
+        let per_trade_sharpe = per_trade_sharpe(&returns);
 
         // Win rate
         let win_rate = winning_trades as f64 / total_trades as f64;

@@ -10,6 +10,12 @@ use std::path::Path;
 
 use anyhow::Result;
 
+/// A statistic with `decimals` places and a `suffix`, or `n/a` when it is undefined (one trade
+/// has no standard deviation; a Sharpe needs dispersion). Never a made-up 0.00.
+pub fn or_na(value: Option<f64>, decimals: usize, suffix: &str) -> String {
+    value.map_or_else(|| "n/a".to_string(), |v| format!("{v:.decimals$}{suffix}"))
+}
+
 /// Write `contents` to `path` through a temporary file in the same directory and a rename, so a
 /// failed write never leaves a half-written file where the previous results were.
 pub fn write_atomic(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
@@ -68,6 +74,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cs_output_{name}_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn an_undefined_statistic_prints_n_a_not_zero() {
+        assert_eq!(or_na(None, 2, "%"), "n/a");
+        assert_eq!(or_na(Some(0.0), 2, "%"), "0.00%");
+        assert_eq!(or_na(Some(12.3456), 2, ""), "12.35");
     }
 
     #[test]

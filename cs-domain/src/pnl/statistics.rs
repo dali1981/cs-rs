@@ -58,13 +58,14 @@ pub struct PnlStatistics {
     /// Mean of daily-normalized returns
     pub mean_daily_return: f64,
 
-    /// Standard deviation of daily-normalized returns
-    pub std_daily_return: f64,
+    /// Standard deviation of daily-normalized returns; `None` for fewer than two trades
+    pub std_daily_return: Option<f64>,
 
     /// Annualized Sharpe ratio (spec section 6), the only annualised Sharpe;
     /// every other one is per trade (`per_trade_sharpe`).
     /// `Sharpe = mean(r_i_daily) / std(r_i_daily) × sqrt(252)`
-    pub sharpe_ratio: f64,
+    /// `None` when the standard deviation is undefined or zero: not a Sharpe of 0.
+    pub sharpe_ratio: Option<f64>,
 
     /// Mean hedge cost ratio across trades
     pub mean_hedge_cost_ratio: f64,
@@ -106,14 +107,12 @@ impl PnlStatistics {
         };
 
         // Standard deviation of daily returns (sample std dev, n-1)
-        let std_daily_return = sample_std(&daily_returns).unwrap_or(0.0);
+        let std_daily_return = sample_std(&daily_returns);
 
-        // Sharpe ratio (annualized)
-        let sharpe_ratio = if std_daily_return > 0.0 {
-            (mean_daily_return / std_daily_return) * SQRT_252
-        } else {
-            0.0
-        };
+        // Sharpe ratio (annualized); undefined without dispersion
+        let sharpe_ratio = std_daily_return
+            .filter(|std| *std > 0.0)
+            .map(|std| (mean_daily_return / std) * SQRT_252);
 
         // Hedge cost metrics
         let hedge_cost_ratios: Vec<f64> = records.iter().map(|r| r.hedge_cost_ratio()).collect();
@@ -266,7 +265,7 @@ mod tests {
 
         let stats = PnlStatistics::from_records(&records).unwrap();
 
-        assert!(stats.sharpe_ratio > 0.0);
+        assert!(stats.sharpe_ratio.unwrap() > 0.0);
         assert!(stats.mean_daily_return > 0.0);
     }
 
@@ -281,7 +280,7 @@ mod tests {
 
         let stats = PnlStatistics::from_records(&records).unwrap();
 
-        assert!(stats.sharpe_ratio < 0.0);
+        assert!(stats.sharpe_ratio.unwrap() < 0.0);
         assert!(stats.mean_daily_return < 0.0);
     }
 
@@ -325,8 +324,9 @@ mod tests {
         let stats = PnlStatistics::from_records(&records).unwrap();
 
         assert_eq!(stats.trade_count, 1);
-        // With single trade, std dev is 0, so Sharpe is 0
-        assert_eq!(stats.sharpe_ratio, 0.0);
+        // One trade has no dispersion: undefined, not a Sharpe or a std of 0
+        assert_eq!(stats.std_daily_return, None);
+        assert_eq!(stats.sharpe_ratio, None);
         assert!(stats.mean_daily_return > 0.0);
     }
 
