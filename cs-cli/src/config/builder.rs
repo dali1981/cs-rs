@@ -434,7 +434,6 @@ impl BacktestConfigBuilder {
             // Same situation as --min-market-cap: parsed in SelectionArgs, but
             // top-level AppConfig fields. Without these two lines both flags were
             // accepted and dropped (RS-1.3).
-            overrides.max_entry_iv = args.selection.max_entry_iv;
             overrides.min_notional = args.selection.min_notional;
             overrides.max_option_bar_age_minutes = args.selection.max_option_bar_age;
             if args.no_parallel {
@@ -533,7 +532,6 @@ mod tests {
                 min_iv_ratio_basis: None,
                 min_market_cap: None,
                 min_notional: None,
-                max_entry_iv: None,
                 max_option_bar_age: None,
             },
             strategy: StrategyArgs {
@@ -608,10 +606,12 @@ model = "not_a_real_model"
         let _ = fs::remove_file(conf_path);
     }
 
+    /// ADR-0007: both IV caps are read from the config file
     #[test]
-    fn cli_max_entry_iv_reaches_rules() {
-        let mut args = minimal_backtest_args(Vec::new());
-        args.selection.max_entry_iv = Some(0.5);
+    fn the_iv_caps_in_the_config_file_reach_the_config_and_the_rules() {
+        let conf_path = unique_test_path("iv_caps.toml");
+        fs::write(&conf_path, "max_entry_iv = 0.5\nmax_leg_iv = 2.0\n").unwrap();
+        let args = minimal_backtest_args(vec![conf_path.clone()]);
         let global = GlobalArgs {
             data_dir: None,
             verbose: false,
@@ -624,8 +624,10 @@ model = "not_a_real_model"
             .unwrap()
             .build_raw_config()
             .unwrap();
+        let _ = fs::remove_file(conf_path);
 
         assert_eq!(config.max_entry_iv, Some(0.5));
+        assert_eq!(config.max_leg_iv, Some(2.0));
         let rules = config.build_rules_config().unwrap();
         assert!(rules
             .market
@@ -791,6 +793,26 @@ calendar = 0.10
     }
 
     /// A rule's tuning flag without the flag that enables the rule used to be dropped silently
+    /// ADR-0007: both IV caps are config-file settings; the flag is gone
+    #[test]
+    fn max_entry_iv_is_not_a_flag() {
+        use clap::Parser;
+        let err = crate::cli::Cli::try_parse_from([
+            "cs",
+            "backtest",
+            "--start",
+            "2025-01-02",
+            "--end",
+            "2025-01-31",
+            "--max-entry-iv",
+            "1.5",
+        ])
+        .err()
+        .expect("--max-entry-iv must be rejected")
+        .to_string();
+        assert!(err.contains("--max-entry-iv"), "{err}");
+    }
+
     #[test]
     fn a_rule_tuning_flag_without_its_rule_flag_is_an_error() {
         let global = GlobalArgs {
@@ -897,14 +919,15 @@ threshold_pp = 0.10
         fs::write(
             &conf_path,
             r#"
+max_entry_iv = 0.5
+
 [[rules.market]]
 type = "max_entry_iv"
 threshold = 1.5
 "#,
         )
         .unwrap();
-        let mut args = minimal_backtest_args(vec![conf_path.clone()]);
-        args.selection.max_entry_iv = Some(0.5);
+        let args = minimal_backtest_args(vec![conf_path.clone()]);
         let global = GlobalArgs {
             data_dir: None,
             verbose: false,

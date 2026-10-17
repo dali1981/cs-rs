@@ -37,10 +37,10 @@ impl ExecutableTrade for LongStraddle {
         }
 
         // Validate entry IV (use average across legs)
-        if let Some(max_iv) = config.max_entry_iv {
+        if let Some(max_iv) = config.max_leg_iv {
             if pricing.avg_iv > max_iv {
                 return Err(ExecutionError::InvalidSpread(format!(
-                    "IV too high: {:.1}% > {:.1}%",
+                    "IV above max_leg_iv: {:.1}% > {:.1}%",
                     pricing.avg_iv * 100.0,
                     max_iv * 100.0
                 )));
@@ -258,10 +258,10 @@ impl ExecutableTrade for ShortStraddle {
         }
 
         // Validate entry IV (use average across legs)
-        if let Some(max_iv) = config.max_entry_iv {
+        if let Some(max_iv) = config.max_leg_iv {
             if pricing.avg_iv > max_iv {
                 return Err(ExecutionError::InvalidSpread(format!(
-                    "IV too high: {:.1}% > {:.1}%",
+                    "IV above max_leg_iv: {:.1}% > {:.1}%",
                     pricing.avg_iv * 100.0,
                     max_iv * 100.0
                 )));

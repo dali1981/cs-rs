@@ -144,6 +144,7 @@ impl UseCaseFactory {
             symbols: cmd.filters.symbols,
             min_market_cap: cmd.filters.min_market_cap,
             max_entry_iv: cmd.filters.max_entry_iv,
+            max_leg_iv: cmd.filters.max_leg_iv,
             min_notional: cmd.filters.min_notional,
             max_option_bar_age_minutes: cmd.filters.max_option_bar_age_minutes,
             min_entry_price: cmd.filters.min_entry_price,

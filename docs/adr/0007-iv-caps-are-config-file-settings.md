@@ -1,6 +1,6 @@
 # ADR-0007: The two entry-IV caps are separate config-file settings, not CLI flags
 
-Status: Accepted (not yet implemented; task B8 in `tasks/plan.md`)
+Status: Accepted; implemented 2026-10-17 (task B8)
 Date: 2026-10-17
 
 ## Context
@@ -36,6 +36,6 @@ Both must be finite and above zero; the config load rejects anything else with t
 ## Consequences
 
 - A rejection message names the key that fired.
-- Scripts and docs that pass `--max-entry-iv` must move to the config file. The task greps
-  `scripts/`, `docs/`, `README.md` and notebooks before removing the flag.
+- Scripts and docs that pass `--max-entry-iv` must move to the config file. A grep of `*.md`, `*.sh`,
+  `*.py`, `*.ipynb` and `*.toml` found only `configs/README.md`, which is updated.
 - Python bindings that bypass the CLI are unaffected.

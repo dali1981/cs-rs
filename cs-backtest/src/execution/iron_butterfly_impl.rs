@@ -32,7 +32,7 @@ impl ExecutableTrade for IronButterfly {
         let long_put = &pricing.legs[3].0;
 
         // Validate max IV at entry
-        if let Some(max_iv) = config.max_entry_iv {
+        if let Some(max_iv) = config.max_leg_iv {
             for (leg_name, leg_iv) in [
                 ("short call", short_call.iv),
                 ("short put", short_put.iv),
@@ -42,7 +42,7 @@ impl ExecutableTrade for IronButterfly {
                 if let Some(iv) = leg_iv {
                     if iv > max_iv {
                         return Err(ExecutionError::InvalidSpread(format!(
-                            "{} IV too high: {:.1}% > {:.1}% (unreliable pricing)",
+                            "{} IV above max_leg_iv: {:.1}% > {:.1}% (unreliable pricing)",
                             leg_name,
                             iv * 100.0,
                             max_iv * 100.0,
@@ -381,7 +381,7 @@ impl ExecutableTrade for LongIronButterfly {
         let lower_put = &pricing.legs[3].0;
 
         // Validate max IV at entry
-        if let Some(max_iv) = config.max_entry_iv {
+        if let Some(max_iv) = config.max_leg_iv {
             for (leg_name, leg_iv) in [
                 ("center call", center_call.iv),
                 ("center put", center_put.iv),
@@ -391,7 +391,7 @@ impl ExecutableTrade for LongIronButterfly {
                 if let Some(iv) = leg_iv {
                     if iv > max_iv {
                         return Err(ExecutionError::InvalidSpread(format!(
-                            "{} IV too high: {:.1}% > {:.1}% (unreliable pricing)",
+                            "{} IV above max_leg_iv: {:.1}% > {:.1}% (unreliable pricing)",
                             leg_name,
                             iv * 100.0,
                             max_iv * 100.0,

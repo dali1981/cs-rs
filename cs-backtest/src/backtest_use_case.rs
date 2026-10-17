@@ -716,7 +716,7 @@ where
             "  - Entry checks: premium >= ${}/share, per-leg IV <= {}",
             exec_config.min_entry_cost,
             exec_config
-                .max_entry_iv
+                .max_leg_iv
                 .map_or("no limit".to_string(), |iv| format!("{:.0}%", iv * 100.0))
         );
         if rule_evaluator.has_rules() {
@@ -954,15 +954,17 @@ where
 /// and hedging and attribution when enabled
 fn trade_execution_config(config: &BacktestConfig) -> ExecutionConfig {
     use crate::config::SpreadType;
+    // the per-leg cap falls back to max_entry_iv so a config that only sets that keeps its check
+    let max_leg_iv = config.max_leg_iv.or(config.max_entry_iv);
     let base_config = match config.spread {
-        SpreadType::Calendar => ExecutionConfig::for_calendar_spread(config.max_entry_iv),
+        SpreadType::Calendar => ExecutionConfig::for_calendar_spread(max_leg_iv),
         SpreadType::IronButterfly | SpreadType::LongIronButterfly => {
-            ExecutionConfig::for_iron_butterfly(config.max_entry_iv)
+            ExecutionConfig::for_iron_butterfly(max_leg_iv)
         }
         SpreadType::Straddle | SpreadType::ShortStraddle | SpreadType::PostEarningsStraddle => {
-            ExecutionConfig::for_straddle(config.max_entry_iv)
+            ExecutionConfig::for_straddle(max_leg_iv)
         }
-        SpreadType::CalendarStraddle => ExecutionConfig::for_calendar_straddle(config.max_entry_iv),
+        SpreadType::CalendarStraddle => ExecutionConfig::for_calendar_straddle(max_leg_iv),
     };
 
     let exec_config = base_config
@@ -1000,6 +1002,20 @@ mod execution_config_tests {
             ..AttributionConfig::default()
         });
         assert!(trade_execution_config(&config).attribution_config.is_some());
+    }
+
+    /// ADR-0007: the per-leg cap is `max_leg_iv`; when unset it takes `max_entry_iv`, so a config
+    /// that only sets `max_entry_iv` keeps the per-leg check it always had
+    #[test]
+    fn the_per_leg_cap_defaults_to_max_entry_iv() {
+        let mut config = BacktestConfig::default();
+        assert_eq!(trade_execution_config(&config).max_leg_iv, None);
+
+        config.max_entry_iv = Some(1.5);
+        assert_eq!(trade_execution_config(&config).max_leg_iv, Some(1.5));
+
+        config.max_leg_iv = Some(2.0);
+        assert_eq!(trade_execution_config(&config).max_leg_iv, Some(2.0));
     }
 }
 

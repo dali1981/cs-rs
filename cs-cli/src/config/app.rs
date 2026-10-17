@@ -41,7 +41,13 @@ pub struct AppConfig {
     pub symbols: Option<Vec<String>>,
     pub min_market_cap: Option<u64>,
     pub parallel: bool,
+    /// Skip an event whose front-month at-the-money IV is above this (1.5 = 150%): a strategy
+    /// filter, "do not trade when volatility is already extreme". Off when absent (ADR-0007).
     pub max_entry_iv: Option<f64>,
+    /// Drop a priced trade when any leg's IV is above this (2.0 = 200%): a data-quality guard,
+    /// "this leg's IV is probably a bad fit". When absent it takes the value of `max_entry_iv`,
+    /// so a config that only sets `max_entry_iv` behaves as before (ADR-0007).
+    pub max_leg_iv: Option<f64>,
     pub min_notional: Option<f64>,
     /// Oldest option bar used as a current price, minutes from the bar's
     /// close to the entry or exit time (RS-6.2)
@@ -174,6 +180,7 @@ impl Default for AppConfig {
             min_market_cap: None,
             parallel: true,
             max_entry_iv: None,
+            max_leg_iv: None,
             min_notional: None,
             max_option_bar_age_minutes: cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
             trading_costs: cs_domain::TradingCostConfig::default(),
@@ -454,11 +461,16 @@ impl AppConfig {
     pub fn to_backtest_config(&self) -> Result<cs_backtest::BacktestConfig> {
         use chrono::NaiveDate;
 
-        if let Some(max_entry_iv) = self.max_entry_iv {
-            anyhow::ensure!(
-                max_entry_iv.is_finite() && max_entry_iv > 0.0,
-                "max_entry_iv must be a finite number above 0 (got {max_entry_iv})"
-            );
+        for (key, value) in [
+            ("max_entry_iv", self.max_entry_iv),
+            ("max_leg_iv", self.max_leg_iv),
+        ] {
+            if let Some(value) = value {
+                anyhow::ensure!(
+                    value.is_finite() && value > 0.0,
+                    "{key} must be a finite number above 0 (got {value})"
+                );
+            }
         }
         anyhow::ensure!(
             self.hedging.cost_per_share.is_finite() && self.hedging.cost_per_share >= 0.0,
@@ -515,6 +527,7 @@ impl AppConfig {
             vol_model: self.pricing.vol_model,
             strike_match_mode: self.strike_match_mode,
             max_entry_iv: self.max_entry_iv,
+            max_leg_iv: self.max_leg_iv,
             wing_width: self.strategy.wing_width,
             straddle_entry_days: self.strategy.straddle_entry_days,
             straddle_exit_days: self.strategy.straddle_exit_days,
@@ -665,6 +678,10 @@ mod tests {
             config.max_entry_iv = Some(bad);
             let err = config.to_backtest_config().unwrap_err().to_string();
             assert!(err.contains("max_entry_iv"), "{bad}: {err}");
+            let mut config = AppConfig::default();
+            config.max_leg_iv = Some(bad);
+            let err = config.to_backtest_config().unwrap_err().to_string();
+            assert!(err.contains("max_leg_iv"), "{bad}: {err}");
         }
         for bad in [f64::NAN, f64::NEG_INFINITY, -0.01] {
             let mut config = AppConfig::default();
