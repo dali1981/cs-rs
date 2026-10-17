@@ -415,15 +415,11 @@ fn parse_snapshot_times(s: &str) -> Result<SnapshotTimes> {
     match s.to_lowercase().as_str() {
         "open_close" | "open-close" => Ok(SnapshotTimes::OpenClose),
         "close_only" | "close-only" => Ok(SnapshotTimes::CloseOnly),
-        "custom" => {
-            // Custom would need additional parameters, use default for now
-            Ok(SnapshotTimes::Custom {
-                open_hour: 9,
-                open_minute: 30,
-                close_hour: 16,
-                close_minute: 0,
-            })
-        }
+        // The flag carries no hours: `Custom` can only be set in the TOML, where it names them
+        "custom" => anyhow::bail!(
+            "snapshot times 'custom' cannot be given as a flag (it has no hours); \
+             use open_close or close_only, or set [attribution] snapshot_times in the config file"
+        ),
         _ => Err(anyhow::anyhow!(
             "Invalid snapshot times: '{}'. Expected one of: open_close, close_only, custom",
             s
@@ -647,6 +643,36 @@ mod tests {
         }
         build(|c| c.max_entry_iv = Some(1.5)).unwrap();
         build(|c| c.hedging.cost_per_share = 0.0).unwrap();
+    }
+
+    /// `custom` returned a hard-coded 09:30/16:00 without saying so
+    #[test]
+    fn custom_snapshot_times_are_not_accepted_from_the_flag() {
+        assert!(parse_snapshot_times("open_close").is_ok());
+        assert!(parse_snapshot_times("close-only").is_ok());
+        let err = parse_snapshot_times("custom").unwrap_err().to_string();
+        assert!(err.contains("custom"), "{err}");
+        assert!(err.contains("open_close"), "{err}");
+    }
+
+    /// The error message sends users to the config file, so it must carry the hours
+    #[test]
+    fn custom_snapshot_times_can_be_set_in_the_config_file() {
+        use figment::providers::{Format, Toml};
+        let config: AttributionConfig = figment::Figment::from(Toml::string(
+            "enabled = true\nsnapshot_times = { custom = { open_hour = 9, open_minute = 45, close_hour = 15, close_minute = 30 } }",
+        ))
+        .extract()
+        .unwrap();
+        assert_eq!(
+            config.snapshot_times,
+            SnapshotTimes::Custom {
+                open_hour: 9,
+                open_minute: 45,
+                close_hour: 15,
+                close_minute: 30
+            }
+        );
     }
 
     #[test]
