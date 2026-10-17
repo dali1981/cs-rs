@@ -162,7 +162,9 @@ impl TimingStrategy {
                 }
                 times
             }
-            HedgeStrategy::DeltaThreshold { .. } | HedgeStrategy::GammaDollar { .. } => {
+            HedgeStrategy::DeltaThreshold { .. }
+            | HedgeStrategy::GammaDrift { .. }
+            | HedgeStrategy::GammaDollar { .. } => {
                 // For threshold-based strategies, check at regular intervals
                 // but only actually hedge if threshold exceeded
                 self.generate_check_times(entry_time, exit_time)

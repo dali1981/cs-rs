@@ -343,7 +343,11 @@ pub enum HedgeStrategy {
     DeltaThreshold {
         threshold: f64, // e.g., 0.10 = rehedge when |delta| > 0.10
     },
-    /// Rehedge based on dollar gamma exposure
+    /// Rehedge when the delta would move by more than `threshold` over a 1% spot move:
+    /// |gamma × spot × 0.01| > threshold. Same unit as `DeltaThreshold`, correct at any share
+    /// price (ADR-0006).
+    GammaDrift { threshold: f64 },
+    /// Rehedge based on dollar gamma exposure: a fixed dollar amount whatever the share price
     GammaDollar {
         threshold: f64, // Rehedge when |gamma × spot² × 0.01| > threshold
     },
@@ -411,6 +415,7 @@ impl HedgeConfig {
             HedgeStrategy::None => false,
             HedgeStrategy::TimeBased { .. } => true, // Always rehedge at scheduled times
             HedgeStrategy::DeltaThreshold { threshold } => position_delta.abs() > *threshold,
+            HedgeStrategy::GammaDrift { threshold } => gamma.abs() * spot * 0.01 > *threshold,
             HedgeStrategy::GammaDollar { threshold } => {
                 // Dollar gamma = gamma × spot² × 0.01 (for 1% move)
                 let dollar_gamma = gamma.abs() * spot * spot * 0.01;
@@ -1070,6 +1075,36 @@ impl Default for AttributionConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn trigger(strategy: HedgeStrategy, spot: f64, gamma: f64) -> bool {
+        HedgeConfig {
+            strategy,
+            ..HedgeConfig::default()
+        }
+        .should_rehedge(0.0, spot, gamma)
+    }
+
+    /// ADR-0006: `GammaDrift` fires when the delta moves by more than the threshold over a 1%
+    /// move (|gamma| x spot x 0.01), so the same gamma-per-dollar means the same thing at any
+    /// price; `GammaDollar` fires on a fixed dollar exposure (|gamma| x spot^2 x 0.01).
+    #[test]
+    fn gamma_drift_scales_with_the_share_price_and_dollar_gamma_does_not() {
+        let drift = HedgeStrategy::GammaDrift { threshold: 0.10 };
+        let dollar = HedgeStrategy::GammaDollar { threshold: 10.0 };
+        // gamma 0.12: 0.12 x 100 x 0.01 = 0.12 delta over 1% at $100
+        assert!(trigger(drift.clone(), 100.0, 0.12));
+        assert!(!trigger(drift.clone(), 100.0, 0.08));
+        // at $20 a 1% move is 20 cents: the same gamma moves delta by 0.024
+        assert!(!trigger(drift.clone(), 20.0, 0.12));
+        // at $500 it is 5 dollars: 0.6
+        assert!(trigger(drift, 500.0, 0.12));
+        // dollar gamma: 12 > 10 at $100; 0.48 at $20; 300 at $500
+        assert!(trigger(dollar.clone(), 100.0, 0.12));
+        assert!(!trigger(dollar.clone(), 100.0, 0.08));
+        assert!(!trigger(dollar.clone(), 20.0, 0.12));
+        assert!(trigger(dollar, 500.0, 0.08));
+    }
+
     use crate::datetime::eastern_to_utc;
     use crate::timing::TradingCalendar;
     use chrono::{NaiveDate, NaiveTime};

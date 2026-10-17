@@ -138,6 +138,14 @@ pub struct HedgingConfig {
     pub strategy: String, // "time", "delta", "gamma"
     pub interval_hours: u64,
     pub delta_threshold: f64,
+    /// What `strategy = "gamma"` watches (ADR-0006):
+    /// "delta_drift" (default): hedge when |gamma| x spot x 0.01 > delta_threshold, i.e. the delta
+    ///   moves by more than delta_threshold over a 1% move; right at any share price.
+    /// "dollar_gamma": hedge when |gamma| x spot^2 x 0.01 > gamma_dollar_threshold, a fixed dollar
+    ///   exposure whatever the share price.
+    pub gamma_trigger: String,
+    /// Used only by gamma_trigger = "dollar_gamma"; 10.0 is the old default at a $100 stock
+    pub gamma_dollar_threshold: f64,
     pub max_rehedges: Option<usize>,
     pub cost_per_share: f64,
     pub delta_mode: String, // "gamma", "entry-hv", "entry-iv", "current-hv", "current-iv", "historical-iv"
@@ -264,6 +272,8 @@ impl Default for HedgingConfig {
             strategy: "delta".to_string(),
             interval_hours: 24,
             delta_threshold: 0.10,
+            gamma_trigger: "delta_drift".to_string(),
+            gamma_dollar_threshold: 10.0,
             max_rehedges: None,
             cost_per_share: 0.01,
             delta_mode: "gamma".to_string(),
@@ -577,9 +587,30 @@ fn parse_hedge_strategy(hedging: &HedgingConfig) -> Result<cs_domain::HedgeStrat
         "delta" => Ok(HedgeStrategy::DeltaThreshold {
             threshold: hedging.delta_threshold,
         }),
-        "gamma" => Ok(HedgeStrategy::GammaDollar {
-            threshold: hedging.delta_threshold * 100.0,
-        }),
+        "gamma" => match hedging
+            .gamma_trigger
+            .to_lowercase()
+            .replace('-', "_")
+            .as_str()
+        {
+            "delta_drift" => Ok(HedgeStrategy::GammaDrift {
+                threshold: hedging.delta_threshold,
+            }),
+            "dollar_gamma" => {
+                anyhow::ensure!(
+                    hedging.gamma_dollar_threshold.is_finite()
+                        && hedging.gamma_dollar_threshold > 0.0,
+                    "[hedging] gamma_dollar_threshold must be a finite number above 0 (got {})",
+                    hedging.gamma_dollar_threshold
+                );
+                Ok(HedgeStrategy::GammaDollar {
+                    threshold: hedging.gamma_dollar_threshold,
+                })
+            }
+            other => anyhow::bail!(
+                "unknown [hedging] gamma_trigger '{other}': use delta_drift or dollar_gamma"
+            ),
+        },
         other => anyhow::bail!("unknown hedging strategy '{other}': use time, delta or gamma"),
     }
 }
@@ -673,6 +704,50 @@ mod tests {
                 close_minute: 30
             }
         );
+    }
+
+    /// ADR-0006: `strategy = "gamma"` picks its trigger from `gamma_trigger`
+    #[test]
+    fn the_gamma_trigger_is_an_explicit_choice_with_delta_drift_as_default() {
+        use cs_domain::HedgeStrategy;
+        let strategy = |edit: &dyn Fn(&mut HedgingConfig)| {
+            let mut hedging = HedgingConfig::default();
+            hedging.strategy = "gamma".into();
+            edit(&mut hedging);
+            parse_hedge_strategy(&hedging)
+        };
+        assert!(matches!(
+            strategy(&|_| {}).unwrap(),
+            HedgeStrategy::GammaDrift { threshold } if threshold == 0.10
+        ));
+        assert!(matches!(
+            strategy(&|h| h.gamma_trigger = "dollar_gamma".into()).unwrap(),
+            HedgeStrategy::GammaDollar { threshold } if threshold == 10.0
+        ));
+        assert!(matches!(
+            strategy(&|h| {
+                h.gamma_trigger = "dollar-gamma".into();
+                h.gamma_dollar_threshold = 25.0;
+            })
+            .unwrap(),
+            HedgeStrategy::GammaDollar { threshold } if threshold == 25.0
+        ));
+        let err = strategy(&|h| h.gamma_trigger = "gama".into())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("gamma_trigger") && err.contains("'gama'"),
+            "{err}"
+        );
+        for bad in [0.0, -1.0, f64::NAN] {
+            let err = strategy(&|h| {
+                h.gamma_trigger = "dollar_gamma".into();
+                h.gamma_dollar_threshold = bad;
+            })
+            .unwrap_err()
+            .to_string();
+            assert!(err.contains("gamma_dollar_threshold"), "{bad}: {err}");
+        }
     }
 
     #[test]
