@@ -1,5 +1,6 @@
 //! ExecutableTrade implementation for IronButterfly
 
+use super::helpers::calculate_pnl_attribution;
 use super::traits::ExecutableTrade;
 use super::types::ExecutionError;
 use super::types::{ExecutionConfig, SimulationOutput};
@@ -286,68 +287,6 @@ impl ExecutableTrade for IronButterfly {
             bpr_timeline: None,
         }
     }
-}
-
-/// Calculate P&L attribution using CompositePricing leg data
-fn calculate_pnl_attribution(
-    entry_pricing: &CompositePricing,
-    exit_pricing: &CompositePricing,
-    entry_spot: f64,
-    exit_spot: f64,
-    entry_time: chrono::DateTime<chrono::Utc>,
-    exit_time: chrono::DateTime<chrono::Utc>,
-    total_pnl: Decimal,
-) -> (
-    Option<Decimal>,
-    Option<Decimal>,
-    Option<Decimal>,
-    Option<Decimal>,
-    Option<Decimal>,
-) {
-    let spot_change = exit_spot - entry_spot;
-    let days_held = (exit_time - entry_time).num_hours() as f64 / 24.0;
-
-    // Calculate P&L for each leg using position sign from CompositePricing
-    let mut delta_sum = 0.0;
-    let mut gamma_sum = 0.0;
-    let mut theta_sum = 0.0;
-    let mut vega_sum = 0.0;
-
-    for ((entry_leg, position), (exit_leg, _)) in
-        entry_pricing.legs.iter().zip(exit_pricing.legs.iter())
-    {
-        let sign = position.sign();
-        let leg_pnl = cs_analytics::calculate_option_leg_pnl(
-            entry_leg.greeks.as_ref(),
-            entry_leg.iv,
-            exit_leg.iv,
-            spot_change,
-            days_held,
-            sign,
-        );
-        delta_sum += leg_pnl.delta;
-        gamma_sum += leg_pnl.gamma;
-        theta_sum += leg_pnl.theta;
-        vega_sum += leg_pnl.vega;
-    }
-
-    // Scale to position level
-    let multiplier = CONTRACT_MULTIPLIER as f64;
-    let delta_pnl = delta_sum * multiplier;
-    let gamma_pnl = gamma_sum * multiplier;
-    let theta_pnl = theta_sum * multiplier;
-    let vega_pnl = vega_sum * multiplier;
-
-    let explained = delta_pnl + gamma_pnl + theta_pnl + vega_pnl;
-    let unexplained = total_pnl.to_f64().unwrap_or(0.0) - explained;
-
-    (
-        Some(Decimal::try_from(delta_pnl).unwrap_or_default()),
-        Some(Decimal::try_from(gamma_pnl).unwrap_or_default()),
-        Some(Decimal::try_from(theta_pnl).unwrap_or_default()),
-        Some(Decimal::try_from(vega_pnl).unwrap_or_default()),
-        Some(Decimal::try_from(unexplained).unwrap_or_default()),
-    )
 }
 
 // ============================================================================
