@@ -26,16 +26,7 @@ fn check_output_paths(args: &CampaignArgs) -> Result<()> {
             "--output {} is a directory; give a file path",
             output.display()
         );
-        let parent = match output.parent() {
-            Some(p) if !p.as_os_str().is_empty() => p,
-            _ => std::path::Path::new("."),
-        };
-        anyhow::ensure!(
-            parent.is_dir(),
-            "--output {}: the directory {} does not exist",
-            output.display(),
-            parent.display()
-        );
+        crate::output::check_parent_dir(output, "--output")?;
     }
     if let Some(dir) = &args.output_dir {
         anyhow::ensure!(

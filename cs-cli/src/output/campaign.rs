@@ -170,7 +170,7 @@ impl CampaignOutputHandler {
 
         // Save to file
         let json_str = serde_json::to_string_pretty(&summary)?;
-        fs::write(output, json_str)?;
+        super::write_atomic(output, json_str)?;
 
         println!("Results saved to: {}", style(output.display()).cyan());
         Ok(())
@@ -194,9 +194,11 @@ impl CampaignOutputHandler {
 
         // Save per-symbol files
         for (symbol, pnls) in by_symbol {
-            let output_file = output_dir.join(format!("{}_results.json", symbol));
+            // a symbol comes from the earnings file: keep the file inside `output_dir`
+            let output_file =
+                output_dir.join(format!("{}_results.json", super::safe_file_stem(&symbol)));
             let json_str = serde_json::to_string_pretty(&pnls)?;
-            fs::write(&output_file, json_str)?;
+            super::write_atomic(&output_file, json_str)?;
         }
 
         println!(

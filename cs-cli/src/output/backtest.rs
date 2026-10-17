@@ -634,7 +634,7 @@ impl BacktestOutputHandler {
 
         let json_content = serde_json::to_string_pretty(&payload)
             .context("Failed to serialize results to JSON")?;
-        std::fs::write(output, json_content).context("Failed to write JSON file")?;
+        super::write_atomic(output, json_content).context("Failed to write JSON file")?;
         println!(
             "{}",
             style(format!("Results saved to {:?}", output)).green()
