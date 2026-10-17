@@ -119,10 +119,8 @@ mod tests {
         let date = NaiveDate::from_ymd_opt(2024, 1, 2).unwrap();
         let result = repo.get_bars("AAPL", date).await;
 
-        if result.is_ok() {
-            let bars = result.unwrap();
-            assert!(!bars.is_empty());
-        }
+        let bars = result.expect("AAPL equity bars for 2024-01-02 (set FINQ_DATA_DIR)");
+        assert!(!bars.is_empty());
     }
 
     #[tokio::test]
@@ -137,10 +135,8 @@ mod tests {
 
         let result = repo.get_spot_price("AAPL", target_time).await;
 
-        if result.is_ok() {
-            let spot = result.unwrap();
-            assert!(spot.value > Decimal::ZERO);
-            assert!(spot.timestamp <= target_time);
-        }
+        let spot = result.expect("AAPL spot price on 2024-01-02 (set FINQ_DATA_DIR)");
+        assert!(spot.value > Decimal::ZERO);
+        assert!(spot.timestamp <= target_time);
     }
 }

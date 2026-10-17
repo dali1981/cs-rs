@@ -325,10 +325,8 @@ mod tests {
         let date = NaiveDate::from_ymd_opt(2024, 1, 2).unwrap();
         let result = repo.get_option_bars("AAPL", date).await;
 
-        if result.is_ok() {
-            let bars = result.unwrap();
-            assert!(!bars.is_empty());
-        }
+        let bars = result.expect("AAPL option bars for 2024-01-02 (set FINQ_DATA_DIR)");
+        assert!(!bars.is_empty());
     }
 
     #[tokio::test]
@@ -341,12 +339,10 @@ mod tests {
         let date = NaiveDate::from_ymd_opt(2024, 1, 2).unwrap();
         let result = repo.get_available_expirations("AAPL", date).await;
 
-        if result.is_ok() {
-            let expirations = result.unwrap();
-            assert!(!expirations.is_empty());
-            for i in 1..expirations.len() {
-                assert!(expirations[i] > expirations[i - 1]);
-            }
+        let expirations = result.expect("AAPL expirations for 2024-01-02 (set FINQ_DATA_DIR)");
+        assert!(!expirations.is_empty());
+        for i in 1..expirations.len() {
+            assert!(expirations[i] > expirations[i - 1]);
         }
     }
 }
