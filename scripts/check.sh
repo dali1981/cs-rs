@@ -25,6 +25,13 @@ experimental_cli_tests() {
   esac
 }
 
+# cs-domain was brought to zero clippy warnings (task F10); a new one fails the task
+clippy_domain() {
+  case " $(changed_crates | tr '\n' ' ') " in
+    *" cs-domain "*) cargo clippy -q -p cs-domain --offline -- -D warnings ;;
+  esac
+}
+
 fast() {
   fmt_check
   python3 scripts/check_dependencies.py
@@ -39,6 +46,7 @@ task() {
     [ "$c" = cs-python ] || cargo test -q -p "$c" --no-fail-fast
   done
   experimental_cli_tests
+  clippy_domain
   guard
 }
 
