@@ -162,6 +162,8 @@ pub struct HedgingConfig {
     /// Margin rate for short hedge positions (Issue D fix)
     /// Default is 0.5 (50%). Typical broker requirements range from 25-50%.
     pub margin_rate: Option<f64>,
+    /// How stock-hedge capital is measured for return metrics (ADR-0008)
+    pub capital_basis: cs_domain::HedgeCapitalBasis,
 }
 
 // Default implementations
@@ -289,6 +291,7 @@ impl Default for HedgingConfig {
             hv_window: 20,
             track_realized_vol: false,
             margin_rate: None, // Will use default 0.5 (50%)
+            capital_basis: cs_domain::HedgeCapitalBasis::default(),
         }
     }
 }
@@ -561,10 +564,23 @@ impl AppConfig {
         use cs_domain::HedgeConfig;
         use rust_decimal::Decimal;
 
+        if let Some(margin_rate) = self.hedging.margin_rate {
+            anyhow::ensure!(
+                margin_rate.is_finite() && margin_rate > 0.0,
+                "[hedging] margin_rate must be a finite number above 0 (got {margin_rate})"
+            );
+        }
         let strategy = parse_hedge_strategy(&self.hedging)?;
         let delta_computation = parse_delta_mode(&self.hedging.delta_mode, self.hedging.hv_window)?;
         if !self.hedging.enabled {
-            return Ok(HedgeConfig::default());
+            return Ok(HedgeConfig {
+                capital_basis: self.hedging.capital_basis,
+                margin_rate: self
+                    .hedging
+                    .margin_rate
+                    .unwrap_or(cs_domain::DEFAULT_HEDGE_MARGIN_RATE),
+                ..HedgeConfig::default()
+            });
         }
 
         Ok(HedgeConfig {
@@ -577,7 +593,11 @@ impl AppConfig {
             delta_computation,
             // Auto-enable RV tracking when attribution is enabled (attribution needs vol data)
             track_realized_vol: self.hedging.track_realized_vol || self.attribution.enabled,
-            margin_rate: self.hedging.margin_rate.unwrap_or(0.5),
+            margin_rate: self
+                .hedging
+                .margin_rate
+                .unwrap_or(cs_domain::DEFAULT_HEDGE_MARGIN_RATE),
+            capital_basis: self.hedging.capital_basis,
         })
     }
 }
@@ -916,5 +936,31 @@ mod tests {
         assert_eq!(config.hedging.gamma_trigger, "delta_drift");
         assert_eq!(config.metrics.return_basis, ReturnBasis::CapitalRequired);
         config.to_backtest_config().unwrap();
+    }
+
+    #[test]
+    fn hedge_capital_basis_parses_and_margin_rate_validates() {
+        use figment::providers::{Format, Toml};
+        let config: AppConfig = figment::Figment::from(figment::providers::Serialized::defaults(
+            AppConfig::default(),
+        ))
+        .merge(Toml::string(
+            "[hedging]\nenabled = true\ncapital_basis = \"average_price\"\nmargin_rate = 0.25\n",
+        ))
+        .extract()
+        .unwrap();
+        let bt = config.to_backtest_config().unwrap();
+        assert_eq!(
+            bt.hedge_config.capital_basis,
+            cs_domain::HedgeCapitalBasis::AveragePrice
+        );
+        assert_eq!(bt.hedge_config.margin_rate, 0.25);
+
+        for bad in [0.0, -0.5, f64::NAN, f64::INFINITY] {
+            let mut cfg = AppConfig::default();
+            cfg.hedging.margin_rate = Some(bad);
+            let err = cfg.to_backtest_config().unwrap_err().to_string();
+            assert!(err.contains("margin_rate"), "{bad}: {err}");
+        }
     }
 }

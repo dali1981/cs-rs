@@ -63,3 +63,23 @@ impl fmt::Display for HedgeDeltaModeArg {
         }
     }
 }
+
+/// How stock-hedge capital is measured for return on capital (ADR-0008)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum HedgeCapitalBasisArg {
+    /// Peak shares x peak spot (long at full notional, short x margin_rate)
+    #[value(alias = "peak_margin")]
+    PeakMargin,
+    /// Peak shares x average hedge price x 0.5
+    #[value(alias = "average_price")]
+    AveragePrice,
+}
+
+impl From<HedgeCapitalBasisArg> for cs_domain::HedgeCapitalBasis {
+    fn from(arg: HedgeCapitalBasisArg) -> Self {
+        match arg {
+            HedgeCapitalBasisArg::PeakMargin => cs_domain::HedgeCapitalBasis::PeakMargin,
+            HedgeCapitalBasisArg::AveragePrice => cs_domain::HedgeCapitalBasis::AveragePrice,
+        }
+    }
+}

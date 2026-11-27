@@ -189,7 +189,7 @@ impl BacktestOutputHandler {
         let profit_factor = result.profit_factor();
         let configured_basis = result.return_basis.label();
 
-        let rows = vec![
+        let mut rows = vec![
             ResultRow {
                 metric: "Configured Return Basis".into(),
                 value: configured_basis.to_string(),
@@ -203,6 +203,12 @@ impl BacktestOutputHandler {
                 },
             },
         ];
+        if result.has_hedging() {
+            rows.push(ResultRow {
+                metric: "Hedge Capital Basis".into(),
+                value: result.hedge_capital_basis.label().to_string(),
+            });
+        }
 
         let table = Table::new(rows);
         println!("{}", table);
@@ -231,9 +237,9 @@ impl BacktestOutputHandler {
             let metrics = compute_basis_metrics(result, *basis);
             BasisRow {
                 basis: basis.label().to_string(),
-                return_on_basis: format!("{:.2}%", metrics.return_on_basis * 100.0),
-                weighted_return: format!("{:.2}%", metrics.weighted_return * 100.0),
-                mean_return: format!("{:.2}%", metrics.mean_return * 100.0),
+                return_on_basis: super::or_na(metrics.return_on_basis.map(|v| v * 100.0), 2, "%"),
+                weighted_return: super::or_na(metrics.weighted_return.map(|v| v * 100.0), 2, "%"),
+                mean_return: super::or_na(metrics.mean_return.map(|v| v * 100.0), 2, "%"),
                 std_return: super::or_na(metrics.std_return.map(|v| v * 100.0), 2, "%"),
                 sharpe_per_trade: super::or_na(metrics.per_trade_sharpe, 2, ""),
                 total_basis: format!("${:.2}", metrics.total_basis),
@@ -283,12 +289,24 @@ impl BacktestOutputHandler {
             });
         }
 
-        // Add hedge cost metrics if hedging was used
-        if stats.mean_hedge_cost_ratio > 0.0 {
+        // Add hedge cost and basis metrics if hedging was used
+        if result.has_hedging() {
             rows.push(ResultRow {
                 metric: "".into(),
                 value: "".into(),
             });
+            rows.push(ResultRow {
+                metric: "Hedge Capital Basis".into(),
+                value: result.hedge_capital_basis.label().to_string(),
+            });
+        }
+        if stats.mean_hedge_cost_ratio > 0.0 {
+            if !result.has_hedging() {
+                rows.push(ResultRow {
+                    metric: "".into(),
+                    value: "".into(),
+                });
+            }
             rows.push(ResultRow {
                 metric: "Mean Hedge Cost Ratio".into(),
                 value: format!("{:.1}%", stats.mean_hedge_cost_ratio * 100.0),
@@ -672,9 +690,9 @@ impl BacktestOutputHandler {
 }
 
 struct BasisMetrics {
-    return_on_basis: f64,
-    weighted_return: f64,
-    mean_return: f64,
+    return_on_basis: Option<f64>,
+    weighted_return: Option<f64>,
+    mean_return: Option<f64>,
     std_return: Option<f64>,
     per_trade_sharpe: Option<f64>,
     total_basis: Decimal,
@@ -714,9 +732,12 @@ where
 
     let basis_value_for_trade = |trade: &R| -> Option<Decimal> {
         match basis {
-            ReturnBasis::Premium | ReturnBasis::CapitalRequired | ReturnBasis::MaxLoss => {
-                trade.return_basis_value(basis)
-            }
+            ReturnBasis::Premium | ReturnBasis::CapitalRequired | ReturnBasis::MaxLoss => trade
+                .return_basis_value_with(
+                    basis,
+                    result.hedge_capital_basis,
+                    result.hedge_margin_rate,
+                ),
             ReturnBasis::BprPeak => trade.bpr_timeline().map(|timeline| {
                 if use_maintenance {
                     timeline.summary.max_total_maint
@@ -745,14 +766,15 @@ where
         total_basis += basis_value;
         let pnl = trade.realized_pnl();
         total_pnl += pnl;
-        let ret = (pnl / basis_value).to_f64().unwrap_or(0.0);
-        returns.push(ret);
+        if let Some(ret) = (pnl / basis_value).to_f64() {
+            returns.push(ret);
+        }
     }
 
     let return_on_basis = if total_basis.is_zero() {
-        0.0
+        None
     } else {
-        (total_pnl / total_basis).to_f64().unwrap_or(0.0)
+        (total_pnl / total_basis).to_f64()
     };
 
     let weighted_return = {
@@ -765,9 +787,8 @@ where
                     return None;
                 }
                 let pnl = trade.realized_pnl();
-                let ret = (pnl / basis_value).to_f64();
-                let ret = ret.unwrap_or(0.0);
-                let basis_f: f64 = basis_value.try_into().unwrap_or(0.0);
+                let ret = (pnl / basis_value).to_f64()?;
+                let basis_f: f64 = basis_value.try_into().ok()?;
                 if basis_f > 0.0 {
                     Some(basis_f * ret)
                 } else {
@@ -777,16 +798,16 @@ where
             .sum();
         let total_basis_f: f64 = total_basis.try_into().unwrap_or(0.0);
         if total_basis_f > 0.0 {
-            weighted_sum / total_basis_f
+            Some(weighted_sum / total_basis_f)
         } else {
-            0.0
+            None
         }
     };
 
     let mean_return = if returns.is_empty() {
-        0.0
+        None
     } else {
-        returns.iter().sum::<f64>() / returns.len() as f64
+        Some(returns.iter().sum::<f64>() / returns.len() as f64)
     };
 
     let std_return = sample_std(&returns);
@@ -835,6 +856,8 @@ mod save_tests {
             }],
             return_basis: ReturnBasis::Premium,
             margin_config: MarginConfig::default(),
+            hedge_capital_basis: cs_domain::HedgeCapitalBasis::default(),
+            hedge_margin_rate: cs_domain::DEFAULT_HEDGE_MARGIN_RATE,
         }
     }
 
@@ -862,5 +885,108 @@ mod save_tests {
         assert_eq!(saved["dropped_events"][0]["reason"], "PRICING_FAILED");
         assert_eq!(saved["results"], serde_json::json!([]));
         let _ = std::fs::remove_dir_all(output.parent().unwrap());
+    }
+
+    #[test]
+    fn compute_basis_metrics_uses_hedge_capital_basis_and_prints_na_for_zero_capital() {
+        use cs_domain::{CalendarSpreadResult, FailureReason, LegSources, Strike};
+        use finq_core::OptionType;
+
+        let trade = CalendarSpreadResult {
+            symbol: "TEST".into(),
+            earnings_date: None,
+            earnings_time: None,
+            strike: Strike::new(Decimal::from(100)).unwrap(),
+            long_strike: None,
+            option_type: OptionType::Call,
+            short_expiry: chrono::NaiveDate::from_ymd_opt(2025, 2, 7).unwrap(),
+            long_expiry: chrono::NaiveDate::from_ymd_opt(2025, 2, 21).unwrap(),
+            entry_time: chrono::Utc::now(),
+            short_entry_price: Decimal::from(200),
+            long_entry_price: Decimal::from(300),
+            entry_cost: Decimal::from(100),
+            exit_time: chrono::Utc::now() + chrono::Duration::days(5),
+            short_exit_price: Decimal::from(100),
+            long_exit_price: Decimal::from(225),
+            exit_value: Decimal::from(125),
+            entry_surface_time: None,
+            entry_leg_sources: LegSources::default(),
+            exit_leg_sources: LegSources::default(),
+            exit_surface_time: None,
+            pnl: Decimal::from(25),
+            pnl_per_contract: Decimal::from(25),
+            pnl_pct: Decimal::from(25),
+            short_delta: None,
+            short_gamma: None,
+            short_theta: None,
+            short_vega: None,
+            long_delta: None,
+            long_gamma: None,
+            long_theta: None,
+            long_vega: None,
+            iv_short_entry: None,
+            iv_long_entry: None,
+            iv_short_exit: None,
+            iv_long_exit: None,
+            iv_ratio_entry: None,
+            delta_pnl: None,
+            gamma_pnl: None,
+            theta_pnl: None,
+            vega_pnl: None,
+            unexplained_pnl: None,
+            spot_at_entry: 100.0,
+            spot_at_exit: 100.0,
+            success: true,
+            failure_reason: Option::<FailureReason>::None,
+            hedge_position: Some(cs_domain::HedgePosition {
+                peak_long_shares: 100,
+                peak_long_spot: 120.0,
+                avg_hedge_price: 110.0,
+                ..cs_domain::HedgePosition::default()
+            }),
+            hedge_pnl: None,
+            total_pnl_with_hedge: None,
+            position_attribution: None,
+            cost_summary: None,
+            bpr_timeline: None,
+        };
+
+        let make_result = |basis| BacktestResult {
+            results: vec![trade.clone()],
+            sessions_processed: 1,
+            total_entries: 1,
+            total_opportunities: 1,
+            dropped_events: Vec::new(),
+            return_basis: ReturnBasis::CapitalRequired,
+            margin_config: MarginConfig::default(),
+            hedge_capital_basis: basis,
+            hedge_margin_rate: cs_domain::DEFAULT_HEDGE_MARGIN_RATE,
+        };
+
+        let peak = compute_basis_metrics(
+            &make_result(cs_domain::HedgeCapitalBasis::PeakMargin),
+            ReturnBasis::CapitalRequired,
+        );
+        let avg = compute_basis_metrics(
+            &make_result(cs_domain::HedgeCapitalBasis::AveragePrice),
+            ReturnBasis::CapitalRequired,
+        );
+        assert_eq!(peak.total_basis, Decimal::from(12100));
+        assert_eq!(avg.total_basis, Decimal::from(5600));
+        assert_eq!(peak.std_return, None);
+        assert_eq!(peak.per_trade_sharpe, None);
+
+        // Zero-capital / unsupported basis -> None -> formatted as "n/a"
+        let bpr_missing = compute_basis_metrics(
+            &make_result(cs_domain::HedgeCapitalBasis::PeakMargin),
+            ReturnBasis::BprPeak,
+        );
+        assert_eq!(bpr_missing.return_on_basis, None);
+        assert_eq!(bpr_missing.weighted_return, None);
+        assert_eq!(bpr_missing.mean_return, None);
+        assert_eq!(
+            super::super::or_na(bpr_missing.return_on_basis, 2, "%"),
+            "n/a"
+        );
     }
 }

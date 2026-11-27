@@ -615,18 +615,18 @@ where
                     .hedge_config
                     .as_ref()
                     .map(|c| c.margin_rate)
-                    .unwrap_or(0.5);
-                result.hedge_position().map(|hp| {
+                    .unwrap_or(cs_domain::DEFAULT_HEDGE_MARGIN_RATE);
+                result.hedge_position().and_then(|hp| {
                     use cs_domain::entities::rolling_result::HedgeCapitalMetrics;
-                    HedgeCapitalMetrics {
+                    Some(HedgeCapitalMetrics {
                         peak_long_shares: hp.peak_long_shares,
                         peak_short_shares: hp.peak_short_shares,
                         avg_hedge_price: hp.avg_hedge_price,
                         peak_long_spot: hp.peak_long_spot,
                         peak_short_spot: hp.peak_short_spot,
-                        long_capital: hp.long_hedge_capital(),
-                        short_margin: hp.short_hedge_margin(margin_rate),
-                    }
+                        long_capital: hp.long_hedge_capital()?,
+                        short_margin: hp.short_hedge_margin(margin_rate)?,
+                    })
                 })
             },
 

@@ -10,6 +10,7 @@ use crate::entities::{
     CalendarSpreadResult, CalendarStraddleResult, IronButterflyDirection, IronButterflyResult,
     StraddleResult,
 };
+use crate::hedging::HedgePosition;
 
 impl HasAccounting for StraddleResult {
     fn capital_required(&self) -> CapitalRequirement {
@@ -37,15 +38,8 @@ impl HasAccounting for StraddleResult {
         self.hedge_pnl
     }
 
-    fn hedge_capital(&self) -> Option<Decimal> {
-        // Estimate hedge capital from position if available
-        self.hedge_position.as_ref().map(|pos| {
-            // Use peak shares * average price as rough capital estimate
-            let peak_shares = pos.peak_long_shares.max(pos.peak_short_shares);
-            let avg_price = Decimal::try_from(pos.avg_hedge_price).unwrap_or(Decimal::ZERO);
-            // Assume 50% margin for Reg-T
-            Decimal::from(peak_shares) * avg_price * Decimal::new(50, 2)
-        })
+    fn hedge_position(&self) -> Option<&HedgePosition> {
+        self.hedge_position.as_ref()
     }
 }
 
@@ -72,12 +66,8 @@ impl HasAccounting for CalendarSpreadResult {
         self.hedge_pnl
     }
 
-    fn hedge_capital(&self) -> Option<Decimal> {
-        self.hedge_position.as_ref().map(|pos| {
-            let peak_shares = pos.peak_long_shares.max(pos.peak_short_shares);
-            let avg_price = Decimal::try_from(pos.avg_hedge_price).unwrap_or(Decimal::ZERO);
-            Decimal::from(peak_shares) * avg_price * Decimal::new(50, 2)
-        })
+    fn hedge_position(&self) -> Option<&HedgePosition> {
+        self.hedge_position.as_ref()
     }
 }
 
@@ -119,12 +109,8 @@ impl HasAccounting for IronButterflyResult {
         self.hedge_pnl
     }
 
-    fn hedge_capital(&self) -> Option<Decimal> {
-        self.hedge_position.as_ref().map(|pos| {
-            let peak_shares = pos.peak_long_shares.max(pos.peak_short_shares);
-            let avg_price = Decimal::try_from(pos.avg_hedge_price).unwrap_or(Decimal::ZERO);
-            Decimal::from(peak_shares) * avg_price * Decimal::new(50, 2)
-        })
+    fn hedge_position(&self) -> Option<&HedgePosition> {
+        self.hedge_position.as_ref()
     }
 }
 
@@ -151,12 +137,8 @@ impl HasAccounting for CalendarStraddleResult {
         self.hedge_pnl
     }
 
-    fn hedge_capital(&self) -> Option<Decimal> {
-        self.hedge_position.as_ref().map(|pos| {
-            let peak_shares = pos.peak_long_shares.max(pos.peak_short_shares);
-            let avg_price = Decimal::try_from(pos.avg_hedge_price).unwrap_or(Decimal::ZERO);
-            Decimal::from(peak_shares) * avg_price * Decimal::new(50, 2)
-        })
+    fn hedge_position(&self) -> Option<&HedgePosition> {
+        self.hedge_position.as_ref()
     }
 }
 

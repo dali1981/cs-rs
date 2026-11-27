@@ -158,6 +158,9 @@ pub struct CliHedging {
     /// Enable realized volatility tracking
     #[serde(skip_serializing_if = "Option::is_none")]
     pub track_realized_vol: Option<bool>,
+    /// How stock-hedge capital is measured for return metrics (ADR-0008)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capital_basis: Option<cs_domain::HedgeCapitalBasis>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]

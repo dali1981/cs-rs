@@ -22,6 +22,8 @@ pub struct BacktestResult<R> {
     pub dropped_events: Vec<TradeGenerationError>,
     pub return_basis: ReturnBasis,
     pub margin_config: MarginConfig,
+    pub hedge_capital_basis: HedgeCapitalBasis,
+    pub hedge_margin_rate: f64,
 }
 
 /// Unified backtest result that can hold any strategy result type
@@ -326,10 +328,18 @@ impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
         let mut total_basis = 0.0;
 
         for r in &self.results {
-            let Some(basis) = r.return_basis_value(self.return_basis) else {
+            let Some(basis) = r.return_basis_value_with(
+                self.return_basis,
+                self.hedge_capital_basis,
+                self.hedge_margin_rate,
+            ) else {
                 continue;
             };
-            let Some(ret) = r.return_on_basis(self.return_basis) else {
+            let Some(ret) = r.return_on_basis_with(
+                self.return_basis,
+                self.hedge_capital_basis,
+                self.hedge_margin_rate,
+            ) else {
                 continue;
             };
 
@@ -351,7 +361,13 @@ impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
     pub fn total_capital_deployed(&self) -> Decimal {
         self.results
             .iter()
-            .filter_map(|r| r.return_basis_value(self.return_basis))
+            .filter_map(|r| {
+                r.return_basis_value_with(
+                    self.return_basis,
+                    self.hedge_capital_basis,
+                    self.hedge_margin_rate,
+                )
+            })
             .sum()
     }
 
@@ -362,7 +378,11 @@ impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
         let mut total_pnl = Decimal::ZERO;
 
         for r in &self.results {
-            if let Some(basis) = r.return_basis_value(self.return_basis) {
+            if let Some(basis) = r.return_basis_value_with(
+                self.return_basis,
+                self.hedge_capital_basis,
+                self.hedge_margin_rate,
+            ) {
                 total_basis += basis;
                 total_pnl += r.realized_pnl();
             }
@@ -404,7 +424,11 @@ impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
 
     /// Get comprehensive statistics using the accounting module
     pub fn accounting_statistics(&self) -> cs_domain::TradeStatistics {
-        let accountings: Vec<_> = self.results.iter().map(|r| r.to_accounting()).collect();
+        let accountings: Vec<_> = self
+            .results
+            .iter()
+            .map(|r| r.to_accounting_with(self.hedge_capital_basis, self.hedge_margin_rate))
+            .collect();
 
         cs_domain::TradeStatistics::from_trades_with_basis(&accountings, self.return_basis)
     }
@@ -415,7 +439,14 @@ impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
         let supported = self
             .results
             .iter()
-            .filter(|r| r.return_basis_value(self.return_basis).is_some())
+            .filter(|r| {
+                r.return_basis_value_with(
+                    self.return_basis,
+                    self.hedge_capital_basis,
+                    self.hedge_margin_rate,
+                )
+                .is_some()
+            })
             .count();
         (supported, total)
     }
@@ -425,7 +456,18 @@ impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
 impl<R: TradeResultMethods + ToPnlRecord> BacktestResult<R> {
     /// Convert all results to TradePnlRecords
     pub fn to_pnl_records(&self) -> Vec<TradePnlRecord> {
-        self.results.iter().map(|r| r.to_pnl_record()).collect()
+        self.results
+            .iter()
+            .filter_map(|r| {
+                match r.to_pnl_record(self.hedge_capital_basis, self.hedge_margin_rate) {
+                    Ok(record) => Some(record),
+                    Err(err) => {
+                        warn!(error = %err, "Skipping trade from PnL statistics");
+                        None
+                    }
+                }
+            })
+            .collect()
     }
 
     /// Get comprehensive PnL statistics using daily-normalized returns.
@@ -874,6 +916,8 @@ where
             dropped_events,
             return_basis: self.config.return_basis,
             margin_config: self.config.margin.clone(),
+            hedge_capital_basis: self.config.hedge_config.capital_basis,
+            hedge_margin_rate: self.config.hedge_config.margin_rate,
         })
     }
 
@@ -1051,6 +1095,8 @@ mod statistics_tests {
             dropped_events: Vec::new(),
             return_basis: ReturnBasis::Premium,
             margin_config: MarginConfig::default(),
+            hedge_capital_basis: HedgeCapitalBasis::default(),
+            hedge_margin_rate: DEFAULT_HEDGE_MARGIN_RATE,
         }
     }
 
@@ -1098,6 +1144,8 @@ mod statistics_tests {
             dropped_events: Vec::new(),
             return_basis: ReturnBasis::Premium,
             margin_config: MarginConfig::default(),
+            hedge_capital_basis: HedgeCapitalBasis::default(),
+            hedge_margin_rate: DEFAULT_HEDGE_MARGIN_RATE,
         };
 
         assert_eq!(result.win_rate(), 0.5);

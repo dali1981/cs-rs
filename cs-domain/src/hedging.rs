@@ -5,7 +5,9 @@ use chrono::{DateTime, Duration, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use std::str::FromStr;
+
+/// Default short-hedge margin rate (50% Reg-T).
+pub const DEFAULT_HEDGE_MARGIN_RATE: f64 = 0.5;
 
 /// Realised volatility of a spot path, annualised by the sessions it spans:
 /// sqrt(sum of squared log returns / sessions × 252).
@@ -222,7 +224,8 @@ impl HedgePosition {
         if total_abs_shares == 0 {
             None
         } else {
-            Some(total_value / total_abs_shares as f64)
+            let avg = total_value / total_abs_shares as f64;
+            avg.is_finite().then_some(avg)
         }
     }
 
@@ -233,23 +236,48 @@ impl HedgePosition {
         }
     }
 
-    /// Compute capital required for long hedge position (Phase 2a + Issue B fix)
-    ///
-    /// Uses peak_shares × spot_at_peak instead of average price.
-    /// This is more robust when hedge positions flip between long and short.
-    pub fn long_hedge_capital(&self) -> Decimal {
-        Decimal::from(self.peak_long_shares)
-            * Decimal::try_from(self.peak_long_spot).unwrap_or_default()
+    /// Capital required for peak long hedge shares (full notional at peak spot).
+    /// Returns `None` if `peak_long_spot` is non-finite.
+    pub fn long_hedge_capital(&self) -> Option<Decimal> {
+        if self.peak_long_shares == 0 {
+            return Some(Decimal::ZERO);
+        }
+        Decimal::try_from(self.peak_long_spot)
+            .ok()
+            .map(|p| Decimal::from(self.peak_long_shares) * p)
     }
 
-    /// Compute margin required for short hedge position (Phase 2a + Issue B fix)
+    /// Margin required for peak short hedge shares (notional at peak spot × `margin_rate`).
+    /// Returns `None` if `peak_short_spot` or `margin_rate` is non-finite.
+    pub fn short_hedge_margin(&self, margin_rate: f64) -> Option<Decimal> {
+        let rate = Decimal::try_from(margin_rate).ok()?;
+        if self.peak_short_shares == 0 {
+            return Some(Decimal::ZERO);
+        }
+        Decimal::try_from(self.peak_short_spot)
+            .ok()
+            .map(|p| Decimal::from(self.peak_short_shares) * p * rate)
+    }
+
+    /// Single source of truth for hedge capital under ADR-0008.
     ///
-    /// Uses peak_shares × spot_at_peak instead of average price.
-    /// Default margin rate is 0.5 (50%)
-    pub fn short_hedge_margin(&self, margin_rate: f64) -> Decimal {
-        Decimal::from(self.peak_short_shares)
-            * Decimal::try_from(self.peak_short_spot).unwrap_or_default()
-            * Decimal::try_from(margin_rate).unwrap_or(Decimal::from_str("0.5").unwrap())
+    /// - `PeakMargin`: `max(long_hedge_capital, short_hedge_margin(margin_rate))`.
+    /// - `AveragePrice`: `max(peak_long_shares, peak_short_shares) × avg_hedge_price × 0.5`.
+    pub fn capital_required(&self, basis: HedgeCapitalBasis, margin_rate: f64) -> Option<Decimal> {
+        match basis {
+            HedgeCapitalBasis::PeakMargin => Some(
+                self.long_hedge_capital()?
+                    .max(self.short_hedge_margin(margin_rate)?),
+            ),
+            HedgeCapitalBasis::AveragePrice => {
+                let peak_shares = self.peak_long_shares.max(self.peak_short_shares);
+                if peak_shares == 0 {
+                    return Some(Decimal::ZERO);
+                }
+                let avg_price = Decimal::try_from(self.avg_hedge_price).ok()?;
+                Some(Decimal::from(peak_shares) * avg_price * Decimal::new(50, 2))
+            }
+        }
     }
 
     /// Build enriched trade details with RV and gamma P&L per trade
@@ -356,6 +384,28 @@ pub enum HedgeStrategy {
     None,
 }
 
+/// How stock-hedge capital is measured for return on capital (ADR-0008).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HedgeCapitalBasis {
+    /// Peak shares × spot at the peak: long at full notional, short × `margin_rate`.
+    #[default]
+    #[serde(alias = "peak-margin")]
+    PeakMargin,
+    /// Peak shares × average hedge price × 0.5 for both sides.
+    #[serde(alias = "average-price")]
+    AveragePrice,
+}
+
+impl HedgeCapitalBasis {
+    pub fn label(&self) -> &'static str {
+        match self {
+            HedgeCapitalBasis::PeakMargin => "peak_margin",
+            HedgeCapitalBasis::AveragePrice => "average_price",
+        }
+    }
+}
+
 /// Configuration for delta hedging
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HedgeConfig {
@@ -377,10 +427,14 @@ pub struct HedgeConfig {
     /// Default is 0.5 (50%). Typical broker requirements range from 25-50%.
     #[serde(default = "default_margin_rate")]
     pub margin_rate: f64,
+
+    /// How stock-hedge capital is computed for return metrics (ADR-0008)
+    #[serde(default)]
+    pub capital_basis: HedgeCapitalBasis,
 }
 
 fn default_margin_rate() -> f64 {
-    0.5
+    DEFAULT_HEDGE_MARGIN_RATE
 }
 
 impl Default for HedgeConfig {
@@ -394,6 +448,7 @@ impl Default for HedgeConfig {
             delta_computation: DeltaComputation::default(),
             track_realized_vol: false,
             margin_rate: default_margin_rate(),
+            capital_basis: HedgeCapitalBasis::default(),
         }
     }
 }
@@ -1169,5 +1224,74 @@ mod tests {
             NaiveTime::from_hms_opt(10, 0, 0).unwrap(),
         );
         assert_eq!(realized_vol_over_sessions(&[(at, 100.0)]), None);
+    }
+
+    #[test]
+    fn hedge_capital_differs_between_peak_margin_and_average_price_on_spot_move() {
+        use rust_decimal_macros::dec;
+        let t0 = eastern_to_utc(
+            NaiveDate::from_ymd_opt(2025, 7, 1).unwrap(),
+            NaiveTime::from_hms_opt(10, 0, 0).unwrap(),
+        );
+        let mut pos = HedgePosition::new();
+        pos.add_hedge(HedgeAction {
+            timestamp: t0,
+            shares: 50,
+            spot_price: 100.0,
+            delta_before: -0.5,
+            delta_after: 0.0,
+            cost: Decimal::ZERO,
+        });
+        pos.add_hedge(HedgeAction {
+            timestamp: t0 + Duration::hours(1),
+            shares: 50,
+            spot_price: 120.0,
+            delta_before: -0.5,
+            delta_after: 0.0,
+            cost: Decimal::ZERO,
+        });
+        pos.compute_avg_hedge_price();
+
+        // PeakMargin: 100 * 120 = 12_000
+        assert_eq!(
+            pos.capital_required(HedgeCapitalBasis::PeakMargin, 0.5),
+            Some(dec!(12000))
+        );
+        // AveragePrice: 100 * 110 * 0.5 = 5_500
+        assert_eq!(
+            pos.capital_required(HedgeCapitalBasis::AveragePrice, 0.5),
+            Some(dec!(5500))
+        );
+
+        // Short hedge with spot move: -50 @ 100, -50 @ 80 => peak_short_shares = 100, peak_short_spot = 80, avg = 90
+        let mut short_pos = HedgePosition::new();
+        short_pos.add_hedge(HedgeAction {
+            timestamp: t0,
+            shares: -50,
+            spot_price: 100.0,
+            delta_before: 0.5,
+            delta_after: 0.0,
+            cost: Decimal::ZERO,
+        });
+        short_pos.add_hedge(HedgeAction {
+            timestamp: t0 + Duration::hours(1),
+            shares: -50,
+            spot_price: 80.0,
+            delta_before: 0.5,
+            delta_after: 0.0,
+            cost: Decimal::ZERO,
+        });
+        short_pos.compute_avg_hedge_price();
+
+        // PeakMargin: 100 * 80 * 0.5 = 4_000
+        assert_eq!(
+            short_pos.capital_required(HedgeCapitalBasis::PeakMargin, 0.5),
+            Some(dec!(4000))
+        );
+        // AveragePrice: 100 * 90 * 0.5 = 4_500
+        assert_eq!(
+            short_pos.capital_required(HedgeCapitalBasis::AveragePrice, 0.5),
+            Some(dec!(4500))
+        );
     }
 }

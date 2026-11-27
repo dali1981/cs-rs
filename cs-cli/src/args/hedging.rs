@@ -1,6 +1,6 @@
 //! Delta hedging configuration arguments
 
-use super::{HedgeDeltaModeArg, HedgeStrategyArg};
+use super::{HedgeCapitalBasisArg, HedgeDeltaModeArg, HedgeStrategyArg};
 use clap::Args;
 
 /// Delta hedging arguments
@@ -41,6 +41,10 @@ pub struct HedgingArgs {
     /// Enable realized volatility tracking during hedging
     #[arg(long)]
     pub track_realized_vol: bool,
+
+    /// How stock-hedge capital is measured for return metrics (ADR-0008)
+    #[arg(long)]
+    pub hedge_capital_basis: Option<HedgeCapitalBasisArg>,
 }
 
 impl HedgingArgs {
@@ -54,5 +58,6 @@ impl HedgingArgs {
             || self.hedge_delta_mode.is_some()
             || self.hv_window.is_some()
             || self.track_realized_vol
+            || self.hedge_capital_basis.is_some()
     }
 }
