@@ -187,16 +187,22 @@ impl HedgePosition {
         self.hedges.push(action);
     }
 
-    /// Calculate hedge P&L at exit
-    pub fn calculate_pnl(&self, exit_spot: f64) -> Decimal {
-        // Sum of (shares × (exit_spot - hedge_spot)) for each hedge
-        self.hedges
-            .iter()
-            .map(|h| {
-                let pnl_per_share = exit_spot - h.spot_price;
-                Decimal::try_from(h.shares as f64 * pnl_per_share).unwrap_or_default()
-            })
-            .sum()
+    /// Calculate hedge P&L at exit, rejecting non-finite spot inputs.
+    pub fn try_calculate_pnl(&self, exit_spot: f64) -> Result<Decimal, String> {
+        if !exit_spot.is_finite() {
+            return Err(format!("non-finite hedge exit spot ({exit_spot})"));
+        }
+        let mut total = Decimal::ZERO;
+        for h in &self.hedges {
+            if !h.spot_price.is_finite() {
+                return Err(format!("non-finite hedge action spot ({})", h.spot_price));
+            }
+            let pnl_per_share = exit_spot - h.spot_price;
+            let leg_pnl = Decimal::try_from(h.shares as f64 * pnl_per_share)
+                .map_err(|e| format!("hedge P&L out of Decimal range: {e}"))?;
+            total += leg_pnl;
+        }
+        Ok(total)
     }
 
     /// Number of rehedges performed
@@ -296,25 +302,28 @@ impl HedgePosition {
         entry_spot: f64,
         exit_spot: f64,
         exit_time: DateTime<Utc>,
-    ) -> Vec<HedgeTradeDetail> {
+    ) -> Result<Vec<HedgeTradeDetail>, String> {
         let mut details = Vec::with_capacity(self.hedges.len() + 1); // +1 for unwind
         let mut cumulative_shares = 0i32;
         let mut prev_spot = Some(entry_spot);
 
         for action in &self.hedges {
             cumulative_shares += action.shares;
+            if !action.spot_price.is_finite() {
+                return Err(format!(
+                    "non-finite hedge action spot ({})",
+                    action.spot_price
+                ));
+            }
 
             // Compute cumulative P&L up to and including this trade
             // For each prior trade: (current_spot - trade_spot) * shares
-            let cumulative_pnl: Decimal = self
-                .hedges
-                .iter()
-                .take(details.len() + 1)
-                .map(|h| {
-                    let pnl_per_share = action.spot_price - h.spot_price;
-                    Decimal::try_from(h.shares as f64 * pnl_per_share).unwrap_or_default()
-                })
-                .sum();
+            let mut cumulative_pnl = Decimal::ZERO;
+            for h in self.hedges.iter().take(details.len() + 1) {
+                let pnl_per_share = action.spot_price - h.spot_price;
+                cumulative_pnl += Decimal::try_from(h.shares as f64 * pnl_per_share)
+                    .map_err(|e| format!("hedge trade detail P&L out of Decimal range: {e}"))?;
+            }
 
             let detail = HedgeTradeDetail::from_action(
                 action,
@@ -331,7 +340,7 @@ impl HedgePosition {
 
         // Add explicit unwind trade at exit if there are shares to close
         if cumulative_shares != 0 {
-            let final_pnl = self.calculate_pnl(exit_spot);
+            let final_pnl = self.try_calculate_pnl(exit_spot)?;
             let rv_to_date = HedgeTradeDetail::compute_rv_to_date(&self.spot_history, exit_time);
 
             // Gamma P&L for the final period
@@ -358,7 +367,7 @@ impl HedgePosition {
             details.push(unwind_trade);
         }
 
-        details
+        Ok(details)
     }
 }
 
@@ -476,14 +485,23 @@ impl HedgeConfig {
 
     /// Calculate shares needed to delta-neutralize
     pub fn shares_to_hedge(&self, position_delta: f64) -> i32 {
-        // Shares = -delta × multiplier
+        self.try_shares_to_hedge(position_delta).unwrap_or(0)
+    }
+
+    /// Calculate shares needed to delta-neutralize, rejecting non-finite delta.
+    pub fn try_shares_to_hedge(&self, position_delta: f64) -> Result<i32, String> {
+        if !position_delta.is_finite() {
+            return Err(format!(
+                "non-finite position delta for hedging ({position_delta})"
+            ));
+        }
         let raw_shares = (-position_delta * self.contract_multiplier as f64).round() as i32;
 
         // Apply minimum size filter
         if raw_shares.abs() < self.min_hedge_size {
-            0
+            Ok(0)
         } else {
-            raw_shares
+            Ok(raw_shares)
         }
     }
 }
@@ -649,9 +667,9 @@ impl HedgeState {
     }
 
     /// Finalize position and compute P&L at exit
-    pub fn finalize(mut self, exit_spot: f64) -> HedgePosition {
+    pub fn finalize(mut self, exit_spot: f64) -> Result<HedgePosition, String> {
         // Calculate unrealized P&L
-        self.position.unrealized_pnl = self.position.calculate_pnl(exit_spot);
+        self.position.unrealized_pnl = self.position.try_calculate_pnl(exit_spot)?;
 
         // Compute unwind cost for closing the hedge at exit (Issue A fix)
         let unwind_shares = self.position.cumulative_shares.abs();
@@ -659,7 +677,7 @@ impl HedgeState {
         self.position.unwind_cost = unwind_cost;
         self.position.total_cost += unwind_cost;
 
-        self.position
+        Ok(self.position)
     }
 }
 
@@ -793,6 +811,9 @@ impl<P: DeltaProvider> GenericHedgeState<P> {
         timestamp: DateTime<Utc>,
         spot: f64,
     ) -> Result<Option<HedgeAction>, String> {
+        if !spot.is_finite() {
+            return Err(format!("non-finite spot price at {timestamp}: {spot}"));
+        }
         // Track spot for RV computation
         if self.track_rv {
             self.spot_history.push((timestamp, spot));
@@ -800,8 +821,18 @@ impl<P: DeltaProvider> GenericHedgeState<P> {
 
         // 1. Get fresh delta from provider (per-share)
         let option_delta = self.delta_provider.compute_delta(spot, timestamp).await?;
+        if !option_delta.is_finite() {
+            return Err(format!(
+                "non-finite option delta at {timestamp}: {option_delta}"
+            ));
+        }
         self.last_delta = option_delta;
         self.last_gamma = self.delta_provider.compute_gamma(spot, timestamp);
+        if let Some(g) = self.last_gamma {
+            if !g.is_finite() {
+                return Err(format!("non-finite option gamma at {timestamp}: {g}"));
+            }
+        }
 
         // 2. Compute net delta (options + stock hedge)
         let net_delta = self.net_delta();
@@ -813,7 +844,7 @@ impl<P: DeltaProvider> GenericHedgeState<P> {
         }
 
         // 4. Calculate shares to trade (multiplier applied INSIDE shares_to_hedge)
-        let shares = self.config.shares_to_hedge(net_delta);
+        let shares = self.config.try_shares_to_hedge(net_delta)?;
         if shares == 0 {
             return Ok(None);
         }
@@ -843,8 +874,8 @@ impl<P: DeltaProvider> GenericHedgeState<P> {
         exit_spot: f64,
         entry_iv: Option<f64>,
         exit_iv: Option<f64>,
-    ) -> HedgePosition {
-        self.position.unrealized_pnl = self.position.calculate_pnl(exit_spot);
+    ) -> Result<HedgePosition, String> {
+        self.position.unrealized_pnl = self.position.try_calculate_pnl(exit_spot)?;
 
         // Compute unwind cost for closing the hedge at exit (Issue A fix)
         // The unwind trade requires selling/buying back all remaining shares
@@ -868,7 +899,7 @@ impl<P: DeltaProvider> GenericHedgeState<P> {
             self.position.spot_history = self.spot_history;
         }
 
-        self.position
+        Ok(self.position)
     }
 }
 
@@ -1213,7 +1244,7 @@ mod tests {
             .and_utc();
         state.update(entry, 210.0).await.unwrap();
 
-        let position = state.finalize(211.0, None, None);
+        let position = state.finalize(211.0, None, None).unwrap();
         assert_eq!(position.spot_history, vec![(entry, 210.0)]);
     }
 
@@ -1293,5 +1324,41 @@ mod tests {
             short_pos.capital_required(HedgeCapitalBasis::AveragePrice, 0.5),
             Some(dec!(4500))
         );
+    }
+
+    #[tokio::test]
+    async fn non_finite_hedge_inputs_return_error_or_none() {
+        let mut pos = HedgePosition {
+            peak_long_shares: 100,
+            peak_long_spot: f64::NAN,
+            avg_hedge_price: f64::NAN,
+            ..HedgePosition::default()
+        };
+        assert_eq!(
+            pos.capital_required(HedgeCapitalBasis::PeakMargin, 0.5),
+            None
+        );
+        assert_eq!(
+            pos.capital_required(HedgeCapitalBasis::AveragePrice, 0.5),
+            None
+        );
+        pos.peak_long_spot = 100.0;
+        assert_eq!(
+            pos.capital_required(HedgeCapitalBasis::PeakMargin, f64::NAN),
+            None
+        );
+
+        let err = pos.try_calculate_pnl(f64::NAN).unwrap_err();
+        assert!(err.contains("non-finite"), "{err}");
+
+        let cfg = HedgeConfig::default();
+        assert!(cfg.try_shares_to_hedge(f64::NAN).is_err());
+
+        let mut state = GenericHedgeState::new(cfg, FlatDelta, false);
+        let t = eastern_to_utc(
+            NaiveDate::from_ymd_opt(2025, 7, 15).unwrap(),
+            NaiveTime::from_hms_opt(14, 0, 0).unwrap(),
+        );
+        assert!(state.update(t, f64::NAN).await.is_err());
     }
 }

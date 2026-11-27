@@ -301,16 +301,16 @@ impl<T: CompositeTrade + Clone> SnapshotCollector<T> {
 
     /// Build PositionAttribution from collected snapshots
     ///
-    /// Returns None if no snapshots were collected
-    pub fn build_attribution(&self, actual_pnl: Decimal) -> Option<PositionAttribution> {
+    /// Returns Ok(None) if no snapshots were collected, or Err if any Greek/total is non-finite.
+    pub fn build_attribution(
+        &self,
+        actual_pnl: Decimal,
+    ) -> Result<Option<PositionAttribution>, String> {
         if self.snapshots.is_empty() {
-            return None;
+            return Ok(None);
         }
 
-        Some(PositionAttribution::from_snapshots(
-            self.snapshots.clone(),
-            actual_pnl,
-        ))
+        PositionAttribution::from_snapshots(self.snapshots.clone(), actual_pnl).map(Some)
     }
 
     /// Get number of snapshot pairs collected

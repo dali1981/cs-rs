@@ -92,7 +92,7 @@ impl<P> HedgedSimulationOutput<P> {
     pub fn hedge_pnl(&self) -> Decimal {
         self.hedge_position
             .as_ref()
-            .map(|pos| pos.calculate_pnl(self.exit_spot))
+            .and_then(|pos| pos.try_calculate_pnl(self.exit_spot).ok())
             .unwrap_or(Decimal::ZERO)
     }
 
@@ -461,7 +461,9 @@ where
 
     // Log summary
     if let Some(ref pos) = hedge_position {
-        let hedge_pnl = pos.calculate_pnl(exit_spot_f64);
+        let hedge_pnl = pos
+            .try_calculate_pnl(exit_spot_f64)
+            .map_err(ExecutionError::HedgeFailed)?;
         tracing::info!(
             symbol = %symbol,
             rehedges = pos.rehedge_count(),
@@ -544,7 +546,7 @@ async fn run_hedge_loop<P: cs_domain::DeltaProvider>(
     // TODO: Get exit IV for RV metrics
     let exit_iv: Option<f64> = None;
 
-    Ok(state.finalize(exit_spot, entry_iv, exit_iv))
+    state.finalize(exit_spot, entry_iv, exit_iv)
 }
 
 // =============================================================================

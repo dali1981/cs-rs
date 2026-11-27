@@ -2,7 +2,7 @@
 //!
 //! Extracts common patterns across different trade implementations to reduce boilerplate.
 
-use super::types::ExecutionError;
+use super::types::{ExecutionError, SimulationOutput};
 use crate::composite_pricer::CompositePricing;
 use cs_domain::{FailureReason, CONTRACT_MULTIPLIER};
 use rust_decimal::prelude::ToPrimitive;
@@ -59,24 +59,32 @@ pub fn error_to_failure_reason(error: &ExecutionError) -> FailureReason {
     }
 }
 
+fn finite_decimal(symbol: &str, name: &str, val: f64) -> Result<Decimal, String> {
+    if !val.is_finite() {
+        return Err(format!(
+            "{symbol}: non-finite P&L attribution component {name} ({val})"
+        ));
+    }
+    Decimal::try_from(val)
+        .map_err(|e| format!("{symbol}: P&L attribution {name} ({val}) out of Decimal range: {e}"))
+}
+
 /// Calculate P&L attribution using CompositePricing leg data
 pub(crate) fn calculate_pnl_attribution(
+    symbol: &str,
     entry_pricing: &CompositePricing,
     exit_pricing: &CompositePricing,
-    entry_spot: f64,
-    exit_spot: f64,
-    entry_time: chrono::DateTime<chrono::Utc>,
-    exit_time: chrono::DateTime<chrono::Utc>,
+    output: &SimulationOutput,
     total_pnl: Decimal,
-) -> (
-    Option<Decimal>,
-    Option<Decimal>,
-    Option<Decimal>,
-    Option<Decimal>,
-    Option<Decimal>,
-) {
-    let spot_change = exit_spot - entry_spot;
-    let days_held = (exit_time - entry_time).num_hours() as f64 / 24.0;
+) -> Result<(Decimal, Decimal, Decimal, Decimal, Decimal), String> {
+    if !output.entry_spot.is_finite() || !output.exit_spot.is_finite() {
+        return Err(format!(
+            "{symbol}: non-finite spot for P&L attribution (entry={}, exit={})",
+            output.entry_spot, output.exit_spot
+        ));
+    }
+    let spot_change = output.exit_spot - output.entry_spot;
+    let days_held = (output.exit_time - output.entry_time).num_hours() as f64 / 24.0;
 
     // Calculate P&L for each leg using position sign from CompositePricing
     let mut delta_sum = 0.0;
@@ -110,15 +118,42 @@ pub(crate) fn calculate_pnl_attribution(
     let vega_pnl = vega_sum * multiplier;
 
     let explained = delta_pnl + gamma_pnl + theta_pnl + vega_pnl;
-    let unexplained = total_pnl.to_f64().unwrap_or(0.0) - explained;
+    let total_f64 = total_pnl
+        .to_f64()
+        .ok_or_else(|| format!("{symbol}: total_pnl cannot be represented as f64"))?;
+    let unexplained = total_f64 - explained;
 
-    (
-        Some(Decimal::try_from(delta_pnl).unwrap_or_default()),
-        Some(Decimal::try_from(gamma_pnl).unwrap_or_default()),
-        Some(Decimal::try_from(theta_pnl).unwrap_or_default()),
-        Some(Decimal::try_from(vega_pnl).unwrap_or_default()),
-        Some(Decimal::try_from(unexplained).unwrap_or_default()),
-    )
+    Ok((
+        finite_decimal(symbol, "delta_pnl", delta_pnl)?,
+        finite_decimal(symbol, "gamma_pnl", gamma_pnl)?,
+        finite_decimal(symbol, "theta_pnl", theta_pnl)?,
+        finite_decimal(symbol, "vega_pnl", vega_pnl)?,
+        finite_decimal(symbol, "unexplained_pnl", unexplained)?,
+    ))
+}
+
+/// Convert `calculate_pnl_attribution` result to the 5 optional fields on trade results,
+/// logging a warning when non-finite inputs prevent attribution.
+pub(crate) fn optional_pnl_attribution(
+    symbol: &str,
+    entry_pricing: &CompositePricing,
+    exit_pricing: &CompositePricing,
+    output: &SimulationOutput,
+    total_pnl: Decimal,
+) -> (
+    Option<Decimal>,
+    Option<Decimal>,
+    Option<Decimal>,
+    Option<Decimal>,
+    Option<Decimal>,
+) {
+    match calculate_pnl_attribution(symbol, entry_pricing, exit_pricing, output, total_pnl) {
+        Ok((d, g, t, v, u)) => (Some(d), Some(g), Some(t), Some(v), Some(u)),
+        Err(err) => {
+            tracing::warn!("{err}");
+            (None, None, None, None, None)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -151,21 +186,63 @@ mod tests {
             (leg(0.3, -0.04), LegPosition::Short),
         ]);
         let entry = chrono::Utc::now();
-        let (delta, gamma, theta, vega, unexplained) = calculate_pnl_attribution(
-            &pricing,
-            &pricing,
-            100.0,
-            102.0,
+        let output = SimulationOutput::new(
             entry,
             entry + chrono::Duration::hours(24),
-            Decimal::from(36),
+            100.0,
+            102.0,
+            None,
+            entry,
         );
+        let (delta, gamma, theta, vega, unexplained) =
+            calculate_pnl_attribution("TEST", &pricing, &pricing, &output, Decimal::from(36))
+                .unwrap();
         // (0.5 - 0.3) * 2.0 * 100 and (-0.10 + 0.04) * 1 day * 100
-        assert_eq!(delta, Some(Decimal::from(40)));
-        assert_eq!(gamma, Some(Decimal::ZERO));
-        assert_eq!(theta, Some(Decimal::from(-6)));
-        assert_eq!(vega, Some(Decimal::ZERO));
-        assert_eq!(unexplained, Some(Decimal::from(2)));
+        assert_eq!(delta, Decimal::from(40));
+        assert_eq!(gamma, Decimal::ZERO);
+        assert_eq!(theta, Decimal::from(-6));
+        assert_eq!(vega, Decimal::ZERO);
+        assert_eq!(unexplained, Decimal::from(2));
+    }
+
+    #[test]
+    fn nan_greek_returns_error_naming_trade_not_unexplained_zero() {
+        use crate::spread_pricer::LegPricing;
+        use cs_analytics::Greeks;
+        use cs_domain::{LegPosition, PriceSource};
+
+        let leg = |delta: f64| LegPricing {
+            price: Decimal::ONE,
+            iv: Some(0.30),
+            greeks: Some(Greeks {
+                delta,
+                gamma: 0.0,
+                theta: 0.0,
+                vega: 0.0,
+                rho: 0.0,
+            }),
+            expiration: chrono::NaiveDate::from_ymd_opt(2025, 2, 21).unwrap(),
+            source: PriceSource::Print,
+        };
+        let pricing = CompositePricing::from_legs(vec![(leg(f64::NAN), LegPosition::Long)]);
+        let entry = chrono::Utc::now();
+        let output = SimulationOutput::new(
+            entry,
+            entry + chrono::Duration::hours(24),
+            100.0,
+            102.0,
+            None,
+            entry,
+        );
+        let err = calculate_pnl_attribution("NVDA", &pricing, &pricing, &output, Decimal::from(10))
+            .unwrap_err();
+        assert!(err.contains("NVDA"), "{err}");
+        assert!(err.contains("delta"), "{err}");
+
+        let (d, _, _, _, u) =
+            optional_pnl_attribution("NVDA", &pricing, &pricing, &output, Decimal::from(10));
+        assert_eq!(d, None);
+        assert_eq!(u, None);
     }
 
     #[test]

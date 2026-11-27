@@ -253,4 +253,19 @@ mod tests {
         assert_eq!(rec_avg.peak_capital, dec!(5600));
         assert_eq!(acct_avg, dec!(5600));
     }
+
+    #[test]
+    fn to_pnl_record_rejects_non_finite_hedge_capital_naming_symbol() {
+        let mut result = calendar_result(dec!(100.00), dec!(25.00));
+        result.symbol = "NVDA".into();
+        result.hedge_position = Some(HedgePosition {
+            peak_long_shares: 100,
+            peak_long_spot: f64::NAN,
+            ..HedgePosition::default()
+        });
+        let err = result
+            .to_pnl_record(HedgeCapitalBasis::PeakMargin, DEFAULT_HEDGE_MARGIN_RATE)
+            .unwrap_err();
+        assert!(err.contains("NVDA"), "{err}");
+    }
 }

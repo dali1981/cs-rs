@@ -1,6 +1,6 @@
 //! ExecutableTrade implementation for LongStraddle and ShortStraddle
 
-use super::helpers::calculate_pnl_attribution;
+use super::helpers::optional_pnl_attribution;
 use super::traits::ExecutableTrade;
 use super::types::ExecutionError;
 use super::types::{ExecutionConfig, SimulationOutput};
@@ -113,15 +113,7 @@ impl ExecutableTrade for LongStraddle {
 
         // P&L attribution using leg-by-leg approach
         let (delta_pnl, gamma_pnl, theta_pnl, vega_pnl, unexplained_pnl) =
-            calculate_pnl_attribution(
-                &entry_pricing,
-                &exit_pricing,
-                output.entry_spot,
-                output.exit_spot,
-                output.entry_time,
-                output.exit_time,
-                pnl,
-            );
+            optional_pnl_attribution(self.symbol(), &entry_pricing, &exit_pricing, output, pnl);
 
         StraddleResult {
             symbol: self.symbol().to_string(),
@@ -335,15 +327,7 @@ impl ExecutableTrade for ShortStraddle {
 
         // P&L attribution using leg-by-leg approach
         let (delta_pnl, gamma_pnl, theta_pnl, vega_pnl, unexplained_pnl) =
-            calculate_pnl_attribution(
-                &entry_pricing,
-                &exit_pricing,
-                output.entry_spot,
-                output.exit_spot,
-                output.entry_time,
-                output.exit_time,
-                pnl,
-            );
+            optional_pnl_attribution(self.symbol(), &entry_pricing, &exit_pricing, output, pnl);
 
         StraddleResult {
             symbol: self.symbol().to_string(),

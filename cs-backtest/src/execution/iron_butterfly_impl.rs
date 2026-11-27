@@ -1,6 +1,6 @@
 //! ExecutableTrade implementation for IronButterfly
 
-use super::helpers::calculate_pnl_attribution;
+use super::helpers::optional_pnl_attribution;
 use super::traits::ExecutableTrade;
 use super::types::ExecutionError;
 use super::types::{ExecutionConfig, SimulationOutput};
@@ -136,16 +136,13 @@ impl ExecutableTrade for IronButterfly {
         };
 
         // P&L attribution using leg-by-leg approach
-        let (delta_pnl, gamma_pnl, theta_pnl, vega_pnl, unexplained_pnl) =
-            calculate_pnl_attribution(
-                &entry_pricing,
-                &exit_pricing,
-                output.entry_spot,
-                output.exit_spot,
-                output.entry_time,
-                output.exit_time,
-                pnl,
-            );
+        let (delta_pnl, gamma_pnl, theta_pnl, vega_pnl, unexplained_pnl) = optional_pnl_attribution(
+            IronButterflyTrade::symbol(self),
+            &entry_pricing,
+            &exit_pricing,
+            output,
+            pnl,
+        );
 
         // Breakeven calculation
         let center_strike_f64 = self.center_strike().value().to_f64().unwrap_or(0.0);
@@ -423,16 +420,13 @@ impl ExecutableTrade for LongIronButterfly {
         };
 
         // P&L attribution
-        let (delta_pnl, gamma_pnl, theta_pnl, vega_pnl, unexplained_pnl) =
-            calculate_pnl_attribution(
-                &entry_pricing,
-                &exit_pricing,
-                output.entry_spot,
-                output.exit_spot,
-                output.entry_time,
-                output.exit_time,
-                pnl,
-            );
+        let (delta_pnl, gamma_pnl, theta_pnl, vega_pnl, unexplained_pnl) = optional_pnl_attribution(
+            IronButterflyTrade::symbol(self),
+            &entry_pricing,
+            &exit_pricing,
+            output,
+            pnl,
+        );
 
         // Breakeven calculation for long iron butterfly
         // Long iron butterfly profits when stock moves significantly

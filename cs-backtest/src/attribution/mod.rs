@@ -53,7 +53,7 @@ pub async fn compute_position_attribution<T: CompositeTrade + Clone>(
         trade,
         options_repo,
         equity_repo,
-        symbol,
+        symbol.clone(),
         attribution_config.clone(),
         contract_multiplier,
         0.05, // risk_free_rate
@@ -71,5 +71,6 @@ pub async fn compute_position_attribution<T: CompositeTrade + Clone>(
     // Build attribution
     collector
         .build_attribution(actual_pnl)
-        .ok_or_else(|| "No snapshots collected for attribution".to_string())
+        .map_err(|err| format!("{symbol}: {err}"))?
+        .ok_or_else(|| format!("{symbol}: No snapshots collected for attribution"))
 }

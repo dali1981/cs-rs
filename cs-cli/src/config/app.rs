@@ -482,6 +482,9 @@ impl AppConfig {
             "[hedging] cost_per_share must be a finite number, 0 or more (got {})",
             self.hedging.cost_per_share
         );
+        self.trading_costs
+            .validate()
+            .map_err(|reason| anyhow::anyhow!(reason))?;
         let timing = cs_domain::TimingConfig {
             entry_hour: self.timing.entry_hour,
             entry_minute: self.timing.entry_minute,
@@ -961,6 +964,13 @@ mod tests {
             cfg.hedging.margin_rate = Some(bad);
             let err = cfg.to_backtest_config().unwrap_err().to_string();
             assert!(err.contains("margin_rate"), "{bad}: {err}");
+        }
+
+        for bad in [-0.01, f64::NAN, f64::INFINITY] {
+            let mut cfg = AppConfig::default();
+            cfg.trading_costs = cs_domain::TradingCostConfig::HalfSpread { spread_pct: bad };
+            let err = cfg.to_backtest_config().unwrap_err().to_string();
+            assert!(err.contains("spread_pct"), "{bad}: {err}");
         }
     }
 }

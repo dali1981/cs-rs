@@ -284,7 +284,7 @@ where
 
     // Apply results if any hedging occurred
     if hedge_position.rehedge_count() > 0 {
-        let hedge_pnl = hedge_position.calculate_pnl(exit_spot);
+        let hedge_pnl = hedge_position.try_calculate_pnl(exit_spot)?;
         let total_pnl = result.pnl() + hedge_pnl - hedge_position.total_cost;
 
         tracing::info!(
@@ -335,7 +335,7 @@ async fn execute_hedge_loop<P: cs_domain::DeltaProvider>(
         hedge_state.update(rehedge_time, spot).await?;
     }
 
-    Ok(hedge_state.finalize(exit_spot, entry_iv, exit_iv))
+    hedge_state.finalize(exit_spot, entry_iv, exit_iv)
 }
 
 #[cfg(test)]

@@ -80,6 +80,9 @@ impl HalfSpreadSlippage {
 
     /// Calculate half spread for a given price
     fn half_spread(&self, price: Decimal) -> Decimal {
+        if !self.spread_pct.is_finite() || self.spread_pct < 0.0 {
+            return Decimal::ZERO;
+        }
         let spread_pct_decimal = Decimal::try_from(self.spread_pct).unwrap_or(Decimal::ZERO);
         let full_spread = price.abs() * spread_pct_decimal;
         let spread = full_spread.max(self.min_spread);
