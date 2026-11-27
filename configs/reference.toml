@@ -32,7 +32,7 @@ model = "sticky_moneyness"
 vol_model = "linear"
 # Which pricing methodology a trade is filled under (ADR-0010, docs/execution_price_policy.md).
 # Two distinct methods are supported:
-#   "fixed_window" (default; "legacy" accepted as an alias): uses one fixed lookback
+#   "fixed_window" (default): uses one fixed lookback
 #       (--max-option-bar-age, default 15 min) for both prints and the surface; fallback order
 #       is print -> parity -> surface; at exit, falls back to a chain-wide +30m forward
 #       lookup when the fixed-window chain is empty; takes each contract's latest bar first.

@@ -32,7 +32,7 @@ impl From<PricingModelArg> for PricingModel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum FillPolicyArg {
     /// Fixed-window rule (default): print within --max-option-bar-age, else parity, else surface (+30m exit look-ahead)
-    #[value(alias = "fixed_window", alias = "legacy")]
+    #[value(alias = "fixed_window")]
     FixedWindow,
     /// Density-calibrated rule: print age capped by 15m chain density, else 120m surface, else stale print, else parity
     Density,

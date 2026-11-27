@@ -65,9 +65,8 @@ impl LegSources {
 pub enum FillPolicy {
     /// Fixed-window rule (default): a print inside the repo's fixed age bound (default 15m) is
     /// the price, else put-call parity, else the surface built from that same window; at exit,
-    /// looks forward up to +30m when the whole chain is empty. Accepts `"legacy"` as an alias.
+    /// looks forward up to +30m when the whole chain is empty.
     #[default]
-    #[serde(alias = "legacy")]
     FixedWindow,
     /// Density-calibrated rule: a print is the price if it is fresh for the chain's 15m density
     /// (`prints_15m`), else the surface built from a long window (default 120m), else the stale
@@ -207,8 +206,7 @@ mod tests {
         assert_eq!(FillPolicy::default(), FillPolicy::FixedWindow);
         let fw: FillPolicy = serde_json::from_str(r#"{"kind":"fixed_window"}"#).unwrap();
         assert_eq!(fw, FillPolicy::FixedWindow);
-        let alias: FillPolicy = serde_json::from_str(r#"{"kind":"legacy"}"#).unwrap();
-        assert_eq!(alias, FillPolicy::FixedWindow);
+        assert!(serde_json::from_str::<FillPolicy>(r#"{"kind":"legacy"}"#).is_err());
 
         let p: FillPolicy =
             serde_json::from_str(r#"{"kind":"density","surface_window_minutes":60}"#).unwrap();
