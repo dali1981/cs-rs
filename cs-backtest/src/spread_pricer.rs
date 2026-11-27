@@ -366,13 +366,23 @@ impl SpreadPricer {
             .map_err(|_| PricingError::MissingColumn("closed_ns".to_string()))?
             .i64()
             .map_err(|e| PricingError::Polars(e.to_string()))?;
+        let closes_all = chain_df
+            .column("close")
+            .map_err(|_| PricingError::MissingColumn("close".to_string()))?
+            .f64()
+            .map_err(|e| PricingError::Polars(e.to_string()))?;
 
-        // Chain density: contracts with a print in the last `density_window` minutes
+        // Chain density: contracts with a valid positive finite print in the last `density_window` minutes
+        // (`chain_df` holds one row per contract from `last_prints_within`).
         let density_window = i64::from(fill.density_window_minutes) * NANOS_PER_MINUTE;
         let density = closed
             .into_iter()
-            .flatten()
-            .filter(|c| *c <= now && now - *c <= density_window)
+            .zip(closes_all)
+            .filter(|(ts, close)| {
+                let valid_close = close.is_some_and(|v| v.is_finite() && v > 0.0);
+                let fresh = ts.is_some_and(|t| t <= now && now - t <= density_window);
+                valid_close && fresh
+            })
             .count();
 
         // The contract's latest print and its age

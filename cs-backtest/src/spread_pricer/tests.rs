@@ -387,3 +387,26 @@ fn legacy_policy_prices_a_print_and_rejects_a_nan_close() {
     nan.close = Some(f64::NAN);
     assert!(price(&[nan]).is_err());
 }
+
+#[test]
+fn density_count_ignores_nan_and_non_positive_closes() {
+    // 98 valid fresh contracts + 1 target (8 min old, also in 15m window -> 99 valid)
+    // + 5 invalid-close bars (NaN, 0.0, -1.0) that must NOT push density to >= 100 (dense).
+    // Under active (99 < 100), an 8-min print is accepted as PriceSource::Print.
+    let mut chain = chain_of_density(98, 8);
+    for (i, bad_close) in [
+        Some(f64::NAN),
+        Some(0.0),
+        Some(-1.0),
+        None,
+        Some(f64::INFINITY),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut bad = call_bar(200.0 + i as f64, 2);
+        bad.close = bad_close;
+        chain.push(bad);
+    }
+    assert_eq!(leg(&chain, 100.0, true).unwrap().source, PriceSource::Print);
+}

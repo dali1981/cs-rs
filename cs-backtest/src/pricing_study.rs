@@ -98,6 +98,10 @@ pub struct Row {
     pub surface_nt_px: Option<f64>,
     pub parity_px: Option<f64>,
     pub surface_points: usize,
+    /// Distinct contracts with a valid positive finite print in the 15 minutes before `t` (production count)
+    pub prints_15m: usize,
+    /// Distinct contracts in that 15-minute window that also produce a valid BS implied volatility
+    pub valid_iv_15m: usize,
     /// Minute bars with a print for this contract that day, whole day
     pub day_prints: usize,
     /// Minute bars with a print in the hour before the decision time
@@ -124,7 +128,10 @@ struct Print {
 fn prints_by_contract(bars: &[OptionBar]) -> HashMap<Key, Vec<Print>> {
     let mut map: HashMap<Key, Vec<Print>> = HashMap::new();
     for bar in bars {
-        let (Some(start), Some(close)) = (bar.timestamp, bar.close.filter(|c| *c > 0.0)) else {
+        let (Some(start), Some(close)) = (
+            bar.timestamp,
+            bar.close.filter(|c| c.is_finite() && *c > 0.0),
+        ) else {
             continue;
         };
         map.entry(key(bar)).or_default().push(Print {
@@ -203,6 +210,29 @@ pub fn rows_for_sample(
     let Some(surface) = build_iv_surface_with_spots(&fresh, spot_at, symbol) else {
         counts.samples_without_surface += 1;
         return vec![];
+    };
+
+    // Production 15-minute density count (`prints_15m`) and its valid-IV subset (`valid_iv_15m`)
+    let density_window = Duration::minutes(15);
+    let (prints_15m, valid_iv_15m) = if cfg.window == density_window {
+        (fresh.len(), surface.points().len())
+    } else {
+        let fresh_15m: Vec<OptionBar> = prints
+            .iter()
+            .filter_map(|(k, ps)| {
+                let p = last_at_or_before(ps, t)?;
+                (t - p.closed <= density_window).then(|| OptionBar {
+                    strike: f64::from_bits(k.0),
+                    expiration: k.1,
+                    option_type: if k.2 { CallPut::Call } else { CallPut::Put },
+                    close: Some(p.close),
+                    timestamp: Some(p.start),
+                })
+            })
+            .collect();
+        let valid_iv = build_iv_surface_with_spots(&fresh_15m, spot_at, symbol)
+            .map_or(0, |s| s.points().len());
+        (fresh_15m.len(), valid_iv)
     };
 
     let mut keys: Vec<&Key> = prints.keys().collect();
@@ -306,6 +336,8 @@ pub fn rows_for_sample(
             surface_nt_px,
             parity_px,
             surface_points: loo.points().len(),
+            prints_15m,
+            valid_iv_15m,
             day_prints: own.len(),
             hour_prints: own
                 .iter()
@@ -387,7 +419,7 @@ fn cell(x: Option<f64>) -> String {
 impl Row {
     pub const CSV_HEADER: &'static str = "symbol,date,time_et,strike,expiration,is_call,dte,spot,\
 moneyness,ttm,last_age_min,last_close,next_wait_min,next_close,spot_next,twin_age_min,surface_px,\
-surface_px_at_last,surface_px_at_next,surface_nt_px,parity_px,surface_points,day_prints,hour_prints";
+surface_px_at_last,surface_px_at_next,surface_nt_px,parity_px,surface_points,prints_15m,valid_iv_15m,day_prints,hour_prints";
 
     pub fn csv_line(&self) -> String {
         [
@@ -413,6 +445,8 @@ surface_px_at_last,surface_px_at_next,surface_nt_px,parity_px,surface_points,day
             cell(self.surface_nt_px),
             cell(self.parity_px),
             self.surface_points.to_string(),
+            self.prints_15m.to_string(),
+            self.valid_iv_15m.to_string(),
             self.day_prints.to_string(),
             self.hour_prints.to_string(),
         ]
@@ -609,5 +643,79 @@ mod tests {
         );
         let merged = call_px(true).expect("priced from the put's IV");
         assert!(merged > 0.0);
+    }
+
+    #[test]
+    fn prints_15m_counts_valid_prints_even_when_iv_fails() {
+        let start = t0() - Duration::minutes(3);
+        let exp = ymd(2025, 4, 18);
+        let mut bars: Vec<OptionBar> = [95.0, 100.0, 105.0]
+            .into_iter()
+            .map(|k| flat_vol_bar(k, true, start))
+            .collect();
+        // Deep ITM call priced below intrinsic ($50 strike with $100 spot -> intrinsic ~$50, close = 1.0):
+        // valid positive print, but BS IV fails.
+        bars.push(OptionBar {
+            strike: 50.0,
+            expiration: exp,
+            option_type: CallPut::Call,
+            close: Some(1.0),
+            timestamp: Some(start),
+        });
+        let rows = rows_of(&bars);
+        assert_eq!(rows[0].prints_15m, 4);
+        assert_eq!(rows[0].valid_iv_15m, 3);
+    }
+
+    #[test]
+    fn prints_15m_excludes_older_bars_in_120m_surface_window() {
+        let mut bars: Vec<OptionBar> = [95.0, 100.0, 105.0]
+            .into_iter()
+            .map(|k| flat_vol_bar(k, true, t0() - Duration::minutes(5)))
+            .collect();
+        // 40 min old: inside 120m surface window, outside 15m density window
+        bars.push(flat_vol_bar(110.0, true, t0() - Duration::minutes(41)));
+        let mut counts = StudyCounts::default();
+        let c = StudyConfig {
+            window: Duration::minutes(120),
+            ..cfg()
+        };
+        let rows = rows_for_sample(
+            "T",
+            ymd(2025, 3, 3),
+            noon(),
+            &bars,
+            &|_| Some(100.0),
+            &c,
+            &mut counts,
+        );
+        let r95 = rows.iter().find(|r| r.strike == 95.0).unwrap();
+        assert_eq!(r95.surface_points, 3); // 4 total minus self
+        assert_eq!(r95.prints_15m, 3);
+        assert_eq!(r95.valid_iv_15m, 3);
+    }
+
+    #[test]
+    fn at_0935_et_only_prints_closing_by_0935_are_counted() {
+        let d = ymd(2025, 3, 3);
+        let t935 = NaiveTime::from_hms_opt(9, 35, 0).unwrap();
+        let utc935 = eastern_to_utc(d, t935);
+        let bars = vec![
+            flat_vol_bar(95.0, true, utc935 - Duration::minutes(4)), // 09:31, closes 09:32
+            flat_vol_bar(100.0, true, utc935 - Duration::minutes(1)), // 09:34, closes 09:35 (included)
+            flat_vol_bar(105.0, true, utc935), // 09:35, closes 09:36 (excluded)
+        ];
+        let mut counts = StudyCounts::default();
+        let rows = rows_for_sample("T", d, t935, &bars, &|_| Some(100.0), &cfg(), &mut counts);
+        assert_eq!(rows.len(), 3);
+        assert!(rows
+            .iter()
+            .find(|r| r.strike == 105.0)
+            .unwrap()
+            .last_close
+            .is_none());
+        assert!(rows
+            .iter()
+            .all(|r| r.prints_15m == 2 && r.valid_iv_15m == 2));
     }
 }
