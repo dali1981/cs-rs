@@ -92,13 +92,30 @@ fn demo_backtest_exits_successfully_and_produces_results() {
     );
 
     let mut cmd = Command::cargo_bin("cs").unwrap();
-    cmd.current_dir(&root).args([
+    cmd.current_dir(&root).env("NO_COLOR", "1").args([
         "backtest", "--conf", DEMO_CONF, "--start", DEMO_START, "--end", DEMO_END,
     ]);
 
-    cmd.assert()
+    let output = cmd
+        .assert()
         .success()
         .stdout(predicate::str::contains("Results:"))
         .stdout(predicate::str::contains("Sessions Processed"))
-        .stdout(predicate::str::contains("NVDA"));
+        .stdout(predicate::str::contains("NVDA"))
+        .get_output()
+        .stdout
+        .clone();
+
+    let stdout = String::from_utf8(output).expect("demo stdout is valid UTF-8");
+    let results_start = stdout
+        .find("Results:")
+        .expect("Results: section present in demo stdout");
+    let actual_results = &stdout[results_start..];
+    let golden_path = root.join("fixtures/demo_golden.txt");
+    let expected_results = std::fs::read_to_string(&golden_path)
+        .unwrap_or_else(|e| panic!("failed to read {}: {e}", golden_path.display()));
+    assert_eq!(
+        actual_results, expected_results,
+        "demo backtest Results output drifted from fixtures/demo_golden.txt"
+    );
 }

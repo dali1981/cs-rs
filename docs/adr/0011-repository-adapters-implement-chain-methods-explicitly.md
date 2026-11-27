@@ -22,9 +22,9 @@ The IB code cannot be run today: there is no TWS and no data access.
   answers from its own bid/ask mids with the explicit age bound (`chain_at`), because it stores no
   trade minute bars. The result is never an empty chain returned as `Ok`; a test pins that for the
   shared helper.
-- A cross-adapter fixture test (finq on a temporary parquet, demo) was not written: demo's fixture
-  is not tracked (task G4) and finq's flatfile layout needs more scaffolding than the value
-  justifies today. Revisit when G4 lands.
+- A cross-adapter fixture test (`FinqOptionsRepository` on a temporary parquet vs
+  `DemoOptionsRepository` on the same fixture) lives in
+  `cs-domain/tests/within_adapter_contract.rs` (added in task G4).
 
 ## Consequences
 

@@ -36,7 +36,11 @@ pub struct DemoOptionsRepository {
 
 impl DemoOptionsRepository {
     pub fn new() -> Result<Self, RepositoryError> {
-        let path = fixtures_dir().join("nvda_options.parquet");
+        Self::from_dir(&fixtures_dir())
+    }
+
+    pub fn from_dir(dir: &std::path::Path) -> Result<Self, RepositoryError> {
+        let path = dir.join("nvda_options.parquet");
         tracing::debug!("Loading demo options from {:?}", path);
         let options_df = LazyFrame::scan_parquet(&path, Default::default())
             .map_err(|e| RepositoryError::NotFound(format!("Failed to load demo options: {}. Make sure fixtures/nvda_options.parquet exists.", e)))?
@@ -120,13 +124,13 @@ impl OptionsDataRepository for DemoOptionsRepository {
         let date = target_time.date_naive();
         let bars = self.get_option_bars(underlying, date).await?;
 
-        // For each (strike, expiration, option_type), find the most recent bar at or before target_time
+        // For each (strike, expiration, option_type), find the most recent bar closed by target_time
         let mut latest: HashMap<(u64, NaiveDate, bool), (DateTime<Utc>, OptionBar)> =
             HashMap::new();
 
         for bar in bars {
             let ts = match bar.timestamp {
-                Some(ts) if ts <= target_time => ts,
+                Some(ts) if ts + chrono::Duration::minutes(1) <= target_time => ts,
                 _ => continue,
             };
             let key = (
@@ -142,7 +146,7 @@ impl OptionsDataRepository for DemoOptionsRepository {
 
         if latest.is_empty() {
             return Err(RepositoryError::NotFound(format!(
-                "No demo option bars at or before {} for {} on {}",
+                "No demo option bars closed at or before {} for {} on {}",
                 target_time, underlying, date
             )));
         }
@@ -470,5 +474,48 @@ mod tests {
         assert!(result.is_ok());
         let events = result.unwrap();
         assert!(!events.is_empty());
+    }
+
+    #[tokio::test]
+    async fn get_option_bars_at_time_excludes_still_open_bar() {
+        use chrono::TimeZone;
+        let dir = tempfile::tempdir().unwrap();
+        let target = Utc.with_ymd_and_hms(2024, 8, 20, 18, 30, 0).unwrap();
+        let closed_ts = (target - chrono::Duration::minutes(1)).timestamp_millis();
+        let open_ts = target.timestamp_millis();
+        let exp_days = crate::datetime::TradingDate::from_naive_date(
+            NaiveDate::from_ymd_opt(2024, 8, 30).unwrap(),
+        )
+        .to_polars_date();
+
+        let ts_series = Series::new("timestamp".into(), &[closed_ts, open_ts])
+            .cast(&DataType::Datetime(
+                TimeUnit::Milliseconds,
+                Some("UTC".into()),
+            ))
+            .unwrap();
+        let exp_series = Series::new("expiration".into(), &[exp_days, exp_days])
+            .cast(&DataType::Date)
+            .unwrap();
+        let mut df = DataFrame::new(vec![
+            Series::new("underlying".into(), &["NVDA", "NVDA"]),
+            Series::new("strike".into(), &[120.0_f64, 120.0_f64]),
+            exp_series,
+            Series::new("option_type".into(), &["call", "call"]),
+            Series::new("close".into(), &[5.0_f64, 9.0_f64]),
+            ts_series,
+        ])
+        .unwrap();
+        let file = std::fs::File::create(dir.path().join("nvda_options.parquet")).unwrap();
+        ParquetWriter::new(file).finish(&mut df).unwrap();
+
+        let repo = DemoOptionsRepository::from_dir(dir.path()).unwrap();
+        let bars = repo.get_option_bars_at_time("NVDA", target).await.unwrap();
+        assert_eq!(bars.len(), 1);
+        assert_eq!(
+            bars[0].close,
+            Some(5.0),
+            "must return the 18:29 bar (closed at 18:30), not the still-open 18:30 bar"
+        );
     }
 }

@@ -132,10 +132,10 @@ impl EarningsTime {
     pub fn parse(s: &str) -> Self {
         let key = s.trim().to_lowercase().replace([' ', '-'], "_");
         match key.as_str() {
-            "bmo" | "before_market_open" | "before_market" | "beforemarket" | "pre_market"
-            | "premarket" => Self::BeforeMarketOpen,
-            "amc" | "after_market_close" | "after_market" | "aftermarket" | "post_market"
-            | "postmarket" => Self::AfterMarketClose,
+            "bmo" | "before_market_open" | "before_market" | "beforemarket"
+            | "beforemarketopen" | "pre_market" | "premarket" => Self::BeforeMarketOpen,
+            "amc" | "after_market_close" | "after_market" | "aftermarket" | "aftermarketclose"
+            | "post_market" | "postmarket" => Self::AfterMarketClose,
             "" => Self::Unknown,
             _ => {
                 tracing::warn!(text = s, "unrecognised earnings time, treated as Unknown");
@@ -1258,6 +1258,14 @@ mod tests {
         assert_eq!(
             EarningsTime::parse("after_market_close"),
             EarningsTime::AfterMarketClose
+        );
+        assert_eq!(
+            EarningsTime::parse("AfterMarketClose"),
+            EarningsTime::AfterMarketClose
+        );
+        assert_eq!(
+            EarningsTime::parse("BeforeMarketOpen"),
+            EarningsTime::BeforeMarketOpen
         );
         assert_eq!(EarningsTime::parse("unknown"), EarningsTime::Unknown);
     }

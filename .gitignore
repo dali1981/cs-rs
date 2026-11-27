@@ -51,13 +51,17 @@ mlruns/
 
 # Output files
 *.parquet
+!fixtures/nvda_equity.parquet
+!fixtures/nvda_options.parquet
 *.csv
+!fixtures/earnings.csv
 *.json
 
 # Config files (keep Cargo.toml)
 *.toml
 !Cargo.toml
 !*/Cargo.toml
+!configs/demo.toml
 
 # Charts and images
 *.png
@@ -108,6 +112,7 @@ test_*/
 *.backup
 *.tmp
 *.txt
+!fixtures/demo_golden.txt
 
 # Data files
 straddle_ypf
