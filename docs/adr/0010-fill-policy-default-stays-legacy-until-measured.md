@@ -1,6 +1,6 @@
 # ADR-0010: Default fill policy remains `FixedWindow` (renamed from `Legacy`); `Density` stays opt-in
 
-Status: Accepted and decided (D1t closed 2026-11-28): default remains `FixedWindow` (renamed from `Legacy`, with `"legacy"` kept as an alias); `Density` remains opt-in
+Status: Accepted and decided (D1t closed 2026-11-28): default remains `FixedWindow` (renamed from `Legacy`; `"legacy"` was retired in favor of `"fixed_window"`); `Density` remains opt-in
 Date: 2026-10-17 (updated 2026-11-28 after A5 & D1t)
 
 ## Context
@@ -22,7 +22,7 @@ Task A5 aligned `pricing_study.rs` and `spread_pricer.rs` on `prints_15m`, recal
 ## Decision
 
 1. **Keep `FixedWindow` as the default** (`FillPolicy::default()`), closing D1t. Preserves continuity with historical runs and cross-engine comparisons (`cs-q`, `options_strategy`) while avoiding unrequested baseline shifts and the `09:35` entry/exit window asymmetry.
-2. **Rename `Legacy` → `FixedWindow`** (`"fixed_window"` in TOML, `--fill-policy fixed-window` in CLI) so the name describes the methodology rather than implying deprecation. Keep `"legacy"` as a serde and CLI alias for backward compatibility.
+2. **Rename `Legacy` → `FixedWindow`** (`"fixed_window"` in TOML, `--fill-policy fixed-window` in CLI) so the name describes the methodology rather than implying deprecation (`"legacy"` was retired in favor of `"fixed_window"`).
 3. **`Density` stays opt-in** via `--fill-policy density` or `[pricing.fill] kind = "density"`.
 
 ## Consequences

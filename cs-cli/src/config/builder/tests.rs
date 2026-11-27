@@ -315,12 +315,6 @@ fn fill_policy_reaches_config() {
         FillPolicy::Density(d) => assert_eq!(d.surface_window_minutes, 60),
         FillPolicy::FixedWindow => panic!("expected the density policy from the TOML"),
     }
-
-    let legacy_alias_path = unique_test_path("fill_policy_legacy_alias.toml");
-    fs::write(&legacy_alias_path, "[pricing.fill]\nkind = \"legacy\"\n").unwrap();
-    let from_alias = build(&minimal_backtest_args(vec![legacy_alias_path.clone()]));
-    let _ = fs::remove_file(legacy_alias_path);
-    assert_eq!(from_alias, FillPolicy::FixedWindow);
 }
 
 /// A rule's tuning flag without the flag that enables the rule used to be dropped silently
