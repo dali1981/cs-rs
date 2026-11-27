@@ -104,7 +104,7 @@ impl SpreadPricer {
         self
     }
 
-    /// How a leg takes its price from the chain (default: the legacy rule)
+    /// How a leg takes its price from the chain (default: `FixedWindow`)
     pub fn with_fill_policy(mut self, fill_policy: FillPolicy) -> Self {
         self.fill_policy = fill_policy;
         self

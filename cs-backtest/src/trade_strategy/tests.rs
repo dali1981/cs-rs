@@ -465,10 +465,10 @@ fn density_entry_needs_the_long_window_chain_and_legacy_does_not() {
         !matches!(&with_chain, Some((_, phase)) if phase == "entry"),
         "{with_chain:?}"
     );
-    let legacy = execute_under(cs_domain::FillPolicy::Legacy, true);
+    let fixed_window = execute_under(cs_domain::FillPolicy::FixedWindow, true);
     assert!(
-        !matches!(&legacy, Some((_, phase)) if phase == "entry"),
-        "{legacy:?}"
+        !matches!(&fixed_window, Some((_, phase)) if phase == "entry"),
+        "{fixed_window:?}"
     );
 }
 
