@@ -32,6 +32,11 @@ clippy_domain() {
   esac
 }
 
+# G4: demo backtest must match fixtures/demo_golden.txt
+demo_golden() {
+  cargo test -q --no-default-features --features demo -p cs-cli --test demo_smoke
+}
+
 fast() {
   fmt_check
   python3 scripts/check_dependencies.py
@@ -46,6 +51,7 @@ task() {
     [ "$c" = cs-python ] || cargo test -q -p "$c" --no-fail-fast
   done
   experimental_cli_tests
+  demo_golden
   clippy_domain
   guard
 }
@@ -54,6 +60,7 @@ full() {
   bash scripts/check_arch.sh
   cargo test --workspace --no-fail-fast
   experimental_cli_tests
+  demo_golden
 }
 
 guard() {

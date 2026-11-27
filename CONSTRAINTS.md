@@ -36,26 +36,16 @@ a task is not done while `scripts/check.sh task` fails.
 
 | Metric | Today | Command | Note |
 |--------|-------|---------|------|
-| Source lines | 61,814 (was 61,935 before the lean phase) | `git ls-files '*.rs' \| xargs cat \| wc -l` | The lean phase deleted about 1,900 lines of dead code and added about 1,800 of tests and docs, so the net is small. Hold it; do not let it grow without tests |
+| Source lines | 62,904 (was 61,935 before the lean phase) | `git ls-files '*.rs' \| xargs cat \| wc -l` | Includes new Phase A/B/C/G tests, file splits, and `within_adapter_contract.rs`. Hold it; do not let it grow without tests |
 
-## Fixed-backtest regression (pending its tool)
+## Fixed-backtest regression
 
 The demo backtest is the fixed backtest: `scripts/demo_command.sh`, deterministic, no market data.
-Today (run twice, output diffed apart from log timestamps):
-`Sessions Processed 1`, `Trades Entered 1`, `Total P&L $-104.00`, `Mean Return -6.75%`, exit code 0.
+Frozen golden (`fixtures/demo_golden.txt`, enforced in `scripts/check.sh task` and `full` via `demo_smoke`):
+`Sessions Processed 1`, `Trades Entered 1`, `Total P&L $-99.00`, `Mean Return (simple) -6.45%`, `Std Dev n/a`, `Sharpe (per trade) n/a`, exit code 0.
 
-It is not enforced yet, because on a clean checkout it does not run:
-1. `configs/demo.toml` and the fixtures (`fixtures/nvda_options.parquet`, `nvda_equity.parquet`,
-   `earnings.csv`) are untracked. `.gitignore` excludes `*.toml` and `*.parquet`; the files exist
-   only in `~/cs-rs`. The CI `demo-smoke` job cannot find them.
-2. The `~/cs-rs` `demo.toml` is rejected on this branch (`vol_model = svi does nothing with ATM
-   selection`).
-3. The fixture's earnings time `AfterMarketClose` is not in the parser's alias list (review item
-   0.1) and is treated as Unknown.
-
-Task G4 fixes these and adds the golden-file check. After that the rule is: the demo output equals
-the golden file, and a change that moves it says so and updates the golden file in the same commit.
-Known upcoming moves: C2 (one trade prints `n/a`, not 0.00, for Std Dev and Sharpe), B7, C3, C4.
+The demo output (`Results:` section) must equal `fixtures/demo_golden.txt`, and any change that moves it must say so and update `fixtures/demo_golden.txt` in the same commit.
+Known upcoming moves: (none).
 
 ## Exceptions
 

@@ -1,0 +1,51 @@
+# Demo Configuration
+#
+# This config demonstrates a long straddle strategy on NVDA around the
+# August 2024 earnings (2024-08-28 AMC). It uses the embedded demo fixture
+# data so no external market data dependencies are required.
+#
+# Usage:
+#   cargo run --release --no-default-features --features demo -p cs-cli -- \
+#     backtest --conf configs/demo.toml --start 2024-08-14 --end 2024-08-28
+#
+# Trade setup:
+# - Enter a long ATM straddle 6 trading days before earnings (Aug 20)
+# - Hold through earnings and exit on earnings day (Aug 28)
+# - Expiration: Aug 30 (first weekly after earnings)
+#
+# Expected result: Small loss due to IV crush post-earnings
+
+# Use demo symbol (NVDA is the only ticker in fixtures)
+symbols = ["NVDA"]
+
+# Market cap filter (NVDA has ~$3.5T market cap)
+min_market_cap = 100_000_000_000  # $100B minimum
+
+[strategy]
+spread_type = "straddle"
+selection_type = "atm"
+# Entry 6 trading days before earnings = Aug 20 for Aug 28 earnings
+straddle_entry_days = 6
+# Exit 2 days before earnings (Aug 26)
+straddle_exit_days = 2
+
+[selection]
+# min_short_dte is relative to entry date (Aug 20)
+# We need expiration >= exit date (Aug 28), so min_short_dte >= 8 (Aug 20 + 8 = Aug 28)
+# Using 5 to allow flexibility in expiration selection
+min_short_dte = 5
+max_short_dte = 45
+min_long_dte = 15
+max_long_dte  = 60
+
+[timing]
+# Market hours (ET) - using 14:30 to match our fixture snapshot times
+entry_hour = 14
+entry_minute = 30
+exit_hour = 14
+exit_minute = 30
+
+[pricing]
+model = "sticky_strike"
+# "linear" (default); "svi" applies only to delta / delta-scan selection, whereas demo uses "atm"
+vol_model = "linear"
