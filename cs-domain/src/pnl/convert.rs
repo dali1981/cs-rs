@@ -3,6 +3,7 @@
 use rust_decimal::Decimal;
 
 use super::TradePnlRecord;
+use crate::accounting::HasAccounting;
 use crate::entities::{
     CalendarSpreadResult, CalendarStraddleResult, IronButterflyResult, StraddleResult,
 };
@@ -41,6 +42,13 @@ fn hedge_capital_for(
         .ok_or_else(|| format!("{symbol}: non-finite hedge capital inputs"))
 }
 
+fn option_capital_for<T: HasAccounting>(symbol: &str, result: &T) -> Result<Decimal, String> {
+    result
+        .try_capital_required()
+        .map(|req| req.initial_requirement)
+        .ok_or_else(|| format!("{symbol}: non-finite capital inputs"))
+}
+
 impl ToPnlRecord for StraddleResult {
     fn to_pnl_record(
         &self,
@@ -48,20 +56,11 @@ impl ToPnlRecord for StraddleResult {
         margin_rate: f64,
     ) -> Result<TradePnlRecord, String> {
         let duration_days = (self.exit_time - self.entry_time).num_days();
-
-        // Option premium is the entry debit magnitude
         let option_premium = self.entry_debit.abs();
-
-        // Option P&L (before hedge, net of option trading costs)
+        let option_capital = option_capital_for(&self.symbol, self)?;
         let option_pnl = self.pnl;
-
-        // Hedge P&L
         let hedge_pnl = self.hedge_pnl.unwrap_or(Decimal::ZERO);
-
-        // Hedge costs (option trading costs are already in option_pnl)
         let hedge_costs = hedge_costs(self.hedge_position.as_ref());
-
-        // Peak capital: option premium + hedge capital (if hedging)
         let hedge_capital = hedge_capital_for(
             &self.symbol,
             self.hedge_position.as_ref(),
@@ -69,14 +68,12 @@ impl ToPnlRecord for StraddleResult {
             margin_rate,
         )?;
 
-        let peak_capital = option_premium + hedge_capital;
-
         Ok(TradePnlRecord::new(
             option_premium,
             option_pnl,
             hedge_pnl,
             hedge_costs,
-            peak_capital,
+            option_capital + hedge_capital,
             duration_days,
         ))
     }
@@ -89,20 +86,11 @@ impl ToPnlRecord for CalendarSpreadResult {
         margin_rate: f64,
     ) -> Result<TradePnlRecord, String> {
         let duration_days = (self.exit_time - self.entry_time).num_days();
-
-        // Option premium is the absolute entry cost
         let option_premium = self.entry_cost.abs();
-
-        // Option P&L (before hedge, net of option trading costs)
+        let option_capital = option_capital_for(&self.symbol, self)?;
         let option_pnl = self.pnl;
-
-        // Hedge P&L
         let hedge_pnl = self.hedge_pnl.unwrap_or(Decimal::ZERO);
-
-        // Hedge costs (option trading costs are already in option_pnl)
         let hedge_costs = hedge_costs(self.hedge_position.as_ref());
-
-        // Peak capital: option premium + hedge capital (if hedging)
         let hedge_capital = hedge_capital_for(
             &self.symbol,
             self.hedge_position.as_ref(),
@@ -110,14 +98,12 @@ impl ToPnlRecord for CalendarSpreadResult {
             margin_rate,
         )?;
 
-        let peak_capital = option_premium + hedge_capital;
-
         Ok(TradePnlRecord::new(
             option_premium,
             option_pnl,
             hedge_pnl,
             hedge_costs,
-            peak_capital,
+            option_capital + hedge_capital,
             duration_days,
         ))
     }
@@ -130,21 +116,11 @@ impl ToPnlRecord for IronButterflyResult {
         margin_rate: f64,
     ) -> Result<TradePnlRecord, String> {
         let duration_days = (self.exit_time - self.entry_time).num_days();
-
-        // For credit spreads, use credit received as "premium" basis
-        // This is conservative - actual capital at risk depends on wing width
         let option_premium = self.entry_credit.abs();
-
-        // Option P&L (before hedge, net of option trading costs)
+        let option_capital = option_capital_for(&self.symbol, self)?;
         let option_pnl = self.pnl;
-
-        // Hedge P&L
         let hedge_pnl = self.hedge_pnl.unwrap_or(Decimal::ZERO);
-
-        // Hedge costs (option trading costs are already in option_pnl)
         let hedge_costs = hedge_costs(self.hedge_position.as_ref());
-
-        // Peak capital
         let hedge_capital = hedge_capital_for(
             &self.symbol,
             self.hedge_position.as_ref(),
@@ -152,14 +128,12 @@ impl ToPnlRecord for IronButterflyResult {
             margin_rate,
         )?;
 
-        let peak_capital = option_premium + hedge_capital;
-
         Ok(TradePnlRecord::new(
             option_premium,
             option_pnl,
             hedge_pnl,
             hedge_costs,
-            peak_capital,
+            option_capital + hedge_capital,
             duration_days,
         ))
     }
@@ -172,20 +146,11 @@ impl ToPnlRecord for CalendarStraddleResult {
         margin_rate: f64,
     ) -> Result<TradePnlRecord, String> {
         let duration_days = (self.exit_time - self.entry_time).num_days();
-
-        // Option premium is the absolute entry cost
         let option_premium = self.entry_cost.abs();
-
-        // Option P&L (before hedge, net of option trading costs)
+        let option_capital = option_capital_for(&self.symbol, self)?;
         let option_pnl = self.pnl;
-
-        // Hedge P&L
         let hedge_pnl = self.hedge_pnl.unwrap_or(Decimal::ZERO);
-
-        // Hedge costs (option trading costs are already in option_pnl)
         let hedge_costs = hedge_costs(self.hedge_position.as_ref());
-
-        // Peak capital
         let hedge_capital = hedge_capital_for(
             &self.symbol,
             self.hedge_position.as_ref(),
@@ -193,14 +158,12 @@ impl ToPnlRecord for CalendarStraddleResult {
             margin_rate,
         )?;
 
-        let peak_capital = option_premium + hedge_capital;
-
         Ok(TradePnlRecord::new(
             option_premium,
             option_pnl,
             hedge_pnl,
             hedge_costs,
-            peak_capital,
+            option_capital + hedge_capital,
             duration_days,
         ))
     }
