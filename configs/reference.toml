@@ -38,7 +38,7 @@ fill = { kind = "legacy" }
 # a longer window, else the stale print. Ages are minutes; these are the crossover ages from
 # the pricing study (docs/execution_price_policy.md). To try it, replace the line above with:
 #
-# fill = { kind = "density", surface_window_minutes = 120, density_window_minutes = 15, dense_from = 110, active_from = 45, mid_from = 9, dense_max_age_minutes = 3, active_max_age_minutes = 15, mid_max_age_minutes = 20, thin_max_age_minutes = 60 }
+# fill = { kind = "density", surface_window_minutes = 120, density_window_minutes = 15, dense_from = 130, active_from = 55, mid_from = 12, dense_max_age_minutes = 3, active_max_age_minutes = 15, mid_max_age_minutes = 20, thin_max_age_minutes = 60 }
 
 # --- Hedging (ADR-0006) --------------------------------------------------------------------
 [hedging]

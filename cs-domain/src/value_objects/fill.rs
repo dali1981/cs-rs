@@ -67,7 +67,8 @@ pub enum FillPolicy {
 pub struct DensityFill {
     /// Prints this old build the surface (minutes)
     pub surface_window_minutes: u32,
-    /// Chain density is the number of contracts with a print this recent (minutes)
+    /// Chain density is the number of distinct contracts with a valid positive finite print
+    /// closed in the last `density_window_minutes` (shared by `spread_pricer` and `pricing_study`)
     pub density_window_minutes: u32,
     /// Chain density from which the chain is "dense", "active" and "mid"; below mid it is "thin"
     pub dense_from: usize,
@@ -85,9 +86,9 @@ impl Default for DensityFill {
         Self {
             surface_window_minutes: 120,
             density_window_minutes: 15,
-            dense_from: 110,
-            active_from: 45,
-            mid_from: 9,
+            dense_from: 130,
+            active_from: 55,
+            mid_from: 12,
             dense_max_age_minutes: 3,
             active_max_age_minutes: 15,
             mid_max_age_minutes: 20,
@@ -159,7 +160,7 @@ mod tests {
     #[test]
     fn density_fill_accepts_older_prints_in_thinner_chains() {
         let fill = DensityFill::default();
-        let ages: Vec<u32> = [200, 110, 109, 45, 44, 9, 8, 0]
+        let ages: Vec<u32> = [200, 130, 129, 55, 54, 12, 11, 0]
             .into_iter()
             .map(|d| fill.max_print_age_minutes(d))
             .collect();
