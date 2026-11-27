@@ -1,6 +1,6 @@
 # ADR-0008: Hedge capital and credit-trade capital have a default and a selectable alternative
 
-Status: Accepted (not yet implemented; tasks C3 and C4 in `tasks/plan.md`)
+Status: Accepted; implemented (tasks C3 and C4 in tasks/plan.md)
 Date: 2026-10-17
 
 ## Context

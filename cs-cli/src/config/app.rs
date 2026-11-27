@@ -937,6 +937,10 @@ mod tests {
         assert_eq!(config.pricing.fill, cs_domain::FillPolicy::Legacy);
         assert_eq!(config.hedging.strategy, "gamma");
         assert_eq!(config.hedging.gamma_trigger, "delta_drift");
+        assert_eq!(
+            config.hedging.capital_basis,
+            cs_domain::HedgeCapitalBasis::PeakMargin
+        );
         assert_eq!(config.metrics.return_basis, ReturnBasis::CapitalRequired);
         config.to_backtest_config().unwrap();
     }
