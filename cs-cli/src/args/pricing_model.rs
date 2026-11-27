@@ -31,16 +31,17 @@ impl From<PricingModelArg> for PricingModel {
 /// How a leg takes its price from the option chain
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum FillPolicyArg {
-    /// A print in the chain, else parity, else the surface (default)
-    Legacy,
-    /// A print fresh for the chain's density, else the surface over a long window, else the stale print
+    /// Fixed-window rule (default): print within --max-option-bar-age, else parity, else surface (+30m exit look-ahead)
+    #[value(alias = "fixed_window", alias = "legacy")]
+    FixedWindow,
+    /// Density-calibrated rule: print age capped by 15m chain density, else 120m surface, else stale print, else parity
     Density,
 }
 
 impl From<FillPolicyArg> for FillPolicy {
     fn from(arg: FillPolicyArg) -> Self {
         match arg {
-            FillPolicyArg::Legacy => FillPolicy::Legacy,
+            FillPolicyArg::FixedWindow => FillPolicy::FixedWindow,
             FillPolicyArg::Density => FillPolicy::Density(DensityFill::default()),
         }
     }

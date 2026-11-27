@@ -358,8 +358,8 @@ fn density_policy_ignores_a_nan_close() {
     assert!(leg(&chain, 100.0, false).is_err());
 }
 
-/// Legacy takes the chain's print whatever its age (the repository bounds the age); the
-/// price is the close, and a NaN close is an error, not 0.00
+/// `FixedWindow` takes the chain's print whatever its age within the repository's fixed bound;
+/// the price is the close, and a NaN close is an error, not 0.00
 #[test]
 fn legacy_policy_prices_a_print_and_rejects_a_nan_close() {
     let pricer = SpreadPricer::new();

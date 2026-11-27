@@ -272,7 +272,7 @@ fn max_option_bar_age_reaches_config() {
     assert_eq!(from_toml, 30);
 }
 
-/// The fill policy is legacy unless the flag or `[pricing.fill]` says otherwise
+/// The fill policy is `FixedWindow` unless the flag or `[pricing.fill]` says otherwise
 #[test]
 fn fill_policy_reaches_config() {
     use cs_domain::{DensityFill, FillPolicy};
@@ -293,10 +293,13 @@ fn fill_policy_reaches_config() {
 
     assert_eq!(
         build(&minimal_backtest_args(Vec::new())),
-        FillPolicy::Legacy
+        FillPolicy::FixedWindow
     );
 
     let mut args = minimal_backtest_args(Vec::new());
+    args.fill_policy = Some(crate::args::FillPolicyArg::FixedWindow);
+    assert_eq!(build(&args), FillPolicy::FixedWindow);
+
     args.fill_policy = Some(crate::args::FillPolicyArg::Density);
     assert_eq!(build(&args), FillPolicy::Density(DensityFill::default()));
 
@@ -310,8 +313,14 @@ fn fill_policy_reaches_config() {
     let _ = fs::remove_file(conf_path);
     match from_toml {
         FillPolicy::Density(d) => assert_eq!(d.surface_window_minutes, 60),
-        FillPolicy::Legacy => panic!("expected the density policy from the TOML"),
+        FillPolicy::FixedWindow => panic!("expected the density policy from the TOML"),
     }
+
+    let legacy_alias_path = unique_test_path("fill_policy_legacy_alias.toml");
+    fs::write(&legacy_alias_path, "[pricing.fill]\nkind = \"legacy\"\n").unwrap();
+    let from_alias = build(&minimal_backtest_args(vec![legacy_alias_path.clone()]));
+    let _ = fs::remove_file(legacy_alias_path);
+    assert_eq!(from_alias, FillPolicy::FixedWindow);
 }
 
 /// A rule's tuning flag without the flag that enables the rule used to be dropped silently

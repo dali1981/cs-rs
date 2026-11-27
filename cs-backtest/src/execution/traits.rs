@@ -39,7 +39,7 @@ pub trait TradePricer: Send + Sync {
     /// How this pricer takes a leg's price from the chain. Callers that choose the chain
     /// to price from read it: the density policy prices from a longer window.
     fn fill_policy(&self) -> FillPolicy {
-        FillPolicy::Legacy
+        FillPolicy::FixedWindow
     }
 }
 

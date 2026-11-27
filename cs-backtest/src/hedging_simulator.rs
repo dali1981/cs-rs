@@ -428,7 +428,7 @@ where
 
     // Get option chain at exit (with tolerance for timing)
     let (exit_chain, exit_surface_time) = match pricer.fill_policy() {
-        cs_domain::FillPolicy::Legacy => {
+        cs_domain::FillPolicy::FixedWindow => {
             options_repo
                 .get_option_bars_at_or_after_time(symbol, exit_time, 30)
                 .await?

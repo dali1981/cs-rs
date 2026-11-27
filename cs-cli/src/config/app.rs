@@ -934,7 +934,7 @@ mod tests {
 
         assert_eq!(config.max_entry_iv, Some(1.5));
         assert_eq!(config.max_leg_iv, Some(2.0));
-        assert_eq!(config.pricing.fill, cs_domain::FillPolicy::Legacy);
+        assert_eq!(config.pricing.fill, cs_domain::FillPolicy::FixedWindow);
         assert_eq!(config.hedging.strategy, "gamma");
         assert_eq!(config.hedging.gamma_trigger, "delta_drift");
         assert_eq!(

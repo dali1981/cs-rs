@@ -539,7 +539,7 @@ where
     // from a longer window of prints (its surface carries IV, which ages slowly)
     let long_window: Option<(Vec<cs_domain::OptionBar>, Option<cs_analytics::IVSurface>)> =
         match pricer.fill_policy() {
-            cs_domain::FillPolicy::Legacy => None,
+            cs_domain::FillPolicy::FixedWindow => None,
             cs_domain::FillPolicy::Density(fill) => {
                 let symbol = ExecutableTrade::symbol(&trade);
                 let chain = match options_repo

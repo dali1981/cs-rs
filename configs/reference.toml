@@ -30,13 +30,18 @@ model = "sticky_moneyness"
 # "linear" (default) or "svi": how an IV smile is interpolated between quoted strikes. An svi
 # fit that does not reproduce the quotes is an error, not a silent fallback.
 vol_model = "linear"
-# Which price a trade is filled at. "legacy" is the default and stays so until a measured run
-# shows the density policy is better (ADR-0010). A print in the chain is the price; else
-# parity; else the surface.
-fill = { kind = "legacy" }
-# The density policy takes a fresh print for the chain's density, else the surface built from
-# a longer window, else the stale print. Ages are minutes; these are the crossover ages from
-# the pricing study (docs/execution_price_policy.md). To try it, replace the line above with:
+# Which pricing methodology a trade is filled under (ADR-0010, docs/execution_price_policy.md).
+# Two distinct methods are supported:
+#   "fixed_window" (default; "legacy" accepted as an alias): uses one fixed lookback
+#       (--max-option-bar-age, default 15 min) for both prints and the surface; fallback order
+#       is print -> parity -> surface; at exit, falls back to a chain-wide +30m forward
+#       lookup when the fixed-window chain is empty; takes each contract's latest bar first.
+#   "density": decouples print freshness (3/15/20/60 min by 15m chain density `prints_15m`)
+#       from a long surface window (default 120 min); fallback order is print -> surface ->
+#       stale print -> parity; backward-only (no forward look-ahead); skips unusable closes
+#       first. Calibrated on production counts (130 / 55 / 12).
+fill = { kind = "fixed_window" }
+# To use the density methodology instead, replace the line above with:
 #
 # fill = { kind = "density", surface_window_minutes = 120, density_window_minutes = 15, dense_from = 130, active_from = 55, mid_from = 12, dense_max_age_minutes = 3, active_max_age_minutes = 15, mid_max_age_minutes = 20, thin_max_age_minutes = 60 }
 

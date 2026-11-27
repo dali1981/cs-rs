@@ -45,19 +45,33 @@ impl LegSources {
     }
 }
 
-/// How a leg takes its price from the option chain at the pricing time
+/// How a leg takes its price from the option chain at the pricing time.
 ///
-/// Two ages are separate: how old a print may be and still be the price, and how far back
-/// the prints go that build the surface (`docs/execution_price_policy.md`, sections 10-11).
+/// `FixedWindow` (default) and `Density` are two distinct pricing methodologies, not one
+/// parameterized rule:
+/// 1. **Fallback order:** `FixedWindow` tries `print -> parity -> surface`; `Density` tries
+///    `print (age-capped by 15m chain density) -> surface (120m) -> stale print -> parity`.
+/// 2. **Window coupling:** `FixedWindow` uses one fixed lookback (`--max-option-bar-age`,
+///    default 15m) for both prints and the surface; `Density` decouples print freshness
+///    (`3/15/20/60m` by `prints_15m`) from the 120m surface window.
+/// 3. **Exit look-ahead:** `FixedWindow` falls back to a chain-wide +30m forward lookup at
+///    exit when the fixed-window chain is empty; `Density` is backward-only.
+/// 4. **Unusable bar closes:** `FixedWindow` takes each contract's latest bar first; `Density`
+///    skips null/NaN/`<= 0` closes first so an older valid print stands.
+///
+/// See `docs/execution_price_policy.md` and `docs/adr/0010-fill-policy-default-stays-legacy-until-measured.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum FillPolicy {
-    /// A print in the chain is the price; else parity; else the surface. The chain's own
-    /// age bound is the only freshness test.
+    /// Fixed-window rule (default): a print inside the repo's fixed age bound (default 15m) is
+    /// the price, else put-call parity, else the surface built from that same window; at exit,
+    /// looks forward up to +30m when the whole chain is empty. Accepts `"legacy"` as an alias.
     #[default]
-    Legacy,
-    /// A print is the price if it is fresh for the chain's density; else the surface
-    /// built from the long window; else the stale print.
+    #[serde(alias = "legacy")]
+    FixedWindow,
+    /// Density-calibrated rule: a print is the price if it is fresh for the chain's 15m density
+    /// (`prints_15m`), else the surface built from a long window (default 120m), else the stale
+    /// print, else parity; backward-only, skipping unusable closes first.
     Density(DensityFill),
 }
 
@@ -189,8 +203,13 @@ mod tests {
     }
 
     #[test]
-    fn fill_policy_defaults_to_legacy_and_reads_from_toml_style_json() {
-        assert_eq!(FillPolicy::default(), FillPolicy::Legacy);
+    fn fill_policy_defaults_to_fixed_window_and_reads_from_toml_style_json() {
+        assert_eq!(FillPolicy::default(), FillPolicy::FixedWindow);
+        let fw: FillPolicy = serde_json::from_str(r#"{"kind":"fixed_window"}"#).unwrap();
+        assert_eq!(fw, FillPolicy::FixedWindow);
+        let alias: FillPolicy = serde_json::from_str(r#"{"kind":"legacy"}"#).unwrap();
+        assert_eq!(alias, FillPolicy::FixedWindow);
+
         let p: FillPolicy =
             serde_json::from_str(r#"{"kind":"density","surface_window_minutes":60}"#).unwrap();
         match p {
@@ -201,7 +220,7 @@ mod tests {
                     "unset fields keep their defaults"
                 );
             }
-            FillPolicy::Legacy => panic!("expected density"),
+            FillPolicy::FixedWindow => panic!("expected density"),
         }
         assert!(serde_json::from_str::<FillPolicy>(r#"{"kind":"density","typo":1}"#).is_err());
     }
