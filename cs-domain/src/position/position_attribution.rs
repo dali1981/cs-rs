@@ -122,7 +122,7 @@ impl PositionAttribution {
     pub fn from_snapshots(
         snapshots: Vec<(PositionSnapshot, PositionSnapshot)>,
         actual_pnl: Decimal,
-    ) -> Self {
+    ) -> Result<Self, String> {
         let daily: Vec<DailyAttribution> = snapshots
             .iter()
             .map(|(start, end)| DailyAttribution::compute(start, end))
@@ -139,7 +139,7 @@ impl PositionAttribution {
     ///
     /// # Returns
     /// Aggregated attribution with totals and hedge efficiency
-    pub fn from_daily(daily: Vec<DailyAttribution>, actual_pnl: Decimal) -> Self {
+    pub fn from_daily(daily: Vec<DailyAttribution>, actual_pnl: Decimal) -> Result<Self, String> {
         let total_gross_delta: f64 = daily.iter().map(|d| d.gross_delta_pnl).sum();
         let total_hedge_delta: f64 = daily.iter().map(|d| d.hedge_delta_pnl).sum();
         let total_net_delta: f64 = daily.iter().map(|d| d.net_delta_pnl).sum();
@@ -148,26 +148,40 @@ impl PositionAttribution {
         let total_vega: f64 = daily.iter().map(|d| d.vega_pnl).sum();
 
         let explained = total_net_delta + total_gamma + total_theta + total_vega;
-        let unexplained = actual_pnl.to_f64().unwrap_or(0.0) - explained;
+        let actual_f64 = actual_pnl
+            .to_f64()
+            .ok_or_else(|| "actual_pnl cannot be represented as f64".to_string())?;
+        let unexplained = actual_f64 - explained;
+
+        let to_dec = |name: &str, val: f64| -> Result<Decimal, String> {
+            if !val.is_finite() {
+                return Err(format!("non-finite attribution component {name} ({val})"));
+            }
+            Decimal::try_from(val).map_err(|e| {
+                format!("attribution component {name} ({val}) out of Decimal range: {e}")
+            })
+        };
 
         // Hedge efficiency: how much of the gross delta move was offset by hedges
-        let hedge_efficiency = if total_gross_delta.abs() > 0.01 {
+        let hedge_efficiency = if !total_gross_delta.is_finite() || !total_hedge_delta.is_finite() {
+            return Err("non-finite hedge efficiency inputs".to_string());
+        } else if total_gross_delta.abs() > 0.01 {
             (total_hedge_delta.abs() / total_gross_delta.abs()) * 100.0
         } else {
             0.0
         };
 
-        Self {
+        Ok(Self {
             daily,
-            total_gross_delta_pnl: Decimal::try_from(total_gross_delta).unwrap_or_default(),
-            total_hedge_delta_pnl: Decimal::try_from(total_hedge_delta).unwrap_or_default(),
-            total_net_delta_pnl: Decimal::try_from(total_net_delta).unwrap_or_default(),
-            total_gamma_pnl: Decimal::try_from(total_gamma).unwrap_or_default(),
-            total_theta_pnl: Decimal::try_from(total_theta).unwrap_or_default(),
-            total_vega_pnl: Decimal::try_from(total_vega).unwrap_or_default(),
-            total_unexplained: Decimal::try_from(unexplained).unwrap_or_default(),
+            total_gross_delta_pnl: to_dec("gross_delta_pnl", total_gross_delta)?,
+            total_hedge_delta_pnl: to_dec("hedge_delta_pnl", total_hedge_delta)?,
+            total_net_delta_pnl: to_dec("net_delta_pnl", total_net_delta)?,
+            total_gamma_pnl: to_dec("gamma_pnl", total_gamma)?,
+            total_theta_pnl: to_dec("theta_pnl", total_theta)?,
+            total_vega_pnl: to_dec("vega_pnl", total_vega)?,
+            total_unexplained: to_dec("unexplained_pnl", unexplained)?,
             hedge_efficiency,
-        }
+        })
     }
 
     /// Number of trading days in the attribution period
@@ -291,7 +305,7 @@ mod tests {
         };
 
         let actual_pnl = Decimal::new(63, 0); // $63
-        let attr = PositionAttribution::from_daily(vec![day1, day2], actual_pnl);
+        let attr = PositionAttribution::from_daily(vec![day1, day2], actual_pnl).unwrap();
 
         // Total gross delta = 100 + (-60) = 40
         assert_eq!(attr.total_gross_delta_pnl, Decimal::new(40, 0));
@@ -344,7 +358,7 @@ mod tests {
             vega_pnl: 0.0,
         };
 
-        let attr = PositionAttribution::from_daily(vec![day], Decimal::ZERO);
+        let attr = PositionAttribution::from_daily(vec![day], Decimal::ZERO).unwrap();
 
         // Hedge efficiency = |-100| / |100| × 100 = 100%
         assert!((attr.hedge_efficiency - 100.0).abs() < 0.01);
@@ -373,9 +387,36 @@ mod tests {
             vega_pnl: 0.0,
         };
 
-        let attr = PositionAttribution::from_daily(vec![day], Decimal::ZERO);
+        let attr = PositionAttribution::from_daily(vec![day], Decimal::ZERO).unwrap();
 
         // Hedge efficiency = 0 / 100 × 100 = 0%
         assert_eq!(attr.hedge_efficiency, 0.0);
+    }
+
+    #[test]
+    fn from_daily_rejects_nan_greek() {
+        let mut day = DailyAttribution {
+            date: chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+            spot_open: 100.0,
+            spot_close: 102.0,
+            spot_change: 2.0,
+            iv_open: 0.30,
+            iv_close: 0.30,
+            iv_change: 0.0,
+            option_delta: 50.0,
+            option_gamma: 5.0,
+            hedge_shares: 0,
+            net_delta: 50.0,
+            gross_delta_pnl: 100.0,
+            hedge_delta_pnl: 0.0,
+            net_delta_pnl: 100.0,
+            gamma_pnl: f64::NAN,
+            theta_pnl: -20.0,
+            vega_pnl: 0.0,
+        };
+        let err = PositionAttribution::from_daily(vec![day.clone()], Decimal::ZERO).unwrap_err();
+        assert!(err.contains("gamma_pnl"), "{err}");
+        day.gamma_pnl = 0.0;
+        assert!(PositionAttribution::from_daily(vec![day], Decimal::ZERO).is_ok());
     }
 }

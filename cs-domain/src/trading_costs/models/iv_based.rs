@@ -92,8 +92,11 @@ impl IVBasedSlippage {
 
     /// Calculate spread percentage for a given IV
     fn spread_percentage(&self, iv: f64) -> f64 {
+        if !iv.is_finite() || !self.base_spread_pct.is_finite() || !self.iv_multiplier.is_finite() {
+            return 0.0;
+        }
         let spread = self.base_spread_pct + (self.iv_multiplier * iv);
-        spread.min(self.max_spread_pct)
+        spread.max(0.0).min(self.max_spread_pct)
     }
 
     /// Calculate half-spread cost for a leg
@@ -107,14 +110,14 @@ impl IVBasedSlippage {
 
 impl TradingCostCalculator for IVBasedSlippage {
     fn entry_cost(&self, context: &TradingContext) -> TradingCost {
-        let default_iv = context.avg_iv().unwrap_or(0.30); // Default 30% IV
+        let default_iv = context.avg_iv().filter(|v| v.is_finite()).unwrap_or(0.30); // Default 30% IV
 
         // Calculate per-leg costs using leg-specific IV if available
         let leg_cost: Decimal = context
             .legs
             .iter()
             .map(|leg| {
-                let leg_iv = leg.iv.unwrap_or(default_iv);
+                let leg_iv = leg.iv.filter(|v| v.is_finite()).unwrap_or(default_iv);
                 self.half_spread_cost(leg.price, leg_iv)
             })
             .sum();

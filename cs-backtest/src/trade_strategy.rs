@@ -706,7 +706,17 @@ where
 
     // 8. Apply hedge results and compute attribution if present
     if let Some(pos) = sim.hedge_position {
-        let hedge_pnl = pos.calculate_pnl(sim.exit_spot);
+        let hedge_pnl = match pos.try_calculate_pnl(sim.exit_spot) {
+            Ok(pnl) => pnl,
+            Err(reason) => {
+                return TradeExecutionOutcome::Dropped(drop_error(
+                    event,
+                    "HEDGE_FAILED",
+                    reason,
+                    "hedge",
+                ));
+            }
+        };
         let total_pnl = TradeResult::pnl(&result) + hedge_pnl - pos.total_cost;
 
         // 9. Compute P&L attribution if configured AND hedges occurred

@@ -49,6 +49,8 @@ fn sample_result() -> BacktestResult<DummyTrade> {
         dropped_events: vec![],
         return_basis: ReturnBasis::Premium,
         margin_config: MarginConfig::default(),
+        hedge_capital_basis: cs_domain::HedgeCapitalBasis::default(),
+        hedge_margin_rate: cs_domain::DEFAULT_HEDGE_MARGIN_RATE,
     }
 }
 

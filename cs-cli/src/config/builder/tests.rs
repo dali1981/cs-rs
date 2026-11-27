@@ -79,6 +79,7 @@ fn minimal_backtest_args(conf: Vec<PathBuf>) -> BacktestArgs {
             hedge_delta_mode: None,
             hv_window: None,
             track_realized_vol: false,
+            hedge_capital_basis: None,
         },
         attribution: AttributionArgs {
             attribution: false,
@@ -828,5 +829,39 @@ fn build_rejects_unknown_timing_strategy() {
     assert!(
         err_msg.contains("Unknown timing strategy"),
         "unexpected error message: {err_msg}"
+    );
+}
+
+#[test]
+fn hedge_capital_basis_cli_flag_wires_through_and_requires_hedge() {
+    use crate::cli::{Cli, Commands};
+    use clap::Parser;
+
+    let parse_build = |extra: &[&str]| {
+        let mut argv = vec![
+            "cs",
+            "backtest",
+            "--start",
+            "2025-01-02",
+            "--end",
+            "2025-01-31",
+        ];
+        argv.extend_from_slice(extra);
+        let cli = Cli::try_parse_from(argv).unwrap();
+        let Commands::Backtest(args) = cli.command else {
+            panic!("expected backtest command");
+        };
+        build_with(&args)
+    };
+
+    let err = parse_build(&["--hedge-capital-basis", "average-price"])
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("--hedge"), "{err}");
+
+    let cmd = parse_build(&["--hedge", "--hedge-capital-basis", "average-price"]).unwrap();
+    assert_eq!(
+        cmd.hedge_config.capital_basis,
+        cs_domain::HedgeCapitalBasis::AveragePrice
     );
 }

@@ -455,6 +455,7 @@ impl BacktestConfigBuilder {
                 hv_window: hedging.hv_window,
                 cost_per_share: hedging.hedge_cost_per_share,
                 track_realized_vol: hedging.track_realized_vol.then_some(true),
+                capital_basis: hedging.hedge_capital_basis.map(Into::into),
             });
 
             // Attribution: the same rule as hedging (RS-2.6)

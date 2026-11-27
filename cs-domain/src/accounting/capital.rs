@@ -117,6 +117,12 @@ impl CapitalRequirement {
     pub fn for_credit(credit_received: Decimal, max_loss: Decimal) -> Self {
         // Credit spread margin = max_loss - credit_received
         let margin = (max_loss - credit_received).max(Decimal::ZERO);
+        Self::for_credit_margin(credit_received, margin)
+    }
+
+    /// Create a requirement for a credit trade from an already-computed margin.
+    pub fn for_credit_margin(credit_received: Decimal, margin_required: Decimal) -> Self {
+        let margin = margin_required.max(Decimal::ZERO);
         Self {
             initial_requirement: margin,
             maintenance_requirement: margin,

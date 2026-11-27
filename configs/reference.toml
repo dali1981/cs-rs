@@ -63,9 +63,15 @@ cost_per_share = 0.01
 delta_mode = "gamma"
 hv_window = 20
 
-# --- Returns -------------------------------------------------------------------------------
+# How stock-hedge capital is measured for return on capital (ADR-0008):
+#   "peak_margin" (default): peak shares x spot at the peak; long at full notional,
+#       short x margin_rate. Closest to the cash and margin actually tied up.
+#   "average_price": peak shares x average hedge price x 0.5 for both sides.
+capital_basis = "peak_margin"
+
+# --- Returns (ADR-0008) --------------------------------------------------------------------
 [metrics]
 # What a trade's return is divided by: "capital-required" (default), "premium", "max-loss",
-# "bpr-peak" or "bpr-avg". Capital for hedged and credit trades is still being decided
-# (ADR-0008); the key for it does not exist yet.
+# "bpr-peak" or "bpr-avg". Under "capital-required", credit trades use CBOE margin and
+# hedged trades add [hedging] capital_basis; "premium" keeps the premium-only denominator.
 return_basis = "capital-required"

@@ -60,7 +60,7 @@ pub use timing::TimingArgs;
 
 // Re-export wrapper types
 pub use earnings_source::EarningsSourceArg;
-pub use hedge_strategy::{HedgeDeltaModeArg, HedgeStrategyArg};
+pub use hedge_strategy::{HedgeCapitalBasisArg, HedgeDeltaModeArg, HedgeStrategyArg};
 pub use iv_ratio_basis::IvRatioBasisArg;
 pub use option_type::OptionTypeArg;
 pub use pricing_model::{FillPolicyArg, PricingModelArg, VolModelArg};

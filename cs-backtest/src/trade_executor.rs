@@ -335,7 +335,7 @@ where
                 // Finalize
                 let entry_iv = result.entry_iv().map(|iv| iv.primary);
                 let exit_iv = result.exit_iv().map(|iv| iv.primary);
-                hedge_state.finalize(exit_spot, entry_iv, exit_iv)
+                hedge_state.finalize(exit_spot, entry_iv, exit_iv)?
             }};
         }
 
@@ -394,7 +394,7 @@ where
 
                 let entry_iv = result.entry_iv().map(|iv| iv.primary);
                 let exit_iv = result.exit_iv().map(|iv| iv.primary);
-                hedge_state.finalize(exit_spot, entry_iv, exit_iv)
+                hedge_state.finalize(exit_spot, entry_iv, exit_iv)?
             }
             DeltaComputation::EntryIV { .. } => {
                 let entry_iv = result
@@ -462,7 +462,7 @@ where
         );
 
         if hedge_position.rehedge_count() > 0 || attribution.is_some() {
-            let hedge_pnl = hedge_position.calculate_pnl(exit_spot);
+            let hedge_pnl = hedge_position.try_calculate_pnl(exit_spot)?;
             let total_pnl = result.pnl() + hedge_pnl - hedge_position.total_cost;
             tracing::info!(
                 symbol = %symbol,
@@ -615,28 +615,29 @@ where
                     .hedge_config
                     .as_ref()
                     .map(|c| c.margin_rate)
-                    .unwrap_or(0.5);
-                result.hedge_position().map(|hp| {
+                    .unwrap_or(cs_domain::DEFAULT_HEDGE_MARGIN_RATE);
+                result.hedge_position().and_then(|hp| {
                     use cs_domain::entities::rolling_result::HedgeCapitalMetrics;
-                    HedgeCapitalMetrics {
+                    Some(HedgeCapitalMetrics {
                         peak_long_shares: hp.peak_long_shares,
                         peak_short_shares: hp.peak_short_shares,
                         avg_hedge_price: hp.avg_hedge_price,
                         peak_long_spot: hp.peak_long_spot,
                         peak_short_spot: hp.peak_short_spot,
-                        long_capital: hp.long_hedge_capital(),
-                        short_margin: hp.short_hedge_margin(margin_rate),
-                    }
+                        long_capital: hp.long_hedge_capital()?,
+                        short_margin: hp.short_hedge_margin(margin_rate)?,
+                    })
                 })
             },
 
             // Detailed hedge trades with per-trade metrics (includes unwind at exit)
-            hedge_trade_details: result.hedge_position().map(|hp| {
+            hedge_trade_details: result.hedge_position().and_then(|hp| {
                 let gamma = result.net_gamma();
                 let entry_spot = result.spot_at_entry();
                 let exit_spot = result.spot_at_exit();
                 let exit_time = result.exit_time();
                 hp.build_trade_details(gamma, entry_spot, exit_spot, exit_time)
+                    .ok()
             }),
         }
     }
