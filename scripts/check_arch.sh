@@ -67,9 +67,33 @@ vocab_check "no polars:: in cs-domain"                  "polars::\|use polars"  
 vocab_check "no clap:: in cs-data"                      "clap::\|use clap"            cs-data/src/
 vocab_check "no clap:: in cs-pricing"                   "clap::\|use clap"            cs-pricing/src/
 vocab_check "no polars:: in cs-pricing"                 "polars::\|use polars"        cs-pricing/src/
+vocab_check "no clap:: in cs-strategy"                  "clap::\|use clap"            cs-strategy/src/
+vocab_check "no polars:: in cs-strategy"                "polars::\|use polars"        cs-strategy/src/
+vocab_check "no clap:: in cs-position"                  "clap::\|use clap"            cs-position/src/
+vocab_check "no polars:: in cs-position"                "polars::\|use polars"        cs-position/src/
 vocab_check "no clap:: in cs-studies"                   "clap::\|use clap"            cs-studies/src/
+vocab_check "no polars:: in cs-studies"                 "polars::\|use polars"        cs-studies/src/
 vocab_check "no clap:: in cs-backtest"                  "clap::\|use clap"            cs-backtest/src/
 vocab_check "no polars:: in cs-backtest"                "polars::\|use polars"        cs-backtest/src/
+vocab_check "no cs_pricing re-export in cs-backtest"    "pub use cs_pricing"          cs-backtest/src/
+vocab_check "no pricing/hedge/config leakage in cs-strategy" "PricingModel\|FillPolicy\|HedgeConfig\|MarginConfig\|BacktestConfig" cs-strategy/src/
+
+helper_files=$(find cs-*/src -type f \( -name '*_helpers.rs' -o -name 'helpers.rs' \) 2>/dev/null || true)
+if [ -n "$helper_files" ]; then
+  echo "  FAIL [no *helpers*.rs modules]:"
+  printf '%s\n' "$helper_files" | sed 's/^/    /'
+  overall_fail=1
+else
+  pass "no *helpers*.rs modules"
+fi
+
+for crate in cs-domain cs-analytics cs-pricing cs-strategy cs-position cs-backtest cs-studies; do
+  if grep -q "polars" "$crate/Cargo.toml" 2>/dev/null; then
+    fail "no polars in $crate/Cargo.toml"
+  else
+    pass "no polars in $crate/Cargo.toml"
+  fi
+done
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 4. Warning budget — fail if any crate exceeds its baseline

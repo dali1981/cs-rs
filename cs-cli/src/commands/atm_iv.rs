@@ -6,17 +6,11 @@ use chrono::NaiveDate;
 use console::style;
 
 use cs_domain::value_objects::{AtmIvConfig, HvConfig, IvInterpolationMethod};
-use cs_studies::{GenerateIvTimeSeriesUseCase, MinuteAlignedIvUseCase};
-
-#[cfg(feature = "full")]
-use cs_data::{FinqEquityRepository, FinqOptionsRepository};
-
-#[cfg(feature = "demo")]
-use cs_data::{DemoEquityRepository, DemoOptionsRepository};
 
 use super::CommandHandler;
 use crate::args::{AtmIvArgs, GlobalArgs};
 use crate::factory::UseCaseFactory;
+use crate::output::atm_iv::{write_atm_iv_parquet, write_minute_aligned_iv_parquet};
 
 /// ATM IV command handler
 pub struct AtmIvCommand {
@@ -130,16 +124,7 @@ impl CommandHandler for AtmIvCommand {
 
                 // Save to parquet
                 let output_path = self.args.output.join(format!("atm_iv_{}.parquet", symbol));
-                #[cfg(feature = "full")]
-                MinuteAlignedIvUseCase::<FinqEquityRepository, FinqOptionsRepository>::save_to_parquet(
-                    &result,
-                    &output_path,
-                )?;
-                #[cfg(feature = "demo")]
-                MinuteAlignedIvUseCase::<DemoEquityRepository, DemoOptionsRepository>::save_to_parquet(
-                    &result,
-                    &output_path,
-                )?;
+                write_minute_aligned_iv_parquet(&result, &output_path)?;
 
                 println!(
                     "  {}",
@@ -182,16 +167,7 @@ impl CommandHandler for AtmIvCommand {
 
                 // Save to parquet
                 let output_path = self.args.output.join(format!("atm_iv_{}.parquet", symbol));
-                #[cfg(feature = "full")]
-                GenerateIvTimeSeriesUseCase::<FinqEquityRepository, FinqOptionsRepository>::save_to_parquet(
-                    &result,
-                    &output_path,
-                )?;
-                #[cfg(feature = "demo")]
-                GenerateIvTimeSeriesUseCase::<DemoEquityRepository, DemoOptionsRepository>::save_to_parquet(
-                    &result,
-                    &output_path,
-                )?;
+                write_atm_iv_parquet(&result, &output_path)?;
 
                 println!(
                     "  {}",

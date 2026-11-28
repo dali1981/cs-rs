@@ -7,15 +7,11 @@ no workspace crate depends (directly or transitively) on a crate that is
 "above" it in the architecture.
 
 Architecture layer order (lower → higher, dependencies flow downward only):
-  cs-domain  →  cs-analytics, cs-backtest  →  cs-cli, cs-python
-
-Forbidden dependency paths:
-  cs-domain   must NOT reach: cs-analytics(*), cs-backtest, cs-cli, cs-python
-  cs-analytics must NOT reach: cs-backtest, cs-cli, cs-python
-  cs-backtest  must NOT reach: cs-cli, cs-python
-
-(*) cs-domain currently depends on cs-analytics; this is flagged as a known
-    architectural concern rather than a hard failure until resolved.
+  cs-domain, cs-analytics (pure foundations)
+  → cs-data, cs-pricing, cs-strategy (pure strategy axis)
+  → cs-position (hedging, settlement, BPR, attribution)
+  → cs-backtest (simulation runner), cs-studies (empirical pipelines)
+  → cs-cli (composition root), cs-python (PyO3 FFI)
 
 Exit code: 0 = all assertions passed, 1 = at least one violation found.
 """
@@ -84,6 +80,7 @@ FORBIDDEN: list[tuple[str, str]] = [
     ("cs-backtest",  "cs-studies"),
     ("cs-backtest",  "cs-cli"),
     ("cs-backtest",  "cs-python"),
+    ("cs-python",    "cs-cli"),
 ]
 
 # Known concerns: log but do not fail (to be resolved in future issues).

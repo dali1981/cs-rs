@@ -7,7 +7,6 @@ edition.workspace = true
 cs-analytics = { workspace = true }
 cs-domain = { workspace = true }
 cs-pricing = { workspace = true }
-polars = { workspace = true }
 rust_decimal = { workspace = true }
 chrono = { workspace = true }
 thiserror = { workspace = true }

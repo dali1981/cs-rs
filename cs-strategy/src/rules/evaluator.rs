@@ -245,7 +245,7 @@ impl RuleEvaluator {
 
             // Neither rule has its input here. They used to pass every event
             // with a warning, so a run looked filtered when it was not (RS-1.8).
-            // `BacktestConfig::build_rules_config` rejects both at start-up.
+            // Start-up config validation rejects both before evaluation.
             MarketRule::IvVsHv { .. } => Err(RuleError::HvProviderRequired),
 
             MarketRule::MinNotional { .. } => Err(RuleError::InvalidConfig {

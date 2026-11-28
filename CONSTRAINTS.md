@@ -17,8 +17,8 @@ a task is not done while `scripts/check.sh task` fails.
 |------|---------|-----|
 | The workspace builds, including `cs-python` | `scripts/check.sh fast` (sets `PYO3_PYTHON` to Python 3.13; PyO3 0.22 rejects 3.14) | A broken build hides every other result |
 | No failing test, and no more ignored tests than the baseline (19) | `cargo test -p <changed crate> --no-fail-fast` (task), `cargo test --workspace --no-fail-fast` (full) | Measured 2026-10-17 (`tasks/baseline.md`): 652 pass, 0 fail, 19 ignored. An ignored test is a test nobody runs |
-| The experimental campaign tests pass when `cs-cli` changes | `cargo test -p cs-cli --features experimental-cli --lib --bin cs` (in `task` and `full`; 77 pass today, all in the lib: the `cs` bin now uses the lib instead of compiling its modules a second time) | The campaign command is behind a feature, so the default run never compiles it. Its two debug bins (`debug_idxx` and one more) do not build and are excluded |
-| Formatting is clean | `cargo fmt -p cs-analytics -p cs-domain -p cs-backtest -p cs-cli -p cs-python -- --check` (in `fast`; `--all` fails on the sibling `ib-data` path dependency) | One style, so diffs show only changes. Formatted in one commit, 2026-10-17 |
+| The experimental campaign tests pass when `cs-cli` changes | `cargo test -p cs-cli --features experimental-cli --lib --bin cs` (in `task` and `full`; 81 pass today, all in the lib: the `cs` bin now uses the lib instead of compiling its modules a second time) | The campaign command is behind a feature, so the default run never compiles it. Its two debug bins (`debug_idxx` and one more) do not build and are excluded |
+| Formatting is clean | `cargo fmt -p cs-analytics -p cs-domain -p cs-data -p cs-pricing -p cs-strategy -p cs-position -p cs-studies -p cs-backtest -p cs-cli -p cs-python -- --check` (in `fast`; `--all` fails on the sibling `ib-data` path dependency) | One style, so diffs show only changes. Formatted in one commit, 2026-10-17 |
 | No new `#[ignore]`, `#[allow(..)]`, `todo!()`, `unimplemented!()`; no raised warning baseline | `scripts/check.sh guard` | These are how a bar gets lowered quietly. Skipped or deleted tests are checked by reading the diff at review |
 | `cs-domain` has no clippy warning (lib target) | `cargo clippy -p cs-domain -- -D warnings` (in `task` when `cs-domain` changes) | Brought from 45 to 0 in task F10, 2026-10-17; the test targets still carry 10 |
 | No `target/` or `results/` committed | `git ls-files target results` prints nothing | Build output and run output are not source |
@@ -27,16 +27,16 @@ a task is not done while `scripts/check.sh task` fails.
 
 | Metric | Limit | Command | Why |
 |--------|-------|---------|-----|
-| Dependency direction violations | 0 (9 of 9 rules pass today) | `python3 scripts/check_dependencies.py` | `cs-domain` must not reach up the stack (ADR-0001) |
-| Public API purity violations in `cs-domain` | 0 (81 files clean today) | `bash scripts/check_public_api.sh` | No infrastructure types in domain signatures (ADR-0001, ADR-0004) |
-| Compiler warnings per crate | at most `scripts/warning_baseline.json` (allowed and actual today: 0 in all five crates) | `python3 scripts/check_warning_budget.py` | A budget that only goes down. |
+| Dependency direction violations | 0 (56 of 56 rules pass today) | `python3 scripts/check_dependencies.py` | `cs-domain` and library axes must not reach up the stack (ADR-0001, ADR-0012) |
+| Public API purity violations in `cs-domain` | 0 (82 files clean today) | `bash scripts/check_public_api.sh` | No infrastructure types in domain signatures (ADR-0001, ADR-0004) |
+| Compiler warnings per crate | at most `scripts/warning_baseline.json` (allowed and actual today: 0 in all ten crates) | `python3 scripts/check_warning_budget.py` | A budget that only goes down. |
 | Vocabulary and `clap` outside `cs-cli` | 0 | `bash scripts/check_arch.sh` | CLI types are DTOs (ADR-0003); retired names stay retired |
 
 ## Measured only (recorded, must not get worse)
 
 | Metric | Today | Command | Note |
 |--------|-------|---------|------|
-| Source lines | 62,904 (was 61,935 before the lean phase) | `git ls-files '*.rs' \| xargs cat \| wc -l` | Includes new Phase A/B/C/G tests, file splits, and `within_adapter_contract.rs`. Hold it; do not let it grow without tests |
+| Source lines | 61,442 (was 62,904 after lean phase) | `git ls-files '*.rs' \| xargs cat \| wc -l` | Post SPEC-AXES-001 (P6–P10) extraction across 10 crates. Hold it; do not let it grow without tests |
 
 ## Fixed-backtest regression
 
