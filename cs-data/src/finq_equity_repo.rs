@@ -6,9 +6,9 @@ use rust_decimal::Decimal;
 use std::path::PathBuf;
 
 use super::option_bar_conversions::dataframe_to_equity_bars;
-use crate::repositories::{session_spot_bar, EquityDataRepository, RepositoryError};
-use crate::timing::TradingCalendar;
-use crate::value_objects::{EquityBar, SpotPrice};
+use cs_domain::repositories::{session_spot_bar, EquityDataRepository, RepositoryError};
+use cs_domain::timing::TradingCalendar;
+use cs_domain::value_objects::{EquityBar, SpotPrice};
 
 pub struct FinqEquityRepository {
     repository: StockBarRepository,

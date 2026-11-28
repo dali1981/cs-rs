@@ -21,10 +21,12 @@
 //! Hermetic: builds its own one-symbol flatfile in a temp dir, so it runs on a CI runner
 //! with no market data mounted.
 
+#![cfg(feature = "full")]
+
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
-use cs_domain::infrastructure::FinqOptionsRepository;
+use cs_data::FinqOptionsRepository;
 use cs_domain::repositories::{OptionsDataRepository, RepositoryError};
 use polars::prelude::*;
 

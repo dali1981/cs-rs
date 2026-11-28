@@ -13,8 +13,9 @@ doctest = false
 
 [dependencies]
 cs-analytics = { workspace = true }
-cs-domain = { workspace = true, features = ["full"] }
-cs-backtest = { workspace = true, features = ["full"] }
+cs-domain = { workspace = true }
+cs-data = { workspace = true, features = ["full"] }
+cs-backtest = { workspace = true }
 pyo3 = { workspace = true }
 tokio = { workspace = true }
 chrono = { workspace = true }

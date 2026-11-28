@@ -6,7 +6,7 @@
 //!
 //! Rule: no business logic in mappers, no provider-specific types outside mappers.
 
-use crate::repositories::RepositoryError;
+use cs_domain::repositories::RepositoryError;
 
 pub mod earnings;
 

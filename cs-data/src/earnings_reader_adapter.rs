@@ -3,9 +3,19 @@ use chrono::NaiveDate;
 use std::path::PathBuf;
 use tracing::debug;
 
-use crate::entities::EarningsEvent as DomainEarningsEvent;
-use crate::infrastructure::mappers::IntoNormalized;
-use crate::repositories::{EarningsRepository, RepositoryError};
+use crate::mappers::IntoNormalized;
+use cs_domain::config::EarningsProvider;
+use cs_domain::entities::EarningsEvent as DomainEarningsEvent;
+use cs_domain::repositories::{EarningsRepository, RepositoryError};
+
+/// Convert an [`EarningsProvider`] to an `earnings_rs::DataSource`
+pub fn provider_to_earnings_rs(provider: EarningsProvider) -> earnings_rs::DataSource {
+    match provider {
+        EarningsProvider::Nasdaq => earnings_rs::DataSource::Nasdaq,
+        EarningsProvider::TradingView => earnings_rs::DataSource::TradingView,
+        EarningsProvider::Yahoo => earnings_rs::DataSource::Yahoo,
+    }
+}
 
 /// Adapter that wraps earnings-rs EarningsReader to implement EarningsRepository
 pub struct EarningsReaderAdapter {
@@ -22,12 +32,17 @@ impl EarningsReaderAdapter {
         }
     }
 
-    /// Create with custom data source
+    /// Create with custom earnings-rs data source
     pub fn with_source(data_dir: PathBuf, source: earnings_rs::DataSource) -> Self {
         Self {
             reader: earnings_rs::EarningsReader::new(data_dir),
             source,
         }
+    }
+
+    /// Create with a domain [`EarningsProvider`]
+    pub fn with_provider(data_dir: PathBuf, provider: EarningsProvider) -> Self {
+        Self::with_source(data_dir, provider_to_earnings_rs(provider))
     }
 }
 
@@ -71,4 +86,4 @@ impl EarningsRepository for EarningsReaderAdapter {
     }
 }
 
-// Conversion logic is tested in cs_domain::infrastructure::mappers::earnings
+// Conversion logic is tested in cs_data::mappers::earnings

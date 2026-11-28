@@ -1,5 +1,5 @@
 use chrono::NaiveDate;
-use cs_domain::infrastructure::FinqOptionsRepository;
+use cs_data::FinqOptionsRepository;
 use cs_domain::OptionsDataRepository;
 use polars::prelude::*;
 use std::path::PathBuf;

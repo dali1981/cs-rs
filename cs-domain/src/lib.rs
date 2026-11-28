@@ -12,7 +12,6 @@ pub mod datetime;
 pub mod entities;
 pub mod expiration;
 pub mod hedging;
-pub mod infrastructure;
 pub mod pnl;
 pub mod ports;
 pub mod position;
@@ -46,7 +45,10 @@ pub use campaign::{
     EarningsTimingType, PeriodPolicy, SessionAction, SessionContext, SessionSchedule,
     TradingCampaign, TradingSession,
 };
-pub use config::{FilterCriteria, PositionSpec, PositionStructure, StrikeSelection};
+pub use config::{
+    DataSourceConfig, EarningsProvider, EarningsSourceConfig, FilterCriteria, PositionSpec,
+    PositionStructure, StrikeSelection,
+};
 pub use expiration::{ExpirationCycle, ExpirationPolicy};
 pub use hedging::*;
 pub use pnl::{per_trade_sharpe, sample_std, PnlStatistics, ToPnlRecord, TradePnlRecord};

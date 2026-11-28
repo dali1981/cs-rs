@@ -9,14 +9,11 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use thiserror::Error;
 
-// Infrastructure config types (separated into submodules)
-mod data_source;
-mod earnings_source;
+// Infrastructure config types
 mod entry_checks;
 mod execution;
 
-pub use data_source::DataSourceConfig;
-pub use earnings_source::{EarningsProvider, EarningsSourceConfig};
+pub use cs_domain::config::{DataSourceConfig, EarningsProvider, EarningsSourceConfig};
 pub use entry_checks::{EntryChecks, MinEntryCost};
 pub use execution::ExecutionConfig;
 

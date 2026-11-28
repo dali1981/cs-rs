@@ -6,7 +6,8 @@ fn default_finq_dir() -> PathBuf {
         .ok()
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            dirs::home_dir()
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("."))
                 .join("polygon/data")
         })

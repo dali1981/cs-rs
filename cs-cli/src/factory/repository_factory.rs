@@ -11,16 +11,14 @@ use cs_domain::{EarningsRepository, EquityDataRepository, OptionsDataRepository}
 
 // Full mode imports
 #[cfg(feature = "full")]
-use cs_domain::infrastructure::{
+use cs_data::{
     CustomFileEarningsReader, EarningsReaderAdapter, FinqEquityRepository, FinqOptionsRepository,
     ParquetEarningsRepository,
 };
 
 // Demo mode imports
 #[cfg(feature = "demo")]
-use cs_domain::infrastructure::{
-    DemoEarningsRepository, DemoEquityRepository, DemoOptionsRepository,
-};
+use cs_data::{DemoEarningsRepository, DemoEquityRepository, DemoOptionsRepository};
 
 /// Provider trait for building data repositories (pluggable for tests/alt providers)
 pub trait DataRepositoryFactory {
@@ -74,10 +72,7 @@ impl RepositoryFactory {
             ),
             EarningsSourceConfig::Provider { dir, source } => {
                 // Use earnings-rs adapter with configured source
-                Box::new(EarningsReaderAdapter::with_source(
-                    dir.clone(),
-                    source.to_earnings_rs(),
-                ))
+                Box::new(EarningsReaderAdapter::with_provider(dir.clone(), *source))
             }
         })
     }

@@ -6,10 +6,8 @@ use cs_backtest::{
     BacktestConfig, BacktestUseCase, DataSourceConfig, EarningsProvider, EarningsSourceConfig,
     SelectionType, SpreadType, UnifiedBacktestResult,
 };
-use cs_domain::{
-    infrastructure::{EarningsReaderAdapter, FinqEquityRepository, FinqOptionsRepository},
-    IvRatioBasis, TimingConfig, TradeSelectionCriteria,
-};
+use cs_data::{EarningsReaderAdapter, FinqEquityRepository, FinqOptionsRepository};
+use cs_domain::{IvRatioBasis, TimingConfig, TradeSelectionCriteria};
 
 use crate::domain::PyCalendarSpreadResult;
 
@@ -254,7 +252,10 @@ impl PyBacktestUseCase {
         // Earnings come from an earnings calendar directory and a named source,
         // as in the CLI. They were read from the market-data directory, which
         // holds no earnings calendar, so every run found 0 events.
-        let earnings_provider = EarningsProvider::from_str(&self.config.earnings_source)
+        let earnings_provider: EarningsProvider = self
+            .config
+            .earnings_source
+            .parse()
             .map_err(PyErr::new::<pyo3::exceptions::PyValueError, _>)?;
         let earnings_dir = match &self.config.earnings_dir {
             Some(dir) => PathBuf::from(dir),
@@ -308,9 +309,9 @@ impl PyBacktestUseCase {
         };
 
         // Create repositories
-        let earnings_repo = Box::new(EarningsReaderAdapter::with_source(
+        let earnings_repo = Box::new(EarningsReaderAdapter::with_provider(
             earnings_dir,
-            earnings_provider.to_earnings_rs(),
+            earnings_provider,
         ));
         let options_repo = FinqOptionsRepository::new(data_dir.clone()).with_max_bar_age(
             chrono::Duration::minutes(rust_config.max_option_bar_age_minutes.into()),

@@ -3,10 +3,12 @@
 //! Single source of truth for all earnings time string parsing and
 //! provider-specific event translation.
 
-use crate::value_objects::EarningsTime;
-#[cfg(feature = "earnings-rs")]
-use crate::{infrastructure::IntoNormalized, EarningsEvent, RepositoryError};
-#[cfg(feature = "earnings-rs")]
+#[cfg(feature = "full")]
+use crate::IntoNormalized;
+use cs_domain::value_objects::EarningsTime;
+#[cfg(feature = "full")]
+use cs_domain::{EarningsEvent, RepositoryError};
+#[cfg(feature = "full")]
 use rust_decimal::prelude::ToPrimitive;
 
 /// The `market_cap` column as UInt64, whatever its integer or float dtype;
@@ -24,7 +26,7 @@ pub fn parse_earnings_time(s: &str) -> EarningsTime {
 }
 
 /// Map an `earnings_rs::ReportTime` to the canonical [`EarningsTime`].
-#[cfg(feature = "earnings-rs")]
+#[cfg(feature = "full")]
 pub fn report_time_to_earnings_time(report_time: earnings_rs::ReportTime) -> EarningsTime {
     match report_time {
         earnings_rs::ReportTime::BeforeMarket => EarningsTime::BeforeMarketOpen,
@@ -38,7 +40,7 @@ pub fn report_time_to_earnings_time(report_time: earnings_rs::ReportTime) -> Ear
 /// Translate an `earnings_rs::EarningsEvent` into a domain [`EarningsEvent`].
 ///
 /// Market cap is stored in millions in earnings-rs; we convert to whole dollars.
-#[cfg(feature = "earnings-rs")]
+#[cfg(feature = "full")]
 impl IntoNormalized<EarningsEvent> for earnings_rs::EarningsEvent {
     fn into_normalized(self) -> Result<EarningsEvent, RepositoryError> {
         let earnings_time = report_time_to_earnings_time(self.report_time);
@@ -127,7 +129,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "earnings-rs")]
+    #[cfg(feature = "full")]
     mod earnings_rs_tests {
         use super::*;
         use chrono::NaiveDate;

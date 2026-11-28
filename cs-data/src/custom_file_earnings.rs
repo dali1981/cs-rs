@@ -3,10 +3,10 @@ use chrono::NaiveDate;
 use polars::prelude::*;
 use std::path::PathBuf;
 
-use crate::datetime::TradingDate;
-use crate::entities::EarningsEvent;
-use crate::infrastructure::mappers::earnings::{market_cap_as_u64, parse_earnings_time};
-use crate::repositories::{EarningsRepository, RepositoryError};
+use crate::mappers::earnings::{market_cap_as_u64, parse_earnings_time};
+use cs_domain::datetime::TradingDate;
+use cs_domain::entities::EarningsEvent;
+use cs_domain::repositories::{EarningsRepository, RepositoryError};
 
 /// Custom file-based EarningsRepository for user-provided earnings files.
 ///
@@ -229,7 +229,7 @@ impl EarningsRepository for CustomFileEarningsReader {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::value_objects::EarningsTime;
+    use cs_domain::value_objects::EarningsTime;
     use tempfile::NamedTempFile;
 
     #[tokio::test]

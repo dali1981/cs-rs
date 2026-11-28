@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "cs-analytics",
     "cs-domain",
+    "cs-data",
     "cs-pricing",
     "cs-studies",
     "cs-backtest",
@@ -20,10 +21,11 @@ authors = ["Mohamed Ali"]
 [workspace.dependencies]
 # Internal crates
 cs-analytics = { path = "cs-analytics" }
-cs-domain = { path = "cs-domain", default-features = false }
+cs-domain = { path = "cs-domain" }
+cs-data = { path = "cs-data", default-features = false }
 cs-pricing = { path = "cs-pricing" }
 cs-studies = { path = "cs-studies" }
-cs-backtest = { path = "cs-backtest", default-features = false }
+cs-backtest = { path = "cs-backtest" }
 
 # External: finq-rs (path for dev, version for release)
 finq-core = { path = "../finq-rs/crates/finq-core" }

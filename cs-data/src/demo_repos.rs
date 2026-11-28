@@ -13,11 +13,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use super::option_bar_conversions::{dataframe_to_equity_bars, dataframe_to_option_bars};
-use crate::entities::EarningsEvent;
-use crate::repositories::{
+use cs_domain::entities::EarningsEvent;
+use cs_domain::repositories::{
     EarningsRepository, EquityDataRepository, OptionsDataRepository, RepositoryError,
 };
-use crate::value_objects::{EarningsTime, EquityBar, OptionBar, SpotPrice, Strike};
+use cs_domain::value_objects::{EarningsTime, EquityBar, OptionBar, SpotPrice, Strike};
 
 /// Get the fixtures directory path
 fn fixtures_dir() -> PathBuf {
@@ -68,7 +68,8 @@ impl OptionsDataRepository for DemoOptionsRepository {
         target_time: DateTime<Utc>,
         max_age: chrono::Duration,
     ) -> Result<Vec<OptionBar>, RepositoryError> {
-        crate::repositories::within_from_minute_bars(self, underlying, target_time, max_age).await
+        cs_domain::repositories::within_from_minute_bars(self, underlying, target_time, max_age)
+            .await
     }
 
     async fn get_option_bars(
@@ -136,7 +137,7 @@ impl OptionsDataRepository for DemoOptionsRepository {
             let key = (
                 bar.strike.to_bits(),
                 bar.expiration,
-                matches!(bar.option_type, crate::value_objects::CallPut::Call),
+                matches!(bar.option_type, cs_domain::value_objects::CallPut::Call),
             );
             let should_update = latest.get(&key).is_none_or(|(prev_ts, _)| ts > *prev_ts);
             if should_update {
@@ -163,7 +164,7 @@ impl OptionsDataRepository for DemoOptionsRepository {
         // First try at target time (backward lookup)
         // The snapshot time is the latest bar's, not the target (RS-6.6)
         if let Ok(bars) = self.get_option_bars_at_time(underlying, target_time).await {
-            let snapshot = crate::repositories::snapshot_time(&bars, target_time);
+            let snapshot = cs_domain::repositories::snapshot_time(&bars, target_time);
             return Ok((bars, snapshot));
         }
 
@@ -183,7 +184,7 @@ impl OptionsDataRepository for DemoOptionsRepository {
             let key = (
                 bar.strike.to_bits(),
                 bar.expiration,
-                matches!(bar.option_type, crate::value_objects::CallPut::Call),
+                matches!(bar.option_type, cs_domain::value_objects::CallPut::Call),
             );
             let should_update = earliest.get(&key).is_none_or(|(prev_ts, _)| ts < *prev_ts);
             if should_update {
@@ -483,7 +484,7 @@ mod tests {
         let target = Utc.with_ymd_and_hms(2024, 8, 20, 18, 30, 0).unwrap();
         let closed_ts = (target - chrono::Duration::minutes(1)).timestamp_millis();
         let open_ts = target.timestamp_millis();
-        let exp_days = crate::datetime::TradingDate::from_naive_date(
+        let exp_days = cs_domain::datetime::TradingDate::from_naive_date(
             NaiveDate::from_ymd_opt(2024, 8, 30).unwrap(),
         )
         .to_polars_date();

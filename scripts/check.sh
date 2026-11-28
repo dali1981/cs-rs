@@ -11,11 +11,11 @@ BASE="${CHECK_BASE:-refactor/design}"
 
 changed_crates() {
   { git diff --name-only HEAD; git diff --name-only "$BASE"...HEAD; } 2>/dev/null |
-    cut -d/ -f1 | grep -E '^cs-(analytics|domain|pricing|studies|backtest|cli|python)$' | sort -u || true
+    cut -d/ -f1 | grep -E '^cs-(analytics|domain|data|pricing|studies|backtest|cli|python)$' | sort -u || true
 }
 
 # cargo fmt --all also walks the sibling ib-data path dependency, whose bin file is missing
-fmt_check() { cargo fmt -p cs-analytics -p cs-domain -p cs-pricing -p cs-studies -p cs-backtest -p cs-cli -p cs-python -- --check; }
+fmt_check() { cargo fmt -p cs-analytics -p cs-domain -p cs-data -p cs-pricing -p cs-studies -p cs-backtest -p cs-cli -p cs-python -- --check; }
 
 # the campaign command is behind --features experimental-cli, so the default test run never compiles
 # it; its two debug bins do not build, hence --lib --bin cs

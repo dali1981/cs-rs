@@ -5,9 +5,9 @@
 /// and the domain types exposed by repository traits.
 use polars::prelude::*;
 
-use crate::datetime::{TradingDate, TradingTimestamp};
-use crate::repositories::RepositoryError;
-use crate::value_objects::{CallPut, EquityBar, OptionBar};
+use cs_domain::datetime::{TradingDate, TradingTimestamp};
+use cs_domain::repositories::RepositoryError;
+use cs_domain::value_objects::{CallPut, EquityBar, OptionBar};
 
 /// A `timestamp` column as nanoseconds since the epoch, converted by dtype:
 /// a Datetime of any unit is cast to nanoseconds, a plain Int64 is

@@ -1,0 +1,33 @@
+[package]
+name = "cs-data"
+version.workspace = true
+edition.workspace = true
+
+[features]
+default = ["full"]
+# Full mode: uses finq-rs and earnings-rs for real data
+full = ["dep:finq-flatfiles", "dep:earnings-rs"]
+# Demo mode: uses embedded fixtures, no external data deps required
+demo = []
+
+[dependencies]
+cs-domain = { workspace = true }
+finq-core = { workspace = true }
+finq-flatfiles = { workspace = true, optional = true }
+earnings-rs = { workspace = true, optional = true }
+ib-data-collector = { path = "../../trading_project/ib-data-collector" }
+rust_decimal = { workspace = true }
+chrono = { workspace = true }
+polars = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+tempfile = "3.10"
+
+[[example]]
+name = "check_earnings_sources"
+required-features = ["full"]

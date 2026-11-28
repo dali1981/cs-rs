@@ -4,10 +4,8 @@ use std::path::PathBuf;
 
 use chrono::Duration;
 use cs_backtest::EarningsSourceConfig;
-use cs_domain::{
-    infrastructure::{IbEquityRepository, IbOptionsRepository},
-    EarningsRepository,
-};
+use cs_data::{IbEquityRepository, IbOptionsRepository};
+use cs_domain::EarningsRepository;
 
 use super::repository_factory::{DataRepositoryFactory, RepositoryFactory};
 

@@ -13,13 +13,13 @@ use cs_studies::{GenerateIvTimeSeriesUseCase, MinuteAlignedIvUseCase};
 
 // Full mode types
 #[cfg(feature = "full")]
-use cs_domain::infrastructure::{
+use cs_data::{
     FinqEquityRepository, FinqOptionsRepository, IbEquityRepository, IbOptionsRepository,
 };
 
 // Demo mode types
 #[cfg(feature = "demo")]
-use cs_domain::infrastructure::{DemoEquityRepository, DemoOptionsRepository};
+use cs_data::{DemoEquityRepository, DemoOptionsRepository};
 
 #[cfg(feature = "full")]
 use super::{DataRepositoryFactory, IbRepositoryFactory, RepositoryFactory};

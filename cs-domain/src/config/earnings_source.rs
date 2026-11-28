@@ -26,9 +26,10 @@ impl fmt::Display for EarningsProvider {
     }
 }
 
-impl EarningsProvider {
-    /// Parse from string (case-insensitive)
-    pub fn from_str(s: &str) -> Result<Self, String> {
+impl std::str::FromStr for EarningsProvider {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.to_lowercase().as_str() {
             "nasdaq" => Ok(Self::Nasdaq),
             "tradingview" | "tv" => Ok(Self::TradingView),
@@ -39,16 +40,6 @@ impl EarningsProvider {
             )),
         }
     }
-
-    /// Convert to earnings-rs DataSource
-    #[cfg(feature = "full")]
-    pub fn to_earnings_rs(&self) -> earnings_rs::DataSource {
-        match self {
-            Self::Nasdaq => earnings_rs::DataSource::Nasdaq,
-            Self::TradingView => earnings_rs::DataSource::TradingView,
-            Self::Yahoo => earnings_rs::DataSource::Yahoo,
-        }
-    }
 }
 
 /// Default earnings data directory
@@ -57,7 +48,8 @@ fn default_earnings_dir() -> PathBuf {
         .ok()
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            dirs::home_dir()
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("."))
                 .join("trading_project/nasdaq_earnings/data")
         })

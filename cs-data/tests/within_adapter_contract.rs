@@ -1,8 +1,8 @@
 #![cfg(feature = "full")]
 
 use chrono::{Duration, NaiveDate, TimeZone, Utc};
+use cs_data::{DemoOptionsRepository, FinqOptionsRepository};
 use cs_domain::datetime::TradingDate;
-use cs_domain::infrastructure::{DemoOptionsRepository, FinqOptionsRepository};
 use cs_domain::repositories::{OptionsDataRepository, RepositoryError};
 use cs_domain::OptionBar;
 use polars::prelude::*;

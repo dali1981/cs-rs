@@ -31,7 +31,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!();
 
     // Create IB options repository
-    let options_repo = match cs_domain::infrastructure::IbOptionsRepository::new(&ib_data_dir) {
+    let options_repo = match cs_data::IbOptionsRepository::new(&ib_data_dir) {
         Ok(repo) => repo,
         Err(e) => {
             eprintln!("Failed to create IB options repository: {}", e);

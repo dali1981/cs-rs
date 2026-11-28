@@ -3,10 +3,10 @@ use chrono::{Datelike, NaiveDate};
 use polars::prelude::*;
 use std::path::PathBuf;
 
-use crate::datetime::TradingDate;
-use crate::entities::EarningsEvent;
-use crate::infrastructure::mappers::earnings::{market_cap_as_u64, parse_earnings_time};
-use crate::repositories::{EarningsRepository, RepositoryError};
+use crate::mappers::earnings::{market_cap_as_u64, parse_earnings_time};
+use cs_domain::datetime::TradingDate;
+use cs_domain::entities::EarningsEvent;
+use cs_domain::repositories::{EarningsRepository, RepositoryError};
 
 /// Parquet-based EarningsRepository implementation
 ///

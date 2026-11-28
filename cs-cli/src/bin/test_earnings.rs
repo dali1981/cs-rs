@@ -1,5 +1,5 @@
 use chrono::NaiveDate;
-use cs_domain::infrastructure::EarningsReaderAdapter;
+use cs_data::EarningsReaderAdapter;
 use cs_domain::EarningsRepository;
 use std::path::PathBuf;
 

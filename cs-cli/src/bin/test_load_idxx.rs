@@ -1,5 +1,5 @@
 use chrono::{NaiveDate, TimeZone, Utc};
-use cs_domain::infrastructure::{FinqEquityRepository, FinqOptionsRepository};
+use cs_data::{FinqEquityRepository, FinqOptionsRepository};
 use cs_domain::{EquityDataRepository, OptionsDataRepository};
 use std::path::PathBuf;
 

@@ -7,11 +7,11 @@ use rust_decimal::Decimal;
 use std::path::PathBuf;
 
 use super::option_bar_conversions::dataframe_to_option_bars;
-use crate::datetime::TradingTimestamp;
-use crate::repositories::{
+use cs_domain::datetime::TradingTimestamp;
+use cs_domain::repositories::{
     snapshot_time, OptionsDataRepository, RepositoryError, DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
 };
-use crate::value_objects::{OptionBar, Strike};
+use cs_domain::value_objects::{OptionBar, Strike};
 
 /// The `timestamp` column of the flatfile bars is `Datetime(Milliseconds, UTC)`,
 /// while `TradingTimestamp::to_nanos()` is nanoseconds since epoch. Comparing the
@@ -78,7 +78,8 @@ impl OptionsDataRepository for FinqOptionsRepository {
         target_time: DateTime<Utc>,
         max_age: Duration,
     ) -> Result<Vec<OptionBar>, RepositoryError> {
-        crate::repositories::within_from_minute_bars(self, underlying, target_time, max_age).await
+        cs_domain::repositories::within_from_minute_bars(self, underlying, target_time, max_age)
+            .await
     }
 
     async fn get_option_bars(

@@ -4,9 +4,9 @@ use ib_data_collector::database::{DatabaseRepository, ParquetDatabase};
 use rust_decimal::Decimal;
 use std::path::Path;
 
-use crate::repositories::{session_spot_bar, EquityDataRepository, RepositoryError};
-use crate::timing::TradingCalendar;
-use crate::value_objects::{EquityBar, SpotPrice};
+use cs_domain::repositories::{session_spot_bar, EquityDataRepository, RepositoryError};
+use cs_domain::timing::TradingCalendar;
+use cs_domain::value_objects::{EquityBar, SpotPrice};
 
 pub struct IbEquityRepository {
     db: ParquetDatabase,

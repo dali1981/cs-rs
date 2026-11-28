@@ -9,10 +9,10 @@ use cs_domain::value_objects::{AtmIvConfig, HvConfig, IvInterpolationMethod};
 use cs_studies::{GenerateIvTimeSeriesUseCase, MinuteAlignedIvUseCase};
 
 #[cfg(feature = "full")]
-use cs_domain::infrastructure::{FinqEquityRepository, FinqOptionsRepository};
+use cs_data::{FinqEquityRepository, FinqOptionsRepository};
 
 #[cfg(feature = "demo")]
-use cs_domain::infrastructure::{DemoEquityRepository, DemoOptionsRepository};
+use cs_data::{DemoEquityRepository, DemoOptionsRepository};
 
 use super::CommandHandler;
 use crate::args::{AtmIvArgs, GlobalArgs};
