@@ -15,8 +15,8 @@ use cs_domain::{
 use rust_decimal::Decimal;
 
 use super::greeks_computer::GreeksComputer;
-use crate::historical_volatility::historical_volatility;
-use crate::iv_surface_builder::build_iv_surface_minute_aligned;
+use cs_pricing::historical_volatility::historical_volatility;
+use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
 
 /// Collects position snapshots for P&L attribution
 ///

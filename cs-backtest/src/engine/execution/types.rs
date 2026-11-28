@@ -1,12 +1,12 @@
 //! Types for generic trade execution
 
 use crate::config::MinEntryCost;
-use crate::spread_pricer::PricingError;
 use chrono::{DateTime, Utc};
 use cs_domain::{
-    AttributionConfig, HedgeConfig, MarginConfig, OptionStrategy, RepositoryError,
-    TradingCostCalculator, TradingCostConfig,
+    ApplyCosts, AttributionConfig, FailureReason, HedgeConfig, MarginConfig, OptionStrategy,
+    RepositoryError, TradeType, TradingCostCalculator, TradingCostConfig,
 };
+use cs_pricing::{PricingError, ToTradingContext};
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -23,6 +23,18 @@ pub enum ExecutionError {
     InvalidSpread(String),
     #[error("Hedge failed: {0}")]
     HedgeFailed(String),
+}
+
+impl From<&ExecutionError> for FailureReason {
+    fn from(error: &ExecutionError) -> Self {
+        match error {
+            ExecutionError::NoSpotPrice => FailureReason::NoSpotPrice,
+            ExecutionError::Repository(_) => FailureReason::NoOptionsData,
+            ExecutionError::Pricing(_) => FailureReason::PricingError(error.to_string()),
+            ExecutionError::InvalidSpread(_) => FailureReason::DegenerateSpread,
+            ExecutionError::HedgeFailed(reason) => FailureReason::HedgeFailed(reason.clone()),
+        }
+    }
 }
 
 /// Configuration for trade validation
@@ -152,6 +164,32 @@ impl ExecutionConfig {
         self.trading_costs.has_costs()
     }
 
+    /// Calculate entry and exit trading costs and apply them to `result`.
+    pub fn apply_trading_costs<R, P>(
+        &self,
+        result: &mut R,
+        entry_pricing: &P,
+        exit_pricing: &P,
+        symbol: &str,
+        entry_spot: f64,
+        exit_spot: f64,
+        entry_time: DateTime<Utc>,
+        exit_time: DateTime<Utc>,
+        trade_type: TradeType,
+    ) where
+        R: ApplyCosts,
+        P: ToTradingContext,
+    {
+        let entry_ctx =
+            entry_pricing.to_trading_context(symbol, entry_spot, entry_time, trade_type);
+        let exit_ctx = exit_pricing.to_trading_context(symbol, exit_spot, exit_time, trade_type);
+
+        let calculator = self.trading_costs.build();
+        let entry_cost = calculator.entry_cost(&entry_ctx);
+        let exit_cost = calculator.exit_cost(&exit_ctx);
+        result.apply_costs(entry_cost + exit_cost);
+    }
+
     /// Create strategy-specific config based on option strategy type
     ///
     /// This factory method maps each OptionStrategy to its correct ExecutionConfig
@@ -203,5 +241,16 @@ impl SimulationOutput {
             entry_surface_time,
             exit_surface_time,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hedge_failure_is_its_own_failure_reason() {
+        let reason = FailureReason::from(&ExecutionError::HedgeFailed("no spot".into()));
+        assert_eq!(reason, FailureReason::HedgeFailed("no spot".into()));
     }
 }

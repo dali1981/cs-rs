@@ -3,8 +3,8 @@
 use super::traits::ExecutableTrade;
 use super::types::ExecutionError;
 use super::types::{ExecutionConfig, SimulationOutput};
-use crate::multi_leg_pricer::{ButterflyPricer, ButterflyPricing};
 use cs_domain::{Butterfly, ButterflyResult, EarningsEvent, CONTRACT_MULTIPLIER};
+use cs_pricing::multi_leg_pricer::{ButterflyPricer, ButterflyPricing};
 use rust_decimal::Decimal;
 
 impl ExecutableTrade for Butterfly {

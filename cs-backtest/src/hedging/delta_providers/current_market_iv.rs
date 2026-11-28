@@ -4,12 +4,12 @@
 //! providing the most accurate delta computation at the cost of performance.
 
 use super::common::{compute_position_delta_from_leg_vols, leg_key, live_legs};
-use crate::iv_surface_builder::build_iv_surface;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use cs_domain::hedging::DeltaProvider;
 use cs_domain::repositories::{EquityDataRepository, OptionsDataRepository};
 use cs_domain::trade::CompositeTrade;
+use cs_pricing::iv_surface_builder::build_iv_surface;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -158,7 +158,9 @@ mod tests {
                 .into_iter()
                 .flat_map(|expiration| {
                     [CallPut::Call, CallPut::Put].map(|option_type| {
-                        let tte = crate::greeks_helpers::leg_time_to_expiry(expiration, at);
+                        let tte = cs_domain::TradingTimestamp::years_to_market_close_expiry(
+                            at, expiration,
+                        );
                         let is_call = matches!(option_type, CallPut::Call);
                         OptionBar {
                             strike: 100.0,

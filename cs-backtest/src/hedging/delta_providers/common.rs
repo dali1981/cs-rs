@@ -3,7 +3,6 @@
 //! This module extracts duplicated leg-by-leg computation logic
 //! to avoid repetition across multiple delta provider implementations.
 
-use crate::greeks_helpers::leg_time_to_expiry;
 use chrono::{DateTime, NaiveDate, Utc};
 use cs_analytics::bs_delta;
 use cs_domain::trade::CompositeTrade;
@@ -33,7 +32,10 @@ pub fn live_legs<T: CompositeTrade>(
         .legs()
         .iter()
         .map(|(leg, _)| *leg)
-        .filter(|leg| leg_time_to_expiry(leg.expiration, timestamp) > 0.0)
+        .filter(|leg| {
+            cs_domain::TradingTimestamp::years_to_market_close_expiry(timestamp, leg.expiration)
+                > 0.0
+        })
         .collect()
 }
 
@@ -79,7 +81,10 @@ pub fn compute_position_delta_uniform_vol<T: CompositeTrade>(
         .legs()
         .iter()
         .map(|(leg, position)| {
-            let tte = leg_time_to_expiry(leg.expiration, timestamp);
+            let tte = cs_domain::TradingTimestamp::years_to_market_close_expiry(
+                timestamp,
+                leg.expiration,
+            );
             if tte <= 0.0 {
                 return 0.0; // expired: past 16:00 ET on expiry day
             }
@@ -124,7 +129,10 @@ pub fn compute_position_delta_with_vol_lookup<T: CompositeTrade>(
         .legs()
         .iter()
         .map(|(leg, position)| {
-            let tte = leg_time_to_expiry(leg.expiration, timestamp);
+            let tte = cs_domain::TradingTimestamp::years_to_market_close_expiry(
+                timestamp,
+                leg.expiration,
+            );
             if tte <= 0.0 {
                 return 0.0; // expired: past 16:00 ET on expiry day
             }

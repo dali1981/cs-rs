@@ -4,9 +4,11 @@
 //! by delta, gamma, theta, and vega contributions.
 
 mod greeks_computer;
+mod leg_attribution;
 mod snapshot_collector;
 
 pub use greeks_computer::GreeksComputer;
+pub use leg_attribution::LegAttributionCalculator;
 pub use snapshot_collector::SnapshotCollector;
 
 use chrono::{DateTime, Utc};

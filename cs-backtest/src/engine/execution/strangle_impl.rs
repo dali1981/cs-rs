@@ -3,8 +3,8 @@
 use super::traits::ExecutableTrade;
 use super::types::ExecutionError;
 use super::types::{ExecutionConfig, SimulationOutput};
-use crate::multi_leg_pricer::{StranglePricer, StranglePricing};
 use cs_domain::{EarningsEvent, Strangle, StrangleResult, CONTRACT_MULTIPLIER};
+use cs_pricing::multi_leg_pricer::{StranglePricer, StranglePricing};
 use rust_decimal::Decimal;
 
 impl ExecutableTrade for Strangle {

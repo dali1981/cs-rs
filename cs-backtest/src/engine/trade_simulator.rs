@@ -8,12 +8,12 @@
 //! The simulator is agnostic of business context (earnings events, hedging).
 //! It returns raw simulation data that the caller enriches as needed.
 
-use crate::execution::{
-    ExecutableTrade, ExecutionConfig, ExecutionError, SimulationOutput, TradePricer,
-};
-use crate::iv_surface_builder::build_iv_surface_minute_aligned;
+use crate::execution::{ExecutableTrade, ExecutionConfig, ExecutionError, SimulationOutput};
 use chrono::{DateTime, Utc};
 use cs_domain::*;
+use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
+use cs_pricing::market_snapshot::PreparedData;
+use cs_pricing::TradePricer;
 
 /// Why the market data for a trade could not be prepared
 #[derive(Debug, thiserror::Error)]
@@ -25,8 +25,6 @@ pub enum PrepareError {
     #[error("no spot price at {time}: {detail}")]
     NoSpot { time: DateTime<Utc>, detail: String },
 }
-
-pub use crate::market_snapshot::PreparedData;
 
 /// Raw simulation output before enrichment
 ///

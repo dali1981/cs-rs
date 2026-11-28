@@ -4,13 +4,13 @@
 //! then uses that HV to compute delta via Black-Scholes.
 
 use super::common::compute_position_delta_uniform_vol;
-use crate::historical_volatility::historical_volatility;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use cs_domain::datetime::EASTERN;
 use cs_domain::hedging::DeltaProvider;
 use cs_domain::repositories::EquityDataRepository;
 use cs_domain::trade::CompositeTrade;
+use cs_pricing::historical_volatility::historical_volatility;
 use std::sync::Arc;
 
 /// Recompute HV at each rehedge from recent underlying prices

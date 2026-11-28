@@ -413,7 +413,7 @@ impl SessionExecutor {
         session: &TradingSession,
         earnings_event: &EarningsEvent,
     ) -> SessionResult {
-        use crate::composite_pricer::CalendarSpreadPricer;
+        use cs_pricing::composite_pricer::CalendarSpreadPricer;
 
         // Create trade
         let trade = match CalendarSpread::create(
@@ -513,7 +513,7 @@ impl SessionExecutor {
         session: &TradingSession,
         earnings_event: &EarningsEvent,
     ) -> SessionResult {
-        use crate::composite_pricer::CompositePricer;
+        use cs_pricing::composite_pricer::CompositePricer;
 
         // Create trade
         let trade = match LongStraddle::create(
@@ -611,7 +611,7 @@ impl SessionExecutor {
         session: &TradingSession,
         earnings_event: &EarningsEvent,
     ) -> SessionResult {
-        use crate::composite_pricer::IronButterflyCompositePricer;
+        use cs_pricing::composite_pricer::IronButterflyCompositePricer;
 
         // Create trade - use advanced method if config available, otherwise default
         let trade = if let Some(ref config) = session.iron_butterfly_config {
@@ -769,9 +769,9 @@ impl SessionExecutor {
         };
 
         // Create pricer and executor
-        use crate::multi_leg_pricer::StranglePricer;
-        use crate::spread_pricer::SpreadPricer;
         use crate::trade_executor::TradeExecutor;
+        use cs_pricing::multi_leg_pricer::StranglePricer;
+        use cs_pricing::spread_pricer::SpreadPricer;
 
         let pricer = StranglePricer::new(SpreadPricer::new());
         let mut executor = TradeExecutor::new(
@@ -880,9 +880,9 @@ impl SessionExecutor {
         };
 
         // Create pricer and executor
-        use crate::multi_leg_pricer::ButterflyPricer;
-        use crate::spread_pricer::SpreadPricer;
         use crate::trade_executor::TradeExecutor;
+        use cs_pricing::multi_leg_pricer::ButterflyPricer;
+        use cs_pricing::spread_pricer::SpreadPricer;
 
         let pricer = ButterflyPricer::new(SpreadPricer::new());
         let mut executor = TradeExecutor::new(
@@ -991,9 +991,9 @@ impl SessionExecutor {
         };
 
         // Create pricer and executor
-        use crate::multi_leg_pricer::CondorPricer;
-        use crate::spread_pricer::SpreadPricer;
         use crate::trade_executor::TradeExecutor;
+        use cs_pricing::multi_leg_pricer::CondorPricer;
+        use cs_pricing::spread_pricer::SpreadPricer;
 
         let pricer = CondorPricer::new(SpreadPricer::new());
         let mut executor = TradeExecutor::new(
@@ -1102,9 +1102,9 @@ impl SessionExecutor {
         };
 
         // Create pricer and executor
-        use crate::multi_leg_pricer::IronCondorPricer;
-        use crate::spread_pricer::SpreadPricer;
         use crate::trade_executor::TradeExecutor;
+        use cs_pricing::multi_leg_pricer::IronCondorPricer;
+        use cs_pricing::spread_pricer::SpreadPricer;
 
         let pricer = IronCondorPricer::new(SpreadPricer::new());
         let mut executor = TradeExecutor::new(

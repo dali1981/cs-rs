@@ -16,10 +16,10 @@ use cs_domain::{
     TradeFactory, TradeResult, TradingCalendar,
 };
 
-use crate::backtest_use_case_helpers::TradeSimulator;
 use crate::execution::{ExecutableTrade, ExecutionConfig};
-use crate::historical_volatility::historical_volatility;
 use crate::timing_strategy::TimingStrategy;
+use crate::trade_simulator::TradeSimulator;
+use cs_pricing::historical_volatility::historical_volatility;
 
 /// Unified executor for any trade type with optional hedging
 ///
@@ -137,8 +137,7 @@ where
                 );
                 // Apply trading costs (post-processing pattern)
                 if self.config.has_trading_costs() {
-                    use crate::execution::cost_helpers::apply_costs_to_result;
-                    apply_costs_to_result(
+                    self.config.apply_trading_costs(
                         &mut result,
                         &raw.entry_pricing,
                         &raw.exit_pricing,
@@ -148,7 +147,6 @@ where
                         raw.output.entry_time,
                         raw.output.exit_time,
                         T::trade_type(),
-                        &self.config,
                     );
                 }
                 result

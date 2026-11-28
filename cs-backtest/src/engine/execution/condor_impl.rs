@@ -3,8 +3,8 @@
 use super::traits::ExecutableTrade;
 use super::types::ExecutionError;
 use super::types::{ExecutionConfig, SimulationOutput};
-use crate::multi_leg_pricer::{CondorPricer, CondorPricing};
 use cs_domain::{Condor, CondorResult, EarningsEvent, CONTRACT_MULTIPLIER};
+use cs_pricing::multi_leg_pricer::{CondorPricer, CondorPricing};
 use rust_decimal::Decimal;
 
 impl ExecutableTrade for Condor {

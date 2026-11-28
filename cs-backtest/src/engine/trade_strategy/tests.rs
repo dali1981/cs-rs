@@ -58,7 +58,7 @@ fn calendar_strategy_uses_configured_option_type() {
         EarningsTime::BeforeMarketOpen,
     );
     let criteria = ExpirationCriteria::new(3, 45, 14, 90);
-    let selector = crate::strike_selection::ATMStrategy::default();
+    let selector = cs_pricing::strike_selection::ATMStrategy::default();
     let ctx = SelectionContext {
         selector: &selector,
         data: &data,
@@ -300,7 +300,7 @@ impl EquityDataRepository for FixedMarket {
 fn execute_calendar(market: FixedMarket) -> TradeExecutionOutcome<CalendarSpreadResult> {
     let market = Arc::new(market);
     let strategy = calendar_strategy();
-    let selector = crate::strike_selection::ATMStrategy::default();
+    let selector = cs_pricing::strike_selection::ATMStrategy::default();
     let criteria = ExpirationCriteria::new(3, 45, 14, 90);
     let exec_config = ExecutionConfig::for_calendar_spread(None);
     let event = EarningsEvent::new(
@@ -390,7 +390,7 @@ fn execute_calendar_with(
 ) -> TradeExecutionOutcome<CalendarSpreadResult> {
     let market = Arc::new(market);
     let strategy = calendar_strategy();
-    let selector = crate::strike_selection::ATMStrategy::default();
+    let selector = cs_pricing::strike_selection::ATMStrategy::default();
     let criteria = ExpirationCriteria::new(3, 45, 14, 90);
     let event = EarningsEvent::new(
         "TEST".into(),
@@ -439,7 +439,7 @@ fn execute_under(
     match tokio_test::block_on(strategy.execute_trade(
         market.clone(),
         market,
-        &crate::strike_selection::ATMStrategy::default(),
+        &cs_pricing::strike_selection::ATMStrategy::default(),
         &ExpirationCriteria::new(3, 45, 14, 90),
         &ExecutionConfig::for_calendar_spread(None),
         &event,
@@ -591,7 +591,7 @@ fn hedge_with(delta_computation: DeltaComputation) -> HedgeConfig {
 
 #[test]
 fn entry_iv_mode_without_iv_is_flagged() {
-    use crate::spread_pricer::LegPricing;
+    use cs_pricing::spread_pricer::LegPricing;
     use finq_core::OptionType;
 
     let leg = |expiration| {
@@ -718,7 +718,7 @@ fn straddle_respects_min_straddle_dte() {
         EarningsTime::BeforeMarketOpen,
     );
     let criteria = ExpirationCriteria::new(3, 45, 14, 90);
-    let selector = crate::strike_selection::ATMStrategy::default();
+    let selector = cs_pricing::strike_selection::ATMStrategy::default();
     let ctx = SelectionContext {
         selector: &selector,
         data: &data,

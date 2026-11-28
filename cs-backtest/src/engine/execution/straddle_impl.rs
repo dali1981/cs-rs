@@ -1,14 +1,14 @@
 //! ExecutableTrade implementation for LongStraddle and ShortStraddle
 
-use super::helpers::optional_pnl_attribution;
 use super::traits::ExecutableTrade;
 use super::types::ExecutionError;
 use super::types::{ExecutionConfig, SimulationOutput};
-use crate::composite_pricer::{CompositePricer, CompositePricing, ShortStraddlePricer};
+use crate::attribution::LegAttributionCalculator;
 use cs_domain::{
     EarningsEvent, LongStraddle, PricingSource, ShortStraddle, StraddleDirection, StraddleResult,
     CONTRACT_MULTIPLIER,
 };
+use cs_pricing::composite_pricer::{CompositePricer, CompositePricing, ShortStraddlePricer};
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 
@@ -113,7 +113,13 @@ impl ExecutableTrade for LongStraddle {
 
         // P&L attribution using leg-by-leg approach
         let (delta_pnl, gamma_pnl, theta_pnl, vega_pnl, unexplained_pnl) =
-            optional_pnl_attribution(self.symbol(), &entry_pricing, &exit_pricing, output, pnl);
+            LegAttributionCalculator::attribute_optional(
+                self.symbol(),
+                &entry_pricing,
+                &exit_pricing,
+                output,
+                pnl,
+            );
 
         StraddleResult {
             symbol: self.symbol().to_string(),
@@ -171,7 +177,7 @@ impl ExecutableTrade for LongStraddle {
         event: Option<&EarningsEvent>,
         error: ExecutionError,
     ) -> StraddleResult {
-        let failure_reason = super::helpers::error_to_failure_reason(&error);
+        let failure_reason = cs_domain::FailureReason::from(&error);
 
         StraddleResult {
             symbol: self.symbol().to_string(),
@@ -327,7 +333,13 @@ impl ExecutableTrade for ShortStraddle {
 
         // P&L attribution using leg-by-leg approach
         let (delta_pnl, gamma_pnl, theta_pnl, vega_pnl, unexplained_pnl) =
-            optional_pnl_attribution(self.symbol(), &entry_pricing, &exit_pricing, output, pnl);
+            LegAttributionCalculator::attribute_optional(
+                self.symbol(),
+                &entry_pricing,
+                &exit_pricing,
+                output,
+                pnl,
+            );
 
         StraddleResult {
             symbol: self.symbol().to_string(),
@@ -385,7 +397,7 @@ impl ExecutableTrade for ShortStraddle {
         event: Option<&EarningsEvent>,
         error: ExecutionError,
     ) -> StraddleResult {
-        let failure_reason = super::helpers::error_to_failure_reason(&error);
+        let failure_reason = cs_domain::FailureReason::from(&error);
 
         StraddleResult {
             symbol: self.symbol().to_string(),

@@ -1,11 +1,11 @@
 //! ExecutableTrade implementation for CalendarSpread
 
-use super::helpers::optional_pnl_attribution;
 use super::traits::ExecutableTrade;
 use super::types::ExecutionError;
 use super::types::{ExecutionConfig, SimulationOutput};
-use crate::composite_pricer::{CalendarSpreadPricer, CompositePricing};
+use crate::attribution::LegAttributionCalculator;
 use cs_domain::{CalendarSpread, CalendarSpreadResult, EarningsEvent, CONTRACT_MULTIPLIER};
+use cs_pricing::composite_pricer::{CalendarSpreadPricer, CompositePricing};
 use rust_decimal::Decimal;
 
 impl ExecutableTrade for CalendarSpread {
@@ -95,7 +95,13 @@ impl ExecutableTrade for CalendarSpread {
 
         // P&L attribution using leg-by-leg approach
         let (delta_pnl, gamma_pnl, theta_pnl, vega_pnl, unexplained_pnl) =
-            optional_pnl_attribution(self.symbol(), &entry_pricing, &exit_pricing, output, pnl);
+            LegAttributionCalculator::attribute_optional(
+                self.symbol(),
+                &entry_pricing,
+                &exit_pricing,
+                output,
+                pnl,
+            );
 
         CalendarSpreadResult {
             symbol: self.symbol().to_string(),
@@ -165,7 +171,7 @@ impl ExecutableTrade for CalendarSpread {
         event: Option<&EarningsEvent>,
         error: ExecutionError,
     ) -> CalendarSpreadResult {
-        let failure_reason = super::helpers::error_to_failure_reason(&error);
+        let failure_reason = cs_domain::FailureReason::from(&error);
 
         CalendarSpreadResult {
             symbol: self.symbol().to_string(),

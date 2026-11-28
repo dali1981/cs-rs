@@ -1,11 +1,11 @@
 //! ExecutableTrade implementation for IronButterfly
 
-use super::helpers::optional_pnl_attribution;
 use super::traits::ExecutableTrade;
 use super::types::ExecutionError;
 use super::types::{ExecutionConfig, SimulationOutput};
-use crate::composite_pricer::{CompositePricing, IronButterflyCompositePricer};
+use crate::attribution::LegAttributionCalculator;
 use cs_domain::{EarningsEvent, IronButterfly, IronButterflyResult, CONTRACT_MULTIPLIER};
+use cs_pricing::composite_pricer::{CompositePricing, IronButterflyCompositePricer};
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 
@@ -136,13 +136,14 @@ impl ExecutableTrade for IronButterfly {
         };
 
         // P&L attribution using leg-by-leg approach
-        let (delta_pnl, gamma_pnl, theta_pnl, vega_pnl, unexplained_pnl) = optional_pnl_attribution(
-            IronButterflyTrade::symbol(self),
-            &entry_pricing,
-            &exit_pricing,
-            output,
-            pnl,
-        );
+        let (delta_pnl, gamma_pnl, theta_pnl, vega_pnl, unexplained_pnl) =
+            LegAttributionCalculator::attribute_optional(
+                IronButterflyTrade::symbol(self),
+                &entry_pricing,
+                &exit_pricing,
+                output,
+                pnl,
+            );
 
         // Breakeven calculation
         let center_strike_f64 = self.center_strike().value().to_f64().unwrap_or(0.0);
@@ -224,7 +225,7 @@ impl ExecutableTrade for IronButterfly {
         event: Option<&EarningsEvent>,
         error: ExecutionError,
     ) -> IronButterflyResult {
-        let failure_reason = super::helpers::error_to_failure_reason(&error);
+        let failure_reason = cs_domain::FailureReason::from(&error);
 
         IronButterflyResult {
             symbol: self.symbol().to_string(),
@@ -290,8 +291,8 @@ impl ExecutableTrade for IronButterfly {
 // LongIronButterfly ExecutableTrade implementation
 // ============================================================================
 
-use crate::composite_pricer::LongIronButterflyCompositePricer;
 use cs_domain::{IronButterflyDirection, IronButterflyTrade, LongIronButterfly};
+use cs_pricing::composite_pricer::LongIronButterflyCompositePricer;
 
 impl ExecutableTrade for LongIronButterfly {
     type Pricer = LongIronButterflyCompositePricer;
@@ -420,13 +421,14 @@ impl ExecutableTrade for LongIronButterfly {
         };
 
         // P&L attribution
-        let (delta_pnl, gamma_pnl, theta_pnl, vega_pnl, unexplained_pnl) = optional_pnl_attribution(
-            IronButterflyTrade::symbol(self),
-            &entry_pricing,
-            &exit_pricing,
-            output,
-            pnl,
-        );
+        let (delta_pnl, gamma_pnl, theta_pnl, vega_pnl, unexplained_pnl) =
+            LegAttributionCalculator::attribute_optional(
+                IronButterflyTrade::symbol(self),
+                &entry_pricing,
+                &exit_pricing,
+                output,
+                pnl,
+            );
 
         // Breakeven calculation for long iron butterfly
         // Long iron butterfly profits when stock moves significantly
@@ -517,7 +519,7 @@ impl ExecutableTrade for LongIronButterfly {
         event: Option<&EarningsEvent>,
         error: ExecutionError,
     ) -> IronButterflyResult {
-        let failure_reason = super::helpers::error_to_failure_reason(&error);
+        let failure_reason = cs_domain::FailureReason::from(&error);
 
         IronButterflyResult {
             symbol: IronButterflyTrade::symbol(self).to_string(),

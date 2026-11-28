@@ -5,13 +5,13 @@ use cs_domain::{
 };
 use std::sync::Arc;
 
-use crate::composite_pricer::{
-    CalendarSpreadPricer, CompositePricer, IronButterflyCompositePricer,
-};
 use crate::execution::{ExecutableTrade, ExecutionConfig};
-use crate::spread_pricer::SpreadPricer;
 use crate::timing_strategy::TimingStrategy;
 use crate::trade_executor::TradeExecutor;
+use cs_pricing::composite_pricer::{
+    CalendarSpreadPricer, CompositePricer, IronButterflyCompositePricer,
+};
+use cs_pricing::spread_pricer::SpreadPricer;
 
 /// Factory for creating type-specific TradeExecutors
 ///

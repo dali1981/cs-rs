@@ -179,6 +179,18 @@ impl CompositePricing {
     }
 }
 
+impl crate::spread_pricer::ToTradingContext for CompositePricing {
+    fn to_trading_context(
+        &self,
+        symbol: &str,
+        spot: f64,
+        time: DateTime<Utc>,
+        trade_type: TradeType,
+    ) -> TradingContext {
+        CompositePricing::to_trading_context(self, symbol, spot, time, trade_type)
+    }
+}
+
 /// Generic pricer for any composite trade
 pub struct CompositePricer {
     inner: SpreadPricer,

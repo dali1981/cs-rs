@@ -12,10 +12,11 @@ use cs_domain::{
     OptionsDataRepository, StraddleResult, TradeResult,
 };
 
-use crate::composite_pricer::CompositePricing;
-use crate::execution::{ExecutableTrade, ExecutionError, TradePricer};
-use crate::iv_surface_builder::build_iv_surface_minute_aligned;
+use crate::execution::{ExecutableTrade, ExecutionError};
 use crate::timing_strategy::TimingStrategy;
+use cs_pricing::composite_pricer::CompositePricing;
+use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
+use cs_pricing::TradePricer;
 
 pub trait HasBprTimeline {
     fn bpr_timeline(&self) -> Option<&BprTimeline>;

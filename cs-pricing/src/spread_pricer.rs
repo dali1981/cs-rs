@@ -9,8 +9,19 @@ use cs_analytics::{
 };
 use cs_domain::{
     CalendarSpread, CallPut, DensityFill, FillPolicy, MarketTime, OptionBar, PriceSource, Strike,
-    TradingDate, TradingTimestamp,
+    TradeType, TradingContext, TradingDate, TradingTimestamp,
 };
+
+/// Trait for pricing outputs that can produce a `TradingContext` for cost calculation.
+pub trait ToTradingContext {
+    fn to_trading_context(
+        &self,
+        symbol: &str,
+        spot: f64,
+        time: DateTime<Utc>,
+        trade_type: TradeType,
+    ) -> TradingContext;
+}
 
 /// Generic pricing interface for trade pricers
 ///

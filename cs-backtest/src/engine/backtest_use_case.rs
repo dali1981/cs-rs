@@ -6,11 +6,11 @@ use tracing::{debug, info, warn};
 use crate::bpr::HasBprTimeline;
 use crate::config::{BacktestConfig, SelectionType};
 use crate::execution::ExecutionConfig;
-use crate::strike_selection::{ATMStrategy, DeltaStrategy, StrikeSelector};
 use crate::trade_strategy::{StrategyDispatch, TradeExecutionOutcome, TradeStrategy};
 use cs_domain::pnl::{per_trade_sharpe, sample_std, PnlStatistics, ToPnlRecord, TradePnlRecord};
 use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::*;
+use cs_pricing::strike_selection::{ATMStrategy, DeltaStrategy, StrikeSelector};
 
 /// Backtest execution result
 #[derive(Debug)]
@@ -938,7 +938,7 @@ where
     {
         let options_repo = Arc::clone(&self.options_repo);
         let equity_repo = Arc::clone(&self.equity_repo);
-        crate::execution::run_batch(tradable_events, self.config.parallel, |tradable| {
+        crate::batch::BatchRunner::run(tradable_events, self.config.parallel, |tradable| {
             let tradable = *tradable;
             let event = &tradable.event;
             strategy.execute_trade(

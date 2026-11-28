@@ -28,25 +28,26 @@
 //! 3. Update `strategy_factory::create_strategy()` to handle the new variant
 
 use crate::backtest_use_case::{TradeGenerationError, TradeResultMethods};
-use crate::backtest_use_case_helpers::{PreparedData, TradeSimulator};
 use crate::bpr::{build_bpr_timeline, BprPricingContext, HasBprTimeline};
-use crate::composite_pricer::{
-    CalendarSpreadPricer, CalendarStraddleCompositePricer, CompositePricer, CompositePricing,
-    IronButterflyCompositePricer, LongIronButterflyCompositePricer, ShortStraddlePricer,
-};
 use crate::config::{BacktestConfig, ConfigError};
-use crate::execution::cost_helpers::apply_costs_to_result;
-use crate::execution::{ExecutableTrade, ExecutionConfig, TradePricer};
+use crate::execution::{ExecutableTrade, ExecutionConfig};
 use crate::hedging_simulator::{
     simulate_with_hedging_prepriced, EntryPricingContext, HedgedSimulationOutput,
 };
-use crate::rules::RuleEvaluator;
-use crate::strike_selection::StrikeSelector;
 use crate::timing_strategy::TimingStrategy;
+use crate::trade_simulator::TradeSimulator;
 use chrono::{DateTime, NaiveDate, Utc};
 use cs_analytics::PricingModel;
 use cs_domain::strike_selection::{ExpirationCriteria, SelectionError};
 use cs_domain::*;
+use cs_pricing::composite_pricer::{
+    CalendarSpreadPricer, CalendarStraddleCompositePricer, CompositePricer, CompositePricing,
+    IronButterflyCompositePricer, LongIronButterflyCompositePricer, ShortStraddlePricer,
+};
+use cs_pricing::market_snapshot::PreparedData;
+use cs_pricing::rules::RuleEvaluator;
+use cs_pricing::strike_selection::StrikeSelector;
+use cs_pricing::TradePricer;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use std::future::Future;
@@ -560,7 +561,7 @@ where
                         ));
                     }
                 };
-                let surface = crate::iv_surface_builder::build_iv_surface_minute_aligned(
+                let surface = cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned(
                     &chain,
                     equity_repo.as_ref(),
                     symbol,
@@ -674,7 +675,7 @@ where
 
     // 6. APPLY TRADING COSTS (the fix!)
     if exec_config.has_trading_costs() {
-        apply_costs_to_result(
+        exec_config.apply_trading_costs(
             &mut result,
             &sim.entry_pricing,
             &sim.exit_pricing,
@@ -684,7 +685,6 @@ where
             sim.entry_time,
             sim.exit_time,
             T::trade_type(),
-            exec_config,
         );
     }
 

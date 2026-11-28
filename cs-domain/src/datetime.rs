@@ -153,6 +153,15 @@ impl TradingTimestamp {
         diff_seconds / (YEAR_DAYS * 86400.0)
     }
 
+    /// Years from `at` to 16:00 ET on `expiration`, on the pricer's act/365 clock;
+    /// zero or less once the option has expired.
+    pub fn years_to_market_close_expiry(at: DateTime<Utc>, expiration: NaiveDate) -> f64 {
+        Self::from_datetime_utc(at).time_to_expiry(
+            &TradingDate::from_naive_date(expiration),
+            &MarketTime::MARKET_CLOSE,
+        )
+    }
+
     /// Time between two timestamps in hours
     pub fn hours_since(&self, earlier: &TradingTimestamp) -> f64 {
         let diff_nanos = self.0 - earlier.0;

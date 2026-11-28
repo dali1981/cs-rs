@@ -10,8 +10,6 @@ use cs_analytics::{bs_greeks, Greeks, IVSurface, PricingIVProvider};
 use cs_domain::{CompositeTrade, PositionGreeks};
 use finq_core::OptionType;
 
-use crate::greeks_helpers::leg_time_to_expiry;
-
 /// Computes position-level Greeks for attribution
 ///
 /// Provides two computation modes:
@@ -52,7 +50,8 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
         let mut total = Greeks::default();
 
         for (leg, position) in self.trade.legs() {
-            let tte = leg_time_to_expiry(leg.expiration, at_time);
+            let tte =
+                cs_domain::TradingTimestamp::years_to_market_close_expiry(at_time, leg.expiration);
             if tte <= 0.0 {
                 continue; // expired: past 16:00 ET on expiry day
             }
@@ -102,7 +101,8 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
         let mut total = Greeks::default();
 
         for (leg, position) in self.trade.legs() {
-            let tte = leg_time_to_expiry(leg.expiration, at_time);
+            let tte =
+                cs_domain::TradingTimestamp::years_to_market_close_expiry(at_time, leg.expiration);
             if tte <= 0.0 {
                 continue; // expired: past 16:00 ET on expiry day
             }

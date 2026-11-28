@@ -4,7 +4,6 @@
 //! Smooths out IV noise by averaging recent market IV values.
 
 use super::common::{compute_position_delta_from_leg_vols, leg_key, live_legs};
-use crate::iv_surface_builder::build_iv_surface;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use cs_analytics::IVSurface;
@@ -12,6 +11,7 @@ use cs_domain::hedging::DeltaProvider;
 use cs_domain::repositories::{EquityDataRepository, OptionsDataRepository};
 use cs_domain::trade::CompositeTrade;
 use cs_domain::TradingCalendar;
+use cs_pricing::iv_surface_builder::build_iv_surface;
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -224,7 +224,9 @@ mod tests {
                     close: Some(bs_price(
                         100.0,
                         100.0,
-                        crate::greeks_helpers::leg_time_to_expiry(expiration, close),
+                        cs_domain::TradingTimestamp::years_to_market_close_expiry(
+                            close, expiration,
+                        ),
                         0.30,
                         true,
                         0.05,

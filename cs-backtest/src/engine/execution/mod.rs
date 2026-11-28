@@ -2,14 +2,11 @@
 //!
 //! This module provides:
 //! - `ExecutableTrade` trait for trade types that can be simulated
-//! - `TradePricer` trait for pricing trades
 //! - `ExecutionConfig` for simulation parameters
 //! - `SimulationOutput` for raw simulation results
 //!
-//! The actual simulation is done by `TradeSimulator` in `backtest_use_case_helpers`.
+//! The actual simulation is done by `TradeSimulator` in `engine::trade_simulator`.
 
-pub(crate) mod cost_helpers;
-pub(crate) mod helpers;
 mod traits;
 mod types;
 
@@ -23,6 +20,5 @@ pub(crate) mod iron_condor_impl;
 pub(crate) mod straddle_impl;
 pub(crate) mod strangle_impl;
 
-pub use helpers::run_batch;
-pub use traits::{ExecutableTrade, TradePricer};
+pub use traits::ExecutableTrade;
 pub use types::{ExecutionConfig, ExecutionError, SimulationOutput};

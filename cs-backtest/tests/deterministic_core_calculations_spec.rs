@@ -1,10 +1,11 @@
 use chrono::{NaiveDate, NaiveTime, TimeZone, Utc};
-use cs_backtest::{BacktestConfig, RuleEvaluator};
+use cs_backtest::BacktestConfig;
 use cs_domain::testing::EarningsEventBuilder;
 use cs_domain::{
     EventRule, LegContext, MarginCalculator, RulesConfig, TradeAccounting, TradeRule, TradeType,
     TradingContext, TradingCostConfig, TradingPeriodSpec, TradingRange,
 };
+use cs_pricing::RuleEvaluator;
 use rust_decimal::Decimal;
 
 #[test]

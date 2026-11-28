@@ -1,10 +1,9 @@
 //! Traits for generic trade execution
 
-use super::cost_helpers::ToTradingContext;
 use super::types::ExecutionError;
 use super::types::{ExecutionConfig, SimulationOutput};
-pub use crate::spread_pricer::TradePricer;
 use cs_domain::{ApplyCosts, EarningsEvent, TradeResult, TradeType};
+use cs_pricing::{ToTradingContext, TradePricer};
 
 /// Generic execution interface for trade types
 ///

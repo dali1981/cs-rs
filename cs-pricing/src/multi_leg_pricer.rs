@@ -600,3 +600,51 @@ impl TradePricer for IronCondorPricer {
         Self::price_with_surface(self, trade, chain, spot, timestamp, iv_surface)
     }
 }
+
+impl crate::spread_pricer::ToTradingContext for StranglePricing {
+    fn to_trading_context(
+        &self,
+        symbol: &str,
+        spot: f64,
+        time: DateTime<Utc>,
+        trade_type: TradeType,
+    ) -> TradingContext {
+        StranglePricing::to_trading_context(self, symbol, spot, time, trade_type)
+    }
+}
+
+impl crate::spread_pricer::ToTradingContext for ButterflyPricing {
+    fn to_trading_context(
+        &self,
+        symbol: &str,
+        spot: f64,
+        time: DateTime<Utc>,
+        trade_type: TradeType,
+    ) -> TradingContext {
+        ButterflyPricing::to_trading_context(self, symbol, spot, time, trade_type)
+    }
+}
+
+impl crate::spread_pricer::ToTradingContext for CondorPricing {
+    fn to_trading_context(
+        &self,
+        symbol: &str,
+        spot: f64,
+        time: DateTime<Utc>,
+        trade_type: TradeType,
+    ) -> TradingContext {
+        CondorPricing::to_trading_context(self, symbol, spot, time, trade_type)
+    }
+}
+
+impl crate::spread_pricer::ToTradingContext for IronCondorPricing {
+    fn to_trading_context(
+        &self,
+        symbol: &str,
+        spot: f64,
+        time: DateTime<Utc>,
+        trade_type: TradeType,
+    ) -> TradingContext {
+        IronCondorPricing::to_trading_context(self, symbol, spot, time, trade_type)
+    }
+}

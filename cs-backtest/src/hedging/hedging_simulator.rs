@@ -47,10 +47,11 @@ use crate::delta_providers::{
     CurrentHVProvider, CurrentMarketIVProvider, EntryVolatilityProvider,
     GammaApproximationProvider, HistoricalAverageIVProvider,
 };
-use crate::execution::{ExecutableTrade, ExecutionError, TradePricer};
-use crate::historical_volatility::historical_volatility;
-use crate::iv_surface_builder::build_iv_surface_minute_aligned;
+use crate::execution::{ExecutableTrade, ExecutionError};
 use crate::timing_strategy::TimingStrategy;
+use cs_pricing::historical_volatility::historical_volatility;
+use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
+use cs_pricing::TradePricer;
 use std::sync::Arc;
 
 /// Output from simulation with integrated hedging
@@ -593,7 +594,7 @@ pub trait HasIV {
 }
 
 // Implement for common pricing types
-use crate::composite_pricer::CompositePricing;
+use cs_pricing::composite_pricer::CompositePricing;
 
 impl HasDelta for CompositePricing {
     fn net_delta(&self) -> f64 {
