@@ -3,13 +3,18 @@ use rust_decimal::Decimal;
 use std::sync::Arc;
 use tracing::{debug, info, warn};
 
-use crate::config::{BacktestConfig, MinEntryCostExt, SelectionType};
-use crate::trade_strategy::{StrategyDispatch, TradeExecutionOutcome, TradeStrategy};
+use crate::config::BacktestDependencies;
+use crate::runner::{execute_trade_lifecycle, TradeExecutionOutcome};
 use cs_domain::pnl::{per_trade_sharpe, sample_std, PnlStatistics, ToPnlRecord, TradePnlRecord};
-use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::*;
 use cs_position::{ExecutionConfig, HasBprTimeline};
-use cs_strategy::selection::{ATMStrategy, DeltaStrategy, StrikeSelector};
+use cs_pricing::composite_pricer::{
+    CalendarSpreadPricer, CalendarStraddleCompositePricer, CompositePricer, CompositePricing,
+    IronButterflyCompositePricer, LongIronButterflyCompositePricer, ShortStraddlePricer,
+};
+use cs_pricing::TradePricer;
+use cs_strategy::strategies::StrategyCatalog;
+use cs_strategy::{EntryMetrics, OptionsStrategy};
 
 /// Backtest execution result
 #[derive(Debug)]
@@ -44,6 +49,9 @@ pub trait TradeResultMethods {
     fn pnl_pct_basis(&self) -> Decimal;
     fn has_hedge_data(&self) -> bool {
         false
+    }
+    fn iv_ratio_entry(&self) -> Option<f64> {
+        None
     }
     fn hedge_pnl(&self) -> Option<Decimal> {
         None
@@ -89,6 +97,9 @@ impl TradeResultMethods for CalendarSpreadResult {
     }
     fn total_pnl_with_hedge(&self) -> Option<Decimal> {
         self.total_pnl_with_hedge
+    }
+    fn iv_ratio_entry(&self) -> Option<f64> {
+        self.iv_ratio_entry
     }
     fn entry_price(&self) -> Option<f64> {
         use rust_decimal::prelude::ToPrimitive;
@@ -565,7 +576,7 @@ pub struct TradeGenerationError {
     pub phase: String,
 }
 
-/// Main backtest use case
+/// Main backtest use case (pure simulation runner with injected dependencies)
 pub struct BacktestUseCase<Opt, Eq>
 where
     Opt: OptionsDataRepository,
@@ -574,7 +585,7 @@ where
     earnings_repo: Arc<dyn EarningsRepository>,
     options_repo: Arc<Opt>,
     equity_repo: Arc<Eq>,
-    config: BacktestConfig,
+    deps: BacktestDependencies,
 }
 
 impl<Opt, Eq> BacktestUseCase<Opt, Eq>
@@ -586,105 +597,99 @@ where
         earnings_repo: Box<dyn EarningsRepository>,
         options_repo: Opt,
         equity_repo: Eq,
-        config: BacktestConfig,
+        deps: BacktestDependencies,
     ) -> Self {
         Self {
             earnings_repo: Arc::from(earnings_repo),
             options_repo: Arc::new(options_repo),
             equity_repo: Arc::new(equity_repo),
-            config,
+            deps,
         }
     }
 
-    /// Execute backtest based on config.spread type
-    ///
-    /// This is the main entry point that dispatches to the appropriate strategy.
-    pub async fn execute(&self) -> Result<UnifiedBacktestResult, BacktestError> {
-        self.config
-            .validate()
-            .map_err(|e| BacktestError::Config(e.to_string()))?;
-        let strategy = StrategyDispatch::from_config(self.config.spread, &self.config)
-            .map_err(|e| BacktestError::Config(e.to_string()))?;
+    fn base_pricer(&self) -> CompositePricer {
+        CompositePricer::with_pricing_model(self.deps.pricing_model)
+            .with_fill_policy(self.deps.fill_policy)
+    }
 
-        match strategy {
-            StrategyDispatch::CalendarSpread(s) => {
-                let result = self.execute_with_strategy(&s).await?;
+    /// Execute backtest using the injected `StrategyCatalog`.
+    pub async fn execute(&self) -> Result<UnifiedBacktestResult, BacktestError> {
+        let base = self.base_pricer();
+        match &self.deps.strategy {
+            StrategyCatalog::CalendarSpread(s) => {
+                let result = self
+                    .execute_with_strategy(s, &CalendarSpreadPricer(base))
+                    .await?;
                 Ok(UnifiedBacktestResult::CalendarSpread(result))
             }
-            StrategyDispatch::IronButterfly(s) => {
-                let result = self.execute_with_strategy(&s).await?;
+            StrategyCatalog::ShortIronButterfly(s) => {
+                let result = self
+                    .execute_with_strategy(s, &IronButterflyCompositePricer(base))
+                    .await?;
                 Ok(UnifiedBacktestResult::IronButterfly(result))
             }
-            StrategyDispatch::LongIronButterfly(s) => {
-                let result = self.execute_with_strategy(&s).await?;
+            StrategyCatalog::LongIronButterfly(s) => {
+                let result = self
+                    .execute_with_strategy(s, &LongIronButterflyCompositePricer(base))
+                    .await?;
                 Ok(UnifiedBacktestResult::IronButterfly(result))
             }
-            StrategyDispatch::LongStraddle(s) => {
-                let result = self.execute_with_strategy(&s).await?;
+            StrategyCatalog::LongStraddle(s) => {
+                let result = self.execute_with_strategy(s, &base).await?;
                 Ok(UnifiedBacktestResult::Straddle(result))
             }
-            StrategyDispatch::ShortStraddle(s) => {
-                let result = self.execute_with_strategy(&s).await?;
+            StrategyCatalog::ShortStraddle(s) => {
+                let result = self
+                    .execute_with_strategy(s, &ShortStraddlePricer(base))
+                    .await?;
                 Ok(UnifiedBacktestResult::Straddle(result))
             }
-            StrategyDispatch::PostEarningsStraddle(s) => {
-                let result = self.execute_with_strategy(&s).await?;
+            StrategyCatalog::PostEarningsStraddle(s) => {
+                let result = self.execute_with_strategy(s, &base).await?;
                 Ok(UnifiedBacktestResult::PostEarningsStraddle(result))
             }
-            StrategyDispatch::CalendarStraddle(s) => {
-                let result = self.execute_with_strategy(&s).await?;
+            StrategyCatalog::CalendarStraddle(s) => {
+                let result = self
+                    .execute_with_strategy(s, &CalendarStraddleCompositePricer(base))
+                    .await?;
                 Ok(UnifiedBacktestResult::CalendarStraddle(result))
             }
         }
     }
 
-    /// Generic backtest executor for any trade strategy
-    ///
-    /// This method handles the common backtest loop:
-    /// 1. Iterate through trading days
-    /// 2. Load earnings events
-    /// 3. Filter events for entry
-    /// 4. Execute trades (parallel or sequential)
-    /// 5. Apply post-execution filters
-    /// 6. Collect results
-    pub async fn execute_with_strategy<S, R>(
+    /// Generic backtest executor for any pure `OptionsStrategy` + `TradePricer`.
+    pub async fn execute_with_strategy<S, Pr, R>(
         &self,
         strategy: &S,
+        pricer: &Pr,
     ) -> Result<BacktestResult<R>, BacktestError>
     where
-        S: TradeStrategy<R> + Sync,
+        S: OptionsStrategy + Sync,
+        S::Trade: cs_position::ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = R>
+            + CompositeTrade
+            + Clone
+            + Send
+            + Sync,
+        Pr: TradePricer<Trade = S::Trade, Pricing = CompositePricing> + Send + Sync,
         R: TradeResultMethods + TradeResult + ApplyCosts + HasBprTimeline + Send + Clone,
     {
         let mut all_results: Vec<R> = Vec::new();
         let mut dropped_events: Vec<TradeGenerationError> = Vec::new();
 
-        let selector = self.create_selector();
-        let criteria = self.build_expiration_criteria();
-        let exec_config = self.create_execution_config();
-
-        // The strategy's evaluator holds the run's rules (file rules plus the
-        // migrated legacy filters, see `BacktestConfig::build_rules_config`)
-        let rule_evaluator = strategy.rule_evaluator();
-
-        // ===== NEW TRADE-CENTRIC APPROACH =====
-
-        // 1. Determine trading range and timing spec
-        let trading_range = self.config.trading_range();
-        let timing_spec = self
-            .config
-            .timing_spec()
-            .map_err(|e| BacktestError::Config(e.to_string()))?;
-        let filter_criteria = self.config.filter_criteria();
+        let exec_config = &self.deps.exec_config;
+        let rule_evaluator = strategy.rules();
+        let trading_range = &self.deps.trading_range;
+        let timing_spec = &self.deps.timing_spec;
+        let filter_criteria = &self.deps.filter_criteria;
 
         info!(
-            spread = ?self.config.spread,
+            strategy = strategy.name(),
             start = %trading_range.start,
             end = %trading_range.end,
             "Starting trade-centric backtest"
         );
 
-        // 2. Calculate event search range based on timing
-        let (search_start, search_end) = timing_spec.event_search_range(&trading_range);
+        let (search_start, search_end) = timing_spec.event_search_range(trading_range);
 
         debug!(
             search_start = %search_start,
@@ -692,56 +697,39 @@ where
             "Loading events in search range"
         );
 
-        // 3. Load all potentially relevant events
         let all_events = self
             .earnings_repo
-            .load_earnings(search_start, search_end, self.config.symbols.as_deref())
+            .load_earnings(search_start, search_end, filter_criteria.symbols.as_deref())
             .await
             .map_err(|e| BacktestError::Repository(e.to_string()))?;
 
         info!(events_loaded = all_events.len(), "Events loaded");
-        // An earnings source that yields nothing used to exit 0 with a
-        // silent empty run (RS-6.1)
         if all_events.is_empty() {
             warn!(
-                source = %self.config.earnings_source,
+                source = %self.deps.earnings_source_label,
                 from = %search_start,
                 to = %search_end,
                 "No earnings events loaded; check the earnings source"
             );
         }
-        // A requested symbol the source has no event for used to vanish:
-        // --symbols AAPL on TradingView ran 0 events and exited 0 (RS-6.4)
-        if let Some(wanted) = self.config.symbols.as_deref() {
+        if let Some(wanted) = filter_criteria.symbols.as_deref() {
             let missing = symbols_without_events(wanted, &all_events);
             if !missing.is_empty() {
                 warn!(
                     ?missing,
-                    source = %self.config.earnings_source,
+                    source = %self.deps.earnings_source_label,
                     "No earnings events for these symbols"
                 );
             }
         }
 
-        // 4. Discover tradable events (entry date in trading range)
-        let tradable_events = trading_range.discover_tradable_events(&all_events, &timing_spec);
+        let tradable_events = trading_range.discover_tradable_events(&all_events, timing_spec);
 
         info!(
             tradable_events = tradable_events.len(),
             "Tradable events discovered"
         );
 
-        // Debug: Log what's in the config
-        debug!(
-            "Config values: min_market_cap={:?}, symbols={:?}",
-            self.config.min_market_cap, self.config.symbols
-        );
-        debug!(
-            "FilterCriteria values: min_market_cap={:?}, symbols={:?}",
-            filter_criteria.min_market_cap, filter_criteria.symbols
-        );
-
-        // Log active filters
         info!("Applying entry filters:");
         if let Some(min_cap) = filter_criteria.min_market_cap {
             info!(
@@ -780,7 +768,6 @@ where
             }
         }
 
-        // 5. Filter by market cap, symbols, and event-level rules
         let mut filtered_by_symbol = 0;
         let mut filtered_by_cap = 0;
         let mut filtered_no_cap = 0;
@@ -797,35 +784,21 @@ where
                 continue;
             }
             if !cap_ok {
-                // A missing cap fails the filter too, but is counted apart:
-                // one log line hid it among the small caps (RS-6.9)
                 if te.event.market_cap.is_none() {
                     filtered_no_cap += 1;
                 } else {
                     filtered_by_cap += 1;
                 }
-                debug!(
-                    symbol = te.symbol(),
-                    event_market_cap = ?te.event.market_cap,
-                    required_min = ?filter_criteria.min_market_cap,
-                    "Event filtered out by market cap"
-                );
                 continue;
             }
             if !rules_ok {
                 filtered_by_event_rules += 1;
-                debug!(
-                    symbol = te.symbol(),
-                    "Event filtered out by event-level rules"
-                );
                 continue;
             }
 
-            // Passed all filters
             filtered_events.push(te);
         }
 
-        // Log filter results
         let total_filtered =
             filtered_by_symbol + filtered_by_cap + filtered_no_cap + filtered_by_event_rules;
         let total_input = filtered_events.len() + total_filtered;
@@ -859,34 +832,28 @@ where
 
         let total_opportunities = filtered_events.len();
 
-        // 6. Execute trades (trade-by-trade)
         let tradable_refs: Vec<&TradableEvent> = filtered_events.iter().collect();
         let batch_results = self
-            .execute_tradable_batch(
-                &tradable_refs,
-                strategy,
-                &*selector,
-                &criteria,
-                &exec_config,
-            )
+            .execute_tradable_batch(&tradable_refs, strategy, pricer, exec_config)
             .await;
 
-        // 7. Collect and apply post-execution filters. Only the traded-legs
-        // basis of min_iv_ratio is checked here; the ATM 7/30 basis is a
-        // market rule, checked before selection (RS-1.7)
-        let min_iv_ratio = match self.config.selection.min_iv_ratio_basis {
-            IvRatioBasis::TradedLegs => self.config.selection.min_iv_ratio,
-            IvRatioBasis::Atm7Over30 => None,
-        };
         for (outcome, tradable) in batch_results.into_iter().zip(filtered_events.iter()) {
             match outcome {
                 TradeExecutionOutcome::Executed(result) => {
-                    if strategy.apply_filter(&result, min_iv_ratio) {
-                        all_results.push(result);
-                    } else if let Some(error) =
-                        strategy.create_filter_error(&result, &tradable.event)
-                    {
-                        dropped_events.push(error);
+                    let metrics = EntryMetrics {
+                        success: result.success(),
+                        iv_ratio_entry: result.iv_ratio_entry(),
+                    };
+                    match strategy.check_entry_metrics(&metrics) {
+                        Ok(()) => all_results.push(result),
+                        Err(rej) => dropped_events.push(TradeGenerationError {
+                            symbol: tradable.event.symbol.clone(),
+                            earnings_date: tradable.event.earnings_date,
+                            earnings_time: tradable.event.earnings_time,
+                            reason: rej.reason.into(),
+                            details: Some(rej.details),
+                            phase: rej.phase.into(),
+                        }),
                     }
                 }
                 TradeExecutionOutcome::Dropped(error) => {
@@ -895,8 +862,7 @@ where
             }
         }
 
-        let sessions_processed = 1usize; // Single pass in new model
-
+        let sessions_processed = 1usize;
         let total_entries = all_results.len();
 
         info!(
@@ -913,34 +879,40 @@ where
             total_entries,
             total_opportunities,
             dropped_events,
-            return_basis: self.config.return_basis,
-            margin_config: self.config.margin.clone(),
-            hedge_capital_basis: self.config.hedge_config.capital_basis,
-            hedge_margin_rate: self.config.hedge_config.margin_rate,
+            return_basis: self.deps.return_basis,
+            margin_config: exec_config.margin_config.clone(),
+            hedge_capital_basis: self.deps.hedge_capital_basis,
+            hedge_margin_rate: self.deps.hedge_margin_rate,
         })
     }
 
-    /// Execute a batch of tradable events (NEW: trade-centric)
-    ///
-    /// Takes resolved TradableEvent objects with pre-computed entry/exit times.
-    async fn execute_tradable_batch<S, R>(
+    async fn execute_tradable_batch<S, Pr, R>(
         &self,
         tradable_events: &[&TradableEvent],
         strategy: &S,
-        selector: &dyn StrikeSelector,
-        criteria: &ExpirationCriteria,
+        pricer: &Pr,
         exec_config: &ExecutionConfig,
     ) -> Vec<TradeExecutionOutcome<R>>
     where
-        S: TradeStrategy<R> + Sync,
+        S: OptionsStrategy + Sync,
+        S::Trade: cs_position::ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = R>
+            + CompositeTrade
+            + Clone
+            + Send
+            + Sync,
+        Pr: TradePricer<Trade = S::Trade, Pricing = CompositePricing> + Send + Sync,
         R: TradeResultMethods + TradeResult + ApplyCosts + HasBprTimeline + Send,
     {
         let options_repo = Arc::clone(&self.options_repo);
         let equity_repo = Arc::clone(&self.equity_repo);
-        crate::batch::BatchRunner::run(tradable_events, self.config.parallel, |tradable| {
+        let selector = self.deps.selector.as_ref();
+        let criteria = &self.deps.criteria;
+        crate::batch::BatchRunner::run(tradable_events, self.deps.parallel, |tradable| {
             let tradable = *tradable;
             let event = &tradable.event;
-            strategy.execute_trade(
+            execute_trade_lifecycle(
+                strategy,
+                pricer,
                 Arc::clone(&options_repo) as Arc<dyn OptionsDataRepository>,
                 Arc::clone(&equity_repo) as Arc<dyn EquityDataRepository>,
                 selector,
@@ -952,114 +924,6 @@ where
             )
         })
         .await
-    }
-
-    /// Create strike selector based on config
-    pub fn create_selector(&self) -> Box<dyn StrikeSelector> {
-        match self.config.selection_strategy {
-            SelectionType::ATM => Box::new(
-                ATMStrategy::new(self.config.selection.clone())
-                    .with_strike_match_mode(self.config.strike_match_mode),
-            ),
-            SelectionType::Delta => Box::new(
-                DeltaStrategy::fixed(self.config.target_delta, self.config.selection.clone())
-                    .with_strike_match_mode(self.config.strike_match_mode)
-                    .with_vol_model(self.config.vol_model),
-            ),
-            SelectionType::DeltaScan => Box::new(
-                DeltaStrategy::scanning(
-                    self.config.delta_range,
-                    self.config.delta_scan_steps,
-                    self.config.selection.clone(),
-                )
-                .with_strike_match_mode(self.config.strike_match_mode)
-                .with_vol_model(self.config.vol_model),
-            ),
-        }
-    }
-
-    /// Build expiration criteria from config
-    fn build_expiration_criteria(&self) -> ExpirationCriteria {
-        ExpirationCriteria::new(
-            self.config.selection.min_short_dte,
-            self.config.selection.max_short_dte,
-            self.config.selection.min_long_dte,
-            self.config.selection.max_long_dte,
-        )
-    }
-
-    /// Create execution config based on spread type
-    fn create_execution_config(&self) -> ExecutionConfig {
-        trade_execution_config(&self.config)
-    }
-}
-
-/// The execution config a run's trades use: entry checks, costs, margin,
-/// and hedging and attribution when enabled
-fn trade_execution_config(config: &BacktestConfig) -> ExecutionConfig {
-    use crate::config::SpreadType;
-    // the per-leg cap falls back to max_entry_iv so a config that only sets that keeps its check
-    let max_leg_iv = config.max_leg_iv.or(config.max_entry_iv);
-    let base_config = match config.spread {
-        SpreadType::Calendar => ExecutionConfig::for_calendar_spread(max_leg_iv),
-        SpreadType::IronButterfly | SpreadType::LongIronButterfly => {
-            ExecutionConfig::for_iron_butterfly(max_leg_iv)
-        }
-        SpreadType::Straddle | SpreadType::ShortStraddle | SpreadType::PostEarningsStraddle => {
-            ExecutionConfig::for_straddle(max_leg_iv)
-        }
-        SpreadType::CalendarStraddle => ExecutionConfig::for_calendar_straddle(max_leg_iv),
-    };
-
-    let exec_config = base_config
-        .with_min_entry_cost(config.entry_checks.min_entry_cost.for_spread(config.spread))
-        .with_trading_costs(config.trading_costs.clone())
-        .with_margin_config(config.margin.clone());
-
-    let exec_config = if config.hedge_config.is_enabled() {
-        exec_config.with_hedging(config.hedge_config.clone())
-    } else {
-        exec_config
-    };
-
-    // --attribution used to stop here: execute_common always saw no
-    // attribution config, so no trade got an attribution block (RS-2.2)
-    match &config.attribution_config {
-        Some(attribution) if attribution.enabled => {
-            exec_config.with_attribution(attribution.clone())
-        }
-        _ => exec_config,
-    }
-}
-
-#[cfg(test)]
-mod execution_config_tests {
-    use super::*;
-
-    #[test]
-    fn execution_config_carries_attribution() {
-        let mut config = BacktestConfig::default();
-        assert!(trade_execution_config(&config).attribution_config.is_none());
-
-        config.attribution_config = Some(AttributionConfig {
-            enabled: true,
-            ..AttributionConfig::default()
-        });
-        assert!(trade_execution_config(&config).attribution_config.is_some());
-    }
-
-    /// ADR-0007: the per-leg cap is `max_leg_iv`; when unset it takes `max_entry_iv`, so a config
-    /// that only sets `max_entry_iv` keeps the per-leg check it always had
-    #[test]
-    fn the_per_leg_cap_defaults_to_max_entry_iv() {
-        let mut config = BacktestConfig::default();
-        assert_eq!(trade_execution_config(&config).max_leg_iv, None);
-
-        config.max_entry_iv = Some(1.5);
-        assert_eq!(trade_execution_config(&config).max_leg_iv, Some(1.5));
-
-        config.max_leg_iv = Some(2.0);
-        assert_eq!(trade_execution_config(&config).max_leg_iv, Some(2.0));
     }
 }
 

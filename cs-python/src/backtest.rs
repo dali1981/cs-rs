@@ -319,7 +319,10 @@ impl PyBacktestUseCase {
         let equity_repo = FinqEquityRepository::new(data_dir);
 
         // Create backtest use case
-        let backtest = BacktestUseCase::new(earnings_repo, options_repo, equity_repo, rust_config);
+        let deps = cs_backtest::compose_backtest_dependencies(&rust_config).map_err(|e| {
+            PyErr::new::<pyo3::exceptions::PyValueError, _>(format!("Invalid config: {}", e))
+        })?;
+        let backtest = BacktestUseCase::new(earnings_repo, options_repo, equity_repo, deps);
 
         // Run backtest (release GIL during async execution)
         let result = py.allow_threads(|| {

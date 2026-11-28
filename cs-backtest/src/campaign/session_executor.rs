@@ -301,7 +301,6 @@ pub struct SessionExecutor {
     config: ExecutionConfig,
     // Hedging support
     hedge_config: Option<cs_domain::HedgeConfig>,
-    timing_strategy: Option<cs_strategy::TimingStrategy>,
     // Attribution support
     attribution_config: Option<cs_domain::AttributionConfig>,
 }
@@ -320,19 +319,13 @@ impl SessionExecutor {
             trade_factory,
             config,
             hedge_config: None,
-            timing_strategy: None,
             attribution_config: None,
         }
     }
 
     /// Enable hedging (builder pattern)
-    pub fn with_hedging(
-        mut self,
-        hedge_config: cs_domain::HedgeConfig,
-        timing_strategy: cs_strategy::TimingStrategy,
-    ) -> Self {
+    pub fn with_hedging(mut self, hedge_config: cs_domain::HedgeConfig) -> Self {
         self.hedge_config = Some(hedge_config);
-        self.timing_strategy = Some(timing_strategy);
         self
     }
 
@@ -444,10 +437,8 @@ impl SessionExecutor {
         );
 
         // Apply hedging if configured
-        if let (Some(ref hedge_config), Some(ref timing)) =
-            (&self.hedge_config, &self.timing_strategy)
-        {
-            executor = executor.with_hedging(hedge_config.clone(), timing.clone());
+        if let Some(ref hedge_config) = &self.hedge_config {
+            executor = executor.with_hedging(hedge_config.clone());
         }
 
         // Apply attribution if configured
@@ -544,10 +535,8 @@ impl SessionExecutor {
         );
 
         // Apply hedging if configured
-        if let (Some(ref hedge_config), Some(ref timing)) =
-            (&self.hedge_config, &self.timing_strategy)
-        {
-            executor = executor.with_hedging(hedge_config.clone(), timing.clone());
+        if let Some(ref hedge_config) = &self.hedge_config {
+            executor = executor.with_hedging(hedge_config.clone());
         }
 
         // Apply attribution if configured
@@ -669,10 +658,8 @@ impl SessionExecutor {
         );
 
         // Apply hedging if configured
-        if let (Some(ref hedge_config), Some(ref timing)) =
-            (&self.hedge_config, &self.timing_strategy)
-        {
-            executor = executor.with_hedging(hedge_config.clone(), timing.clone());
+        if let Some(ref hedge_config) = &self.hedge_config {
+            executor = executor.with_hedging(hedge_config.clone());
         }
 
         // Apply attribution if configured
@@ -783,10 +770,8 @@ impl SessionExecutor {
         );
 
         // Apply hedging if configured
-        if let (Some(ref hedge_config), Some(ref timing)) =
-            (&self.hedge_config, &self.timing_strategy)
-        {
-            executor = executor.with_hedging(hedge_config.clone(), timing.clone());
+        if let Some(ref hedge_config) = &self.hedge_config {
+            executor = executor.with_hedging(hedge_config.clone());
         }
 
         // Apply attribution if configured
@@ -894,10 +879,8 @@ impl SessionExecutor {
         );
 
         // Apply hedging if configured
-        if let (Some(ref hedge_config), Some(ref timing)) =
-            (&self.hedge_config, &self.timing_strategy)
-        {
-            executor = executor.with_hedging(hedge_config.clone(), timing.clone());
+        if let Some(ref hedge_config) = &self.hedge_config {
+            executor = executor.with_hedging(hedge_config.clone());
         }
 
         // Apply attribution if configured
@@ -1005,10 +988,8 @@ impl SessionExecutor {
         );
 
         // Apply hedging if configured
-        if let (Some(ref hedge_config), Some(ref timing)) =
-            (&self.hedge_config, &self.timing_strategy)
-        {
-            executor = executor.with_hedging(hedge_config.clone(), timing.clone());
+        if let Some(ref hedge_config) = &self.hedge_config {
+            executor = executor.with_hedging(hedge_config.clone());
         }
 
         // Apply attribution if configured
@@ -1116,10 +1097,8 @@ impl SessionExecutor {
         );
 
         // Apply hedging if configured
-        if let (Some(ref hedge_config), Some(ref timing)) =
-            (&self.hedge_config, &self.timing_strategy)
-        {
-            executor = executor.with_hedging(hedge_config.clone(), timing.clone());
+        if let Some(ref hedge_config) = &self.hedge_config {
+            executor = executor.with_hedging(hedge_config.clone());
         }
 
         // Apply attribution if configured

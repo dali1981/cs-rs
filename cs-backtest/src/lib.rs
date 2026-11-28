@@ -8,9 +8,7 @@ pub mod engine;
 pub use campaign::{
     campaign_config, campaign_use_case, session_executor, trade_executor, trade_executor_factory,
 };
-pub use engine::{
-    backtest_use_case, batch, commands, run_contract, trade_simulator, trade_strategy,
-};
+pub use engine::{backtest_use_case, batch, commands, run_contract, runner, trade_simulator};
 
 // Application commands (clean boundary between CLI/config and use cases)
 pub use commands::{
@@ -20,8 +18,9 @@ pub use commands::{
 // Config
 pub use campaign_config::CampaignConfig;
 pub use config::{
-    BacktestConfig, ConfigError, DataSourceConfig, EarningsProvider, EarningsSourceConfig,
-    EntryChecks, MinEntryCost, SelectionType, SpreadType,
+    compose_backtest_dependencies, BacktestConfig, BacktestDependencies, ConfigError,
+    DataSourceConfig, EarningsProvider, EarningsSourceConfig, EntryChecks, MinEntryCost,
+    SelectionType, SpreadType,
 };
 
 // Use cases
@@ -39,13 +38,10 @@ pub use cs_position::{
     ExecutionConfig, ExecutionError, HasDelta, HasGamma, HasIV, HedgedSimulationOutput,
     HedgingComparison, HedgingStats, SimulationOutput,
 };
+pub use runner::{execute_priced_trade, execute_trade_lifecycle, TradeExecutionOutcome};
 pub use trade_executor::TradeExecutor;
 pub use trade_executor_factory::TradeExecutorFactory;
 pub use trade_simulator::{PrepareError, RawSimulationOutput, TradeSimulator};
-pub use trade_strategy::{
-    CalendarSpreadStrategy, CalendarStraddleStrategy, IronButterflyStrategy, LongStraddleStrategy,
-    PostEarningsStraddleStrategy, StrategyDispatch, TradeExecutionOutcome, TradeStrategy,
-};
 
 // Session-based execution
 pub use session_executor::{BatchResult, SessionExecutor, SessionPnL, SessionResult};

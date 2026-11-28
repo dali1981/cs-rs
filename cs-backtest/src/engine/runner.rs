@@ -1,0 +1,1151 @@
+//! Trade lifecycle runner for pure `OptionsStrategy` implementations.
+
+use crate::backtest_use_case::{TradeGenerationError, TradeResultMethods};
+use crate::trade_simulator::TradeSimulator;
+use chrono::{DateTime, Utc};
+use cs_domain::strike_selection::ExpirationCriteria;
+use cs_domain::*;
+use cs_position::{
+    build_bpr_timeline, simulate_with_hedging_prepriced, BprPricingContext, EntryPricingContext,
+    ExecutableTrade, ExecutionConfig, HasBprTimeline, HedgedSimulationOutput,
+};
+use cs_pricing::composite_pricer::CompositePricing;
+use cs_pricing::TradePricer;
+use cs_strategy::market_snapshot::PreparedData;
+use cs_strategy::rules::RuleEvaluator;
+use cs_strategy::selection::StrikeSelector;
+use cs_strategy::{OptionsStrategy, StrategyContext};
+use rust_decimal::prelude::ToPrimitive;
+use rust_decimal::Decimal;
+use std::sync::Arc;
+
+/// What happened to one event. Every event that reaches execution is either
+/// executed or dropped with a reason; nothing disappears (RS-1.2).
+pub enum TradeExecutionOutcome<R> {
+    Executed(R),
+    Dropped(TradeGenerationError),
+}
+
+fn drop_error(
+    event: &EarningsEvent,
+    reason: &str,
+    details: String,
+    phase: &str,
+) -> TradeGenerationError {
+    TradeGenerationError {
+        symbol: event.symbol.clone(),
+        earnings_date: event.earnings_date,
+        earnings_time: event.earnings_time,
+        reason: reason.into(),
+        details: Some(details),
+        phase: phase.into(),
+    }
+}
+
+fn passes_market_rules(
+    rule_evaluator: &RuleEvaluator,
+    event: &EarningsEvent,
+    data: &PreparedData,
+) -> Result<(), TradeGenerationError> {
+    if !rule_evaluator.has_market_rules() {
+        return Ok(());
+    }
+
+    match rule_evaluator.eval_market_rules_with_reason(event, data) {
+        Ok(None) => Ok(()),
+        Ok(Some(rule_name)) => Err(TradeGenerationError {
+            symbol: event.symbol.clone(),
+            earnings_date: event.earnings_date,
+            earnings_time: event.earnings_time,
+            reason: "MARKET_RULE_FAILED".into(),
+            details: Some(format!("Rule: {}", rule_name)),
+            phase: "filter".into(),
+        }),
+        Err(e) => Err(TradeGenerationError {
+            symbol: event.symbol.clone(),
+            earnings_date: event.earnings_date,
+            earnings_time: event.earnings_time,
+            reason: "MARKET_RULE_ERROR".into(),
+            details: Some(e.to_string()),
+            phase: "filter".into(),
+        }),
+    }
+}
+
+fn passes_trade_rules(
+    rule_evaluator: &RuleEvaluator,
+    event: &EarningsEvent,
+    entry_price: f64,
+) -> Result<(), TradeGenerationError> {
+    if !rule_evaluator.has_trade_rules() {
+        return Ok(());
+    }
+
+    match rule_evaluator.eval_trade_rules_with_reason(event, entry_price) {
+        None => Ok(()),
+        Some(rule_name) => Err(TradeGenerationError {
+            symbol: event.symbol.clone(),
+            earnings_date: event.earnings_date,
+            earnings_time: event.earnings_time,
+            reason: "TRADE_RULE_FAILED".into(),
+            details: Some(format!(
+                "Rule: {}, entry_price: {:.4}",
+                rule_name, entry_price
+            )),
+            phase: "filter".into(),
+        }),
+    }
+}
+
+fn entry_price_per_contract(pricing: &CompositePricing) -> f64 {
+    (pricing.net_cost.abs() * Decimal::from(CONTRACT_MULTIPLIER))
+        .to_f64()
+        .unwrap_or(0.0)
+}
+
+fn build_bpr_contexts(
+    entry_context: BprPricingContext,
+    sim: &HedgedSimulationOutput<CompositePricing>,
+) -> Vec<BprPricingContext> {
+    let mut contexts = Vec::with_capacity(2);
+    let entry_ts = entry_context.ts;
+    contexts.push(entry_context);
+
+    if sim.exit_time != entry_ts {
+        let fallback_spot = contexts[0].spot;
+        let exit_spot = Decimal::try_from(sim.exit_spot).unwrap_or(fallback_spot);
+        contexts.push(BprPricingContext {
+            ts: sim.exit_time,
+            spot: exit_spot,
+            pricing: sim.exit_pricing.clone(),
+        });
+    }
+
+    contexts
+}
+
+async fn maybe_attach_bpr_timeline<T, Pr, R>(
+    result: &mut R,
+    trade: &T,
+    pricer: &Pr,
+    options_repo: &dyn OptionsDataRepository,
+    equity_repo: &dyn EquityDataRepository,
+    entry_time: DateTime<Utc>,
+    exit_time: DateTime<Utc>,
+    hedge_position: Option<&HedgePosition>,
+    pricing_contexts: Option<&[BprPricingContext]>,
+    exec_config: &ExecutionConfig,
+) where
+    T: ExecutableTrade<Pricer = Pr> + CompositeTrade + Clone + Send + Sync,
+    Pr: TradePricer<Trade = T, Pricing = CompositePricing>,
+    R: HasBprTimeline,
+{
+    if matches!(exec_config.margin_config.mode, MarginMode::Off) {
+        return;
+    }
+
+    match build_bpr_timeline(
+        trade,
+        pricer,
+        options_repo,
+        equity_repo,
+        entry_time,
+        exit_time,
+        hedge_position,
+        pricing_contexts,
+        &exec_config.margin_config,
+    )
+    .await
+    {
+        Ok(Some(timeline)) => {
+            result.set_bpr_timeline(Some(timeline));
+        }
+        Ok(None) => {}
+        Err(err) => {
+            tracing::debug!(error = %err, "BPR timeline build failed");
+        }
+    }
+}
+
+/// Execute one trade lifecycle for any pure `OptionsStrategy` and `TradePricer`.
+pub async fn execute_trade_lifecycle<S, Pr, R>(
+    strategy: &S,
+    pricer: &Pr,
+    options_repo: Arc<dyn OptionsDataRepository>,
+    equity_repo: Arc<dyn EquityDataRepository>,
+    selector: &dyn StrikeSelector,
+    criteria: &ExpirationCriteria,
+    exec_config: &ExecutionConfig,
+    event: &EarningsEvent,
+    entry_time: DateTime<Utc>,
+    exit_time: DateTime<Utc>,
+) -> TradeExecutionOutcome<R>
+where
+    S: OptionsStrategy,
+    S::Trade: ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = R>
+        + CompositeTrade
+        + Clone
+        + Send
+        + Sync,
+    Pr: TradePricer<Trade = S::Trade, Pricing = CompositePricing> + Send + Sync,
+    R: TradeResultMethods + TradeResult + ApplyCosts + HasBprTimeline + Send,
+{
+    let simulator = TradeSimulator::new(
+        options_repo.as_ref(),
+        equity_repo.as_ref(),
+        &event.symbol,
+        entry_time,
+        exit_time,
+        exec_config,
+    );
+
+    // 1. Prepare market data
+    let data = match simulator.prepare().await {
+        Ok(data) => data,
+        Err(err) => {
+            return TradeExecutionOutcome::Dropped(drop_error(
+                event,
+                "NO_MARKET_DATA",
+                err.to_string(),
+                "data",
+            ))
+        }
+    };
+
+    // 2. Check market-level entry rules
+    if let Err(error) = passes_market_rules(strategy.rules(), event, &data) {
+        return TradeExecutionOutcome::Dropped(error);
+    }
+
+    // 3. Select trade via pure OptionsStrategy
+    let strat_ctx = StrategyContext {
+        event,
+        entry_time,
+        spot: &data.spot,
+        surface: &data.surface,
+        criteria,
+    };
+    let trade = match strategy.select_trade(&strat_ctx, selector) {
+        Ok(trade) => trade,
+        Err(err) => {
+            return TradeExecutionOutcome::Dropped(drop_error(
+                event,
+                "SELECTION_FAILED",
+                err.to_string(),
+                "selection",
+            ))
+        }
+    };
+
+    // 4. Validate structure (e.g. max_short_dte for straddles)
+    if let Err(rejection) = strategy.validate_structure(&trade, &strat_ctx) {
+        return TradeExecutionOutcome::Dropped(drop_error(
+            event,
+            rejection.reason,
+            rejection.details,
+            rejection.phase,
+        ));
+    }
+
+    // 5. Price and simulate trade
+    execute_priced_trade(
+        trade,
+        pricer,
+        &data,
+        strategy.rules(),
+        options_repo,
+        equity_repo,
+        exec_config,
+        event,
+        entry_time,
+        exit_time,
+    )
+    .await
+}
+
+/// Price entry, validate entry, simulate with hedging, apply costs/BPR/attribution.
+pub async fn execute_priced_trade<T, Pr, R>(
+    trade: T,
+    pricer: &Pr,
+    data: &PreparedData,
+    rule_evaluator: &RuleEvaluator,
+    options_repo: Arc<dyn OptionsDataRepository>,
+    equity_repo: Arc<dyn EquityDataRepository>,
+    exec_config: &ExecutionConfig,
+    event: &EarningsEvent,
+    entry_time: DateTime<Utc>,
+    exit_time: DateTime<Utc>,
+) -> TradeExecutionOutcome<R>
+where
+    T: ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = R>
+        + CompositeTrade
+        + Clone
+        + Send
+        + Sync,
+    Pr: TradePricer<Trade = T, Pricing = CompositePricing> + Send + Sync,
+    R: TradeResultMethods + TradeResult + ApplyCosts + HasBprTimeline + Send,
+{
+    let long_window: Option<(Vec<OptionBar>, Option<cs_analytics::IVSurface>)> =
+        match pricer.fill_policy() {
+            FillPolicy::FixedWindow => None,
+            FillPolicy::Density(fill) => {
+                let symbol = ExecutableTrade::symbol(&trade);
+                let chain = match options_repo
+                    .get_option_bars_at_time_within(
+                        symbol,
+                        entry_time,
+                        chrono::Duration::minutes(fill.surface_window_minutes.into()),
+                    )
+                    .await
+                {
+                    Ok(chain) => chain,
+                    Err(err) => {
+                        return TradeExecutionOutcome::Dropped(drop_error(
+                            event,
+                            "PRICING_FAILED",
+                            err.to_string(),
+                            "entry",
+                        ));
+                    }
+                };
+                let surface = cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned(
+                    &chain,
+                    equity_repo.as_ref(),
+                    symbol,
+                )
+                .await;
+                Some((chain, surface))
+            }
+        };
+    let (pricing_chain, pricing_surface) = match &long_window {
+        Some((chain, surface)) => (chain.as_slice(), surface.as_ref()),
+        None => (data.entry_chain.as_slice(), Some(&data.surface)),
+    };
+    let entry_pricing = match pricer.price_with_surface(
+        &trade,
+        pricing_chain,
+        data.spot.to_f64(),
+        entry_time,
+        pricing_surface,
+    ) {
+        Ok(pricing) => pricing,
+        Err(err) => {
+            return TradeExecutionOutcome::Dropped(drop_error(
+                event,
+                "PRICING_FAILED",
+                err.to_string(),
+                "entry",
+            ));
+        }
+    };
+
+    if let Err(err) = T::validate_entry(&entry_pricing, exec_config) {
+        return TradeExecutionOutcome::Dropped(drop_error(
+            event,
+            "ENTRY_VALIDATION_FAILED",
+            err.to_string(),
+            "entry",
+        ));
+    }
+
+    let entry_price = entry_price_per_contract(&entry_pricing);
+    if let Err(error) = passes_trade_rules(rule_evaluator, event, entry_price) {
+        return TradeExecutionOutcome::Dropped(error);
+    }
+
+    let bpr_entry_context = BprPricingContext {
+        ts: entry_time,
+        spot: data.spot.value,
+        pricing: entry_pricing.clone(),
+    };
+    let entry_context = EntryPricingContext {
+        pricing: entry_pricing,
+        spot: data.spot.to_f64(),
+        surface_time: pricing_surface.map(|s| s.as_of_time()),
+    };
+    let sim = match simulate_with_hedging_prepriced(
+        &trade,
+        pricer,
+        Arc::clone(&options_repo),
+        Arc::clone(&equity_repo),
+        entry_time,
+        exit_time,
+        exec_config.hedge_config.as_ref(),
+        entry_context,
+    )
+    .await
+    {
+        Ok(s) => s,
+        Err(err) => {
+            return TradeExecutionOutcome::Dropped(drop_error(
+                event,
+                "PRICING_FAILED",
+                err.to_string(),
+                "exit",
+            ));
+        }
+    };
+
+    if let Some(reason) = sim.hedge_error {
+        return TradeExecutionOutcome::Dropped(drop_error(event, "HEDGE_FAILED", reason, "hedge"));
+    }
+
+    let bpr_contexts = build_bpr_contexts(bpr_entry_context, &sim);
+    let mut result = trade.to_result(
+        sim.entry_pricing.clone(),
+        sim.exit_pricing.clone(),
+        &cs_position::SimulationOutput::new(
+            sim.entry_time,
+            sim.exit_time,
+            sim.entry_spot,
+            sim.exit_spot,
+            sim.entry_surface_time,
+            sim.exit_surface_time,
+        ),
+        Some(event),
+    );
+
+    if exec_config.has_trading_costs() {
+        exec_config.apply_trading_costs(
+            &mut result,
+            &sim.entry_pricing,
+            &sim.exit_pricing,
+            &event.symbol,
+            sim.entry_spot,
+            sim.exit_spot,
+            sim.entry_time,
+            sim.exit_time,
+            T::trade_type(),
+        );
+    }
+
+    maybe_attach_bpr_timeline(
+        &mut result,
+        &trade,
+        pricer,
+        options_repo.as_ref(),
+        equity_repo.as_ref(),
+        entry_time,
+        exit_time,
+        sim.hedge_position.as_ref(),
+        Some(&bpr_contexts),
+        exec_config,
+    )
+    .await;
+
+    if let Some(pos) = sim.hedge_position {
+        let hedge_pnl = match pos.try_calculate_pnl(sim.exit_spot) {
+            Ok(pnl) => pnl,
+            Err(reason) => {
+                return TradeExecutionOutcome::Dropped(drop_error(
+                    event,
+                    "HEDGE_FAILED",
+                    reason,
+                    "hedge",
+                ));
+            }
+        };
+        let total_pnl = TradeResult::pnl(&result) + hedge_pnl - pos.total_cost;
+
+        let attribution = match exec_config.attribution_config.as_ref() {
+            Some(attr_config) if attr_config.enabled && !pos.hedges.is_empty() => {
+                match cs_position::compute_position_attribution(
+                    trade.clone(),
+                    &pos,
+                    entry_time,
+                    exit_time,
+                    total_pnl,
+                    attr_config,
+                    options_repo.clone(),
+                    equity_repo.clone(),
+                    CONTRACT_MULTIPLIER,
+                )
+                .await
+                {
+                    Ok(attr) => Some(attr),
+                    Err(err) => {
+                        tracing::debug!(error = %err, "Attribution computation failed");
+                        None
+                    }
+                }
+            }
+            _ => None,
+        };
+
+        result.apply_hedge_results(pos, hedge_pnl, total_pnl, attribution);
+    }
+
+    TradeExecutionOutcome::Executed(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{
+        build_strategy_catalog, compose_backtest_dependencies, BacktestConfig, SpreadType,
+    };
+    use chrono::NaiveDate;
+    use cs_analytics::PricingModel;
+    use cs_pricing::composite_pricer::{
+        CalendarSpreadPricer, CompositePricer, IronButterflyCompositePricer, ShortStraddlePricer,
+    };
+    use cs_strategy::strategies::{CalendarSpreadStrategy, LongStraddleStrategy, StrategyCatalog};
+    use cs_strategy::{EntryMetrics, RuleEvaluator, TimingStrategy};
+
+    #[test]
+    fn test_strategy_catalog_composition() {
+        let config = BacktestConfig::default();
+        assert!(matches!(
+            build_strategy_catalog(&config).unwrap(),
+            StrategyCatalog::CalendarSpread(_)
+        ));
+
+        let straddle_cfg = BacktestConfig {
+            spread: SpreadType::Straddle,
+            ..BacktestConfig::default()
+        };
+        assert!(matches!(
+            build_strategy_catalog(&straddle_cfg).unwrap(),
+            StrategyCatalog::LongStraddle(_)
+        ));
+
+        let short_cfg = BacktestConfig {
+            spread: SpreadType::ShortStraddle,
+            ..BacktestConfig::default()
+        };
+        assert!(matches!(
+            build_strategy_catalog(&short_cfg).unwrap(),
+            StrategyCatalog::ShortStraddle(_)
+        ));
+    }
+
+    fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    fn prepared_data(entry: DateTime<Utc>, expirations: &[NaiveDate]) -> PreparedData {
+        let points = expirations
+            .iter()
+            .flat_map(|&expiration| {
+                [true, false].map(|is_call| cs_analytics::IVPoint {
+                    strike: Decimal::new(100, 0),
+                    expiration,
+                    iv: 0.40,
+                    timestamp: entry,
+                    underlying_price: Decimal::new(100, 0),
+                    is_call,
+                    contract_ticker: format!("TEST{expiration}{is_call}"),
+                })
+            })
+            .collect();
+        PreparedData {
+            spot: SpotPrice::new(Decimal::new(100, 0), entry),
+            surface: cs_analytics::IVSurface::new(
+                points,
+                "TEST".to_string(),
+                entry,
+                Decimal::new(100, 0),
+            ),
+            entry_chain: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn calendar_strategy_uses_configured_option_type() {
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let data = prepared_data(entry, &[ymd(2025, 1, 31), ymd(2025, 2, 14)]);
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 1, 28),
+            EarningsTime::BeforeMarketOpen,
+        );
+        let criteria = ExpirationCriteria::new(3, 45, 14, 90);
+        let selector = cs_strategy::selection::ATMStrategy::default();
+        let ctx = StrategyContext {
+            event: &event,
+            entry_time: entry,
+            spot: &data.spot,
+            surface: &data.surface,
+            criteria: &criteria,
+        };
+
+        for (configured, traded) in [
+            (None, finq_core::OptionType::Call),
+            (Some(finq_core::OptionType::Put), finq_core::OptionType::Put),
+        ] {
+            let config = BacktestConfig {
+                option_type: configured,
+                ..BacktestConfig::default()
+            };
+            let StrategyCatalog::CalendarSpread(strat) = build_strategy_catalog(&config).unwrap()
+            else {
+                panic!("expected calendar spread");
+            };
+            let spread = strat.select_trade(&ctx, &selector).expect("a calendar");
+            assert_eq!(spread.short_leg.option_type, traded);
+            assert_eq!(spread.long_leg.option_type, traded);
+        }
+    }
+
+    fn calendar_strategy(min_iv_ratio: Option<f64>) -> CalendarSpreadStrategy {
+        CalendarSpreadStrategy::new(
+            TimingStrategy::for_earnings(TimingConfig::default()),
+            RuleEvaluator::new(RulesConfig::default()),
+            finq_core::OptionType::Call,
+            min_iv_ratio,
+        )
+    }
+
+    #[test]
+    fn calendar_filter_rejects_low_leg_ratio() {
+        let strat = calendar_strategy(Some(1.2));
+        let err = strat
+            .check_entry_metrics(&EntryMetrics {
+                success: true,
+                iv_ratio_entry: Some(0.934),
+            })
+            .unwrap_err();
+        assert_eq!(err.reason, "IV_RATIO_BELOW_MIN");
+        assert_eq!(err.details, "iv_ratio_entry: 0.934");
+    }
+
+    #[test]
+    fn calendar_filter_accepts_leg_ratio_at_or_above_min() {
+        let strat = calendar_strategy(Some(1.2));
+        assert!(strat
+            .check_entry_metrics(&EntryMetrics {
+                success: true,
+                iv_ratio_entry: Some(1.2),
+            })
+            .is_ok());
+        assert!(strat
+            .check_entry_metrics(&EntryMetrics {
+                success: true,
+                iv_ratio_entry: Some(1.35),
+            })
+            .is_ok());
+        let no_filter = calendar_strategy(None);
+        assert!(no_filter
+            .check_entry_metrics(&EntryMetrics {
+                success: true,
+                iv_ratio_entry: Some(0.934),
+            })
+            .is_ok());
+    }
+
+    #[test]
+    fn calendar_filter_drops_trade_without_leg_ratio() {
+        let strat = calendar_strategy(Some(1.2));
+        let err = strat
+            .check_entry_metrics(&EntryMetrics {
+                success: true,
+                iv_ratio_entry: None,
+            })
+            .unwrap_err();
+        assert_eq!(err.reason, "IV_RATIO_UNAVAILABLE");
+    }
+
+    #[test]
+    fn calendar_filter_keeps_failed_trade_for_its_own_reason() {
+        let strat = calendar_strategy(Some(1.2));
+        assert!(strat
+            .check_entry_metrics(&EntryMetrics {
+                success: false,
+                iv_ratio_entry: None,
+            })
+            .is_ok());
+    }
+
+    struct FixedMarket {
+        chain: Vec<OptionBar>,
+        spot: Option<Decimal>,
+        serves_exit: bool,
+        within_missing: bool,
+    }
+
+    fn not_found<T>() -> Result<T, RepositoryError> {
+        Err(RepositoryError::NotFound("fixed market".into()))
+    }
+
+    #[async_trait::async_trait]
+    impl OptionsDataRepository for FixedMarket {
+        async fn get_option_bars_at_time_within(
+            &self,
+            _: &str,
+            _: DateTime<Utc>,
+            _: chrono::Duration,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            if self.within_missing || self.chain.is_empty() {
+                not_found()
+            } else {
+                Ok(self.chain.clone())
+            }
+        }
+        async fn get_option_bars(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            not_found()
+        }
+        async fn get_option_minute_bars(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            not_found()
+        }
+        async fn get_option_bars_at_time(
+            &self,
+            _: &str,
+            _: DateTime<Utc>,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            if self.chain.is_empty() {
+                not_found()
+            } else {
+                Ok(self.chain.clone())
+            }
+        }
+        async fn get_option_bars_at_or_after_time(
+            &self,
+            _: &str,
+            time: DateTime<Utc>,
+            _: u32,
+        ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
+            if self.serves_exit && !self.chain.is_empty() {
+                Ok((self.chain.clone(), time))
+            } else {
+                not_found()
+            }
+        }
+        async fn get_available_expirations(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<NaiveDate>, RepositoryError> {
+            not_found()
+        }
+        async fn get_available_strikes(
+            &self,
+            _: &str,
+            _: NaiveDate,
+            _: NaiveDate,
+        ) -> Result<Vec<Strike>, RepositoryError> {
+            not_found()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl EquityDataRepository for FixedMarket {
+        async fn get_spot_price(
+            &self,
+            _: &str,
+            time: DateTime<Utc>,
+        ) -> Result<SpotPrice, RepositoryError> {
+            match self.spot {
+                Some(value) => Ok(SpotPrice::new(value, time)),
+                None => not_found(),
+            }
+        }
+        async fn get_bars(&self, _: &str, _: NaiveDate) -> Result<Vec<EquityBar>, RepositoryError> {
+            not_found()
+        }
+    }
+
+    fn execute_calendar(market: FixedMarket) -> TradeExecutionOutcome<CalendarSpreadResult> {
+        execute_calendar_with(market, ExecutionConfig::for_calendar_spread(None))
+    }
+
+    fn execute_calendar_with(
+        market: FixedMarket,
+        exec_config: ExecutionConfig,
+    ) -> TradeExecutionOutcome<CalendarSpreadResult> {
+        let market = Arc::new(market);
+        let strategy = calendar_strategy(None);
+        let pricer = CalendarSpreadPricer(CompositePricer::default());
+        let selector = cs_strategy::selection::ATMStrategy::default();
+        let criteria = ExpirationCriteria::new(3, 45, 14, 90);
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 1, 28),
+            EarningsTime::BeforeMarketOpen,
+        );
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let exit = ymd(2025, 1, 28).and_hms_opt(20, 45, 0).unwrap().and_utc();
+
+        tokio_test::block_on(execute_trade_lifecycle(
+            &strategy,
+            &pricer,
+            market.clone(),
+            market,
+            &selector,
+            &criteria,
+            &exec_config,
+            &event,
+            entry,
+            exit,
+        ))
+    }
+
+    fn dropped_reason(outcome: TradeExecutionOutcome<CalendarSpreadResult>) -> (String, String) {
+        match outcome {
+            TradeExecutionOutcome::Dropped(error) => {
+                (error.reason, error.details.unwrap_or_default())
+            }
+            TradeExecutionOutcome::Executed(_) => panic!("expected a drop, the trade executed"),
+        }
+    }
+
+    #[test]
+    fn missing_market_data_is_reported_as_dropped() {
+        let (reason, details) = dropped_reason(execute_calendar(FixedMarket {
+            chain: Vec::new(),
+            spot: Some(Decimal::new(100, 0)),
+            serves_exit: false,
+            within_missing: false,
+        }));
+
+        assert_eq!(reason, "NO_MARKET_DATA");
+        assert!(details.contains("no option chain"), "{details}");
+    }
+
+    #[test]
+    fn unselectable_event_is_reported_as_dropped() {
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let chain = [CallPut::Call, CallPut::Put]
+            .map(|option_type| OptionBar {
+                strike: 100.0,
+                expiration: ymd(2025, 1, 31),
+                option_type,
+                close: Some(2.50),
+                timestamp: Some(entry),
+            })
+            .to_vec();
+
+        let (reason, details) = dropped_reason(execute_calendar(FixedMarket {
+            chain,
+            spot: Some(Decimal::new(100, 0)),
+            serves_exit: false,
+            within_missing: false,
+        }));
+
+        assert_eq!(reason, "SELECTION_FAILED");
+        assert!(!details.is_empty());
+    }
+
+    fn chain(entry: DateTime<Utc>, closes: &[(NaiveDate, f64)]) -> Vec<OptionBar> {
+        closes
+            .iter()
+            .flat_map(|&(expiration, close)| {
+                [CallPut::Call, CallPut::Put].map(|option_type| OptionBar {
+                    strike: 100.0,
+                    expiration,
+                    option_type,
+                    close: Some(close),
+                    timestamp: Some(entry),
+                })
+            })
+            .collect()
+    }
+
+    fn execute_under(fill_policy: FillPolicy, within_missing: bool) -> Option<(String, String)> {
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let exit = ymd(2025, 1, 28).and_hms_opt(20, 45, 0).unwrap().and_utc();
+        let market = Arc::new(FixedMarket {
+            chain: chain(entry, &[(ymd(2025, 1, 31), 1.00), (ymd(2025, 2, 14), 2.00)]),
+            spot: Some(Decimal::new(100, 0)),
+            serves_exit: true,
+            within_missing,
+        });
+        let strategy = calendar_strategy(None);
+        let pricer = CalendarSpreadPricer(CompositePricer::default().with_fill_policy(fill_policy));
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 1, 28),
+            EarningsTime::BeforeMarketOpen,
+        );
+        match tokio_test::block_on(execute_trade_lifecycle(
+            &strategy,
+            &pricer,
+            market.clone(),
+            market,
+            &cs_strategy::selection::ATMStrategy::default(),
+            &ExpirationCriteria::new(3, 45, 14, 90),
+            &ExecutionConfig::for_calendar_spread(None),
+            &event,
+            entry,
+            exit,
+        )) {
+            TradeExecutionOutcome::Dropped(e) => Some((e.reason, e.phase)),
+            TradeExecutionOutcome::Executed(_) => None,
+        }
+    }
+
+    #[test]
+    fn density_entry_needs_the_long_window_chain_and_legacy_does_not() {
+        let density = FillPolicy::Density(DensityFill::default());
+        assert_eq!(
+            execute_under(density, true),
+            Some(("PRICING_FAILED".to_string(), "entry".to_string()))
+        );
+        let with_chain = execute_under(density, false);
+        assert!(
+            !matches!(&with_chain, Some((_, phase)) if phase == "entry"),
+            "{with_chain:?}"
+        );
+        let fixed_window = execute_under(FillPolicy::FixedWindow, true);
+        assert!(
+            !matches!(&fixed_window, Some((_, phase)) if phase == "entry"),
+            "{fixed_window:?}"
+        );
+    }
+
+    #[test]
+    fn execute_common_drops_credit_calendar() {
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let market = FixedMarket {
+            chain: chain(entry, &[(ymd(2025, 1, 31), 5.37), (ymd(2025, 2, 14), 2.54)]),
+            spot: Some(Decimal::new(100, 0)),
+            serves_exit: false,
+            within_missing: false,
+        };
+
+        let (reason, details) = dropped_reason(execute_calendar_with(
+            market,
+            ExecutionConfig::for_calendar_spread(None),
+        ));
+
+        assert_eq!(reason, "ENTRY_VALIDATION_FAILED");
+        assert!(details.contains("Negative entry cost"), "{details}");
+    }
+
+    #[test]
+    fn min_entry_cost_comes_from_the_config() {
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let market = || FixedMarket {
+            chain: chain(entry, &[(ymd(2025, 1, 31), 0.18), (ymd(2025, 2, 14), 0.19)]),
+            spot: Some(Decimal::new(100, 0)),
+            serves_exit: false,
+            within_missing: false,
+        };
+        let with_min =
+            |min: Decimal| ExecutionConfig::for_calendar_spread(None).with_min_entry_cost(min);
+
+        let (reason, details) = dropped_reason(execute_calendar_with(
+            market(),
+            with_min(Decimal::new(5, 2)),
+        ));
+        assert_eq!(reason, "ENTRY_VALIDATION_FAILED");
+        assert!(details.contains("Entry cost too small"), "{details}");
+
+        match execute_calendar_with(market(), with_min(Decimal::ZERO)) {
+            TradeExecutionOutcome::Dropped(error) => {
+                assert_eq!(error.reason, "PRICING_FAILED");
+                assert_eq!(error.phase, "exit");
+            }
+            TradeExecutionOutcome::Executed(result) => {
+                panic!("executed at a zero minimum: success {}", result.success)
+            }
+        }
+    }
+
+    #[test]
+    fn pricing_failure_is_dropped() {
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let exit = ymd(2025, 1, 28).and_hms_opt(20, 45, 0).unwrap().and_utc();
+        let data = prepared_data(entry, &[]);
+        let leg = |expiration| {
+            OptionLeg::new(
+                "TEST".into(),
+                Strike::new(Decimal::new(100, 0)).unwrap(),
+                expiration,
+                finq_core::OptionType::Call,
+            )
+        };
+        let trade = CalendarSpread::new(leg(ymd(2025, 1, 31)), leg(ymd(2025, 2, 14))).unwrap();
+        let market = Arc::new(FixedMarket {
+            chain: Vec::new(),
+            spot: Some(Decimal::new(100, 0)),
+            serves_exit: false,
+            within_missing: false,
+        });
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 1, 28),
+            EarningsTime::BeforeMarketOpen,
+        );
+
+        let outcome: TradeExecutionOutcome<CalendarSpreadResult> =
+            tokio_test::block_on(execute_priced_trade(
+                trade,
+                &CalendarSpreadPricer(CompositePricer::default()),
+                &data,
+                &RuleEvaluator::new(RulesConfig::default()),
+                market.clone(),
+                market,
+                &ExecutionConfig::for_calendar_spread(None),
+                &event,
+                entry,
+                exit,
+            ));
+
+        match outcome {
+            TradeExecutionOutcome::Dropped(error) => {
+                assert_eq!(error.reason, "PRICING_FAILED");
+                assert_eq!(error.phase, "entry");
+            }
+            TradeExecutionOutcome::Executed(result) => {
+                panic!("an unpriceable trade executed: success {}", result.success)
+            }
+        }
+    }
+
+    fn hedge_with(delta_computation: DeltaComputation) -> HedgeConfig {
+        HedgeConfig {
+            strategy: HedgeStrategy::DeltaThreshold { threshold: 0.10 },
+            delta_computation,
+            ..HedgeConfig::default()
+        }
+    }
+
+    #[test]
+    fn entry_iv_mode_without_iv_is_flagged() {
+        use cs_pricing::spread_pricer::LegPricing;
+        use finq_core::OptionType;
+
+        let leg = |expiration| {
+            OptionLeg::new(
+                "TEST".into(),
+                Strike::new(Decimal::new(100, 0)).unwrap(),
+                expiration,
+                OptionType::Call,
+            )
+        };
+        let trade = CalendarSpread::new(leg(ymd(2025, 1, 31)), leg(ymd(2025, 2, 14))).unwrap();
+        let no_iv = |cents, expiration| LegPricing {
+            price: Decimal::new(cents, 2),
+            iv: None,
+            greeks: None,
+            expiration,
+            source: PriceSource::Print,
+        };
+        let pricing = CompositePricing::from_legs(vec![
+            (no_iv(200, ymd(2025, 1, 31)), LegPosition::Short),
+            (no_iv(300, ymd(2025, 2, 14)), LegPosition::Long),
+        ]);
+        let hedge = hedge_with(DeltaComputation::EntryIV { _marker: () });
+        let market = Arc::new(FixedMarket {
+            chain: Vec::new(),
+            spot: None,
+            serves_exit: false,
+            within_missing: false,
+        });
+        let at = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+
+        let sim = tokio_test::block_on(simulate_with_hedging_prepriced(
+            &trade,
+            &CalendarSpreadPricer::new(),
+            market.clone(),
+            market,
+            at,
+            at,
+            Some(&hedge),
+            EntryPricingContext {
+                pricing,
+                spot: 100.0,
+                surface_time: None,
+            },
+        ))
+        .unwrap();
+
+        assert!(sim.hedge_position.is_none());
+        assert_eq!(sim.hedge_error.as_deref(), Some("entry IV unavailable"));
+    }
+
+    #[test]
+    fn entry_hv_unavailable_drops_the_trade() {
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let market = || FixedMarket {
+            chain: chain(entry, &[(ymd(2025, 1, 31), 2.00), (ymd(2025, 2, 14), 3.00)]),
+            spot: Some(Decimal::new(100, 0)),
+            serves_exit: true,
+            within_missing: false,
+        };
+        let hedged =
+            |mode| ExecutionConfig::for_calendar_spread(None).with_hedging(hedge_with(mode));
+
+        match execute_calendar_with(market(), hedged(DeltaComputation::GammaApproximation)) {
+            TradeExecutionOutcome::Executed(result) => assert!(result.success),
+            TradeExecutionOutcome::Dropped(error) => {
+                panic!("gamma hedge dropped: {} {:?}", error.reason, error.details)
+            }
+        }
+
+        let (reason, details) = dropped_reason(execute_calendar_with(
+            market(),
+            hedged(DeltaComputation::EntryHV { window: 20 }),
+        ));
+        assert_eq!(reason, "HEDGE_FAILED");
+        assert!(details.contains("entry HV unavailable"), "{details}");
+        assert!(details.contains("0 of 21"), "{details}");
+    }
+
+    #[test]
+    fn pricer_uses_configured_model() {
+        let config = BacktestConfig {
+            pricing_model: PricingModel::StickyDelta,
+            ..BacktestConfig::default()
+        };
+        let deps = compose_backtest_dependencies(&config).unwrap();
+        let composite = CompositePricer::with_pricing_model(deps.pricing_model)
+            .with_fill_policy(deps.fill_policy);
+        assert_eq!(composite.inner().pricing_model(), PricingModel::StickyDelta);
+
+        let calendar = CalendarSpreadPricer(
+            CompositePricer::with_pricing_model(deps.pricing_model)
+                .with_fill_policy(deps.fill_policy),
+        );
+        assert_eq!(
+            calendar.0.inner().pricing_model(),
+            PricingModel::StickyDelta
+        );
+        let short = ShortStraddlePricer(
+            CompositePricer::with_pricing_model(deps.pricing_model)
+                .with_fill_policy(deps.fill_policy),
+        );
+        assert_eq!(short.0.inner().pricing_model(), PricingModel::StickyDelta);
+        let butterfly = IronButterflyCompositePricer(composite);
+        assert_eq!(
+            butterfly.0.inner().pricing_model(),
+            PricingModel::StickyDelta
+        );
+    }
+
+    #[test]
+    fn straddle_respects_min_straddle_dte() {
+        let strat = LongStraddleStrategy::new(
+            TimingStrategy::for_straddle(TimingConfig::default(), 5, 1),
+            RuleEvaluator::new(RulesConfig::default()),
+            7,
+        );
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let data = prepared_data(entry, &[ymd(2025, 1, 31), ymd(2025, 2, 7)]);
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 1, 28),
+            EarningsTime::BeforeMarketOpen,
+        );
+        let criteria = ExpirationCriteria::new(3, 45, 14, 90);
+        let selector = cs_strategy::selection::ATMStrategy::default();
+        let ctx = StrategyContext {
+            event: &event,
+            entry_time: entry,
+            spot: &data.spot,
+            surface: &data.surface,
+            criteria: &criteria,
+        };
+
+        let straddle = strat.select_trade(&ctx, &selector).expect("a straddle");
+        assert_eq!(straddle.expiration(), ymd(2025, 2, 7));
+    }
+}

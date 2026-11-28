@@ -182,11 +182,13 @@ impl UseCaseFactory {
         // Create earnings repository from unified config
         let earnings_repo = factory.create_earnings_repo(&config.earnings_source)?;
 
+        let deps = cs_backtest::compose_backtest_dependencies(&config)?;
+
         Ok(BacktestUseCase::new(
             earnings_repo,
             options_repo,
             equity_repo,
-            config,
+            deps,
         ))
     }
 

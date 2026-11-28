@@ -17,10 +17,7 @@ use cs_domain::{
 };
 
 use crate::trade_simulator::TradeSimulator;
-use cs_position::hedging::RehedgeSchedule;
-use cs_position::{ExecutableTrade, ExecutionConfig};
-use cs_pricing::historical_volatility::historical_volatility;
-use cs_strategy::TimingStrategy;
+use cs_position::{ExecutableTrade, ExecutionConfig, HedgePathInput, HedgingEngine};
 
 /// Unified executor for any trade type with optional hedging
 ///
@@ -53,7 +50,6 @@ where
 
     // Hedging support (was missing from RollingExecutor!)
     hedge_config: Option<HedgeConfig>,
-    timing_strategy: Option<TimingStrategy>,
 
     // Attribution support (optional)
     attribution_config: Option<cs_domain::AttributionConfig>,
@@ -79,15 +75,13 @@ where
             config,
             roll_policy: None,
             hedge_config: None,
-            timing_strategy: None,
             attribution_config: None,
         }
     }
 
     /// Enable hedging (builder pattern)
-    pub fn with_hedging(mut self, config: HedgeConfig, timing: TimingStrategy) -> Self {
+    pub fn with_hedging(mut self, config: HedgeConfig) -> Self {
         self.hedge_config = Some(config);
-        self.timing_strategy = Some(timing);
         self
     }
 
@@ -156,26 +150,10 @@ where
         };
 
         // 2. Apply hedging if enabled and trade succeeded
-        let has_hedge_config = self.hedge_config.is_some();
-        let has_timing = self.timing_strategy.is_some();
-        tracing::info!(
-            symbol = %result.symbol(),
-            success = result.success(),
-            has_hedge_config = has_hedge_config,
-            has_timing = has_timing,
-            "Trade executed, checking hedging"
-        );
-
         if result.success() {
-            if let (Some(ref hedge_config), Some(_timing)) =
-                (&self.hedge_config, &self.timing_strategy)
-            {
-                let rehedge_times =
-                    RehedgeSchedule::times(entry_time, exit_time, &hedge_config.strategy);
-
+            if let Some(ref hedge_config) = self.hedge_config {
                 tracing::info!(
                     symbol = %result.symbol(),
-                    rehedge_count = rehedge_times.len(),
                     strategy = ?hedge_config.strategy,
                     delta_mode = ?hedge_config.delta_computation,
                     "Applying hedging"
@@ -184,7 +162,7 @@ where
                 // A configured hedge that fails fails the trade: kept, its
                 // unhedged P&L would be reported as a hedged result (RS-0.4)
                 if let Err(e) = self
-                    .apply_hedging(trade, &mut result, entry_time, exit_time, rehedge_times)
+                    .apply_hedging(trade, &mut result, entry_time, exit_time)
                     .await
                 {
                     tracing::warn!("Hedging failed: {}", e);
@@ -277,164 +255,44 @@ where
         )
     }
 
-    /// Apply hedging to any trade result (UNIFIED for all delta computation modes)
-    ///
-    /// This method replaces the previous 6 mode-specific implementations with
-    /// a single unified loop that uses the DeltaProvider strategy pattern.
+    /// Apply hedging to any trade result via `cs_position::HedgingEngine`.
     async fn apply_hedging(
         &self,
         trade: &T,
         result: &mut <T as ExecutableTrade>::Result,
         entry_time: DateTime<Utc>,
         exit_time: DateTime<Utc>,
-        rehedge_times: Vec<DateTime<Utc>>,
     ) -> Result<(), String> {
         let hedge_config = self.hedge_config.as_ref().ok_or("Hedge config not set")?;
 
         let symbol = result.symbol();
         let entry_spot = result.spot_at_entry();
         let exit_spot = result.spot_at_exit();
-
-        // Check if attribution is enabled
         let attribution_enabled = self
             .attribution_config
             .as_ref()
             .map(|c| c.enabled)
             .unwrap_or(false);
 
-        // Create delta provider based on mode
-        use cs_domain::DeltaComputation;
-        use cs_position::hedging::delta_providers::*;
-
-        // Helper macro to execute hedging with a specific provider
-        macro_rules! hedge_with_provider {
-            ($provider:expr) => {{
-                let mut hedge_state = cs_domain::GenericHedgeState::new(
-                    hedge_config.clone(),
-                    $provider,
-                    attribution_enabled,
-                );
-
-                // === UNIFIED HEDGING LOOP (no more duplication!) ===
-                for rehedge_time in rehedge_times {
-                    if hedge_state.at_max_rehedges() {
-                        break;
-                    }
-
-                    let spot = self
-                        .equity_repo
-                        .get_spot_price(symbol, rehedge_time)
-                        .await
-                        .map_err(|e| e.to_string())?
-                        .to_f64();
-
-                    hedge_state.update(rehedge_time, spot).await?;
-                }
-
-                // Finalize
-                let entry_iv = result.entry_iv().map(|iv| iv.primary);
-                let exit_iv = result.exit_iv().map(|iv| iv.primary);
-                hedge_state.finalize(exit_spot, entry_iv, exit_iv)?
-            }};
-        }
-
-        let hedge_position = match &hedge_config.delta_computation {
-            DeltaComputation::GammaApproximation => {
-                let delta = result.net_delta().unwrap_or(0.0);
-                let gamma = result.net_gamma().unwrap_or(0.0);
-
-                tracing::debug!(
-                    symbol = %symbol,
-                    delta = delta,
-                    gamma = gamma,
-                    entry_spot = entry_spot,
-                    "GammaApproximation provider initialized"
-                );
-
-                // Warn if Greeks are missing/zero - hedging will be ineffective
-                if delta.abs() < 0.001 && gamma.abs() < 0.001 {
-                    tracing::warn!(
-                        symbol = %symbol,
-                        delta = delta,
-                        gamma = gamma,
-                        "Hedging enabled but Greeks are near-zero. Consider using EntryIV or EntryHV mode."
-                    );
-                }
-
-                hedge_with_provider!(GammaApproximationProvider::new(delta, gamma, entry_spot))
-            }
-            DeltaComputation::EntryHV { window } => {
-                let entry_hv =
-                    historical_volatility(self.equity_repo.as_ref(), symbol, entry_time, *window)
-                        .await?;
-                let provider =
-                    EntryVolatilityProvider::new_entry_hv((*trade).clone(), entry_hv, 0.05);
-
-                // Manually expand hedge_with_provider to call set_entry_hv
-                let mut hedge_state = cs_domain::GenericHedgeState::new(
-                    hedge_config.clone(),
-                    provider,
-                    attribution_enabled,
-                );
-                hedge_state.set_entry_hv(entry_hv); // Store for RV metrics
-
-                for rehedge_time in &rehedge_times {
-                    if hedge_state.at_max_rehedges() {
-                        break;
-                    }
-                    let spot = self
-                        .equity_repo
-                        .get_spot_price(symbol, *rehedge_time)
-                        .await
-                        .map_err(|e| e.to_string())?
-                        .to_f64();
-                    hedge_state.update(*rehedge_time, spot).await?;
-                }
-
-                let entry_iv = result.entry_iv().map(|iv| iv.primary);
-                let exit_iv = result.exit_iv().map(|iv| iv.primary);
-                hedge_state.finalize(exit_spot, entry_iv, exit_iv)?
-            }
-            DeltaComputation::EntryIV { .. } => {
-                let entry_iv = result
-                    .entry_iv()
-                    .map(|iv| iv.primary)
-                    .ok_or("No entry IV available")?;
-                hedge_with_provider!(EntryVolatilityProvider::new_entry_iv(
-                    (*trade).clone(),
-                    entry_iv,
-                    0.05
-                ))
-            }
-            DeltaComputation::CurrentHV { window } => {
-                hedge_with_provider!(CurrentHVProvider::new(
-                    (*trade).clone(),
-                    self.equity_repo.clone(),
-                    symbol.to_string(),
-                    *window,
-                    0.05,
-                ))
-            }
-            DeltaComputation::CurrentMarketIV { .. } => {
-                hedge_with_provider!(CurrentMarketIVProvider::new(
-                    (*trade).clone(),
-                    self.options_repo.clone(),
-                    self.equity_repo.clone(),
-                    symbol.to_string(),
-                    0.05,
-                ))
-            }
-            DeltaComputation::HistoricalAverageIV { lookback_days, .. } => {
-                hedge_with_provider!(HistoricalAverageIVProvider::new(
-                    (*trade).clone(),
-                    self.options_repo.clone(),
-                    self.equity_repo.clone(),
-                    symbol.to_string(),
-                    *lookback_days,
-                    0.05,
-                ))
-            }
-        };
+        let hedge_position = HedgingEngine::simulate_hedge_path(
+            trade,
+            &HedgePathInput {
+                symbol,
+                entry_time,
+                exit_time,
+                entry_spot,
+                exit_spot: Some(exit_spot),
+                entry_delta: result.net_delta().unwrap_or(0.0),
+                entry_gamma: result.net_gamma().unwrap_or(0.0),
+                entry_iv: result.entry_iv().map(|iv| iv.primary),
+                exit_iv: result.exit_iv().map(|iv| iv.primary),
+                attribution_enabled,
+            },
+            hedge_config,
+            Arc::clone(&self.options_repo),
+            Arc::clone(&self.equity_repo),
+        )
+        .await?;
 
         // Compute attribution if enabled
         let attribution = if attribution_enabled && hedge_position.rehedge_count() > 0 {

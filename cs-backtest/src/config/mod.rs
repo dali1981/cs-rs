@@ -10,9 +10,14 @@ use std::path::PathBuf;
 use thiserror::Error;
 
 // Infrastructure config types
+mod compose;
 mod entry_checks;
 mod execution;
 
+pub use compose::{
+    build_execution_config, build_strategy_catalog, build_strike_selector,
+    compose_backtest_dependencies, BacktestDependencies,
+};
 pub use cs_domain::config::{DataSourceConfig, EarningsProvider, EarningsSourceConfig};
 pub use entry_checks::{EntryChecks, MinEntryCost, MinEntryCostExt};
 pub use execution::ExecutionConfig;
@@ -62,6 +67,9 @@ pub enum ConfigError {
         spread: SpreadType,
         reason: &'static str,
     },
+    /// Invalid timing configuration
+    #[error("timing config error: {0}")]
+    Timing(String),
 }
 
 #[derive(Debug, Error)]

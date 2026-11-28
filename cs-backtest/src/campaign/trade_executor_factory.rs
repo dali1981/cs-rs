@@ -11,7 +11,6 @@ use cs_pricing::composite_pricer::{
     CalendarSpreadPricer, CompositePricer, IronButterflyCompositePricer,
 };
 use cs_pricing::spread_pricer::SpreadPricer;
-use cs_strategy::TimingStrategy;
 
 /// Factory for creating type-specific TradeExecutors
 ///
@@ -25,7 +24,6 @@ pub struct TradeExecutorFactory {
     pricing_model: PricingModel,
     // Optional configuration
     hedge_config: Option<HedgeConfig>,
-    timing_strategy: Option<TimingStrategy>,
     roll_policy: Option<RollPolicy>,
 }
 
@@ -43,7 +41,6 @@ impl TradeExecutorFactory {
             exec_config,
             pricing_model: PricingModel::default(),
             hedge_config: None,
-            timing_strategy: None,
             roll_policy: None,
         }
     }
@@ -53,9 +50,8 @@ impl TradeExecutorFactory {
         self
     }
 
-    pub fn with_hedging(mut self, config: HedgeConfig, timing: TimingStrategy) -> Self {
+    pub fn with_hedging(mut self, config: HedgeConfig) -> Self {
         self.hedge_config = Some(config);
-        self.timing_strategy = Some(timing);
         self
     }
 
@@ -100,8 +96,8 @@ impl TradeExecutorFactory {
         if let Some(ref policy) = self.roll_policy {
             executor = executor.with_roll_policy(policy.clone());
         }
-        if let (Some(ref hc), Some(ref ts)) = (&self.hedge_config, &self.timing_strategy) {
-            executor = executor.with_hedging(hc.clone(), ts.clone());
+        if let Some(ref hc) = self.hedge_config {
+            executor = executor.with_hedging(hc.clone());
         }
 
         executor

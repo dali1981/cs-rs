@@ -3,9 +3,9 @@ use chrono::{DateTime, Duration, NaiveDate, Utc};
 use cs_domain::datetime::eastern_to_utc;
 use cs_domain::entities::{LongStraddle, OptionLeg};
 use cs_domain::{
-    ApplyCosts, AttributionConfig, DeltaComputation, EquityBar, EquityDataRepository, HedgeConfig,
-    HedgeStrategy, OptionBar, OptionsDataRepository, RepositoryError, SpotPrice, TradeResult,
-    TradeType, TradingCostConfig,
+    AttributionConfig, DeltaComputation, EquityBar, EquityDataRepository, HedgeConfig,
+    HedgeStrategy, OptionBar, OptionsDataRepository, RepositoryError, SpotPrice, Strike,
+    TradeResult, TradeType, TradingCostConfig,
 };
 use cs_position::{
     compute_position_attribution, ExecutableTrade, ExecutionConfig, HedgePathInput, HedgingEngine,
@@ -59,16 +59,32 @@ impl OptionsDataRepository for MockOptionsRepo {
     async fn get_option_bars_at_time(
         &self,
         _symbol: &str,
-        _as_of: DateTime<Utc>,
+        as_of: DateTime<Utc>,
     ) -> Result<Vec<OptionBar>, RepositoryError> {
-        Ok(vec![])
+        let exp = NaiveDate::from_ymd_opt(2025, 2, 21).unwrap();
+        Ok(vec![
+            OptionBar {
+                strike: 100.0,
+                expiration: exp,
+                option_type: cs_domain::CallPut::Call,
+                close: Some(2.50),
+                timestamp: Some(as_of),
+            },
+            OptionBar {
+                strike: 100.0,
+                expiration: exp,
+                option_type: cs_domain::CallPut::Put,
+                close: Some(2.50),
+                timestamp: Some(as_of),
+            },
+        ])
     }
 
     async fn get_option_bars_at_or_after_time(
         &self,
         _symbol: &str,
         as_of: DateTime<Utc>,
-        _max_wait_minutes: i64,
+        _max_wait_minutes: u32,
     ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
         Ok((vec![], as_of))
     }
@@ -87,6 +103,23 @@ impl OptionsDataRepository for MockOptionsRepo {
         _symbol: &str,
         _date: NaiveDate,
     ) -> Result<Vec<OptionBar>, RepositoryError> {
+        Ok(vec![])
+    }
+
+    async fn get_available_expirations(
+        &self,
+        _symbol: &str,
+        _as_of: NaiveDate,
+    ) -> Result<Vec<NaiveDate>, RepositoryError> {
+        Ok(vec![])
+    }
+
+    async fn get_available_strikes(
+        &self,
+        _symbol: &str,
+        _as_of: NaiveDate,
+        _expiration: NaiveDate,
+    ) -> Result<Vec<Strike>, RepositoryError> {
         Ok(vec![])
     }
 }
