@@ -1,26 +1,27 @@
 // cs-backtest: Backtest execution engine
 //
-// Generic trade execution, rolling strategies, backtesting.
+// Organized into 4 internal layers:
+// - engine: canonical BacktestUseCase, execution framework, trade_strategy, timing, run_contract
+// - hedging: hedging_simulator, hedging_executor, delta_providers
+// - post_trade: attribution, bpr, hedging_analytics
+// - campaign: multi-session campaign execution
 
-pub mod attribution;
-pub mod backtest_use_case;
-mod backtest_use_case_helpers;
-pub mod bpr;
-pub mod campaign_config;
-pub mod campaign_use_case;
-pub mod commands;
+pub mod campaign;
 pub mod config;
-pub mod delta_providers; // Delta computation strategies for hedging
-pub mod execution; // Generic execution framework
-pub mod hedging_analytics;
-pub mod hedging_executor; // Hedging support for BacktestUseCase strategies
-pub mod hedging_simulator; // Trade simulation with integrated hedging
-pub mod run_contract;
-pub mod session_executor; // Session-based executor for campaign execution
-pub mod timing_strategy;
-pub mod trade_executor; // Unified executor with rolling + hedging support
-pub mod trade_executor_factory; // Factory for creating trade executors
-pub mod trade_strategy; // IVSurface-based strike selection strategies
+pub mod engine;
+pub mod hedging;
+pub mod post_trade;
+
+// Preserve flat module paths for internal and external callers
+pub use campaign::{
+    campaign_config, campaign_use_case, session_executor, trade_executor, trade_executor_factory,
+};
+pub(crate) use engine::backtest_use_case_helpers;
+pub use engine::{
+    backtest_use_case, commands, execution, run_contract, timing_strategy, trade_strategy,
+};
+pub use hedging::{delta_providers, hedging_executor, hedging_simulator};
+pub use post_trade::{attribution, bpr, hedging_analytics};
 
 // Re-export pricing/vol/selection modules from cs-pricing
 pub use cs_pricing::{
