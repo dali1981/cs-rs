@@ -21,9 +21,9 @@ pub mod hedging_simulator; // Trade simulation with integrated hedging
 pub mod historical_volatility; // Close-to-close HV over the daily-close port
 pub mod iv_surface_builder;
 pub mod iv_validation; // IV validation and bounds checking
+pub mod market_snapshot;
 pub mod minute_aligned_iv_use_case;
 pub mod multi_leg_pricer;
-pub mod option_bar_adapter; // OptionBar → DataFrame adapter for pricer internals
 pub mod pricing_study;
 pub mod rules; // Rule evaluation for entry filtering
 pub mod run_contract;
@@ -100,6 +100,7 @@ pub use iv_surface_builder::{build_iv_surface, build_iv_surface_minute_aligned};
 pub use iv_validation::{
     validate_entry_iv, validate_iv_for_surface, IVValidationError, IVValidator,
 };
+pub use market_snapshot::PreparedData;
 pub use trade_factory_impl::DefaultTradeFactory;
 
 // Rules

@@ -5,13 +5,13 @@
 
 use chrono::DateTime;
 use chrono::Utc;
-use polars::prelude::*;
 use rust_decimal::Decimal;
 
-use crate::execution::TradePricer;
-use crate::spread_pricer::{LegPricing, PricingError, SpreadPricer};
+use crate::spread_pricer::{LegPricing, PricingError, SpreadPricer, TradePricer};
 use cs_analytics::IVSurface;
-use cs_domain::{Butterfly, Condor, IronCondor, LegContext, Strangle, TradeType, TradingContext};
+use cs_domain::{
+    Butterfly, Condor, IronCondor, LegContext, OptionBar, Strangle, TradeType, TradingContext,
+};
 
 // ============================================================================
 // Strangle Pricer (2 legs: OTM call + OTM put)
@@ -58,17 +58,17 @@ impl StranglePricer {
     pub fn price(
         &self,
         strangle: &Strangle,
-        chain_df: &DataFrame,
+        chain: &[OptionBar],
         spot_price: f64,
         pricing_time: DateTime<Utc>,
     ) -> Result<StranglePricing, PricingError> {
         let iv_surface =
             self.inner
-                .build_iv_surface(chain_df, spot_price, pricing_time, strangle.symbol());
+                .build_iv_surface(chain, spot_price, pricing_time, strangle.symbol());
 
         self.price_with_surface(
             strangle,
-            chain_df,
+            chain,
             spot_price,
             pricing_time,
             iv_surface.as_ref(),
@@ -78,7 +78,7 @@ impl StranglePricer {
     pub fn price_with_surface(
         &self,
         strangle: &Strangle,
-        chain_df: &DataFrame,
+        chain: &[OptionBar],
         spot_price: f64,
         pricing_time: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
@@ -93,7 +93,7 @@ impl StranglePricer {
             &strangle.call_leg.strike,
             strangle.call_leg.expiration,
             strangle.call_leg.option_type,
-            chain_df,
+            chain,
             spot_price,
             pricing_time,
             iv_surface,
@@ -105,7 +105,7 @@ impl StranglePricer {
             &strangle.put_leg.strike,
             strangle.put_leg.expiration,
             strangle.put_leg.option_type,
-            chain_df,
+            chain,
             spot_price,
             pricing_time,
             iv_surface,
@@ -171,17 +171,17 @@ impl ButterflyPricer {
     pub fn price(
         &self,
         butterfly: &Butterfly,
-        chain_df: &DataFrame,
+        chain: &[OptionBar],
         spot_price: f64,
         pricing_time: DateTime<Utc>,
     ) -> Result<ButterflyPricing, PricingError> {
         let iv_surface =
             self.inner
-                .build_iv_surface(chain_df, spot_price, pricing_time, butterfly.symbol());
+                .build_iv_surface(chain, spot_price, pricing_time, butterfly.symbol());
 
         self.price_with_surface(
             butterfly,
-            chain_df,
+            chain,
             spot_price,
             pricing_time,
             iv_surface.as_ref(),
@@ -191,7 +191,7 @@ impl ButterflyPricer {
     pub fn price_with_surface(
         &self,
         butterfly: &Butterfly,
-        chain_df: &DataFrame,
+        chain: &[OptionBar],
         spot_price: f64,
         pricing_time: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
@@ -206,7 +206,7 @@ impl ButterflyPricer {
             &butterfly.short_call.strike,
             butterfly.short_call.expiration,
             butterfly.short_call.option_type,
-            chain_df,
+            chain,
             spot_price,
             pricing_time,
             iv_surface,
@@ -218,7 +218,7 @@ impl ButterflyPricer {
             &butterfly.short_put.strike,
             butterfly.short_put.expiration,
             butterfly.short_put.option_type,
-            chain_df,
+            chain,
             spot_price,
             pricing_time,
             iv_surface,
@@ -230,7 +230,7 @@ impl ButterflyPricer {
             &butterfly.long_upper_call.strike,
             butterfly.long_upper_call.expiration,
             butterfly.long_upper_call.option_type,
-            chain_df,
+            chain,
             spot_price,
             pricing_time,
             iv_surface,
@@ -242,7 +242,7 @@ impl ButterflyPricer {
             &butterfly.long_lower_put.strike,
             butterfly.long_lower_put.expiration,
             butterfly.long_lower_put.option_type,
-            chain_df,
+            chain,
             spot_price,
             pricing_time,
             iv_surface,
@@ -312,27 +312,21 @@ impl CondorPricer {
     pub fn price(
         &self,
         condor: &Condor,
-        chain_df: &DataFrame,
+        chain: &[OptionBar],
         spot_price: f64,
         pricing_time: DateTime<Utc>,
     ) -> Result<CondorPricing, PricingError> {
         let iv_surface =
             self.inner
-                .build_iv_surface(chain_df, spot_price, pricing_time, condor.symbol());
+                .build_iv_surface(chain, spot_price, pricing_time, condor.symbol());
 
-        self.price_with_surface(
-            condor,
-            chain_df,
-            spot_price,
-            pricing_time,
-            iv_surface.as_ref(),
-        )
+        self.price_with_surface(condor, chain, spot_price, pricing_time, iv_surface.as_ref())
     }
 
     pub fn price_with_surface(
         &self,
         condor: &Condor,
-        chain_df: &DataFrame,
+        chain: &[OptionBar],
         spot_price: f64,
         pricing_time: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
@@ -347,7 +341,7 @@ impl CondorPricer {
             &condor.near_call.strike,
             condor.near_call.expiration,
             condor.near_call.option_type,
-            chain_df,
+            chain,
             spot_price,
             pricing_time,
             iv_surface,
@@ -359,7 +353,7 @@ impl CondorPricer {
             &condor.near_put.strike,
             condor.near_put.expiration,
             condor.near_put.option_type,
-            chain_df,
+            chain,
             spot_price,
             pricing_time,
             iv_surface,
@@ -371,7 +365,7 @@ impl CondorPricer {
             &condor.far_upper_call.strike,
             condor.far_upper_call.expiration,
             condor.far_upper_call.option_type,
-            chain_df,
+            chain,
             spot_price,
             pricing_time,
             iv_surface,
@@ -383,7 +377,7 @@ impl CondorPricer {
             &condor.far_lower_put.strike,
             condor.far_lower_put.expiration,
             condor.far_lower_put.option_type,
-            chain_df,
+            chain,
             spot_price,
             pricing_time,
             iv_surface,
@@ -453,27 +447,21 @@ impl IronCondorPricer {
     pub fn price(
         &self,
         condor: &IronCondor,
-        chain_df: &DataFrame,
+        chain: &[OptionBar],
         spot_price: f64,
         pricing_time: DateTime<Utc>,
     ) -> Result<IronCondorPricing, PricingError> {
         let iv_surface =
             self.inner
-                .build_iv_surface(chain_df, spot_price, pricing_time, condor.symbol());
+                .build_iv_surface(chain, spot_price, pricing_time, condor.symbol());
 
-        self.price_with_surface(
-            condor,
-            chain_df,
-            spot_price,
-            pricing_time,
-            iv_surface.as_ref(),
-        )
+        self.price_with_surface(condor, chain, spot_price, pricing_time, iv_surface.as_ref())
     }
 
     pub fn price_with_surface(
         &self,
         condor: &IronCondor,
-        chain_df: &DataFrame,
+        chain: &[OptionBar],
         spot_price: f64,
         pricing_time: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
@@ -488,7 +476,7 @@ impl IronCondorPricer {
             &condor.near_call.strike,
             condor.near_call.expiration,
             condor.near_call.option_type,
-            chain_df,
+            chain,
             spot_price,
             pricing_time,
             iv_surface,
@@ -500,7 +488,7 @@ impl IronCondorPricer {
             &condor.near_put.strike,
             condor.near_put.expiration,
             condor.near_put.option_type,
-            chain_df,
+            chain,
             spot_price,
             pricing_time,
             iv_surface,
@@ -512,7 +500,7 @@ impl IronCondorPricer {
             &condor.far_upper_call.strike,
             condor.far_upper_call.expiration,
             condor.far_upper_call.option_type,
-            chain_df,
+            chain,
             spot_price,
             pricing_time,
             iv_surface,
@@ -524,7 +512,7 @@ impl IronCondorPricer {
             &condor.far_lower_put.strike,
             condor.far_lower_put.expiration,
             condor.far_lower_put.option_type,
-            chain_df,
+            chain,
             spot_price,
             pricing_time,
             iv_surface,
@@ -556,13 +544,12 @@ impl TradePricer for StranglePricer {
     fn price_with_surface(
         &self,
         trade: &Strangle,
-        chain: &[cs_domain::OptionBar],
+        chain: &[OptionBar],
         spot: f64,
         timestamp: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
     ) -> Result<StranglePricing, PricingError> {
-        let chain_df = crate::option_bar_adapter::to_dataframe(chain);
-        Self::price_with_surface(self, trade, &chain_df, spot, timestamp, iv_surface)
+        Self::price_with_surface(self, trade, chain, spot, timestamp, iv_surface)
     }
 }
 
@@ -573,13 +560,12 @@ impl TradePricer for ButterflyPricer {
     fn price_with_surface(
         &self,
         trade: &Butterfly,
-        chain: &[cs_domain::OptionBar],
+        chain: &[OptionBar],
         spot: f64,
         timestamp: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
     ) -> Result<ButterflyPricing, PricingError> {
-        let chain_df = crate::option_bar_adapter::to_dataframe(chain);
-        Self::price_with_surface(self, trade, &chain_df, spot, timestamp, iv_surface)
+        Self::price_with_surface(self, trade, chain, spot, timestamp, iv_surface)
     }
 }
 
@@ -590,13 +576,12 @@ impl TradePricer for CondorPricer {
     fn price_with_surface(
         &self,
         trade: &Condor,
-        chain: &[cs_domain::OptionBar],
+        chain: &[OptionBar],
         spot: f64,
         timestamp: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
     ) -> Result<CondorPricing, PricingError> {
-        let chain_df = crate::option_bar_adapter::to_dataframe(chain);
-        Self::price_with_surface(self, trade, &chain_df, spot, timestamp, iv_surface)
+        Self::price_with_surface(self, trade, chain, spot, timestamp, iv_surface)
     }
 }
 
@@ -607,12 +592,11 @@ impl TradePricer for IronCondorPricer {
     fn price_with_surface(
         &self,
         trade: &IronCondor,
-        chain: &[cs_domain::OptionBar],
+        chain: &[OptionBar],
         spot: f64,
         timestamp: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
     ) -> Result<IronCondorPricing, PricingError> {
-        let chain_df = crate::option_bar_adapter::to_dataframe(chain);
-        Self::price_with_surface(self, trade, &chain_df, spot, timestamp, iv_surface)
+        Self::price_with_surface(self, trade, chain, spot, timestamp, iv_surface)
     }
 }

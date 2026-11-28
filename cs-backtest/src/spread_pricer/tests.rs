@@ -156,7 +156,6 @@ fn test_validate_not_expired_passes_at_market_close() {
 // ---- fill policy: density ------------------------------------------------
 
 use crate::iv_surface_builder::build_iv_surface_with_spots;
-use crate::option_bar_adapter::to_dataframe;
 use cs_domain::{CallPut, OptionBar};
 
 fn pricing_time() -> DateTime<Utc> {
@@ -198,7 +197,7 @@ fn leg(chain: &[OptionBar], strike: f64, with_surface: bool) -> Result<LegPricin
         &Strike::new(rust_decimal::Decimal::try_from(strike).unwrap()).unwrap(),
         NaiveDate::from_ymd_opt(2025, 4, 18).unwrap(),
         OptionType::Call,
-        &to_dataframe(chain),
+        chain,
         100.0,
         pricing_time(),
         surface.as_ref(),
@@ -250,8 +249,10 @@ fn density_policy_without_print_surface_or_twin_is_an_error() {
 #[test]
 fn density_policy_needs_the_close_time_column() {
     let pricer = SpreadPricer::new().with_fill_policy(fill());
-    let mut df = to_dataframe(&fresh_chain());
-    let _ = df.drop_in_place("closed_ns");
+    let mut chain = fresh_chain();
+    let mut untimed = call_bar(100.0, 2);
+    untimed.timestamp = None;
+    chain.push(untimed);
     let provider = PricingModel::StickyStrike.to_provider();
     let err = pricer
         .price_leg(
@@ -259,14 +260,14 @@ fn density_policy_needs_the_close_time_column() {
             &Strike::new(rust_decimal::Decimal::from(100)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 4, 18).unwrap(),
             OptionType::Call,
-            &df,
+            &chain,
             100.0,
             pricing_time(),
             None,
             provider.as_ref(),
         )
         .unwrap_err();
-    assert!(matches!(err, PricingError::MissingColumn(_)), "{err}");
+    assert!(matches!(err, PricingError::InvalidIV(_)), "{err}");
 }
 
 /// `others` fresh strikes (printed 2 minutes ago) around 100, plus the target call at 100
@@ -370,7 +371,7 @@ fn legacy_policy_prices_a_print_and_rejects_a_nan_close() {
             &Strike::new(rust_decimal::Decimal::from(100)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 4, 18).unwrap(),
             OptionType::Call,
-            &to_dataframe(chain),
+            chain,
             100.0,
             pricing_time(),
             None,

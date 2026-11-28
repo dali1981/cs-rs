@@ -3,11 +3,10 @@
 use chrono::{DateTime, Utc};
 use cs_analytics::{IVSurface, PricingModel};
 use cs_domain::trade::{CompositeTrade, LegPosition};
-use cs_domain::{LegContext, TradeType, TradingContext};
-use polars::prelude::DataFrame;
+use cs_domain::{LegContext, OptionBar, TradeType, TradingContext};
 use rust_decimal::Decimal;
 
-use crate::spread_pricer::{LegPricing, PricingError, SpreadPricer};
+use crate::spread_pricer::{LegPricing, PricingError, SpreadPricer, TradePricer};
 
 /// Pricing result for a composite trade
 #[derive(Debug, Clone)]
@@ -206,7 +205,7 @@ impl CompositePricer {
     pub fn price<T: CompositeTrade>(
         &self,
         trade: &T,
-        chain_df: &DataFrame,
+        chain: &[OptionBar],
         spot: f64,
         timestamp: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
@@ -225,7 +224,7 @@ impl CompositePricer {
                 &leg.strike,
                 leg.expiration,
                 leg.option_type,
-                chain_df,
+                chain,
                 spot,
                 timestamp,
                 iv_surface,
@@ -255,7 +254,6 @@ impl Default for CompositePricer {
 // These enable CompositePricer to be used with the generic execute_trade()
 // ============================================================================
 
-use crate::execution::TradePricer;
 use cs_domain::{
     CalendarSpread, CalendarStraddle, IronButterfly, LongIronButterfly, LongStraddle, ShortStraddle,
 };
@@ -276,8 +274,7 @@ impl TradePricer for CompositePricer {
         timestamp: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
     ) -> Result<CompositePricing, PricingError> {
-        let chain_df = crate::option_bar_adapter::to_dataframe(chain);
-        self.price(trade, &chain_df, spot, timestamp, iv_surface)
+        self.price(trade, chain, spot, timestamp, iv_surface)
     }
 }
 
@@ -312,8 +309,7 @@ impl TradePricer for ShortStraddlePricer {
         timestamp: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
     ) -> Result<CompositePricing, PricingError> {
-        let chain_df = crate::option_bar_adapter::to_dataframe(chain);
-        self.0.price(trade, &chain_df, spot, timestamp, iv_surface)
+        self.0.price(trade, chain, spot, timestamp, iv_surface)
     }
 }
 
@@ -348,8 +344,7 @@ impl TradePricer for CalendarSpreadPricer {
         timestamp: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
     ) -> Result<CompositePricing, PricingError> {
-        let chain_df = crate::option_bar_adapter::to_dataframe(chain);
-        self.0.price(trade, &chain_df, spot, timestamp, iv_surface)
+        self.0.price(trade, chain, spot, timestamp, iv_surface)
     }
 }
 
@@ -384,8 +379,7 @@ impl TradePricer for IronButterflyCompositePricer {
         timestamp: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
     ) -> Result<CompositePricing, PricingError> {
-        let chain_df = crate::option_bar_adapter::to_dataframe(chain);
-        self.0.price(trade, &chain_df, spot, timestamp, iv_surface)
+        self.0.price(trade, chain, spot, timestamp, iv_surface)
     }
 }
 
@@ -420,8 +414,7 @@ impl TradePricer for LongIronButterflyCompositePricer {
         timestamp: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
     ) -> Result<CompositePricing, PricingError> {
-        let chain_df = crate::option_bar_adapter::to_dataframe(chain);
-        self.0.price(trade, &chain_df, spot, timestamp, iv_surface)
+        self.0.price(trade, chain, spot, timestamp, iv_surface)
     }
 }
 
@@ -456,8 +449,7 @@ impl TradePricer for CalendarStraddleCompositePricer {
         timestamp: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
     ) -> Result<CompositePricing, PricingError> {
-        let chain_df = crate::option_bar_adapter::to_dataframe(chain);
-        self.0.price(trade, &chain_df, spot, timestamp, iv_surface)
+        self.0.price(trade, chain, spot, timestamp, iv_surface)
     }
 }
 

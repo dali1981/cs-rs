@@ -1,6 +1,6 @@
 //! Rule evaluator for entry filtering
 
-use crate::backtest_use_case_helpers::PreparedData;
+use crate::market_snapshot::PreparedData;
 use cs_analytics::IVSurface;
 use cs_domain::{EarningsEvent, MarketRule, RuleError, RulesConfig};
 

@@ -3,45 +3,8 @@
 use super::cost_helpers::ToTradingContext;
 use super::types::ExecutionError;
 use super::types::{ExecutionConfig, SimulationOutput};
-use crate::spread_pricer::PricingError;
-use chrono::{DateTime, Utc};
-use cs_analytics::IVSurface;
-use cs_domain::{ApplyCosts, EarningsEvent, FillPolicy, OptionBar, TradeResult, TradeType};
-
-/// Generic pricing interface for trade pricers
-///
-/// All trade-specific pricers (StraddlePricer, SpreadPricer, etc.) implement this trait
-/// to enable generic execution.
-pub trait TradePricer: Send + Sync {
-    /// The trade type this pricer handles
-    type Trade;
-
-    /// The pricing result type (contains leg prices, IVs, greeks)
-    type Pricing;
-
-    /// Price a trade using pre-built IV surface
-    ///
-    /// # Arguments
-    /// * `trade` - The trade to price
-    /// * `chain` - Option chain data at pricing time
-    /// * `spot` - Underlying spot price
-    /// * `timestamp` - Pricing timestamp
-    /// * `iv_surface` - Pre-built IV surface for interpolation
-    fn price_with_surface(
-        &self,
-        trade: &Self::Trade,
-        chain: &[OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-    ) -> Result<Self::Pricing, PricingError>;
-
-    /// How this pricer takes a leg's price from the chain. Callers that choose the chain
-    /// to price from read it: the density policy prices from a longer window.
-    fn fill_policy(&self) -> FillPolicy {
-        FillPolicy::FixedWindow
-    }
-}
+pub use crate::spread_pricer::TradePricer;
+use cs_domain::{ApplyCosts, EarningsEvent, TradeResult, TradeType};
 
 /// Generic execution interface for trade types
 ///

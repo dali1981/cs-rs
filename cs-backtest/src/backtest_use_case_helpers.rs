@@ -13,7 +13,6 @@ use crate::execution::{
 };
 use crate::iv_surface_builder::build_iv_surface_minute_aligned;
 use chrono::{DateTime, Utc};
-use cs_analytics::IVSurface;
 use cs_domain::*;
 
 /// Why the market data for a trade could not be prepared
@@ -27,12 +26,7 @@ pub enum PrepareError {
     NoSpot { time: DateTime<Utc>, detail: String },
 }
 
-/// Prepared market data for trade selection
-pub struct PreparedData {
-    pub spot: SpotPrice,
-    pub surface: IVSurface,
-    pub entry_chain: Vec<OptionBar>,
-}
+pub use crate::market_snapshot::PreparedData;
 
 /// Raw simulation output before enrichment
 ///
