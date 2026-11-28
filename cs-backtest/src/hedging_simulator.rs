@@ -594,35 +594,6 @@ pub trait HasIV {
 
 // Implement for common pricing types
 use crate::composite_pricer::CompositePricing;
-use crate::straddle_pricer::StraddlePricing;
-
-impl HasDelta for StraddlePricing {
-    fn net_delta(&self) -> f64 {
-        self.call.greeks.as_ref().map(|g| g.delta).unwrap_or(0.0)
-            + self.put.greeks.as_ref().map(|g| g.delta).unwrap_or(0.0)
-    }
-}
-
-impl HasGamma for StraddlePricing {
-    fn net_gamma(&self) -> f64 {
-        self.call.greeks.as_ref().map(|g| g.gamma).unwrap_or(0.0)
-            + self.put.greeks.as_ref().map(|g| g.gamma).unwrap_or(0.0)
-    }
-}
-
-impl HasIV for StraddlePricing {
-    fn primary_iv(&self) -> Option<f64> {
-        // Average of call and put IV (both are Option<f64>)
-        match (self.call.iv, self.put.iv) {
-            (Some(call_iv), Some(put_iv)) if call_iv > 0.0 && put_iv > 0.0 => {
-                Some((call_iv + put_iv) / 2.0)
-            }
-            (Some(call_iv), _) if call_iv > 0.0 => Some(call_iv),
-            (_, Some(put_iv)) if put_iv > 0.0 => Some(put_iv),
-            _ => None,
-        }
-    }
-}
 
 impl HasDelta for CompositePricing {
     fn net_delta(&self) -> f64 {

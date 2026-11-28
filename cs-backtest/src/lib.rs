@@ -13,7 +13,6 @@ pub mod commands;
 pub mod composite_pricer; // Generic pricer for CompositeTrade types
 pub mod config;
 pub mod delta_providers; // Delta computation strategies for hedging
-pub mod earnings_analysis_use_case;
 pub mod execution; // Generic execution framework
 pub mod greeks_helpers; // Greeks computation helpers
 pub mod hedging_analytics;
@@ -30,7 +29,6 @@ pub mod rules; // Rule evaluation for entry filtering
 pub mod run_contract;
 pub mod session_executor; // Session-based executor for campaign execution
 pub mod spread_pricer;
-pub mod straddle_pricer;
 pub mod strike_selection;
 pub mod timing_strategy;
 pub mod trade_executor; // Unified executor with rolling + hedging support
@@ -57,9 +55,6 @@ pub use backtest_use_case::{
     UnifiedBacktestResult,
 };
 pub use campaign_use_case::{CampaignError, CampaignResult, CampaignUseCase};
-pub use earnings_analysis_use_case::{
-    EarningsAnalysisError, EarningsAnalysisResult, EarningsAnalysisUseCase,
-};
 pub use minute_aligned_iv_use_case::{
     MinuteAlignedIvError, MinuteAlignedIvResult, MinuteAlignedIvUseCase,
 };
@@ -90,9 +85,6 @@ pub use multi_leg_pricer::{
     IronCondorPricing, StranglePricer, StranglePricing,
 };
 pub use spread_pricer::{LegPricing, PricingError, SpreadPricer, SpreadPricing};
-
-// Legacy pricers (deprecated - use CompositePricer instead)
-pub use straddle_pricer::{StraddlePricer, StraddlePricing};
 
 // Utilities
 pub use greeks_helpers::{
