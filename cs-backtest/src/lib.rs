@@ -10,31 +10,26 @@ pub mod bpr;
 pub mod campaign_config;
 pub mod campaign_use_case;
 pub mod commands;
-pub mod composite_pricer; // Generic pricer for CompositeTrade types
 pub mod config;
 pub mod delta_providers; // Delta computation strategies for hedging
 pub mod execution; // Generic execution framework
-pub mod greeks_helpers; // Greeks computation helpers
 pub mod hedging_analytics;
 pub mod hedging_executor; // Hedging support for BacktestUseCase strategies
 pub mod hedging_simulator; // Trade simulation with integrated hedging
-pub mod historical_volatility; // Close-to-close HV over the daily-close port
-pub mod iv_surface_builder;
-pub mod iv_validation; // IV validation and bounds checking
-pub mod market_snapshot;
 pub mod minute_aligned_iv_use_case;
-pub mod multi_leg_pricer;
 pub mod pricing_study;
-pub mod rules; // Rule evaluation for entry filtering
 pub mod run_contract;
 pub mod session_executor; // Session-based executor for campaign execution
-pub mod spread_pricer;
-pub mod strike_selection;
 pub mod timing_strategy;
 pub mod trade_executor; // Unified executor with rolling + hedging support
 pub mod trade_executor_factory; // Factory for creating trade executors
-pub mod trade_factory_impl;
 pub mod trade_strategy; // IVSurface-based strike selection strategies
+
+// Re-export pricing/vol/selection modules from cs-pricing
+pub use cs_pricing::{
+    composite_pricer, greeks_helpers, historical_volatility, iv_surface_builder, iv_validation,
+    market_snapshot, multi_leg_pricer, rules, spread_pricer, strike_selection, trade_factory_impl,
+};
 
 // Application commands (clean boundary between CLI/config and use cases)
 pub use commands::{

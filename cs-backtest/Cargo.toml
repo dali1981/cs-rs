@@ -13,6 +13,7 @@ demo = ["cs-domain/demo"]
 [dependencies]
 cs-analytics = { workspace = true }
 cs-domain = { workspace = true }
+cs-pricing = { workspace = true }
 finq-core = { workspace = true }
 earnings-rs = { workspace = true, optional = true }
 tokio = { workspace = true }

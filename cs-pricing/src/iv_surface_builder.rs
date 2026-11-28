@@ -296,11 +296,7 @@ pub fn build_iv_surface_with_spots(
     ))
 }
 
-pub(crate) fn calculate_ttm(
-    from: DateTime<Utc>,
-    to_date: NaiveDate,
-    market_close: &MarketTime,
-) -> f64 {
+pub fn calculate_ttm(from: DateTime<Utc>, to_date: NaiveDate, market_close: &MarketTime) -> f64 {
     let from_ts = TradingTimestamp::from_datetime_utc(from);
     let to_date_trading = TradingDate::from_naive_date(to_date);
     from_ts.time_to_expiry(&to_date_trading, market_close)

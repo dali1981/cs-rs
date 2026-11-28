@@ -30,12 +30,17 @@ from collections import defaultdict
 # Hard failures: these paths must never exist.
 FORBIDDEN: list[tuple[str, str]] = [
     ("cs-domain",    "cs-analytics"),  # DAL-92: domain must not depend on analytics
+    ("cs-domain",    "cs-pricing"),
     ("cs-domain",    "cs-backtest"),
     ("cs-domain",    "cs-cli"),
     ("cs-domain",    "cs-python"),
+    ("cs-analytics", "cs-pricing"),
     ("cs-analytics", "cs-backtest"),
     ("cs-analytics", "cs-cli"),
     ("cs-analytics", "cs-python"),
+    ("cs-pricing",   "cs-backtest"),
+    ("cs-pricing",   "cs-cli"),
+    ("cs-pricing",   "cs-python"),
     ("cs-backtest",  "cs-cli"),
     ("cs-backtest",  "cs-python"),
 ]

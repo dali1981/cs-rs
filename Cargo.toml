@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "cs-analytics",
     "cs-domain",
+    "cs-pricing",
     "cs-backtest",
     "cs-cli",
     "cs-python",
@@ -19,6 +20,7 @@ authors = ["Mohamed Ali"]
 # Internal crates
 cs-analytics = { path = "cs-analytics" }
 cs-domain = { path = "cs-domain", default-features = false }
+cs-pricing = { path = "cs-pricing" }
 cs-backtest = { path = "cs-backtest", default-features = false }
 
 # External: finq-rs (path for dev, version for release)

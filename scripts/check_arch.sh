@@ -63,6 +63,8 @@ vocab_check "ShortIronButterfly alias not reintroduced" "pub type ShortIronButte
 vocab_check "TradingStrategy trait not reintroduced"    "pub trait TradingStrategy"   cs-domain/src/
 vocab_check "StraddleStrategy alias not reintroduced"   "pub type StraddleStrategy"   cs-backtest/src/
 vocab_check "no clap:: in cs-domain"                    "clap::\|use clap"            cs-domain/src/
+vocab_check "no clap:: in cs-pricing"                   "clap::\|use clap"            cs-pricing/src/
+vocab_check "no polars:: in cs-pricing"                 "polars::\|use polars"        cs-pricing/src/
 vocab_check "no clap:: in cs-backtest"                  "clap::\|use clap"            cs-backtest/src/
 
 # ─────────────────────────────────────────────────────────────────────────────
