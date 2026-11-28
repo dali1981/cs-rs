@@ -5,8 +5,8 @@ use cs_domain::{
 };
 use std::sync::Arc;
 
-use crate::execution::{ExecutableTrade, ExecutionConfig};
 use crate::trade_executor::TradeExecutor;
+use cs_position::{ExecutableTrade, ExecutionConfig};
 use cs_pricing::composite_pricer::{
     CalendarSpreadPricer, CompositePricer, IronButterflyCompositePricer,
 };

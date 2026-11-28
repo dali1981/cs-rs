@@ -8,9 +8,9 @@
 //! The simulator is agnostic of business context (earnings events, hedging).
 //! It returns raw simulation data that the caller enriches as needed.
 
-use crate::execution::{ExecutableTrade, ExecutionConfig, ExecutionError, SimulationOutput};
 use chrono::{DateTime, Utc};
 use cs_domain::*;
+use cs_position::{ExecutableTrade, ExecutionConfig, ExecutionError, SimulationOutput};
 use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
 use cs_pricing::TradePricer;
 use cs_strategy::market_snapshot::PreparedData;

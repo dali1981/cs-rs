@@ -561,7 +561,6 @@ fn pricing_failure_is_dropped() {
         strategy.create_pricer(),
         &data,
         strategy.rule_evaluator(),
-        strategy.timing(),
         market.clone(),
         market,
         &ExecutionConfig::for_calendar_spread(None),
@@ -632,7 +631,6 @@ fn entry_iv_mode_without_iv_is_flagged() {
         at,
         at,
         Some(&hedge),
-        &TimingStrategy::for_earnings(TimingConfig::default()),
         EntryPricingContext {
             pricing,
             spot: 100.0,

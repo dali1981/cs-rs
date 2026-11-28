@@ -28,17 +28,16 @@
 //! 3. Update `strategy_factory::create_strategy()` to handle the new variant
 
 use crate::backtest_use_case::{TradeGenerationError, TradeResultMethods};
-use crate::bpr::{build_bpr_timeline, BprPricingContext, HasBprTimeline};
 use crate::config::{BacktestConfig, ConfigError};
-use crate::execution::{ExecutableTrade, ExecutionConfig};
-use crate::hedging_simulator::{
-    simulate_with_hedging_prepriced, EntryPricingContext, HedgedSimulationOutput,
-};
 use crate::trade_simulator::TradeSimulator;
 use chrono::{DateTime, NaiveDate, Utc};
 use cs_analytics::PricingModel;
 use cs_domain::strike_selection::{ExpirationCriteria, SelectionError};
 use cs_domain::*;
+use cs_position::{
+    build_bpr_timeline, simulate_with_hedging_prepriced, BprPricingContext, EntryPricingContext,
+    ExecutableTrade, ExecutionConfig, HasBprTimeline, HedgedSimulationOutput,
+};
 use cs_pricing::composite_pricer::{
     CalendarSpreadPricer, CalendarStraddleCompositePricer, CompositePricer, CompositePricing,
     IronButterflyCompositePricer, LongIronButterflyCompositePricer, ShortStraddlePricer,
@@ -200,7 +199,6 @@ where
         entry_time: DateTime<Utc>,
         exit_time: DateTime<Utc>,
     ) -> Pin<Box<dyn Future<Output = TradeExecutionOutcome<R>> + Send + 'a>> {
-        let timing = self.timing().clone();
         let rule_evaluator = self.rule_evaluator().clone();
         let pricer = self.create_pricer();
 
@@ -267,7 +265,6 @@ where
                 pricer,
                 &data,
                 &rule_evaluator,
-                &timing,
                 options_repo.clone(),
                 equity_repo.clone(),
                 exec_config,
@@ -448,7 +445,6 @@ async fn maybe_attach_bpr_timeline<T, Pr, R>(
     equity_repo: &dyn EquityDataRepository,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
-    timing: &TimingStrategy,
     hedge_position: Option<&HedgePosition>,
     pricing_contexts: Option<&[BprPricingContext]>,
     exec_config: &ExecutionConfig,
@@ -468,7 +464,6 @@ async fn maybe_attach_bpr_timeline<T, Pr, R>(
         equity_repo,
         entry_time,
         exit_time,
-        timing,
         hedge_position,
         pricing_contexts,
         &exec_config.margin_config,
@@ -507,7 +502,6 @@ async fn execute_common<T, Pr, R>(
     pricer: Pr,
     data: &PreparedData,
     rule_evaluator: &RuleEvaluator,
-    timing: &TimingStrategy,
     options_repo: Arc<dyn OptionsDataRepository>,
     equity_repo: Arc<dyn EquityDataRepository>,
     exec_config: &ExecutionConfig,
@@ -621,7 +615,6 @@ where
         entry_time,
         exit_time,
         exec_config.hedge_config.as_ref(),
-        timing,
         entry_context,
     )
     .await
@@ -650,7 +643,7 @@ where
     let mut result = trade.to_result(
         sim.entry_pricing.clone(),
         sim.exit_pricing.clone(),
-        &crate::execution::SimulationOutput::new(
+        &cs_position::SimulationOutput::new(
             sim.entry_time,
             sim.exit_time,
             sim.entry_spot,
@@ -685,7 +678,6 @@ where
         equity_repo.as_ref(),
         entry_time,
         exit_time,
-        timing,
         sim.hedge_position.as_ref(),
         Some(&bpr_contexts),
         exec_config,
@@ -710,7 +702,7 @@ where
         // 9. Compute P&L attribution if configured AND hedges occurred
         let attribution = match exec_config.attribution_config.as_ref() {
             Some(attr_config) if attr_config.enabled && !pos.hedges.is_empty() => {
-                match crate::attribution::compute_position_attribution(
+                match cs_position::compute_position_attribution(
                     trade.clone(),
                     &pos,
                     entry_time,

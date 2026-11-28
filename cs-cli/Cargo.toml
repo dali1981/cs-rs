@@ -60,6 +60,8 @@ cs-analytics = { workspace = true }
 cs-domain = { workspace = true }
 cs-data = { workspace = true, default-features = false }
 cs-pricing = { workspace = true }
+cs-strategy = { workspace = true }
+cs-position = { workspace = true }
 cs-studies = { workspace = true }
 cs-backtest = { workspace = true }
 tokio = { workspace = true }

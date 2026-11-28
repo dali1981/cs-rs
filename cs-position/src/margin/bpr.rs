@@ -12,11 +12,10 @@ use cs_domain::{
     OptionsDataRepository, StraddleResult, TradeResult,
 };
 
-use crate::execution::{ExecutableTrade, ExecutionError};
+use crate::settlement::{ExecutableTrade, ExecutionError};
 use cs_pricing::composite_pricer::CompositePricing;
 use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
 use cs_pricing::TradePricer;
-use cs_strategy::timing::TimingStrategy;
 
 pub trait HasBprTimeline {
     fn bpr_timeline(&self) -> Option<&BprTimeline>;
@@ -85,7 +84,6 @@ pub async fn build_bpr_timeline<T, Pr>(
     equity_repo: &dyn EquityDataRepository,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
-    _timing: &TimingStrategy,
     hedge_position: Option<&HedgePosition>,
     pricing_contexts: Option<&[BprPricingContext]>,
     margin_config: &MarginConfig,

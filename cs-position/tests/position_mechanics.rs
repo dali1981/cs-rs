@@ -1,0 +1,214 @@
+use async_trait::async_trait;
+use chrono::{DateTime, Duration, NaiveDate, Utc};
+use cs_domain::datetime::eastern_to_utc;
+use cs_domain::entities::{LongStraddle, OptionLeg};
+use cs_domain::{
+    ApplyCosts, AttributionConfig, DeltaComputation, EquityBar, EquityDataRepository, HedgeConfig,
+    HedgeStrategy, OptionBar, OptionsDataRepository, RepositoryError, SpotPrice, TradeResult,
+    TradeType, TradingCostConfig,
+};
+use cs_position::{
+    compute_position_attribution, ExecutableTrade, ExecutionConfig, HedgePathInput, HedgingEngine,
+    SimulationOutput,
+};
+use cs_pricing::composite_pricer::CompositePricing;
+use cs_pricing::spread_pricer::LegPricing;
+use finq_core::OptionType;
+use rust_decimal::Decimal;
+use std::sync::Arc;
+
+struct MockEquityRepo;
+
+#[async_trait]
+impl EquityDataRepository for MockEquityRepo {
+    async fn get_spot_price(
+        &self,
+        _symbol: &str,
+        at: DateTime<Utc>,
+    ) -> Result<SpotPrice, RepositoryError> {
+        // Spot moves from 100 at entry to 104 at exit
+        let price = if at.hour() >= 14 {
+            Decimal::new(104, 0)
+        } else {
+            Decimal::new(100, 0)
+        };
+        Ok(SpotPrice::new(price, at))
+    }
+
+    async fn get_bars(
+        &self,
+        _symbol: &str,
+        _date: NaiveDate,
+    ) -> Result<Vec<EquityBar>, RepositoryError> {
+        Ok(vec![])
+    }
+}
+
+struct MockOptionsRepo;
+
+#[async_trait]
+impl OptionsDataRepository for MockOptionsRepo {
+    async fn get_option_bars(
+        &self,
+        _symbol: &str,
+        _date: NaiveDate,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        Ok(vec![])
+    }
+
+    async fn get_option_bars_at_time(
+        &self,
+        _symbol: &str,
+        _as_of: DateTime<Utc>,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        Ok(vec![])
+    }
+
+    async fn get_option_bars_at_or_after_time(
+        &self,
+        _symbol: &str,
+        as_of: DateTime<Utc>,
+        _max_wait_minutes: i64,
+    ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
+        Ok((vec![], as_of))
+    }
+
+    async fn get_option_bars_at_time_within(
+        &self,
+        _symbol: &str,
+        _as_of: DateTime<Utc>,
+        _max_age: Duration,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        Ok(vec![])
+    }
+
+    async fn get_option_minute_bars(
+        &self,
+        _symbol: &str,
+        _date: NaiveDate,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        Ok(vec![])
+    }
+}
+
+use chrono::Timelike;
+
+#[tokio::test]
+async fn position_settlement_hedging_and_attribution_run_without_backtest() {
+    let day = NaiveDate::from_ymd_opt(2025, 1, 27).unwrap();
+    let entry_time = eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(9, 35, 0).unwrap());
+    let exit_time = eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(15, 55, 0).unwrap());
+    let exp = NaiveDate::from_ymd_opt(2025, 2, 21).unwrap();
+
+    let straddle = LongStraddle::new(
+        OptionLeg::new(
+            "TEST".into(),
+            cs_domain::Strike::new(Decimal::new(100, 0)).unwrap(),
+            exp,
+            OptionType::Call,
+        ),
+        OptionLeg::new(
+            "TEST".into(),
+            cs_domain::Strike::new(Decimal::new(100, 0)).unwrap(),
+            exp,
+            OptionType::Put,
+        ),
+    )
+    .unwrap();
+
+    let leg = |cents: i64| LegPricing {
+        price: Decimal::new(cents, 2),
+        iv: Some(0.30),
+        greeks: None,
+        expiration: exp,
+        source: cs_domain::PriceSource::Print,
+    };
+    let entry_pricing = CompositePricing::from_legs(vec![
+        (leg(250), cs_domain::LegPosition::Long),
+        (leg(250), cs_domain::LegPosition::Long),
+    ]);
+    let exit_pricing = CompositePricing::from_legs(vec![
+        (leg(450), cs_domain::LegPosition::Long),
+        (leg(100), cs_domain::LegPosition::Long),
+    ]);
+
+    let output = SimulationOutput::new(
+        entry_time,
+        exit_time,
+        100.0,
+        104.0,
+        Some(entry_time),
+        exit_time,
+    );
+    let mut result = straddle.to_result(entry_pricing.clone(), exit_pricing.clone(), &output, None);
+    assert_eq!(result.pnl, Decimal::new(5000, 2)); // $0.50 * 100
+
+    let exec_config =
+        ExecutionConfig::for_straddle(None).with_trading_costs(TradingCostConfig::default());
+    exec_config.apply_trading_costs(
+        &mut result,
+        &entry_pricing,
+        &exit_pricing,
+        "TEST",
+        100.0,
+        104.0,
+        entry_time,
+        exit_time,
+        TradeType::Straddle,
+    );
+
+    let hedge_config = HedgeConfig {
+        strategy: HedgeStrategy::TimeBased {
+            interval: Duration::hours(2),
+        },
+        delta_computation: DeltaComputation::GammaApproximation,
+        ..HedgeConfig::default()
+    };
+    let options_repo: Arc<dyn OptionsDataRepository> = Arc::new(MockOptionsRepo);
+    let equity_repo: Arc<dyn EquityDataRepository> = Arc::new(MockEquityRepo);
+
+    let hedge_pos = HedgingEngine::simulate_hedge_path(
+        &straddle,
+        &HedgePathInput {
+            symbol: "TEST",
+            entry_time,
+            exit_time,
+            entry_spot: 100.0,
+            exit_spot: Some(104.0),
+            entry_delta: 0.05,
+            entry_gamma: 0.02,
+            entry_iv: Some(0.30),
+            exit_iv: Some(0.32),
+            attribution_enabled: true,
+        },
+        &hedge_config,
+        Arc::clone(&options_repo),
+        Arc::clone(&equity_repo),
+    )
+    .await
+    .unwrap();
+    assert!(hedge_pos.rehedge_count() > 0);
+
+    let hedge_pnl = hedge_pos.try_calculate_pnl(104.0).unwrap();
+    let total_pnl = TradeResult::pnl(&result) + hedge_pnl - hedge_pos.total_cost;
+
+    let attr_cfg = AttributionConfig {
+        enabled: true,
+        ..AttributionConfig::default()
+    };
+    let attr = compute_position_attribution(
+        straddle,
+        &hedge_pos,
+        entry_time,
+        exit_time,
+        total_pnl,
+        &attr_cfg,
+        options_repo,
+        equity_repo,
+        100,
+    )
+    .await
+    .unwrap();
+    result.apply_hedge_results(hedge_pos, hedge_pnl, total_pnl, Some(attr));
+    assert!(result.hedge_position.is_some());
+}

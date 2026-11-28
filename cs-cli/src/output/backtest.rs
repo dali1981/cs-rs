@@ -5,12 +5,12 @@ use console::style;
 use std::path::{Path, PathBuf};
 use tabled::{Table, Tabled};
 
-use cs_backtest::bpr::{build_portfolio_bpr_timeline, HasBprTimeline};
 use cs_backtest::{BacktestResult, TradeResultMethods, UnifiedBacktestResult};
 use cs_domain::{
     per_trade_sharpe, sample_std, HasAccounting, HasTradingCost, ReturnBasis, ToPnlRecord,
     TradeResult as TradeResultTrait,
 };
+use cs_position::margin::bpr::{build_portfolio_bpr_timeline, HasBprTimeline};
 use rust_decimal::Decimal;
 
 use crate::display::ResultRow;

@@ -43,17 +43,135 @@ use cs_domain::{
     HedgePosition, OptionsDataRepository,
 };
 
-use crate::delta_providers::{
+use super::delta_providers::{
     CurrentHVProvider, CurrentMarketIVProvider, EntryVolatilityProvider,
     GammaApproximationProvider, HistoricalAverageIVProvider,
 };
-use crate::execution::{ExecutableTrade, ExecutionError};
-use crate::hedging::schedule::RehedgeSchedule;
+use super::schedule::RehedgeSchedule;
+use crate::settlement::{ExecutableTrade, ExecutionError};
 use cs_pricing::historical_volatility::historical_volatility;
 use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
 use cs_pricing::TradePricer;
-use cs_strategy::timing::TimingStrategy;
 use std::sync::Arc;
+
+/// Inputs for simulating a pure delta-hedging trajectory over `[entry_time, exit_time]`.
+#[derive(Debug, Clone)]
+pub struct HedgePathInput<'a> {
+    pub symbol: &'a str,
+    pub entry_time: DateTime<Utc>,
+    pub exit_time: DateTime<Utc>,
+    pub entry_spot: f64,
+    pub exit_spot: Option<f64>,
+    pub entry_delta: f64,
+    pub entry_gamma: f64,
+    pub entry_iv: Option<f64>,
+    pub exit_iv: Option<f64>,
+    pub attribution_enabled: bool,
+}
+
+/// Composable hedging engine for any open `CompositeTrade`.
+pub struct HedgingEngine;
+
+impl HedgingEngine {
+    /// Simulate a pure hedging trajectory over `[entry_time, exit_time]`,
+    /// completely decoupled from exit option trade pricing.
+    pub async fn simulate_hedge_path<T>(
+        trade: &T,
+        input: &HedgePathInput<'_>,
+        hedge_config: &HedgeConfig,
+        options: Arc<dyn OptionsDataRepository>,
+        equity: Arc<dyn EquityDataRepository>,
+    ) -> Result<HedgePosition, String>
+    where
+        T: CompositeTrade + Clone + Send + Sync,
+    {
+        let equity_repo = equity.as_ref();
+
+        tracing::debug!(
+            symbol = %input.symbol,
+            entry_delta = input.entry_delta,
+            entry_gamma = input.entry_gamma,
+            entry_iv = ?input.entry_iv,
+            delta_mode = ?hedge_config.delta_computation,
+            "Initializing hedge state"
+        );
+
+        match &hedge_config.delta_computation {
+            DeltaComputation::GammaApproximation => {
+                let provider = GammaApproximationProvider::new(
+                    input.entry_delta,
+                    input.entry_gamma,
+                    input.entry_spot,
+                );
+                run_hedge_loop_with_options(hedge_config, provider, equity_repo, input, None).await
+            }
+            DeltaComputation::EntryIV { .. } => match input.entry_iv {
+                None => Err("entry IV unavailable".to_string()),
+                Some(iv) => {
+                    let provider = EntryVolatilityProvider::new_entry_iv(trade.clone(), iv, 0.05);
+                    run_hedge_loop_with_options(hedge_config, provider, equity_repo, input, None)
+                        .await
+                }
+            },
+            DeltaComputation::EntryHV { window } => {
+                match historical_volatility(equity_repo, input.symbol, input.entry_time, *window)
+                    .await
+                {
+                    Err(e) => Err(format!("entry HV unavailable: {e}")),
+                    Ok(entry_hv) => {
+                        tracing::debug!(
+                            symbol = %input.symbol,
+                            entry_hv = entry_hv,
+                            window = window,
+                            "Using EntryHV delta provider"
+                        );
+                        let provider =
+                            EntryVolatilityProvider::new_entry_hv(trade.clone(), entry_hv, 0.05);
+                        run_hedge_loop_with_options(
+                            hedge_config,
+                            provider,
+                            equity_repo,
+                            input,
+                            Some(entry_hv),
+                        )
+                        .await
+                    }
+                }
+            }
+            DeltaComputation::CurrentHV { window } => {
+                let provider = CurrentHVProvider::new(
+                    trade.clone(),
+                    Arc::clone(&equity),
+                    input.symbol.to_string(),
+                    *window,
+                    0.05,
+                );
+                run_hedge_loop_with_options(hedge_config, provider, equity_repo, input, None).await
+            }
+            DeltaComputation::CurrentMarketIV { .. } => {
+                let provider = CurrentMarketIVProvider::new(
+                    trade.clone(),
+                    Arc::clone(&options),
+                    Arc::clone(&equity),
+                    input.symbol.to_string(),
+                    0.05,
+                );
+                run_hedge_loop_with_options(hedge_config, provider, equity_repo, input, None).await
+            }
+            DeltaComputation::HistoricalAverageIV { lookback_days, .. } => {
+                let provider = HistoricalAverageIVProvider::new(
+                    trade.clone(),
+                    Arc::clone(&options),
+                    Arc::clone(&equity),
+                    input.symbol.to_string(),
+                    *lookback_days,
+                    0.05,
+                );
+                run_hedge_loop_with_options(hedge_config, provider, equity_repo, input, None).await
+            }
+        }
+    }
+}
 
 /// Output from simulation with integrated hedging
 #[derive(Debug)]
@@ -148,36 +266,24 @@ pub async fn simulate_with_hedging<T, Pr>(
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
     hedge_config: Option<&HedgeConfig>,
-    timing: &TimingStrategy,
 ) -> Result<HedgedSimulationOutput<Pr::Pricing>, ExecutionError>
 where
     T: ExecutableTrade<Pricer = Pr> + CompositeTrade + Clone + Send + Sync,
     Pr: TradePricer<Trade = T>,
     Pr::Pricing: HasDelta + HasGamma + HasIV + Clone,
 {
-    // Use fully qualified syntax to disambiguate - prefer ExecutableTrade::symbol
     let symbol = ExecutableTrade::symbol(trade);
     let options_repo = options.as_ref();
     let equity_repo = equity.as_ref();
 
-    // =========================================================================
-    // PHASE 1: ENTRY
-    // =========================================================================
-
-    // Get spot at entry
     let entry_spot = equity_repo.get_spot_price(symbol, entry_time).await?;
     let entry_spot_f64 = entry_spot.to_f64();
-
-    // Get option chain at entry
     let entry_chain = options_repo
         .get_option_bars_at_time(symbol, entry_time)
         .await?;
-
-    // Build IV surface
     let entry_surface = build_iv_surface_minute_aligned(&entry_chain, equity_repo, symbol).await;
     let entry_surface_time = entry_surface.as_ref().map(|s| s.as_of_time());
 
-    // Price at entry
     let entry_pricing = pricer.price_with_surface(
         trade,
         &entry_chain,
@@ -199,7 +305,6 @@ where
         entry_time,
         exit_time,
         hedge_config,
-        timing,
         entry_context,
     )
     .await
@@ -214,7 +319,6 @@ pub async fn simulate_with_hedging_prepriced<T, Pr>(
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
     hedge_config: Option<&HedgeConfig>,
-    timing: &TimingStrategy,
     entry: EntryPricingContext<Pr::Pricing>,
 ) -> Result<HedgedSimulationOutput<Pr::Pricing>, ExecutionError>
 where
@@ -231,169 +335,30 @@ where
         surface_time: entry_surface_time,
     } = entry;
 
-    // =========================================================================
     // PHASE 2: HEDGING LOOP (if configured)
-    // =========================================================================
-
     let (hedge_position, hedge_error) = if let Some(config) = hedge_config {
         if config.is_enabled() {
-            // Get entry Greeks from pricing for hedge initialization
-            let entry_delta = get_pricing_delta(&entry_pricing);
-            let entry_gamma = get_pricing_gamma(&entry_pricing);
-            let entry_iv = get_pricing_iv(&entry_pricing);
-
-            tracing::debug!(
-                symbol = %symbol,
-                entry_delta = entry_delta,
-                entry_gamma = entry_gamma,
-                entry_iv = ?entry_iv,
-                delta_mode = ?config.delta_computation,
-                "Initializing hedge state"
-            );
-
-            // Create delta provider based on mode
-            let hedge_result = match &config.delta_computation {
-                DeltaComputation::GammaApproximation => {
-                    let provider =
-                        GammaApproximationProvider::new(entry_delta, entry_gamma, entry_spot_f64);
-                    run_hedge_loop(
-                        config,
-                        provider,
-                        equity_repo,
-                        symbol,
-                        entry_time,
-                        exit_time,
-                        timing,
-                        entry_iv,
-                    )
-                    .await
-                }
-
-                // No default stands in for a missing entry IV or HV: a 30% or
-                // 25% guess hedged with the wrong delta and was reported as a
-                // hedge all the same (RS-5.2)
-                DeltaComputation::EntryIV { .. } => match entry_iv {
-                    None => Err("entry IV unavailable".to_string()),
-                    Some(iv) => {
-                        let provider = EntryVolatilityProvider::new_entry_iv(
-                            trade.clone(),
-                            iv,
-                            0.05, // risk-free rate
-                        );
-                        run_hedge_loop(
-                            config,
-                            provider,
-                            equity_repo,
-                            symbol,
-                            entry_time,
-                            exit_time,
-                            timing,
-                            entry_iv,
-                        )
-                        .await
-                    }
-                },
-
-                DeltaComputation::EntryHV { window } => {
-                    match historical_volatility(equity_repo, symbol, entry_time, *window).await {
-                        Err(e) => Err(format!("entry HV unavailable: {e}")),
-                        Ok(entry_hv) => {
-                            tracing::debug!(
-                                symbol = %symbol,
-                                entry_hv = entry_hv,
-                                window = window,
-                                "Using EntryHV delta provider"
-                            );
-                            let provider = EntryVolatilityProvider::new_entry_hv(
-                                trade.clone(),
-                                entry_hv,
-                                0.05,
-                            );
-                            run_hedge_loop(
-                                config,
-                                provider,
-                                equity_repo,
-                                symbol,
-                                entry_time,
-                                exit_time,
-                                timing,
-                                entry_iv,
-                            )
-                            .await
-                        }
-                    }
-                }
-
-                // These three read market data at every rehedge. They used to
-                // fall back to the gamma approximation because this function
-                // held plain references, not the Arc repositories the
-                // providers need (RS-2.5).
-                DeltaComputation::CurrentHV { window } => {
-                    let provider = CurrentHVProvider::new(
-                        trade.clone(),
-                        Arc::clone(&equity),
-                        symbol.to_string(),
-                        *window,
-                        0.05,
-                    );
-                    run_hedge_loop(
-                        config,
-                        provider,
-                        equity_repo,
-                        symbol,
-                        entry_time,
-                        exit_time,
-                        timing,
-                        entry_iv,
-                    )
-                    .await
-                }
-
-                DeltaComputation::CurrentMarketIV { .. } => {
-                    let provider = CurrentMarketIVProvider::new(
-                        trade.clone(),
-                        Arc::clone(&options),
-                        Arc::clone(&equity),
-                        symbol.to_string(),
-                        0.05,
-                    );
-                    run_hedge_loop(
-                        config,
-                        provider,
-                        equity_repo,
-                        symbol,
-                        entry_time,
-                        exit_time,
-                        timing,
-                        entry_iv,
-                    )
-                    .await
-                }
-
-                DeltaComputation::HistoricalAverageIV { lookback_days, .. } => {
-                    let provider = HistoricalAverageIVProvider::new(
-                        trade.clone(),
-                        Arc::clone(&options),
-                        Arc::clone(&equity),
-                        symbol.to_string(),
-                        *lookback_days,
-                        0.05,
-                    );
-                    run_hedge_loop(
-                        config,
-                        provider,
-                        equity_repo,
-                        symbol,
-                        entry_time,
-                        exit_time,
-                        timing,
-                        entry_iv,
-                    )
-                    .await
-                }
+            let input = HedgePathInput {
+                symbol,
+                entry_time,
+                exit_time,
+                entry_spot: entry_spot_f64,
+                exit_spot: None,
+                entry_delta: get_pricing_delta(&entry_pricing),
+                entry_gamma: get_pricing_gamma(&entry_pricing),
+                entry_iv: get_pricing_iv(&entry_pricing),
+                exit_iv: None,
+                attribution_enabled: false,
             };
-
-            match hedge_result {
+            match HedgingEngine::simulate_hedge_path(
+                trade,
+                &input,
+                config,
+                Arc::clone(&options),
+                Arc::clone(&equity),
+            )
+            .await
+            {
                 Ok(pos) => (Some(pos), None),
                 Err(e) => (None, Some(e)),
             }
@@ -490,36 +455,29 @@ where
 }
 
 /// Run the hedging loop with a specific delta provider
-async fn run_hedge_loop<P: cs_domain::DeltaProvider>(
+async fn run_hedge_loop_with_options<P: cs_domain::DeltaProvider>(
     config: &HedgeConfig,
     provider: P,
     equity_repo: &dyn EquityDataRepository,
-    symbol: &str,
-    entry_time: DateTime<Utc>,
-    exit_time: DateTime<Utc>,
-    _timing: &TimingStrategy,
-    entry_iv: Option<f64>,
+    input: &HedgePathInput<'_>,
+    entry_hv: Option<f64>,
 ) -> Result<HedgePosition, String> {
-    // Initialize hedge state
-    let mut state = GenericHedgeState::new(
-        config.clone(),
-        provider,
-        false, // attribution not yet supported
-    );
+    let mut state = GenericHedgeState::new(config.clone(), provider, input.attribution_enabled);
+    if let Some(hv) = entry_hv {
+        state.set_entry_hv(hv);
+    }
 
-    // Generate rehedge schedule
-    let rehedge_times = RehedgeSchedule::times(entry_time, exit_time, &config.strategy);
+    let rehedge_times = RehedgeSchedule::times(input.entry_time, input.exit_time, &config.strategy);
 
     tracing::debug!(
-        symbol = %symbol,
+        symbol = %input.symbol,
         rehedge_count = rehedge_times.len(),
         "Running hedge loop"
     );
 
-    // Iterate through rehedge times
     for rehedge_time in rehedge_times {
         if state.at_max_rehedges() {
-            tracing::debug!(symbol = %symbol, "Max rehedges reached");
+            tracing::debug!(symbol = %input.symbol, "Max rehedges reached");
             break;
         }
 
@@ -527,7 +485,7 @@ async fn run_hedge_loop<P: cs_domain::DeltaProvider>(
         // interval while the trade still counts as hedged, so any failure
         // fails the hedge and the caller drops the trade (RS-0.3)
         let spot = equity_repo
-            .get_spot_price(symbol, rehedge_time)
+            .get_spot_price(input.symbol, rehedge_time)
             .await
             .map_err(|e| format!("rehedge spot at {rehedge_time}: {e}"))?
             .to_f64();
@@ -539,16 +497,41 @@ async fn run_hedge_loop<P: cs_domain::DeltaProvider>(
     }
 
     // Finalize with exit spot; the entry spot is not a stand-in for it
-    let exit_spot = equity_repo
-        .get_spot_price(symbol, exit_time)
-        .await
-        .map_err(|e| format!("exit spot at {exit_time}: {e}"))?
-        .to_f64();
+    let exit_spot = match input.exit_spot {
+        Some(s) => s,
+        None => equity_repo
+            .get_spot_price(input.symbol, input.exit_time)
+            .await
+            .map_err(|e| format!("exit spot at {}: {e}", input.exit_time))?
+            .to_f64(),
+    };
 
-    // TODO: Get exit IV for RV metrics
-    let exit_iv: Option<f64> = None;
+    state.finalize(exit_spot, input.entry_iv, input.exit_iv)
+}
 
-    state.finalize(exit_spot, entry_iv, exit_iv)
+#[cfg(test)]
+async fn run_hedge_loop<P: cs_domain::DeltaProvider>(
+    config: &HedgeConfig,
+    provider: P,
+    equity_repo: &dyn EquityDataRepository,
+    symbol: &str,
+    entry_time: DateTime<Utc>,
+    exit_time: DateTime<Utc>,
+    entry_iv: Option<f64>,
+) -> Result<HedgePosition, String> {
+    let input = HedgePathInput {
+        symbol,
+        entry_time,
+        exit_time,
+        entry_spot: 0.0,
+        exit_spot: None,
+        entry_delta: 0.0,
+        entry_gamma: 0.0,
+        entry_iv,
+        exit_iv: None,
+        attribution_enabled: false,
+    };
+    run_hedge_loop_with_options(config, provider, equity_repo, &input, None).await
 }
 
 // =============================================================================
@@ -675,9 +658,9 @@ mod tests {
     use async_trait::async_trait;
     use chrono::{Duration, NaiveDate};
     use cs_domain::datetime::eastern_to_utc;
-    use cs_domain::{EquityBar, HedgeStrategy, RepositoryError, SpotPrice, TimingConfig};
+    use cs_domain::{EquityBar, HedgeStrategy, RepositoryError, SpotPrice};
 
-    use crate::delta_providers::GammaApproximationProvider;
+    use super::super::delta_providers::GammaApproximationProvider;
 
     /// Spot of 100 everywhere except at `fail_at`
     struct Spot {
@@ -710,7 +693,6 @@ mod tests {
             },
             ..HedgeConfig::default()
         };
-        let timing = TimingStrategy::for_earnings(TimingConfig::default());
         run_hedge_loop(
             &config,
             GammaApproximationProvider::new(0.5, 0.01, 100.0),
@@ -718,7 +700,6 @@ mod tests {
             "TEST",
             t(10, 0),
             t(15, 45),
-            &timing,
             None,
         )
         .await

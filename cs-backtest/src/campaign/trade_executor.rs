@@ -16,9 +16,9 @@ use cs_domain::{
     TradeFactory, TradeResult, TradingCalendar,
 };
 
-use crate::execution::{ExecutableTrade, ExecutionConfig};
-use crate::hedging::schedule::RehedgeSchedule;
 use crate::trade_simulator::TradeSimulator;
+use cs_position::hedging::RehedgeSchedule;
+use cs_position::{ExecutableTrade, ExecutionConfig};
 use cs_pricing::historical_volatility::historical_volatility;
 use cs_strategy::TimingStrategy;
 
@@ -191,7 +191,7 @@ where
                     return trade.to_failed_result(
                         &simulator.failed_output(),
                         event,
-                        crate::execution::ExecutionError::HedgeFailed(e),
+                        cs_position::ExecutionError::HedgeFailed(e),
                     );
                 }
             }
@@ -303,8 +303,8 @@ where
             .unwrap_or(false);
 
         // Create delta provider based on mode
-        use crate::delta_providers::*;
         use cs_domain::DeltaComputation;
+        use cs_position::hedging::delta_providers::*;
 
         // Helper macro to execute hedging with a specific provider
         macro_rules! hedge_with_provider {
@@ -503,7 +503,7 @@ where
             .map(|c| c.contract_multiplier)
             .unwrap_or(100);
 
-        crate::attribution::compute_position_attribution(
+        cs_position::compute_position_attribution(
             trade.clone(),
             hedge_position,
             entry_time,

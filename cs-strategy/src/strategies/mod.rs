@@ -37,8 +37,9 @@ mod tests {
                     expiration,
                     iv: 0.40,
                     timestamp: entry,
-                    spot: Decimal::new(100, 0),
+                    underlying_price: Decimal::new(100, 0),
                     is_call,
+                    contract_ticker: String::new(),
                 })
             })
             .collect();

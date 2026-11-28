@@ -12,8 +12,8 @@ use cs_domain::{
     TradeResult, TradingSession,
 };
 
-use crate::execution::ExecutionConfig;
 use crate::trade_executor::TradeExecutor;
+use cs_position::ExecutionConfig;
 
 /// Result of executing a single session
 #[derive(Debug)]

@@ -1,12 +1,6 @@
-//! Trade execution types and traits
-//!
-//! This module provides:
-//! - `ExecutableTrade` trait for trade types that can be simulated
-//! - `ExecutionConfig` for simulation parameters
-//! - `SimulationOutput` for raw simulation results
-//!
-//! The actual simulation is done by `TradeSimulator` in `engine::trade_simulator`.
+//! Trade settlement, entry validation, and cost application.
 
+pub mod entry_checks;
 mod traits;
 mod types;
 
@@ -20,5 +14,6 @@ pub(crate) mod iron_condor_impl;
 pub(crate) mod straddle_impl;
 pub(crate) mod strangle_impl;
 
+pub use entry_checks::{EntryChecks, MinEntryCost};
 pub use traits::ExecutableTrade;
 pub use types::{ExecutionConfig, ExecutionError, SimulationOutput};

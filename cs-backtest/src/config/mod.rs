@@ -14,7 +14,7 @@ mod entry_checks;
 mod execution;
 
 pub use cs_domain::config::{DataSourceConfig, EarningsProvider, EarningsSourceConfig};
-pub use entry_checks::{EntryChecks, MinEntryCost};
+pub use entry_checks::{EntryChecks, MinEntryCost, MinEntryCostExt};
 pub use execution::ExecutionConfig;
 
 /// A configuration the backtest refuses to run. Checked before any data is

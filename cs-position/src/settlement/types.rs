@@ -1,6 +1,6 @@
 //! Types for generic trade execution
 
-use crate::config::MinEntryCost;
+use super::entry_checks::MinEntryCost;
 use chrono::{DateTime, Utc};
 use cs_domain::{
     ApplyCosts, AttributionConfig, FailureReason, HedgeConfig, MarginConfig, OptionStrategy,

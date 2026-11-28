@@ -1,6 +1,6 @@
 //! Leg-by-leg entry/exit Greek P&L attribution for priced composite trades.
 
-use crate::execution::SimulationOutput;
+use crate::settlement::SimulationOutput;
 use cs_domain::CONTRACT_MULTIPLIER;
 use cs_pricing::CompositePricing;
 use rust_decimal::prelude::ToPrimitive;

@@ -3,13 +3,12 @@ use rust_decimal::Decimal;
 use std::sync::Arc;
 use tracing::{debug, info, warn};
 
-use crate::bpr::HasBprTimeline;
-use crate::config::{BacktestConfig, SelectionType};
-use crate::execution::ExecutionConfig;
+use crate::config::{BacktestConfig, MinEntryCostExt, SelectionType};
 use crate::trade_strategy::{StrategyDispatch, TradeExecutionOutcome, TradeStrategy};
 use cs_domain::pnl::{per_trade_sharpe, sample_std, PnlStatistics, ToPnlRecord, TradePnlRecord};
 use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::*;
+use cs_position::{ExecutionConfig, HasBprTimeline};
 use cs_strategy::selection::{ATMStrategy, DeltaStrategy, StrikeSelector};
 
 /// Backtest execution result
