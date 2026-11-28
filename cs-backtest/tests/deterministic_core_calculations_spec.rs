@@ -5,7 +5,7 @@ use cs_domain::{
     EventRule, LegContext, MarginCalculator, RulesConfig, TradeAccounting, TradeRule, TradeType,
     TradingContext, TradingCostConfig, TradingPeriodSpec, TradingRange,
 };
-use cs_pricing::RuleEvaluator;
+use cs_strategy::RuleEvaluator;
 use rust_decimal::Decimal;
 
 #[test]

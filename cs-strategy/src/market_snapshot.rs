@@ -9,3 +9,6 @@ pub struct PreparedData {
     pub surface: IVSurface,
     pub entry_chain: Vec<OptionBar>,
 }
+
+/// Canonical alias for point-in-time market snapshot.
+pub type MarketSnapshot = PreparedData;

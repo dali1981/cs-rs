@@ -17,9 +17,10 @@ use cs_domain::{
 };
 
 use crate::execution::{ExecutableTrade, ExecutionConfig};
-use crate::timing_strategy::TimingStrategy;
+use crate::hedging::schedule::RehedgeSchedule;
 use crate::trade_simulator::TradeSimulator;
 use cs_pricing::historical_volatility::historical_volatility;
+use cs_strategy::TimingStrategy;
 
 /// Unified executor for any trade type with optional hedging
 ///
@@ -166,11 +167,11 @@ where
         );
 
         if result.success() {
-            if let (Some(ref hedge_config), Some(ref timing)) =
+            if let (Some(ref hedge_config), Some(_timing)) =
                 (&self.hedge_config, &self.timing_strategy)
             {
                 let rehedge_times =
-                    timing.rehedge_times(entry_time, exit_time, &hedge_config.strategy);
+                    RehedgeSchedule::times(entry_time, exit_time, &hedge_config.strategy);
 
                 tracing::info!(
                     symbol = %result.symbol(),

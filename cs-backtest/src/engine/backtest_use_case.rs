@@ -10,7 +10,7 @@ use crate::trade_strategy::{StrategyDispatch, TradeExecutionOutcome, TradeStrate
 use cs_domain::pnl::{per_trade_sharpe, sample_std, PnlStatistics, ToPnlRecord, TradePnlRecord};
 use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::*;
-use cs_pricing::strike_selection::{ATMStrategy, DeltaStrategy, StrikeSelector};
+use cs_strategy::selection::{ATMStrategy, DeltaStrategy, StrikeSelector};
 
 /// Backtest execution result
 #[derive(Debug)]

@@ -48,10 +48,11 @@ use crate::delta_providers::{
     GammaApproximationProvider, HistoricalAverageIVProvider,
 };
 use crate::execution::{ExecutableTrade, ExecutionError};
-use crate::timing_strategy::TimingStrategy;
+use crate::hedging::schedule::RehedgeSchedule;
 use cs_pricing::historical_volatility::historical_volatility;
 use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
 use cs_pricing::TradePricer;
+use cs_strategy::timing::TimingStrategy;
 use std::sync::Arc;
 
 /// Output from simulation with integrated hedging
@@ -496,7 +497,7 @@ async fn run_hedge_loop<P: cs_domain::DeltaProvider>(
     symbol: &str,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
-    timing: &TimingStrategy,
+    _timing: &TimingStrategy,
     entry_iv: Option<f64>,
 ) -> Result<HedgePosition, String> {
     // Initialize hedge state
@@ -507,7 +508,7 @@ async fn run_hedge_loop<P: cs_domain::DeltaProvider>(
     );
 
     // Generate rehedge schedule
-    let rehedge_times = timing.rehedge_times(entry_time, exit_time, &config.strategy);
+    let rehedge_times = RehedgeSchedule::times(entry_time, exit_time, &config.strategy);
 
     tracing::debug!(
         symbol = %symbol,

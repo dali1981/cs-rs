@@ -1,0 +1,14 @@
+[package]
+name = "cs-strategy"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+cs-analytics = { workspace = true }
+cs-domain = { workspace = true }
+finq-core = { workspace = true }
+rust_decimal = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }

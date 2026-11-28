@@ -1,10 +1,5 @@
-//! Trade strategy configuration
-//!
-//! Combines trade structure, timing, expiration policy, and rolling
-//! into a single unified configuration.
+//! Trade strategy outcome types.
 
-mod config;
 mod types;
 
-pub use config::{TradeFilters, TradeStrategy, TradeStructureConfig};
 pub use types::{FailedTrade, TradeStructure};

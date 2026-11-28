@@ -13,10 +13,10 @@ use cs_domain::{
 };
 
 use crate::execution::{ExecutableTrade, ExecutionError};
-use crate::timing_strategy::TimingStrategy;
 use cs_pricing::composite_pricer::CompositePricing;
 use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
 use cs_pricing::TradePricer;
+use cs_strategy::timing::TimingStrategy;
 
 pub trait HasBprTimeline {
     fn bpr_timeline(&self) -> Option<&BprTimeline>;

@@ -45,10 +45,7 @@ pub use campaign::{
     EarningsTimingType, PeriodPolicy, SessionAction, SessionContext, SessionSchedule,
     TradingCampaign, TradingSession,
 };
-pub use config::{
-    DataSourceConfig, EarningsProvider, EarningsSourceConfig, FilterCriteria, PositionSpec,
-    PositionStructure, StrikeSelection,
-};
+pub use config::{DataSourceConfig, EarningsProvider, EarningsSourceConfig, FilterCriteria};
 pub use expiration::{ExpirationCycle, ExpirationPolicy};
 pub use hedging::*;
 pub use pnl::{per_trade_sharpe, sample_std, PnlStatistics, ToPnlRecord, TradePnlRecord};
@@ -59,9 +56,7 @@ pub use roll::{RollEvent, RollPolicy};
 pub use rules::{
     EventRule, FileRulesConfig, MarketRule, RuleError, RuleLevel, RulesConfig, TradeRule,
 };
-pub use strategy::{
-    FailedTrade, TradeFilters, TradeStrategy, TradeStructure, TradeStructureConfig,
-};
+pub use strategy::{FailedTrade, TradeStructure};
 pub use timing::*;
 pub use trade::{CompositeTrade, LegPosition, RollableTrade, TradeConstructionError, TradeResult};
 pub use trading_costs::{

@@ -1,18 +1,14 @@
-//! Option pricing, implied-volatility surface construction, strike selection, and entry rule evaluation.
+//! Option pricing, implied-volatility surface construction, and historical volatility.
 //!
 //! Bridges pure domain types/ports (`cs-domain`) and pure mathematical models (`cs-analytics`)
-//! without depending on backtest simulation or Polars.
+//! without depending on backtest simulation, strategy selection, or Polars.
 
 pub mod composite_pricer;
 pub mod historical_volatility;
 pub mod iv_surface_builder;
 pub mod iv_validation;
-pub mod market_snapshot;
 pub mod multi_leg_pricer;
-pub mod rules;
 pub mod spread_pricer;
-pub mod strike_selection;
-pub mod trade_factory_impl;
 
 pub use composite_pricer::{
     CalendarSpreadPricer, CalendarStraddleCompositePricer, CompositePricer, CompositePricing,
@@ -25,19 +21,13 @@ pub use iv_surface_builder::{
 pub use iv_validation::{
     validate_entry_iv, validate_iv_for_surface, IVValidationError, IVValidator,
 };
-pub use market_snapshot::PreparedData;
 pub use multi_leg_pricer::{
     ButterflyPricer, ButterflyPricing, CondorPricer, CondorPricing, IronCondorPricer,
     IronCondorPricing, StranglePricer, StranglePricing,
 };
-pub use rules::RuleEvaluator;
 pub use spread_pricer::{
     LegPricing, PricingError, SpreadPricer, SpreadPricing, ToTradingContext, TradePricer,
 };
-pub use strike_selection::{
-    ATMStrategy, DeltaScanMode, DeltaStrategy, StrikeSelector, SymmetricMultiLegSelector,
-};
-pub use trade_factory_impl::DefaultTradeFactory;
 
 #[cfg(test)]
 mod year_days_tests {

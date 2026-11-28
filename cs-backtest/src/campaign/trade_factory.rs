@@ -3,12 +3,12 @@ use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use std::sync::Arc;
 
-use crate::strike_selection::{ATMStrategy, StrikeSelector};
 use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::{
     CalendarSpread, EquityDataRepository, IronButterfly, LongStraddle, OptionsDataRepository,
     SpotPrice, TradeFactory, TradeFactoryError,
 };
+use cs_strategy::selection::{ATMStrategy, StrikeSelector};
 use finq_core::OptionType;
 
 /// Default implementation of TradeFactory using ATM selection strategy
@@ -63,7 +63,7 @@ impl TradeFactory for DefaultTradeFactory {
         // 2. Build IV surface from option chain data
         // This extracts available strikes and expirations from real market data
         // The build function will query the equity repo internally to get spot price
-        let surface = crate::iv_surface_builder::build_iv_surface_minute_aligned(
+        let surface = cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned(
             &chain,
             &*self.equity_repo,
             symbol,
@@ -110,7 +110,7 @@ impl TradeFactory for DefaultTradeFactory {
             })?;
 
         // 2. Build IV surface
-        let surface = crate::iv_surface_builder::build_iv_surface_minute_aligned(
+        let surface = cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned(
             &chain,
             &*self.equity_repo,
             symbol,
@@ -163,7 +163,7 @@ impl TradeFactory for DefaultTradeFactory {
             })?;
 
         // 2. Build IV surface
-        let surface = crate::iv_surface_builder::build_iv_surface_minute_aligned(
+        let surface = cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned(
             &chain,
             &*self.equity_repo,
             symbol,
@@ -214,7 +214,7 @@ impl TradeFactory for DefaultTradeFactory {
             })?;
 
         // 2. Build IV surface
-        let surface = crate::iv_surface_builder::build_iv_surface_minute_aligned(
+        let surface = cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned(
             &chain,
             &*self.equity_repo,
             symbol,
@@ -270,7 +270,7 @@ impl TradeFactory for DefaultTradeFactory {
 
         // Build IV surface to extract available expirations
         // The build function queries equity repo internally for spot price
-        let surface = crate::iv_surface_builder::build_iv_surface_minute_aligned(
+        let surface = cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned(
             &chain,
             &*self.equity_repo,
             symbol,
@@ -301,7 +301,7 @@ impl TradeFactory for DefaultTradeFactory {
             })?;
 
         // 2. Build IV surface
-        let surface = crate::iv_surface_builder::build_iv_surface_minute_aligned(
+        let surface = cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned(
             &chain,
             &*self.equity_repo,
             symbol,
@@ -383,7 +383,7 @@ impl TradeFactory for DefaultTradeFactory {
             })?;
 
         // 2. Build IV surface
-        let surface = crate::iv_surface_builder::build_iv_surface_minute_aligned(
+        let surface = cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned(
             &chain,
             &*self.equity_repo,
             symbol,
@@ -488,7 +488,7 @@ impl TradeFactory for DefaultTradeFactory {
             })?;
 
         // 2. Build IV surface
-        let surface = crate::iv_surface_builder::build_iv_surface_minute_aligned(
+        let surface = cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned(
             &chain,
             &*self.equity_repo,
             symbol,
@@ -600,7 +600,7 @@ impl TradeFactory for DefaultTradeFactory {
             })?;
 
         // 2. Build IV surface
-        let surface = crate::iv_surface_builder::build_iv_surface_minute_aligned(
+        let surface = cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned(
             &chain,
             &*self.equity_repo,
             symbol,

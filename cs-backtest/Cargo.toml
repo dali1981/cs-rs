@@ -7,6 +7,7 @@ edition.workspace = true
 cs-analytics = { workspace = true }
 cs-domain = { workspace = true }
 cs-pricing = { workspace = true }
+cs-strategy = { workspace = true }
 finq-core = { workspace = true }
 tokio = { workspace = true }
 futures = { workspace = true }

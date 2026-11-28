@@ -301,7 +301,7 @@ pub struct SessionExecutor {
     config: ExecutionConfig,
     // Hedging support
     hedge_config: Option<cs_domain::HedgeConfig>,
-    timing_strategy: Option<crate::timing_strategy::TimingStrategy>,
+    timing_strategy: Option<cs_strategy::TimingStrategy>,
     // Attribution support
     attribution_config: Option<cs_domain::AttributionConfig>,
 }
@@ -329,7 +329,7 @@ impl SessionExecutor {
     pub fn with_hedging(
         mut self,
         hedge_config: cs_domain::HedgeConfig,
-        timing_strategy: crate::timing_strategy::TimingStrategy,
+        timing_strategy: cs_strategy::TimingStrategy,
     ) -> Self {
         self.hedge_config = Some(hedge_config);
         self.timing_strategy = Some(timing_strategy);

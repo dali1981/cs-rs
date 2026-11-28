@@ -5,6 +5,7 @@ members = [
     "cs-domain",
     "cs-data",
     "cs-pricing",
+    "cs-strategy",
     "cs-studies",
     "cs-backtest",
     "cs-cli",
@@ -24,6 +25,7 @@ cs-analytics = { path = "cs-analytics" }
 cs-domain = { path = "cs-domain" }
 cs-data = { path = "cs-data", default-features = false }
 cs-pricing = { path = "cs-pricing" }
+cs-strategy = { path = "cs-strategy" }
 cs-studies = { path = "cs-studies" }
 cs-backtest = { path = "cs-backtest" }
 

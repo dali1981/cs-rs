@@ -17,8 +17,7 @@ pub use campaign::{
     campaign_config, campaign_use_case, session_executor, trade_executor, trade_executor_factory,
 };
 pub use engine::{
-    backtest_use_case, batch, commands, execution, run_contract, timing_strategy, trade_simulator,
-    trade_strategy,
+    backtest_use_case, batch, commands, execution, run_contract, trade_simulator, trade_strategy,
 };
 pub use hedging::{delta_providers, hedging_simulator};
 pub use post_trade::{attribution, bpr, hedging_analytics};
@@ -46,7 +45,6 @@ pub use run_contract::{RunInput, RunOutput, RunSummary, StrategyFamily};
 // Execution framework
 pub use batch::BatchRunner;
 pub use execution::{ExecutableTrade, ExecutionConfig, ExecutionError, SimulationOutput};
-pub use timing_strategy::TimingStrategy;
 pub use trade_executor::TradeExecutor;
 pub use trade_executor_factory::TradeExecutorFactory;
 pub use trade_simulator::{PrepareError, RawSimulationOutput, TradeSimulator};

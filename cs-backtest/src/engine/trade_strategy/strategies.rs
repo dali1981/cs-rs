@@ -1,36 +1,42 @@
-//! The concrete trade strategies and the dispatch enum that picks one from a `SpreadType`
+//! Thin adapters bridging `cs_strategy::strategies::*` to `TradeStrategy<R>` (dissolved in S04).
 
 use super::*;
+use cs_strategy::strategies as pure;
+use cs_strategy::{OptionsStrategy, StrategyContext};
 
 // ============================================================================
-// Concrete Strategy Implementations
+// Concrete Strategy Implementations (wrapping pure cs-strategy definitions)
 // ============================================================================
 
 /// Calendar Spread Strategy
 pub struct CalendarSpreadStrategy {
-    timing: TimingStrategy,
-    /// How a leg without a market price is interpolated off the surface
+    pure: pure::CalendarSpreadStrategy,
     pricing_model: PricingModel,
     fill_policy: cs_domain::FillPolicy,
-    option_type: finq_core::OptionType,
-    rule_evaluator: RuleEvaluator,
 }
 
 impl CalendarSpreadStrategy {
     pub fn new(config: &BacktestConfig) -> Result<Self, ConfigError> {
         let timing = TimingStrategy::for_earnings(config.timing);
         let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
+        let min_iv_ratio = match config.selection.min_iv_ratio_basis {
+            IvRatioBasis::TradedLegs => config.selection.min_iv_ratio,
+            IvRatioBasis::Atm7Over30 => None,
+        };
         Ok(Self {
-            timing,
+            pure: pure::CalendarSpreadStrategy::new(
+                timing,
+                rule_evaluator,
+                config.option_type.unwrap_or(finq_core::OptionType::Call),
+                min_iv_ratio,
+            ),
             pricing_model: config.pricing_model,
             fill_policy: config.fill_policy,
-            option_type: config.option_type.unwrap_or(finq_core::OptionType::Call),
-            rule_evaluator,
         })
     }
 
     pub fn with_option_type(mut self, option_type: finq_core::OptionType) -> Self {
-        self.option_type = option_type;
+        self.pure = self.pure.with_option_type(option_type);
         self
     }
 }
@@ -40,11 +46,11 @@ impl TradeStrategy<CalendarSpreadResult> for CalendarSpreadStrategy {
     type Pricer = CalendarSpreadPricer;
 
     fn timing(&self) -> &TimingStrategy {
-        &self.timing
+        self.pure.timing()
     }
 
     fn rule_evaluator(&self) -> &RuleEvaluator {
-        &self.rule_evaluator
+        self.pure.rules()
     }
 
     fn create_pricer(&self) -> Self::Pricer {
@@ -55,12 +61,14 @@ impl TradeStrategy<CalendarSpreadResult> for CalendarSpreadStrategy {
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
-        ctx.selector.select_calendar_spread(
-            &ctx.data.spot,
-            &ctx.data.surface,
-            self.option_type,
-            ctx.criteria,
-        )
+        let strat_ctx = StrategyContext {
+            event: ctx.event,
+            entry_time: ctx.entry_time,
+            spot: &ctx.data.spot,
+            surface: &ctx.data.surface,
+            criteria: ctx.criteria,
+        };
+        self.pure.select_trade(&strat_ctx, ctx.selector)
     }
 
     /// Receives `min_iv_ratio` only on the traded-legs basis
@@ -75,35 +83,30 @@ impl TradeStrategy<CalendarSpreadResult> for CalendarSpreadStrategy {
     ) -> Option<TradeGenerationError> {
         Some(iv_ratio_drop_error(event, result.iv_ratio_entry))
     }
-    // Uses default execute_trade implementation
 }
 
 /// Iron Butterfly Strategy
 pub struct IronButterflyStrategy {
-    timing: TimingStrategy,
-    /// How a leg without a market price is interpolated off the surface
+    pure: pure::ShortIronButterflyStrategy,
     pricing_model: PricingModel,
     fill_policy: cs_domain::FillPolicy,
-    wing_width: Decimal,
-    rule_evaluator: RuleEvaluator,
 }
 
 impl IronButterflyStrategy {
     pub fn new(config: &BacktestConfig) -> Result<Self, ConfigError> {
         let timing = TimingStrategy::for_earnings(config.timing);
         let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
+        let wing_width =
+            Decimal::from_f64_retain(config.wing_width).unwrap_or_else(|| Decimal::new(5, 0));
         Ok(Self {
-            timing,
+            pure: pure::ShortIronButterflyStrategy::new(timing, rule_evaluator, wing_width),
             pricing_model: config.pricing_model,
             fill_policy: config.fill_policy,
-            wing_width: Decimal::from_f64_retain(config.wing_width)
-                .unwrap_or_else(|| Decimal::new(5, 0)),
-            rule_evaluator,
         })
     }
 
     pub fn with_wing_width(mut self, wing_width: Decimal) -> Self {
-        self.wing_width = wing_width;
+        self.pure = self.pure.with_wing_width(wing_width);
         self
     }
 }
@@ -113,11 +116,11 @@ impl TradeStrategy<IronButterflyResult> for IronButterflyStrategy {
     type Pricer = IronButterflyCompositePricer;
 
     fn timing(&self) -> &TimingStrategy {
-        &self.timing
+        self.pure.timing()
     }
 
     fn rule_evaluator(&self) -> &RuleEvaluator {
-        &self.rule_evaluator
+        self.pure.rules()
     }
 
     fn create_pricer(&self) -> Self::Pricer {
@@ -128,43 +131,39 @@ impl TradeStrategy<IronButterflyResult> for IronButterflyStrategy {
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
-        ctx.selector.select_iron_butterfly(
-            &ctx.data.spot,
-            &ctx.data.surface,
-            self.wing_width,
-            ctx.criteria.min_short_dte,
-            ctx.criteria.max_short_dte,
-        )
+        let strat_ctx = StrategyContext {
+            event: ctx.event,
+            entry_time: ctx.entry_time,
+            spot: &ctx.data.spot,
+            surface: &ctx.data.surface,
+            criteria: ctx.criteria,
+        };
+        self.pure.select_trade(&strat_ctx, ctx.selector)
     }
-    // Uses default execute_trade implementation
 }
 
 /// Long Iron Butterfly Strategy (buy ATM straddle, sell wings - profits from volatility)
 pub struct LongIronButterflyStrategy {
-    timing: TimingStrategy,
-    /// How a leg without a market price is interpolated off the surface
+    pure: pure::LongIronButterflyStrategy,
     pricing_model: PricingModel,
     fill_policy: cs_domain::FillPolicy,
-    wing_width: Decimal,
-    rule_evaluator: RuleEvaluator,
 }
 
 impl LongIronButterflyStrategy {
     pub fn new(config: &BacktestConfig) -> Result<Self, ConfigError> {
         let timing = TimingStrategy::for_earnings(config.timing);
         let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
+        let wing_width =
+            Decimal::from_f64_retain(config.wing_width).unwrap_or_else(|| Decimal::new(5, 0));
         Ok(Self {
-            timing,
+            pure: pure::LongIronButterflyStrategy::new(timing, rule_evaluator, wing_width),
             pricing_model: config.pricing_model,
             fill_policy: config.fill_policy,
-            wing_width: Decimal::from_f64_retain(config.wing_width)
-                .unwrap_or_else(|| Decimal::new(5, 0)),
-            rule_evaluator,
         })
     }
 
     pub fn with_wing_width(mut self, wing_width: Decimal) -> Self {
-        self.wing_width = wing_width;
+        self.pure = self.pure.with_wing_width(wing_width);
         self
     }
 }
@@ -174,11 +173,11 @@ impl TradeStrategy<IronButterflyResult> for LongIronButterflyStrategy {
     type Pricer = LongIronButterflyCompositePricer;
 
     fn timing(&self) -> &TimingStrategy {
-        &self.timing
+        self.pure.timing()
     }
 
     fn rule_evaluator(&self) -> &RuleEvaluator {
-        &self.rule_evaluator
+        self.pure.rules()
     }
 
     fn create_pricer(&self) -> Self::Pricer {
@@ -189,27 +188,22 @@ impl TradeStrategy<IronButterflyResult> for LongIronButterflyStrategy {
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
-        ctx.selector.select_long_iron_butterfly(
-            &ctx.data.spot,
-            &ctx.data.surface,
-            self.wing_width,
-            ctx.criteria.min_short_dte,
-            ctx.criteria.max_short_dte,
-        )
+        let strat_ctx = StrategyContext {
+            event: ctx.event,
+            entry_time: ctx.entry_time,
+            spot: &ctx.data.spot,
+            surface: &ctx.data.surface,
+            criteria: ctx.criteria,
+        };
+        self.pure.select_trade(&strat_ctx, ctx.selector)
     }
-    // Uses default execute_trade implementation
 }
 
 /// Long Straddle Strategy (pre-earnings)
 pub struct LongStraddleStrategy {
-    timing: TimingStrategy,
-    /// How a leg without a market price is interpolated off the surface
+    pure: pure::LongStraddleStrategy,
     pricing_model: PricingModel,
     fill_policy: cs_domain::FillPolicy,
-    /// Entry rules evaluator (checks IV slope, etc.)
-    rule_evaluator: RuleEvaluator,
-    /// Minimum days from entry to expiration
-    min_straddle_dte: i32,
 }
 
 impl LongStraddleStrategy {
@@ -220,13 +214,10 @@ impl LongStraddleStrategy {
             config.straddle_exit_days,
         );
         let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
-
         Ok(Self {
-            timing,
+            pure: pure::LongStraddleStrategy::new(timing, rule_evaluator, config.min_straddle_dte),
             pricing_model: config.pricing_model,
             fill_policy: config.fill_policy,
-            rule_evaluator,
-            min_straddle_dte: config.min_straddle_dte,
         })
     }
 }
@@ -236,11 +227,11 @@ impl TradeStrategy<StraddleResult> for LongStraddleStrategy {
     type Pricer = CompositePricer;
 
     fn timing(&self) -> &TimingStrategy {
-        &self.timing
+        self.pure.timing()
     }
 
     fn rule_evaluator(&self) -> &RuleEvaluator {
-        &self.rule_evaluator
+        self.pure.rules()
     }
 
     fn create_pricer(&self) -> Self::Pricer {
@@ -248,13 +239,14 @@ impl TradeStrategy<StraddleResult> for LongStraddleStrategy {
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
-        let min_expiration = straddle_min_expiration(
-            ctx.entry_time.date_naive(),
-            ctx.criteria.min_short_dte,
-            self.min_straddle_dte,
-        );
-        ctx.selector
-            .select_long_straddle(&ctx.data.spot, &ctx.data.surface, min_expiration)
+        let strat_ctx = StrategyContext {
+            event: ctx.event,
+            entry_time: ctx.entry_time,
+            spot: &ctx.data.spot,
+            surface: &ctx.data.surface,
+            criteria: ctx.criteria,
+        };
+        self.pure.select_trade(&strat_ctx, ctx.selector)
     }
 
     fn validate_selection(
@@ -270,19 +262,13 @@ impl TradeStrategy<StraddleResult> for LongStraddleStrategy {
             ctx.criteria.max_short_dte,
         )
     }
-    // Uses default execute_trade implementation
 }
 
 /// Short Straddle Strategy (pre-earnings)
 pub struct ShortStraddleStrategy {
-    timing: TimingStrategy,
-    /// How a leg without a market price is interpolated off the surface
+    pure: pure::ShortStraddleStrategy,
     pricing_model: PricingModel,
     fill_policy: cs_domain::FillPolicy,
-    /// Entry rules evaluator (checks IV slope, etc.)
-    rule_evaluator: RuleEvaluator,
-    /// Minimum days from entry to expiration
-    min_straddle_dte: i32,
 }
 
 impl ShortStraddleStrategy {
@@ -293,13 +279,10 @@ impl ShortStraddleStrategy {
             config.straddle_exit_days,
         );
         let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
-
         Ok(Self {
-            timing,
+            pure: pure::ShortStraddleStrategy::new(timing, rule_evaluator, config.min_straddle_dte),
             pricing_model: config.pricing_model,
             fill_policy: config.fill_policy,
-            rule_evaluator,
-            min_straddle_dte: config.min_straddle_dte,
         })
     }
 }
@@ -309,11 +292,11 @@ impl TradeStrategy<StraddleResult> for ShortStraddleStrategy {
     type Pricer = ShortStraddlePricer;
 
     fn timing(&self) -> &TimingStrategy {
-        &self.timing
+        self.pure.timing()
     }
 
     fn rule_evaluator(&self) -> &RuleEvaluator {
-        &self.rule_evaluator
+        self.pure.rules()
     }
 
     fn create_pricer(&self) -> Self::Pricer {
@@ -324,13 +307,14 @@ impl TradeStrategy<StraddleResult> for ShortStraddleStrategy {
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
-        let min_expiration = straddle_min_expiration(
-            ctx.entry_time.date_naive(),
-            ctx.criteria.min_short_dte,
-            self.min_straddle_dte,
-        );
-        ctx.selector
-            .select_short_straddle(&ctx.data.spot, &ctx.data.surface, min_expiration)
+        let strat_ctx = StrategyContext {
+            event: ctx.event,
+            entry_time: ctx.entry_time,
+            spot: &ctx.data.spot,
+            surface: &ctx.data.surface,
+            criteria: ctx.criteria,
+        };
+        self.pure.select_trade(&strat_ctx, ctx.selector)
     }
 
     fn validate_selection(
@@ -346,18 +330,13 @@ impl TradeStrategy<StraddleResult> for ShortStraddleStrategy {
             ctx.criteria.max_short_dte,
         )
     }
-    // Uses default execute_trade implementation
 }
 
 /// Post-Earnings Straddle Strategy
 pub struct PostEarningsStraddleStrategy {
-    timing: TimingStrategy,
-    /// How a leg without a market price is interpolated off the surface
+    pure: pure::PostEarningsStraddleStrategy,
     pricing_model: PricingModel,
     fill_policy: cs_domain::FillPolicy,
-    rule_evaluator: RuleEvaluator,
-    /// Minimum days from entry to expiration
-    min_straddle_dte: i32,
 }
 
 impl PostEarningsStraddleStrategy {
@@ -366,11 +345,13 @@ impl PostEarningsStraddleStrategy {
             TimingStrategy::for_post_earnings(config.timing, config.post_earnings_holding_days);
         let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
         Ok(Self {
-            timing,
+            pure: pure::PostEarningsStraddleStrategy::new(
+                timing,
+                rule_evaluator,
+                config.min_straddle_dte,
+            ),
             pricing_model: config.pricing_model,
             fill_policy: config.fill_policy,
-            rule_evaluator,
-            min_straddle_dte: config.min_straddle_dte,
         })
     }
 }
@@ -380,11 +361,11 @@ impl TradeStrategy<StraddleResult> for PostEarningsStraddleStrategy {
     type Pricer = CompositePricer;
 
     fn timing(&self) -> &TimingStrategy {
-        &self.timing
+        self.pure.timing()
     }
 
     fn rule_evaluator(&self) -> &RuleEvaluator {
-        &self.rule_evaluator
+        self.pure.rules()
     }
 
     fn create_pricer(&self) -> Self::Pricer {
@@ -392,13 +373,14 @@ impl TradeStrategy<StraddleResult> for PostEarningsStraddleStrategy {
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
-        let min_expiration = straddle_min_expiration(
-            ctx.entry_time.date_naive(),
-            ctx.criteria.min_short_dte,
-            self.min_straddle_dte,
-        );
-        ctx.selector
-            .select_long_straddle(&ctx.data.spot, &ctx.data.surface, min_expiration)
+        let strat_ctx = StrategyContext {
+            event: ctx.event,
+            entry_time: ctx.entry_time,
+            spot: &ctx.data.spot,
+            surface: &ctx.data.surface,
+            criteria: ctx.criteria,
+        };
+        self.pure.select_trade(&strat_ctx, ctx.selector)
     }
 
     fn validate_selection(
@@ -414,16 +396,13 @@ impl TradeStrategy<StraddleResult> for PostEarningsStraddleStrategy {
             ctx.criteria.max_short_dte,
         )
     }
-    // Uses default execute_trade implementation
 }
 
 /// Calendar Straddle Strategy
 pub struct CalendarStraddleStrategy {
-    timing: TimingStrategy,
-    /// How a leg without a market price is interpolated off the surface
+    pure: pure::CalendarStraddleStrategy,
     pricing_model: PricingModel,
     fill_policy: cs_domain::FillPolicy,
-    rule_evaluator: RuleEvaluator,
 }
 
 impl CalendarStraddleStrategy {
@@ -431,10 +410,9 @@ impl CalendarStraddleStrategy {
         let timing = TimingStrategy::for_earnings(config.timing);
         let rule_evaluator = RuleEvaluator::new(config.build_rules_config()?);
         Ok(Self {
-            timing,
+            pure: pure::CalendarStraddleStrategy::new(timing, rule_evaluator),
             pricing_model: config.pricing_model,
             fill_policy: config.fill_policy,
-            rule_evaluator,
         })
     }
 }
@@ -444,11 +422,11 @@ impl TradeStrategy<CalendarStraddleResult> for CalendarStraddleStrategy {
     type Pricer = CalendarStraddleCompositePricer;
 
     fn timing(&self) -> &TimingStrategy {
-        &self.timing
+        self.pure.timing()
     }
 
     fn rule_evaluator(&self) -> &RuleEvaluator {
-        &self.rule_evaluator
+        self.pure.rules()
     }
 
     fn create_pricer(&self) -> Self::Pricer {
@@ -459,10 +437,15 @@ impl TradeStrategy<CalendarStraddleResult> for CalendarStraddleStrategy {
     }
 
     fn select_trade(&self, ctx: &SelectionContext<'_>) -> Result<Self::Trade, SelectionError> {
-        ctx.selector
-            .select_calendar_straddle(&ctx.data.spot, &ctx.data.surface, ctx.criteria)
+        let strat_ctx = StrategyContext {
+            event: ctx.event,
+            entry_time: ctx.entry_time,
+            spot: &ctx.data.spot,
+            surface: &ctx.data.surface,
+            criteria: ctx.criteria,
+        };
+        self.pure.select_trade(&strat_ctx, ctx.selector)
     }
-    // Uses default execute_trade implementation
 }
 
 // ============================================================================
@@ -472,9 +455,6 @@ impl TradeStrategy<CalendarStraddleResult> for CalendarStraddleStrategy {
 use crate::config::SpreadType;
 
 /// Enum wrapper for type-erased strategy dispatch
-///
-/// This allows `execute()` to work with different result types through
-/// the `UnifiedBacktestResult` enum.
 pub enum StrategyDispatch {
     CalendarSpread(CalendarSpreadStrategy),
     IronButterfly(IronButterflyStrategy),

@@ -119,9 +119,9 @@ impl CampaignUseCase {
 
     /// Create session executor with repositories
     fn create_executor(&self) -> CampaignResult<SessionExecutor> {
+        use crate::campaign::trade_factory::DefaultTradeFactory;
         use crate::execution::ExecutionConfig;
         use cs_domain::TradeFactory;
-        use cs_pricing::trade_factory_impl::DefaultTradeFactory;
 
         // Create trade factory
         let trade_factory: Arc<dyn TradeFactory> = Arc::new(DefaultTradeFactory::new(

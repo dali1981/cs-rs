@@ -34,7 +34,6 @@ use crate::execution::{ExecutableTrade, ExecutionConfig};
 use crate::hedging_simulator::{
     simulate_with_hedging_prepriced, EntryPricingContext, HedgedSimulationOutput,
 };
-use crate::timing_strategy::TimingStrategy;
 use crate::trade_simulator::TradeSimulator;
 use chrono::{DateTime, NaiveDate, Utc};
 use cs_analytics::PricingModel;
@@ -44,10 +43,11 @@ use cs_pricing::composite_pricer::{
     CalendarSpreadPricer, CalendarStraddleCompositePricer, CompositePricer, CompositePricing,
     IronButterflyCompositePricer, LongIronButterflyCompositePricer, ShortStraddlePricer,
 };
-use cs_pricing::market_snapshot::PreparedData;
-use cs_pricing::rules::RuleEvaluator;
-use cs_pricing::strike_selection::StrikeSelector;
 use cs_pricing::TradePricer;
+use cs_strategy::market_snapshot::PreparedData;
+use cs_strategy::rules::RuleEvaluator;
+use cs_strategy::selection::StrikeSelector;
+use cs_strategy::timing::TimingStrategy;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use std::future::Future;
@@ -438,18 +438,6 @@ fn iv_ratio_drop_error(event: &EarningsEvent, iv_ratio_entry: Option<f64>) -> Tr
             "filter",
         ),
     }
-}
-
-/// First expiration a straddle may use. `min_straddle_dte` (default 7) is a
-/// floor on top of `min_short_dte`; it used to be validated and then never
-/// read (RS-1.9).
-fn straddle_min_expiration(
-    entry_date: NaiveDate,
-    min_short_dte: i32,
-    min_straddle_dte: i32,
-) -> NaiveDate {
-    let min_dte = min_short_dte.max(min_straddle_dte).max(0);
-    entry_date + chrono::Duration::days(min_dte as i64)
 }
 
 async fn maybe_attach_bpr_timeline<T, Pr, R>(

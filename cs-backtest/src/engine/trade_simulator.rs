@@ -12,8 +12,8 @@ use crate::execution::{ExecutableTrade, ExecutionConfig, ExecutionError, Simulat
 use chrono::{DateTime, Utc};
 use cs_domain::*;
 use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
-use cs_pricing::market_snapshot::PreparedData;
 use cs_pricing::TradePricer;
+use cs_strategy::market_snapshot::PreparedData;
 
 /// Why the market data for a trade could not be prepared
 #[derive(Debug, thiserror::Error)]
