@@ -24,11 +24,11 @@ use std::hash::{Hash, Hasher};
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use rust_decimal::Decimal;
 
-use crate::iv_surface_builder::{build_iv_surface_with_spots, calculate_ttm};
 use cs_analytics::{bs_price, BSConfig, IVPoint, IVSurface, PricingModel};
 use cs_domain::datetime::eastern_to_utc;
 use cs_domain::repositories::{session_spot_bar, EquityDataRepository, OptionsDataRepository};
 use cs_domain::{CallPut, EquityBar, MarketTime, OptionBar, RepositoryError, TradingCalendar};
+use cs_pricing::iv_surface_builder::{build_iv_surface_with_spots, calculate_ttm};
 
 #[derive(Debug, Clone)]
 pub struct StudyConfig {

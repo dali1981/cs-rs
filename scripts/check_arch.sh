@@ -65,7 +65,9 @@ vocab_check "StraddleStrategy alias not reintroduced"   "pub type StraddleStrate
 vocab_check "no clap:: in cs-domain"                    "clap::\|use clap"            cs-domain/src/
 vocab_check "no clap:: in cs-pricing"                   "clap::\|use clap"            cs-pricing/src/
 vocab_check "no polars:: in cs-pricing"                 "polars::\|use polars"        cs-pricing/src/
+vocab_check "no clap:: in cs-studies"                   "clap::\|use clap"            cs-studies/src/
 vocab_check "no clap:: in cs-backtest"                  "clap::\|use clap"            cs-backtest/src/
+vocab_check "no polars:: in cs-backtest"                "polars::\|use polars"        cs-backtest/src/
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 4. Warning budget — fail if any crate exceeds its baseline

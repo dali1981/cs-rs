@@ -58,6 +58,8 @@ required-features = ["demo"]
 [dependencies]
 cs-analytics = { workspace = true }
 cs-domain = { workspace = true, default-features = false }
+cs-pricing = { workspace = true }
+cs-studies = { workspace = true }
 cs-backtest = { workspace = true, default-features = false }
 tokio = { workspace = true }
 clap = { workspace = true }

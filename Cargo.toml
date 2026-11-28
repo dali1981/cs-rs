@@ -4,6 +4,7 @@ members = [
     "cs-analytics",
     "cs-domain",
     "cs-pricing",
+    "cs-studies",
     "cs-backtest",
     "cs-cli",
     "cs-python",
@@ -21,6 +22,7 @@ authors = ["Mohamed Ali"]
 cs-analytics = { path = "cs-analytics" }
 cs-domain = { path = "cs-domain", default-features = false }
 cs-pricing = { path = "cs-pricing" }
+cs-studies = { path = "cs-studies" }
 cs-backtest = { path = "cs-backtest", default-features = false }
 
 # External: finq-rs (path for dev, version for release)

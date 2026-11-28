@@ -1,0 +1,15 @@
+[package]
+name = "cs-studies"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+cs-analytics = { workspace = true }
+cs-domain = { workspace = true }
+cs-pricing = { workspace = true }
+polars = { workspace = true }
+rust_decimal = { workspace = true }
+chrono = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+async-trait = { workspace = true }

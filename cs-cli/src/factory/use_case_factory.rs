@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use cs_backtest::{
     BacktestConfig, BacktestUseCase, CampaignConfig, CampaignUseCase, DataSourceConfig,
-    EarningsSourceConfig, GenerateIvTimeSeriesUseCase, MinuteAlignedIvUseCase, RunBacktestCommand,
+    EarningsSourceConfig, RunBacktestCommand,
 };
 use cs_domain::{EquityDataRepository, OptionsDataRepository};
+use cs_studies::{GenerateIvTimeSeriesUseCase, MinuteAlignedIvUseCase};
 
 // Full mode types
 #[cfg(feature = "full")]

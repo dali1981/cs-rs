@@ -2,7 +2,6 @@
 //
 // Generic trade execution, rolling strategies, backtesting.
 
-pub mod atm_iv_use_case;
 pub mod attribution;
 pub mod backtest_use_case;
 mod backtest_use_case_helpers;
@@ -16,8 +15,6 @@ pub mod execution; // Generic execution framework
 pub mod hedging_analytics;
 pub mod hedging_executor; // Hedging support for BacktestUseCase strategies
 pub mod hedging_simulator; // Trade simulation with integrated hedging
-pub mod minute_aligned_iv_use_case;
-pub mod pricing_study;
 pub mod run_contract;
 pub mod session_executor; // Session-based executor for campaign execution
 pub mod timing_strategy;
@@ -44,15 +41,11 @@ pub use config::{
 };
 
 // Use cases
-pub use atm_iv_use_case::{GenerateIvTimeSeriesUseCase, IvTimeSeriesError, IvTimeSeriesResult};
 pub use backtest_use_case::{
     BacktestError, BacktestResult, BacktestUseCase, TradeGenerationError, TradeResultMethods,
     UnifiedBacktestResult,
 };
 pub use campaign_use_case::{CampaignError, CampaignResult, CampaignUseCase};
-pub use minute_aligned_iv_use_case::{
-    MinuteAlignedIvError, MinuteAlignedIvResult, MinuteAlignedIvUseCase,
-};
 pub use run_contract::{RunInput, RunOutput, RunSummary, StrategyFamily};
 
 // Execution framework

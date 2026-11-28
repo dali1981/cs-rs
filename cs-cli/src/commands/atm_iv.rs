@@ -5,8 +5,8 @@ use async_trait::async_trait;
 use chrono::NaiveDate;
 use console::style;
 
-use cs_backtest::{GenerateIvTimeSeriesUseCase, MinuteAlignedIvUseCase};
 use cs_domain::value_objects::{AtmIvConfig, HvConfig, IvInterpolationMethod};
+use cs_studies::{GenerateIvTimeSeriesUseCase, MinuteAlignedIvUseCase};
 
 #[cfg(feature = "full")]
 use cs_domain::infrastructure::{FinqEquityRepository, FinqOptionsRepository};

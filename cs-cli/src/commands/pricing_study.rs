@@ -8,7 +8,7 @@ use console::style;
 use super::CommandHandler;
 use crate::args::{GlobalArgs, PricingStudyArgs};
 use crate::factory::{DataRepositoryFactory, RepositoryFactory};
-use cs_backtest::pricing_study::{self, Row, StudyConfig};
+use cs_studies::pricing_study::{self, Row, StudyConfig};
 
 /// Runs the strategy-free pricing study and writes its rows to CSV
 pub struct PricingStudyCommand {
