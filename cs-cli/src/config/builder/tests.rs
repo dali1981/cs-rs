@@ -30,6 +30,9 @@ fn minimal_backtest_args(conf: Vec<PathBuf>) -> BacktestArgs {
         output: None,
         pricing_model: None,
         fill_policy: None,
+        missing_quote_policy: None,
+        deep_itm_policy: None,
+        calendar_arb_policy: None,
         vol_model: None,
         strike_match_mode: None,
         no_parallel: false,
@@ -48,6 +51,7 @@ fn minimal_backtest_args(conf: Vec<PathBuf>) -> BacktestArgs {
             max_short_dte: None,
             min_long_dte: None,
             max_long_dte: None,
+            min_exit_dte: None,
             target_delta: None,
             min_iv_ratio: None,
             min_iv_ratio_basis: None,
@@ -315,6 +319,67 @@ fn fill_policy_reaches_config() {
         FillPolicy::Density(d) => assert_eq!(d.surface_window_minutes, 60),
         FillPolicy::FixedWindow => panic!("expected the density policy from the TOML"),
     }
+}
+
+/// Condition-pricing policies default to Error / Off / Allow and layer TOML -> CLI cleanly
+#[test]
+fn condition_pricing_policies_reach_config() {
+    use cs_domain::{CalendarArbPolicy, ConditionPricingConfig, DeepItmPolicy, MissingQuotePolicy};
+    let global = GlobalArgs {
+        data_dir: None,
+        verbose: false,
+    };
+    let build = |args: &crate::args::BacktestArgs| {
+        BacktestConfigBuilder::from_args(args)
+            .without_system_config()
+            .with_global(&global)
+            .with_config_files(&args.conf)
+            .unwrap()
+            .build_raw_config()
+            .unwrap()
+            .condition_pricing
+    };
+
+    assert_eq!(
+        build(&minimal_backtest_args(Vec::new())),
+        ConditionPricingConfig::default()
+    );
+
+    let conf_path = unique_test_path("condition_pricing.toml");
+    fs::write(
+        &conf_path,
+        concat!(
+            "[pricing]\n",
+            "missing_quote_policy = \"opposite_type_parity\"\n",
+            "deep_itm_policy = \"intrinsic_delta_one\"\n",
+            "calendar_arb_policy = \"clamp\"\n",
+        ),
+    )
+    .unwrap();
+    let from_toml = build(&minimal_backtest_args(vec![conf_path.clone()]));
+    assert_eq!(
+        from_toml,
+        ConditionPricingConfig {
+            missing_quote_policy: MissingQuotePolicy::OppositeTypeParity,
+            deep_itm_policy: DeepItmPolicy::IntrinsicDeltaOne,
+            calendar_arb_policy: CalendarArbPolicy::Clamp,
+        }
+    );
+
+    // CLI flag overrides TOML
+    let mut args = minimal_backtest_args(vec![conf_path.clone()]);
+    args.missing_quote_policy = Some(crate::args::MissingQuotePolicyArg::SameDaySameTypePrint);
+    args.calendar_arb_policy = Some(crate::args::CalendarArbPolicyArg::Reject);
+    let overridden = build(&args);
+    let _ = fs::remove_file(conf_path);
+    assert_eq!(
+        overridden,
+        ConditionPricingConfig {
+            missing_quote_policy: MissingQuotePolicy::SameDaySameTypePrint,
+            deep_itm_policy: DeepItmPolicy::IntrinsicDeltaOne,
+            calendar_arb_policy: CalendarArbPolicy::Reject,
+        }
+    );
 }
 
 /// A rule's tuning flag without the flag that enables the rule used to be dropped silently

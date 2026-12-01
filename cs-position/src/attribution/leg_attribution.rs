@@ -126,6 +126,7 @@ mod tests {
             }),
             expiration: chrono::NaiveDate::from_ymd_opt(2025, 2, 21).unwrap(),
             source: PriceSource::Print,
+            conditions: Vec::new(),
         };
         let pricing = CompositePricing::from_legs(vec![
             (leg(0.5, -0.10), LegPosition::Long),
@@ -173,6 +174,7 @@ mod tests {
             }),
             expiration: chrono::NaiveDate::from_ymd_opt(2025, 2, 21).unwrap(),
             source: PriceSource::Print,
+            conditions: Vec::new(),
         };
         let pricing = CompositePricing::from_legs(vec![(leg(f64::NAN), LegPosition::Long)]);
         let entry = chrono::Utc::now();

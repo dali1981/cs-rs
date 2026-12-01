@@ -105,6 +105,11 @@ pub struct PositionAttribution {
 
     // Hedge effectiveness metrics
     pub hedge_efficiency: f64, // |hedge_delta_pnl| / |gross_delta_pnl| × 100
+
+    /// Diagnostic count of trading days in the holding period whose configured
+    /// snapshot timestamp lacked market data (excluded from `daily`, decoupled from P&L).
+    #[serde(default)]
+    pub missing_days: usize,
 }
 
 impl PositionAttribution {
@@ -181,7 +186,15 @@ impl PositionAttribution {
             total_vega_pnl: to_dec("vega_pnl", total_vega)?,
             total_unexplained: to_dec("unexplained_pnl", unexplained)?,
             hedge_efficiency,
+            missing_days: 0,
         })
+    }
+
+    /// Attach diagnostic count of trading days whose configured snapshot
+    /// timestamps lacked market data.
+    pub fn with_missing_days(mut self, missing_days: usize) -> Self {
+        self.missing_days = missing_days;
+        self
     }
 
     /// Number of trading days in the attribution period
@@ -418,5 +431,41 @@ mod tests {
         assert!(err.contains("gamma_pnl"), "{err}");
         day.gamma_pnl = 0.0;
         assert!(PositionAttribution::from_daily(vec![day], Decimal::ZERO).is_ok());
+    }
+
+    #[test]
+    fn missing_days_diagnostic_defaults_to_zero_and_roundtrips() {
+        let day = DailyAttribution {
+            date: chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+            spot_open: 100.0,
+            spot_close: 102.0,
+            spot_change: 2.0,
+            iv_open: 0.30,
+            iv_close: 0.30,
+            iv_change: 0.0,
+            option_delta: 50.0,
+            option_gamma: 5.0,
+            hedge_shares: 0,
+            net_delta: 50.0,
+            gross_delta_pnl: 100.0,
+            hedge_delta_pnl: 0.0,
+            net_delta_pnl: 100.0,
+            gamma_pnl: 10.0,
+            theta_pnl: -20.0,
+            vega_pnl: 0.0,
+        };
+        let attr = PositionAttribution::from_daily(vec![day], Decimal::ZERO)
+            .unwrap()
+            .with_missing_days(2);
+        assert_eq!(attr.missing_days, 2);
+
+        let json = serde_json::to_string(&attr).unwrap();
+        let parsed: PositionAttribution = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.missing_days, 2);
+
+        // Legacy payload without `missing_days` deserializes cleanly to 0
+        let legacy_json = json.replace(r#","missing_days":2"#, "");
+        let legacy_parsed: PositionAttribution = serde_json::from_str(&legacy_json).unwrap();
+        assert_eq!(legacy_parsed.missing_days, 0);
     }
 }

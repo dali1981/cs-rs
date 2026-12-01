@@ -25,6 +25,12 @@ impl FinqEquityRepository {
 
 #[async_trait]
 impl EquityDataRepository for FinqEquityRepository {
+    /// Returns the close of the latest regular-session 1-minute bar closed by
+    /// `target_time` (via [`session_spot_bar`]).
+    ///
+    /// Polygon 1-minute bars cover `[t, t + 1m)` and close at `t + 1m`, so the
+    /// first regular-session bar `[09:30:00, 09:31:00)` closes at `09:31:00 ET`.
+    /// Querying `09:30:00 ET` therefore yields `RepositoryError::NotFound`.
     async fn get_spot_price(
         &self,
         symbol: &str,

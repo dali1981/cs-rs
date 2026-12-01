@@ -3,9 +3,12 @@
 use chrono::{DateTime, Utc};
 use cs_analytics::{IVSurface, PricingModel};
 use cs_domain::trade::{CompositeTrade, LegPosition};
-use cs_domain::{LegContext, OptionBar, TradeType, TradingContext};
+use cs_domain::{
+    ConditionPricingConfig, LegContext, OptionBar, PricingConditionTag, TradeType, TradingContext,
+};
 use rust_decimal::Decimal;
 
+use crate::condition_pricer::{apply_calendar_arb_to_composite, normalize_conditions};
 use crate::spread_pricer::{LegPricing, PricingError, SpreadPricer, TradePricer};
 
 /// Pricing result for a composite trade
@@ -22,6 +25,8 @@ pub struct CompositePricing {
     pub net_vega: f64,
     /// Average IV (simple average across legs)
     pub avg_iv: f64,
+    /// Non-standard pricing conditions triggered across legs or spread-level checks
+    pub conditions: Vec<PricingConditionTag>,
 }
 
 impl CompositePricing {
@@ -36,6 +41,14 @@ impl CompositePricing {
 
     /// Construct CompositePricing from leg pricings and positions
     pub fn from_legs(legs: Vec<(LegPricing, LegPosition)>) -> Self {
+        Self::from_legs_with_conditions(legs, Vec::new())
+    }
+
+    /// Construct CompositePricing from leg pricings, positions, and spread-level condition tags
+    pub fn from_legs_with_conditions(
+        legs: Vec<(LegPricing, LegPosition)>,
+        mut extra_conditions: Vec<PricingConditionTag>,
+    ) -> Self {
         let mut net_cost = Decimal::ZERO;
         let mut net_delta = 0.0;
         let mut net_gamma = 0.0;
@@ -62,7 +75,11 @@ impl CompositePricing {
                 iv_sum += iv;
                 iv_count += 1;
             }
+
+            extra_conditions.extend_from_slice(&pricing.conditions);
         }
+
+        normalize_conditions(&mut extra_conditions);
 
         Self {
             legs,
@@ -76,6 +93,7 @@ impl CompositePricing {
             } else {
                 0.0
             },
+            conditions: extra_conditions,
         }
     }
 
@@ -213,6 +231,12 @@ impl CompositePricer {
         self
     }
 
+    /// Opt-in condition pricing policies (default: Error / Off / Allow).
+    pub fn with_condition_pricing(mut self, condition_pricing: ConditionPricingConfig) -> Self {
+        self.inner = self.inner.with_condition_pricing(condition_pricing);
+        self
+    }
+
     /// Price any composite trade
     pub fn price<T: CompositeTrade>(
         &self,
@@ -222,7 +246,33 @@ impl CompositePricer {
         timestamp: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
     ) -> Result<CompositePricing, PricingError> {
-        let mut leg_pricings = Vec::with_capacity(trade.leg_count());
+        self.price_internal(trade, chain, spot, timestamp, iv_surface, None)
+    }
+
+    /// Price a composite trade with an optional same-day fallback surface.
+    pub fn price_with_same_day<T: CompositeTrade>(
+        &self,
+        trade: &T,
+        chain: &[OptionBar],
+        spot: f64,
+        timestamp: DateTime<Utc>,
+        iv_surface: Option<&IVSurface>,
+        same_day_surface: Option<&IVSurface>,
+    ) -> Result<CompositePricing, PricingError> {
+        self.price_internal(trade, chain, spot, timestamp, iv_surface, same_day_surface)
+    }
+
+    fn price_internal<T: CompositeTrade>(
+        &self,
+        trade: &T,
+        chain: &[OptionBar],
+        spot: f64,
+        timestamp: DateTime<Utc>,
+        iv_surface: Option<&IVSurface>,
+        same_day_surface: Option<&IVSurface>,
+    ) -> Result<CompositePricing, PricingError> {
+        let trade_legs = trade.legs();
+        let mut leg_pricings = Vec::with_capacity(trade_legs.len());
 
         // Create pricing provider based on configured pricing model
         let pricing_provider = self
@@ -230,8 +280,8 @@ impl CompositePricer {
             .pricing_model()
             .to_provider_with_rate(self.inner.risk_free_rate());
 
-        for (leg, position) in trade.legs() {
-            let pricing = self.inner.price_leg(
+        for &(leg, position) in &trade_legs {
+            let pricing = self.inner.price_leg_with_same_day(
                 trade.symbol(),
                 &leg.strike,
                 leg.expiration,
@@ -240,13 +290,29 @@ impl CompositePricer {
                 spot,
                 timestamp,
                 iv_surface,
+                same_day_surface,
                 pricing_provider.as_ref(),
             )?;
 
             leg_pricings.push((pricing, position));
         }
 
-        Ok(CompositePricing::from_legs(leg_pricings))
+        let mut extra_conditions = Vec::new();
+        apply_calendar_arb_to_composite(
+            self.inner.condition_pricing().calendar_arb_policy,
+            trade.symbol(),
+            &trade_legs,
+            &mut leg_pricings,
+            spot,
+            self.inner.risk_free_rate(),
+            |exp| self.inner.calculate_ttm(timestamp, exp),
+            &mut extra_conditions,
+        )?;
+
+        Ok(CompositePricing::from_legs_with_conditions(
+            leg_pricings,
+            extra_conditions,
+        ))
     }
 
     /// Expose the inner SpreadPricer for advanced use cases
@@ -278,6 +344,10 @@ impl TradePricer for CompositePricer {
         self.inner.fill_policy()
     }
 
+    fn condition_pricing(&self) -> ConditionPricingConfig {
+        self.inner.condition_pricing()
+    }
+
     fn price_with_surface(
         &self,
         trade: &LongStraddle,
@@ -287,6 +357,19 @@ impl TradePricer for CompositePricer {
         iv_surface: Option<&IVSurface>,
     ) -> Result<CompositePricing, PricingError> {
         self.price(trade, chain, spot, timestamp, iv_surface)
+    }
+
+    fn price_with_same_day_fallback(
+        &self,
+        trade: &LongStraddle,
+        chain: &[cs_domain::OptionBar],
+        spot: f64,
+        timestamp: DateTime<Utc>,
+        iv_surface: Option<&IVSurface>,
+        _same_day_chain: &[cs_domain::OptionBar],
+        same_day_surface: Option<&IVSurface>,
+    ) -> Result<CompositePricing, PricingError> {
+        self.price_with_same_day(trade, chain, spot, timestamp, iv_surface, same_day_surface)
     }
 }
 
@@ -313,6 +396,10 @@ impl TradePricer for ShortStraddlePricer {
         self.0.inner().fill_policy()
     }
 
+    fn condition_pricing(&self) -> ConditionPricingConfig {
+        self.0.inner().condition_pricing()
+    }
+
     fn price_with_surface(
         &self,
         trade: &ShortStraddle,
@@ -322,6 +409,20 @@ impl TradePricer for ShortStraddlePricer {
         iv_surface: Option<&IVSurface>,
     ) -> Result<CompositePricing, PricingError> {
         self.0.price(trade, chain, spot, timestamp, iv_surface)
+    }
+
+    fn price_with_same_day_fallback(
+        &self,
+        trade: &ShortStraddle,
+        chain: &[cs_domain::OptionBar],
+        spot: f64,
+        timestamp: DateTime<Utc>,
+        iv_surface: Option<&IVSurface>,
+        _same_day_chain: &[cs_domain::OptionBar],
+        same_day_surface: Option<&IVSurface>,
+    ) -> Result<CompositePricing, PricingError> {
+        self.0
+            .price_with_same_day(trade, chain, spot, timestamp, iv_surface, same_day_surface)
     }
 }
 
@@ -348,6 +449,10 @@ impl TradePricer for CalendarSpreadPricer {
         self.0.inner().fill_policy()
     }
 
+    fn condition_pricing(&self) -> ConditionPricingConfig {
+        self.0.inner().condition_pricing()
+    }
+
     fn price_with_surface(
         &self,
         trade: &CalendarSpread,
@@ -357,6 +462,20 @@ impl TradePricer for CalendarSpreadPricer {
         iv_surface: Option<&IVSurface>,
     ) -> Result<CompositePricing, PricingError> {
         self.0.price(trade, chain, spot, timestamp, iv_surface)
+    }
+
+    fn price_with_same_day_fallback(
+        &self,
+        trade: &CalendarSpread,
+        chain: &[cs_domain::OptionBar],
+        spot: f64,
+        timestamp: DateTime<Utc>,
+        iv_surface: Option<&IVSurface>,
+        _same_day_chain: &[cs_domain::OptionBar],
+        same_day_surface: Option<&IVSurface>,
+    ) -> Result<CompositePricing, PricingError> {
+        self.0
+            .price_with_same_day(trade, chain, spot, timestamp, iv_surface, same_day_surface)
     }
 }
 
@@ -383,6 +502,10 @@ impl TradePricer for IronButterflyCompositePricer {
         self.0.inner().fill_policy()
     }
 
+    fn condition_pricing(&self) -> ConditionPricingConfig {
+        self.0.inner().condition_pricing()
+    }
+
     fn price_with_surface(
         &self,
         trade: &IronButterfly,
@@ -392,6 +515,20 @@ impl TradePricer for IronButterflyCompositePricer {
         iv_surface: Option<&IVSurface>,
     ) -> Result<CompositePricing, PricingError> {
         self.0.price(trade, chain, spot, timestamp, iv_surface)
+    }
+
+    fn price_with_same_day_fallback(
+        &self,
+        trade: &IronButterfly,
+        chain: &[cs_domain::OptionBar],
+        spot: f64,
+        timestamp: DateTime<Utc>,
+        iv_surface: Option<&IVSurface>,
+        _same_day_chain: &[cs_domain::OptionBar],
+        same_day_surface: Option<&IVSurface>,
+    ) -> Result<CompositePricing, PricingError> {
+        self.0
+            .price_with_same_day(trade, chain, spot, timestamp, iv_surface, same_day_surface)
     }
 }
 
@@ -418,6 +555,10 @@ impl TradePricer for LongIronButterflyCompositePricer {
         self.0.inner().fill_policy()
     }
 
+    fn condition_pricing(&self) -> ConditionPricingConfig {
+        self.0.inner().condition_pricing()
+    }
+
     fn price_with_surface(
         &self,
         trade: &LongIronButterfly,
@@ -427,6 +568,20 @@ impl TradePricer for LongIronButterflyCompositePricer {
         iv_surface: Option<&IVSurface>,
     ) -> Result<CompositePricing, PricingError> {
         self.0.price(trade, chain, spot, timestamp, iv_surface)
+    }
+
+    fn price_with_same_day_fallback(
+        &self,
+        trade: &LongIronButterfly,
+        chain: &[cs_domain::OptionBar],
+        spot: f64,
+        timestamp: DateTime<Utc>,
+        iv_surface: Option<&IVSurface>,
+        _same_day_chain: &[cs_domain::OptionBar],
+        same_day_surface: Option<&IVSurface>,
+    ) -> Result<CompositePricing, PricingError> {
+        self.0
+            .price_with_same_day(trade, chain, spot, timestamp, iv_surface, same_day_surface)
     }
 }
 
@@ -453,6 +608,10 @@ impl TradePricer for CalendarStraddleCompositePricer {
         self.0.inner().fill_policy()
     }
 
+    fn condition_pricing(&self) -> ConditionPricingConfig {
+        self.0.inner().condition_pricing()
+    }
+
     fn price_with_surface(
         &self,
         trade: &CalendarStraddle,
@@ -462,6 +621,20 @@ impl TradePricer for CalendarStraddleCompositePricer {
         iv_surface: Option<&IVSurface>,
     ) -> Result<CompositePricing, PricingError> {
         self.0.price(trade, chain, spot, timestamp, iv_surface)
+    }
+
+    fn price_with_same_day_fallback(
+        &self,
+        trade: &CalendarStraddle,
+        chain: &[cs_domain::OptionBar],
+        spot: f64,
+        timestamp: DateTime<Utc>,
+        iv_surface: Option<&IVSurface>,
+        _same_day_chain: &[cs_domain::OptionBar],
+        same_day_surface: Option<&IVSurface>,
+    ) -> Result<CompositePricing, PricingError> {
+        self.0
+            .price_with_same_day(trade, chain, spot, timestamp, iv_surface, same_day_surface)
     }
 }
 
@@ -490,6 +663,7 @@ mod tests {
             }),
             expiration: exp_date,
             source: cs_domain::PriceSource::Print,
+            conditions: Vec::new(),
         };
 
         let leg2 = LegPricing {
@@ -504,6 +678,7 @@ mod tests {
             }),
             expiration: exp_date,
             source: cs_domain::PriceSource::Print,
+            conditions: Vec::new(),
         };
 
         // Long leg1, Short leg2

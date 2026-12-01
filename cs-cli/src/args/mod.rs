@@ -63,7 +63,10 @@ pub use earnings_source::EarningsSourceArg;
 pub use hedge_strategy::{HedgeCapitalBasisArg, HedgeDeltaModeArg, HedgeStrategyArg};
 pub use iv_ratio_basis::IvRatioBasisArg;
 pub use option_type::OptionTypeArg;
-pub use pricing_model::{FillPolicyArg, PricingModelArg, VolModelArg};
+pub use pricing_model::{
+    CalendarArbPolicyArg, DeepItmPolicyArg, FillPolicyArg, MissingQuotePolicyArg, PricingModelArg,
+    VolModelArg,
+};
 pub use pricing_study::PricingStudyArgs;
 pub use return_basis::ReturnBasisArg;
 pub use selection_type::SelectionTypeArg;

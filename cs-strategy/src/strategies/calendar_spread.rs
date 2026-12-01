@@ -65,7 +65,7 @@ impl OptionsStrategy for CalendarSpreadStrategy {
         ctx: &StrategyContext<'_>,
         selector: &dyn StrikeSelector,
     ) -> Result<Self::Trade, SelectionError> {
-        selector.select_calendar_spread(ctx.spot, ctx.surface, self.option_type, ctx.criteria)
+        selector.select_calendar_spread(ctx.spot, ctx.surface, self.option_type, &ctx.criteria)
     }
 
     /// `min_iv_ratio` on the traded-legs basis: the calendar's entry IV ratio,

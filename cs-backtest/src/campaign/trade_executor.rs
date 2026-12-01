@@ -87,8 +87,9 @@ where
 
     /// Enable P&L attribution (builder pattern)
     ///
-    /// Attribution requires hedging to be enabled. If hedging is not enabled,
-    /// attribution will have no effect.
+    /// Attribution requires hedging to be enabled (`with_hedging`). Within a
+    /// hedged run, daily attribution runs mechanically on every executed trade,
+    /// both hedged (`rehedge_count() > 0`) and unhedged (`rehedge_count() == 0`).
     pub fn with_attribution(mut self, config: cs_domain::AttributionConfig) -> Self {
         self.attribution_config = Some(config);
         self
@@ -294,10 +295,14 @@ where
         )
         .await?;
 
-        // Compute attribution if enabled
-        let attribution = if attribution_enabled && hedge_position.rehedge_count() > 0 {
+        let hedge_pnl = hedge_position.try_calculate_pnl(exit_spot)?;
+        let total_pnl = result.pnl() + hedge_pnl - hedge_position.total_cost;
+
+        // Compute attribution mechanically for every trade when enabled
+        // (both hedged trades with rehedge_count > 0 and unhedged trades with rehedge_count == 0)
+        let attribution = if attribution_enabled {
             match self
-                .compute_attribution(trade, &hedge_position, entry_time, exit_time, result.pnl())
+                .compute_attribution(trade, &hedge_position, entry_time, exit_time, total_pnl)
                 .await
             {
                 Ok(attr) => Some(attr),
@@ -319,8 +324,6 @@ where
         );
 
         if hedge_position.rehedge_count() > 0 || attribution.is_some() {
-            let hedge_pnl = hedge_position.try_calculate_pnl(exit_spot)?;
-            let total_pnl = result.pnl() + hedge_pnl - hedge_position.total_cost;
             tracing::info!(
                 symbol = %symbol,
                 hedge_pnl = %hedge_pnl,

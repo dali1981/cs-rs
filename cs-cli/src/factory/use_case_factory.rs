@@ -135,6 +135,7 @@ impl UseCaseFactory {
             parallel: cmd.execution.parallel,
             pricing_model: cmd.execution.pricing_model,
             fill_policy: cmd.execution.fill_policy,
+            condition_pricing: cmd.execution.condition_pricing,
             vol_model: cmd.execution.vol_model,
             target_delta: cmd.execution.target_delta,
             delta_range: cmd.execution.delta_range,

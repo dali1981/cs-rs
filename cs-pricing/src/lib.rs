@@ -4,6 +4,7 @@
 //! without depending on backtest simulation, strategy selection, or Polars.
 
 pub mod composite_pricer;
+pub mod condition_pricer;
 pub mod historical_volatility;
 pub mod iv_surface_builder;
 pub mod iv_validation;
@@ -13,6 +14,9 @@ pub mod spread_pricer;
 pub use composite_pricer::{
     CalendarSpreadPricer, CalendarStraddleCompositePricer, CompositePricer, CompositePricing,
     IronButterflyCompositePricer, LongIronButterflyCompositePricer, ShortStraddlePricer,
+};
+pub use condition_pricer::{
+    price_trade_with_same_day_fallback, SameDayPricingInput, DEEP_ITM_DELTA_THRESHOLD,
 };
 pub use historical_volatility::historical_volatility;
 pub use iv_surface_builder::{

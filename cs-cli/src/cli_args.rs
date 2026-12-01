@@ -87,6 +87,8 @@ pub struct CliSelection {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_long_dte: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_exit_dte: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub min_iv_ratio: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_iv_ratio_basis: Option<cs_domain::IvRatioBasis>,
@@ -132,6 +134,12 @@ pub struct CliPricing {
     pub vol_model: Option<cs_analytics::InterpolationMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fill: Option<cs_domain::FillPolicy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing_quote_policy: Option<cs_domain::MissingQuotePolicy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deep_itm_policy: Option<cs_domain::DeepItmPolicy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calendar_arb_policy: Option<cs_domain::CalendarArbPolicy>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]

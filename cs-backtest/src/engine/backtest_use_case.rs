@@ -610,6 +610,7 @@ where
     fn base_pricer(&self) -> CompositePricer {
         CompositePricer::with_pricing_model(self.deps.pricing_model)
             .with_fill_policy(self.deps.fill_policy)
+            .with_condition_pricing(self.deps.condition_pricing)
     }
 
     /// Execute backtest using the injected `StrategyCatalog`.

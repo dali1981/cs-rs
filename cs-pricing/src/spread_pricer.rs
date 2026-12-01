@@ -8,8 +8,14 @@ use cs_analytics::{
     PricingIVProvider, PricingModel,
 };
 use cs_domain::{
-    CalendarSpread, CallPut, DensityFill, FillPolicy, MarketTime, OptionBar, PriceSource, Strike,
-    TradeType, TradingContext, TradingDate, TradingTimestamp,
+    CalendarSpread, CallPut, ConditionPricingConfig, DensityFill, FillPolicy, MarketTime,
+    MissingQuotePolicy, OptionBar, PriceSource, PricingConditionTag, Strike, TradeType,
+    TradingContext, TradingDate, TradingTimestamp,
+};
+
+use crate::condition_pricer::{
+    apply_calendar_arb_pair, normalize_conditions, try_opposite_type_iv_fallback,
+    try_price_deep_itm, CalendarArbPair, DeepItmContract,
 };
 
 /// Trait for pricing outputs that can produce a `TradingContext` for cost calculation.
@@ -56,6 +62,26 @@ pub trait TradePricer: Send + Sync {
     fn fill_policy(&self) -> FillPolicy {
         FillPolicy::FixedWindow
     }
+
+    /// Condition-pricing policies configured on this pricer (default: all OFF / `Allow`).
+    fn condition_pricing(&self) -> ConditionPricingConfig {
+        ConditionPricingConfig::default()
+    }
+
+    /// Re-price using a same-day fallback chain/surface ONLY for legs that fail primary IV lookup
+    /// under `MissingQuotePolicy::SameDaySameTypePrint`.
+    fn price_with_same_day_fallback(
+        &self,
+        trade: &Self::Trade,
+        chain: &[OptionBar],
+        spot: f64,
+        timestamp: DateTime<Utc>,
+        iv_surface: Option<&IVSurface>,
+        _same_day_chain: &[OptionBar],
+        _same_day_surface: Option<&IVSurface>,
+    ) -> Result<Self::Pricing, PricingError> {
+        self.price_with_surface(trade, chain, spot, timestamp, iv_surface)
+    }
 }
 
 /// Error type for pricing operations
@@ -78,6 +104,17 @@ pub enum PricingError {
         expiration: NaiveDate,
         pricing_time: DateTime<Utc>,
         ttm: f64,
+    },
+    #[error("Calendar static arbitrage on {symbol} K={strike} ({short_expiry} vs {long_expiry}): short_price={short_price}, long_price={long_price}, short_iv={short_iv:?}, long_iv={long_iv:?}")]
+    CalendarStaticArbitrage {
+        symbol: String,
+        strike: f64,
+        short_expiry: NaiveDate,
+        long_expiry: NaiveDate,
+        short_iv: Option<f64>,
+        long_iv: Option<f64>,
+        short_price: Decimal,
+        long_price: Decimal,
     },
 }
 
@@ -117,6 +154,7 @@ pub struct LegPricing {
     pub greeks: Option<Greeks>,
     pub expiration: NaiveDate, // Needed for calendar detection in composite pricing
     pub source: PriceSource,
+    pub conditions: Vec<PricingConditionTag>,
 }
 
 /// Pricing result for a calendar spread
@@ -125,6 +163,7 @@ pub struct SpreadPricing {
     pub short_leg: LegPricing,
     pub long_leg: LegPricing,
     pub net_cost: Decimal, // Long - Short (for calendar spread)
+    pub conditions: Vec<PricingConditionTag>,
 }
 
 /// Service for pricing options using Black-Scholes
@@ -133,6 +172,7 @@ pub struct SpreadPricer {
     market_close: MarketTime,
     pricing_model: PricingModel,
     fill_policy: FillPolicy,
+    condition_pricing: ConditionPricingConfig,
 }
 
 impl SpreadPricer {
@@ -142,6 +182,7 @@ impl SpreadPricer {
             market_close: MarketTime::new(16, 0), // Default 4 PM
             pricing_model: PricingModel::default(), // Sticky moneyness
             fill_policy: FillPolicy::default(),
+            condition_pricing: ConditionPricingConfig::default(),
         }
     }
 
@@ -168,6 +209,16 @@ impl SpreadPricer {
 
     pub fn fill_policy(&self) -> FillPolicy {
         self.fill_policy
+    }
+
+    /// Opt-in condition pricing policies (default: Error / Off / Allow).
+    pub fn with_condition_pricing(mut self, condition_pricing: ConditionPricingConfig) -> Self {
+        self.condition_pricing = condition_pricing;
+        self
+    }
+
+    pub fn condition_pricing(&self) -> ConditionPricingConfig {
+        self.condition_pricing
     }
 
     /// Get the current pricing model
@@ -205,12 +256,24 @@ impl SpreadPricer {
         pricing_time: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
     ) -> Result<SpreadPricing, PricingError> {
+        self.price_spread_internal(spread, chain, spot_price, pricing_time, iv_surface, None)
+    }
+
+    pub(crate) fn price_spread_internal(
+        &self,
+        spread: &CalendarSpread,
+        chain: &[OptionBar],
+        spot_price: f64,
+        pricing_time: DateTime<Utc>,
+        iv_surface: Option<&IVSurface>,
+        same_day_surface: Option<&IVSurface>,
+    ) -> Result<SpreadPricing, PricingError> {
         // Create pricing provider based on configured pricing model
         let pricing_provider = self
             .pricing_model
             .to_provider_with_rate(self.bs_config.risk_free_rate);
 
-        let short_pricing = self.price_leg(
+        let mut short_pricing = self.price_leg_with_same_day(
             spread.symbol(),
             &spread.short_leg.strike,
             spread.short_leg.expiration,
@@ -219,10 +282,11 @@ impl SpreadPricer {
             spot_price,
             pricing_time,
             iv_surface,
+            same_day_surface,
             pricing_provider.as_ref(),
         )?;
 
-        let long_pricing = self.price_leg(
+        let long_pricing = self.price_leg_with_same_day(
             spread.symbol(),
             &spread.long_leg.strike,
             spread.long_leg.expiration,
@@ -231,8 +295,37 @@ impl SpreadPricer {
             spot_price,
             pricing_time,
             iv_surface,
+            same_day_surface,
             pricing_provider.as_ref(),
         )?;
+
+        let mut conditions = Vec::new();
+        conditions.extend_from_slice(&short_pricing.conditions);
+        conditions.extend_from_slice(&long_pricing.conditions);
+
+        // Apply calendar static no-arbitrage policy for same-strike, same-type calendars
+        if spread.short_leg.strike == spread.long_leg.strike
+            && spread.short_leg.option_type == spread.long_leg.option_type
+        {
+            let pair = CalendarArbPair {
+                symbol: spread.symbol(),
+                strike: spread.short_leg.strike.into(),
+                option_type: spread.short_leg.option_type,
+                spot: spot_price,
+                short_ttm: self.calculate_ttm(pricing_time, spread.short_leg.expiration),
+                long_ttm: self.calculate_ttm(pricing_time, spread.long_leg.expiration),
+                risk_free_rate: self.bs_config.risk_free_rate,
+            };
+            apply_calendar_arb_pair(
+                self.condition_pricing.calendar_arb_policy,
+                &pair,
+                &mut short_pricing,
+                &long_pricing,
+                &mut conditions,
+            )?;
+        }
+
+        normalize_conditions(&mut conditions);
 
         // Calendar spread: pay (long - short)
         let net_cost = long_pricing.price - short_pricing.price;
@@ -241,6 +334,7 @@ impl SpreadPricer {
             short_leg: short_pricing,
             long_leg: long_pricing,
             net_cost,
+            conditions,
         })
     }
 
@@ -255,6 +349,35 @@ impl SpreadPricer {
         spot_price: f64,
         pricing_time: DateTime<Utc>,
         iv_surface: Option<&IVSurface>,
+        pricing_provider: &dyn PricingIVProvider,
+    ) -> Result<LegPricing, PricingError> {
+        self.price_leg_with_same_day(
+            symbol,
+            strike,
+            expiration,
+            option_type,
+            chain,
+            spot_price,
+            pricing_time,
+            iv_surface,
+            None,
+            pricing_provider,
+        )
+    }
+
+    /// Price a single option leg with an optional earlier same-day surface for opt-in
+    /// [`MissingQuotePolicy::SameDaySameTypePrint`] fallback.
+    pub(crate) fn price_leg_with_same_day(
+        &self,
+        symbol: &str,
+        strike: &Strike,
+        expiration: NaiveDate,
+        option_type: OptionType,
+        chain: &[OptionBar],
+        spot_price: f64,
+        pricing_time: DateTime<Utc>,
+        iv_surface: Option<&IVSurface>,
+        same_day_surface: Option<&IVSurface>,
         pricing_provider: &dyn PricingIVProvider,
     ) -> Result<LegPricing, PricingError> {
         // CRITICAL: Validate option has not expired BEFORE any pricing
@@ -282,6 +405,7 @@ impl SpreadPricer {
                 &point,
                 chain,
                 iv_surface,
+                same_day_surface,
                 pricing_provider,
             );
         }
@@ -306,73 +430,102 @@ impl SpreadPricer {
                 return Ok(parity_result);
             }
 
-            // Fall back to IV surface interpolation
-            let estimated_iv = iv_surface
-                .and_then(|surface| {
-                    let result = pricing_provider.get_iv(
-                        surface,
-                        strike.value(),
-                        expiration,
-                        option_type == OptionType::Call,
-                    );
+            // Opt-in deep-ITM delta-1 pricing outside iv_surface_builder (default: Off)
+            let deep_itm_contract = DeepItmContract {
+                strike: strike_f64,
+                expiration,
+                option_type,
+                spot: spot_price,
+                ttm,
+                risk_free_rate: self.bs_config.risk_free_rate,
+            };
+            if let Some(deep_itm_result) = try_price_deep_itm(
+                self.condition_pricing.deep_itm_policy,
+                &deep_itm_contract,
+                iv_surface,
+            ) {
+                return deep_itm_result;
+            }
 
-                    if result.is_none() {
-                        // Log surface diagnostics for debugging
-                        let opt_type_str = if option_type == OptionType::Call { "call" } else { "put" };
-                        let matching_type: Vec<_> = surface.points()
-                            .iter()
-                            .filter(|p| p.is_call == (option_type == OptionType::Call))
-                            .collect();
+            // Fall back to standard same-type IV surface interpolation
+            let is_call = option_type == OptionType::Call;
+            if let Some(estimated_iv) = iv_surface.and_then(|surface| {
+                let result = pricing_provider.get_iv(surface, strike.value(), expiration, is_call);
 
-                        // Log all points in surface for diagnosis
-                        let all_points: Vec<String> = surface.points()
-                            .iter()
-                            .map(|p| format!(
+                if result.is_none() {
+                    // Log surface diagnostics for debugging
+                    let opt_type_str = if is_call { "call" } else { "put" };
+                    let matching_type: Vec<_> = surface
+                        .points()
+                        .iter()
+                        .filter(|p| p.is_call == is_call)
+                        .collect();
+
+                    let all_points: Vec<String> = surface
+                        .points()
+                        .iter()
+                        .map(|p| {
+                            format!(
                                 "{} K={} exp={} iv={:.2}",
                                 if p.is_call { "C" } else { "P" },
                                 p.strike,
                                 p.expiration,
                                 p.iv
-                            ))
+                            )
+                        })
+                        .collect();
+
+                    warn!(
+                        symbol = symbol,
+                        surface_points = surface.points().len(),
+                        matching_type_points = matching_type.len(),
+                        option_type = opt_type_str,
+                        target_strike = strike_f64,
+                        target_expiration = %expiration,
+                        pricing_time = %pricing_time,
+                        all_points = ?all_points,
+                        "IV surface interpolation failed"
+                    );
+
+                    if !matching_type.is_empty() {
+                        let strikes: Vec<f64> = matching_type
+                            .iter()
+                            .map(|p| p.strike.try_into().unwrap_or(0.0))
                             .collect();
-
+                        let exps: Vec<String> = matching_type
+                            .iter()
+                            .map(|p| p.expiration.to_string())
+                            .collect();
                         warn!(
-                            symbol = symbol,
-                            surface_points = surface.points().len(),
-                            matching_type_points = matching_type.len(),
-                            option_type = opt_type_str,
-                            target_strike = strike_f64,
-                            target_expiration = %expiration,
-                            pricing_time = %pricing_time,
-                            all_points = ?all_points,
-                            "IV surface interpolation failed"
+                            available_strikes = ?strikes,
+                            available_expirations = ?exps,
+                            "Available surface data for option type"
                         );
-
-                        if !matching_type.is_empty() {
-                            let strikes: Vec<f64> = matching_type.iter()
-                                .map(|p| p.strike.try_into().unwrap_or(0.0))
-                                .collect();
-                            let exps: Vec<String> = matching_type.iter()
-                                .map(|p| p.expiration.to_string())
-                                .collect();
-                            warn!(
-                                available_strikes = ?strikes,
-                                available_expirations = ?exps,
-                                "Available surface data for option type"
-                            );
-                        }
                     }
+                }
 
-                    result
-                })
-                .ok_or_else(|| PricingError::InvalidIV(format!(
-                    "Cannot determine IV for {} strike {}, expiration {} - no market data, put-call parity failed, and interpolation failed",
-                    if option_type == OptionType::Call { "call" } else { "put" },
-                    strike_f64,
-                    expiration
-                )))?;
+                result
+            }) {
+                return self.leg_from_surface_iv(&point, estimated_iv, Vec::new());
+            }
 
-            return self.leg_from_surface_iv(&point, estimated_iv);
+            // Opt-in missing-quote condition policies (default: MissingQuotePolicy::Error)
+            if let Some(leg) = self.try_missing_quote_fallback(
+                strike,
+                &point,
+                iv_surface,
+                same_day_surface,
+                pricing_provider,
+            )? {
+                return Ok(leg);
+            }
+
+            return Err(PricingError::InvalidIV(format!(
+                "Cannot determine IV for {} strike {}, expiration {} - no market data, put-call parity failed, and interpolation failed",
+                if is_call { "call" } else { "put" },
+                strike_f64,
+                expiration
+            )));
         };
 
         // Use mid price from market data
@@ -381,6 +534,54 @@ impl SpreadPricer {
         })?;
 
         self.leg_from_print(&point, market_price, PriceSource::Print)
+    }
+
+    /// Opt-in missing-quote fallback when primary same-type surface interpolation returned `None`.
+    fn try_missing_quote_fallback(
+        &self,
+        strike: &Strike,
+        point: &PricingPoint,
+        iv_surface: Option<&IVSurface>,
+        same_day_surface: Option<&IVSurface>,
+        pricing_provider: &dyn PricingIVProvider,
+    ) -> Result<Option<LegPricing>, PricingError> {
+        let is_call = point.option_type == OptionType::Call;
+        match self.condition_pricing.missing_quote_policy {
+            MissingQuotePolicy::Error => Ok(None),
+            MissingQuotePolicy::OppositeTypeParity => {
+                if let Some(iv) = try_opposite_type_iv_fallback(
+                    self.condition_pricing.missing_quote_policy,
+                    iv_surface,
+                    pricing_provider,
+                    strike,
+                    point.expiration,
+                    is_call,
+                ) {
+                    return self
+                        .leg_from_surface_iv(
+                            point,
+                            iv,
+                            vec![PricingConditionTag::OppositeTypeIvFallback],
+                        )
+                        .map(Some);
+                }
+                Ok(None)
+            }
+            MissingQuotePolicy::SameDaySameTypePrint => {
+                if let Some(iv) = same_day_surface.and_then(|surface| {
+                    pricing_provider.get_iv(surface, strike.value(), point.expiration, is_call)
+                }) {
+                    return self
+                        .leg_from_surface_iv(
+                            point,
+                            iv,
+                            vec![PricingConditionTag::SameDaySameTypeFallback],
+                        )
+                        .map(Some);
+                }
+                Ok(None)
+            }
+        }
     }
 
     /// The density policy: a print that is fresh for the chain's density is the price; else
@@ -392,6 +593,7 @@ impl SpreadPricer {
         p: &PricingPoint,
         chain: &[OptionBar],
         iv_surface: Option<&IVSurface>,
+        same_day_surface: Option<&IVSurface>,
         provider: &dyn PricingIVProvider,
     ) -> Result<LegPricing, PricingError> {
         const NANOS_PER_MINUTE: i64 = 60 * 1_000_000_000;
@@ -429,27 +631,55 @@ impl SpreadPricer {
             }
         }
 
+        let deep_itm_contract = DeepItmContract {
+            strike: p.strike,
+            expiration: p.expiration,
+            option_type: p.option_type,
+            spot: p.spot,
+            ttm: p.ttm,
+            risk_free_rate: self.bs_config.risk_free_rate,
+        };
+        if let Some(deep_itm_result) = try_price_deep_itm(
+            self.condition_pricing.deep_itm_policy,
+            &deep_itm_contract,
+            iv_surface,
+        ) {
+            return deep_itm_result;
+        }
+
         if let Some(iv) =
             iv_surface.and_then(|s| provider.get_iv(s, strike.value(), p.expiration, is_call))
         {
-            return self.leg_from_surface_iv(p, iv);
+            return self.leg_from_surface_iv(p, iv, Vec::new());
         }
         if let Some((price, _)) = print {
             return self.leg_from_print(p, price, PriceSource::StalePrint);
         }
-        self.try_put_call_parity(p.strike, p.expiration, p.option_type, chain, p.spot, p.ttm)
-            .ok_or_else(|| {
-                PricingError::InvalidIV(format!(
-                "Cannot price {} strike {} expiration {}: no print, no surface point, no parity",
-                if is_call { "call" } else { "put" },
-                p.strike,
-                p.expiration
-            ))
-            })
+        if let Some(parity) =
+            self.try_put_call_parity(p.strike, p.expiration, p.option_type, chain, p.spot, p.ttm)
+        {
+            return Ok(parity);
+        }
+        if let Some(leg) =
+            self.try_missing_quote_fallback(strike, p, iv_surface, same_day_surface, provider)?
+        {
+            return Ok(leg);
+        }
+        Err(PricingError::InvalidIV(format!(
+            "Cannot price {} strike {} expiration {}: no print, no surface point, no parity",
+            if is_call { "call" } else { "put" },
+            p.strike,
+            p.expiration
+        )))
     }
 
     /// The leg priced by Black-Scholes at `iv` read off the surface
-    fn leg_from_surface_iv(&self, p: &PricingPoint, iv: f64) -> Result<LegPricing, PricingError> {
+    fn leg_from_surface_iv(
+        &self,
+        p: &PricingPoint,
+        iv: f64,
+        conditions: Vec<PricingConditionTag>,
+    ) -> Result<LegPricing, PricingError> {
         let is_call = p.option_type == OptionType::Call;
         let r = self.bs_config.risk_free_rate;
         let price = bs_price(p.spot, p.strike, p.ttm, iv, is_call, r);
@@ -460,6 +690,7 @@ impl SpreadPricer {
             greeks: Some(greeks),
             expiration: p.expiration,
             source: PriceSource::Surface,
+            conditions,
         })
     }
 
@@ -521,6 +752,7 @@ impl SpreadPricer {
             greeks: Some(greeks), // Always provide Greeks
             expiration,
             source,
+            conditions: Vec::new(),
         })
     }
 
@@ -604,6 +836,7 @@ impl SpreadPricer {
             greeks,
             expiration,
             source: PriceSource::Parity,
+            conditions: Vec::new(),
         })
     }
 
@@ -636,7 +869,7 @@ impl SpreadPricer {
         Ok(ttm)
     }
 
-    fn calculate_ttm(&self, from: DateTime<Utc>, to_date: NaiveDate) -> f64 {
+    pub(crate) fn calculate_ttm(&self, from: DateTime<Utc>, to_date: NaiveDate) -> f64 {
         let from_ts = TradingTimestamp::from_datetime_utc(from);
         let to_date_trading = TradingDate::from_naive_date(to_date);
         from_ts.time_to_expiry(&to_date_trading, &self.market_close)
@@ -739,6 +972,14 @@ impl TradePricer for SpreadPricer {
     type Trade = CalendarSpread;
     type Pricing = SpreadPricing;
 
+    fn fill_policy(&self) -> FillPolicy {
+        self.fill_policy
+    }
+
+    fn condition_pricing(&self) -> ConditionPricingConfig {
+        self.condition_pricing
+    }
+
     fn price_with_surface(
         &self,
         trade: &CalendarSpread,
@@ -748,6 +989,19 @@ impl TradePricer for SpreadPricer {
         iv_surface: Option<&IVSurface>,
     ) -> Result<SpreadPricing, PricingError> {
         self.price_spread_with_surface(trade, chain, spot, timestamp, iv_surface)
+    }
+
+    fn price_with_same_day_fallback(
+        &self,
+        trade: &CalendarSpread,
+        chain: &[OptionBar],
+        spot: f64,
+        timestamp: DateTime<Utc>,
+        iv_surface: Option<&IVSurface>,
+        _same_day_chain: &[OptionBar],
+        same_day_surface: Option<&IVSurface>,
+    ) -> Result<SpreadPricing, PricingError> {
+        self.price_spread_internal(trade, chain, spot, timestamp, iv_surface, same_day_surface)
     }
 }
 

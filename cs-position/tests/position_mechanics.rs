@@ -155,6 +155,7 @@ async fn position_settlement_hedging_and_attribution_run_without_backtest() {
         greeks: None,
         expiration: exp,
         source: cs_domain::PriceSource::Print,
+        conditions: Vec::new(),
     };
     let entry_pricing = CompositePricing::from_legs(vec![
         (leg(250), cs_domain::LegPosition::Long),

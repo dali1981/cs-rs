@@ -42,6 +42,7 @@ pub fn map_config_to_command(cfg: &BacktestConfig) -> RunBacktestCommand {
             parallel: cfg.parallel,
             pricing_model: cfg.pricing_model,
             fill_policy: cfg.fill_policy,
+            condition_pricing: cfg.condition_pricing,
             vol_model: cfg.vol_model,
             target_delta: cfg.target_delta,
             delta_range: cfg.delta_range,

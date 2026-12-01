@@ -11,12 +11,51 @@ use crate::timing::TimingStrategy;
 ///
 /// Contains ONLY market facts and event metadata — no pricing model,
 /// no fill policy, no hedge config, no backtest config, no repositories.
+///
+/// Construction via [`StrategyContext::new`] is the single shared boundary that
+/// tightens `criteria` against `exit_time` and `criteria.min_exit_dte`, so
+/// individual strategies simply read `ctx.criteria` and cannot select contracts
+/// expiring before the required exit horizon.
 pub struct StrategyContext<'a> {
     pub event: &'a EarningsEvent,
     pub entry_time: DateTime<Utc>,
+    pub exit_time: DateTime<Utc>,
     pub spot: &'a SpotPrice,
     pub surface: &'a IVSurface,
-    pub criteria: &'a ExpirationCriteria,
+    /// Expiration criteria already tightened at construction so every selected
+    /// leg satisfies `expiry - exit_date >= min_exit_dte` and remains unexpired
+    /// at `exit_time`.
+    pub criteria: ExpirationCriteria,
+    // Prevents struct-literal construction that would bypass exit-horizon tightening.
+    _sealed: (),
+}
+
+impl<'a> StrategyContext<'a> {
+    /// Construct a `StrategyContext`, tightening `criteria` once against
+    /// `exit_time` and `criteria.min_exit_dte`.
+    pub fn new(
+        event: &'a EarningsEvent,
+        entry_time: DateTime<Utc>,
+        exit_time: DateTime<Utc>,
+        spot: &'a SpotPrice,
+        surface: &'a IVSurface,
+        criteria: &ExpirationCriteria,
+    ) -> Self {
+        let ref_date = surface
+            .as_of_time()
+            .date_naive()
+            .min(entry_time.date_naive());
+        let criteria = criteria.tightened_for_exit(ref_date, exit_time);
+        Self {
+            event,
+            entry_time,
+            exit_time,
+            spot,
+            surface,
+            criteria,
+            _sealed: (),
+        }
+    }
 }
 
 /// Post-pricing trade-level entry metrics checked by a strategy.

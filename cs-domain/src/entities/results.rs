@@ -46,6 +46,12 @@ pub struct CalendarSpreadResult {
     /// Legs of the exit priced by a print, parity or the surface
     #[serde(default)]
     pub exit_leg_sources: LegSources,
+    /// Non-standard pricing conditions triggered during entry pricing
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entry_pricing_conditions: Vec<PricingConditionTag>,
+    /// Non-standard pricing conditions triggered during exit pricing
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exit_pricing_conditions: Vec<PricingConditionTag>,
     /// Actual timestamp of IV surface used for exit pricing (may differ if forward-lookup was used)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_surface_time: Option<DateTime<Utc>>,
@@ -178,6 +184,12 @@ pub struct IronButterflyResult {
     /// Legs of the exit priced by a print, parity or the surface
     #[serde(default)]
     pub exit_leg_sources: LegSources,
+    /// Non-standard pricing conditions triggered during entry pricing
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entry_pricing_conditions: Vec<PricingConditionTag>,
+    /// Non-standard pricing conditions triggered during exit pricing
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exit_pricing_conditions: Vec<PricingConditionTag>,
     /// Actual timestamp of IV surface used for exit pricing (may differ if forward-lookup was used)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_surface_time: Option<DateTime<Utc>>,
@@ -297,6 +309,12 @@ pub struct StraddleResult {
     /// Legs of the exit priced by a print, parity or the surface
     #[serde(default)]
     pub exit_leg_sources: LegSources,
+    /// Non-standard pricing conditions triggered during entry pricing
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entry_pricing_conditions: Vec<PricingConditionTag>,
+    /// Non-standard pricing conditions triggered during exit pricing
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exit_pricing_conditions: Vec<PricingConditionTag>,
     /// Actual timestamp of IV surface used for exit pricing (may differ if forward-lookup was used)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_surface_time: Option<DateTime<Utc>>,
@@ -413,6 +431,12 @@ pub struct CalendarStraddleResult {
     /// Legs of the exit priced by a print, parity or the surface
     #[serde(default)]
     pub exit_leg_sources: LegSources,
+    /// Non-standard pricing conditions triggered during entry pricing
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entry_pricing_conditions: Vec<PricingConditionTag>,
+    /// Non-standard pricing conditions triggered during exit pricing
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exit_pricing_conditions: Vec<PricingConditionTag>,
     /// Actual timestamp of IV surface used for exit pricing (may differ if forward-lookup was used)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_surface_time: Option<DateTime<Utc>>,

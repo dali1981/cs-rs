@@ -912,6 +912,8 @@ mod save_tests {
             entry_surface_time: None,
             entry_leg_sources: LegSources::default(),
             exit_leg_sources: LegSources::default(),
+            entry_pricing_conditions: Vec::new(),
+            exit_pricing_conditions: Vec::new(),
             exit_surface_time: None,
             pnl: Decimal::from(25),
             pnl_per_contract: Decimal::from(25),

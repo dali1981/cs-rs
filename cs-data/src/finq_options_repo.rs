@@ -118,6 +118,10 @@ impl OptionsDataRepository for FinqOptionsRepository {
         dataframe_to_option_bars(&df)
     }
 
+    /// Returns each contract's latest 1-minute bar closed by `target_time`
+    /// within `max_bar_age`. Because Polygon regular-session bars start at
+    /// `09:30:00 ET` (`[09:30, 09:31)`) and close at `09:31:00 ET`, querying
+    /// `09:30:00 ET` returns `RepositoryError::NotFound`.
     async fn get_option_bars_at_time(
         &self,
         underlying: &str,

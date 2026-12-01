@@ -5,7 +5,7 @@ use clap::Args;
 /// P&L attribution arguments
 #[derive(Debug, Clone, Args)]
 pub struct AttributionArgs {
-    /// Enable P&L attribution (requires hedging to be enabled)
+    /// Enable daily P&L attribution (requires --hedge; attributes both hedged and 0-rehedge trades)
     #[arg(long)]
     pub attribution: bool,
 
@@ -13,7 +13,7 @@ pub struct AttributionArgs {
     #[arg(long)]
     pub attribution_vol_source: Option<String>,
 
-    /// Attribution snapshot times: open_close, close_only
+    /// Attribution snapshot times: open_close, close_only, or HH:MM,HH:MM (ET)
     #[arg(long)]
     pub attribution_snapshots: Option<String>,
 }

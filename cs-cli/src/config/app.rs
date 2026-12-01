@@ -95,6 +95,8 @@ pub struct SelectionConfig {
     pub max_short_dte: i32,
     pub min_long_dte: i32,
     pub max_long_dte: i32,
+    /// Minimum remaining calendar days to expiry at exit (0 = expiry >= exit_date)
+    pub min_exit_dte: i64,
     pub min_iv_ratio: Option<f64>,
     /// What min_iv_ratio compares: "atm-7-30" (default) or "traded-legs"
     pub min_iv_ratio_basis: cs_domain::IvRatioBasis,
@@ -131,6 +133,15 @@ pub struct PricingConfig {
     /// `{ kind = "legacy" }` (default) or `{ kind = "density", ... }`: see docs/execution_price_policy.md
     #[serde(default)]
     pub fill: cs_domain::FillPolicy,
+    /// Policy when same-type surface quotes are absent (default: "error")
+    #[serde(default)]
+    pub missing_quote_policy: cs_domain::MissingQuotePolicy,
+    /// Policy for deep-ITM delta-1 options outside core IV surface builder (default: "off")
+    #[serde(default)]
+    pub deep_itm_policy: cs_domain::DeepItmPolicy,
+    /// Policy for static calendar no-arbitrage violations (default: "allow")
+    #[serde(default)]
+    pub calendar_arb_policy: cs_domain::CalendarArbPolicy,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -232,6 +243,7 @@ impl Default for SelectionConfig {
             max_short_dte: 45,
             min_long_dte: 14,
             max_long_dte: 90,
+            min_exit_dte: 0,
             min_iv_ratio: None,
             min_iv_ratio_basis: cs_domain::IvRatioBasis::default(),
         }
@@ -264,6 +276,9 @@ impl Default for PricingConfig {
             model: PricingModel::default(),
             vol_model: InterpolationMode::default(),
             fill: cs_domain::FillPolicy::default(),
+            missing_quote_policy: cs_domain::MissingQuotePolicy::default(),
+            deep_itm_policy: cs_domain::DeepItmPolicy::default(),
+            calendar_arb_policy: cs_domain::CalendarArbPolicy::default(),
         }
     }
 }
@@ -432,20 +447,51 @@ fn parse_volatility_source(s: &str, hv_window: u32) -> Result<VolatilitySource> 
     }
 }
 
-/// Parse snapshot times from CLI string
+/// Parse an explicit `HH:MM` Eastern Time clock pair.
+fn parse_hh_mm(token: &str) -> Result<(u32, u32)> {
+    let (h, m) = token
+        .trim()
+        .split_once(':')
+        .ok_or_else(|| anyhow::anyhow!("expected HH:MM, got '{token}'"))?;
+    let hour: u32 = h
+        .parse()
+        .map_err(|_| anyhow::anyhow!("invalid hour in '{token}'"))?;
+    let minute: u32 = m
+        .parse()
+        .map_err(|_| anyhow::anyhow!("invalid minute in '{token}'"))?;
+    Ok((hour, minute))
+}
+
+/// Parse snapshot times from CLI string (`open_close`, `close_only`, or `HH:MM,HH:MM` ET).
 fn parse_snapshot_times(s: &str) -> Result<SnapshotTimes> {
     match s.to_lowercase().as_str() {
         "open_close" | "open-close" => Ok(SnapshotTimes::OpenClose),
         "close_only" | "close-only" => Ok(SnapshotTimes::CloseOnly),
-        // The flag carries no hours: `Custom` can only be set in the TOML, where it names them
+        // The bare word carries no hours; explicit HH:MM,HH:MM or TOML is required
         "custom" => anyhow::bail!(
             "snapshot times 'custom' cannot be given as a flag (it has no hours); \
-             use open_close or close_only, or set [attribution] snapshot_times in the config file"
+             use open_close, close_only, HH:MM,HH:MM (ET), or set [attribution] snapshot_times in the config file"
         ),
-        _ => Err(anyhow::anyhow!(
-            "Invalid snapshot times: '{}'. Expected one of: open_close, close_only, custom",
-            s
-        )),
+        other => {
+            if let Some((open_s, close_s)) = other.split_once(',') {
+                let (open_hour, open_minute) = parse_hh_mm(open_s)?;
+                let (close_hour, close_minute) = parse_hh_mm(close_s)?;
+                let times = SnapshotTimes::Custom {
+                    open_hour,
+                    open_minute,
+                    close_hour,
+                    close_minute,
+                };
+                times
+                    .eastern_times()
+                    .map_err(|e| anyhow::anyhow!("Invalid snapshot times '{s}': {e}"))?;
+                return Ok(times);
+            }
+            Err(anyhow::anyhow!(
+                "Invalid snapshot times: '{}'. Expected one of: open_close, close_only, or HH:MM,HH:MM (ET)",
+                s
+            ))
+        }
     }
 }
 
@@ -516,6 +562,7 @@ impl AppConfig {
                 max_short_dte: self.selection.max_short_dte,
                 min_long_dte: self.selection.min_long_dte,
                 max_long_dte: self.selection.max_long_dte,
+                min_exit_dte: self.selection.min_exit_dte,
                 target_delta: Some(self.strategy.target_delta),
                 min_iv_ratio: self.selection.min_iv_ratio,
                 min_iv_ratio_basis: self.selection.min_iv_ratio_basis,
@@ -529,6 +576,11 @@ impl AppConfig {
             parallel: self.parallel,
             pricing_model: self.pricing.model,
             fill_policy: self.pricing.fill,
+            condition_pricing: cs_domain::ConditionPricingConfig {
+                missing_quote_policy: self.pricing.missing_quote_policy,
+                deep_itm_policy: self.pricing.deep_itm_policy,
+                calendar_arb_policy: self.pricing.calendar_arb_policy,
+            },
             target_delta: self.strategy.target_delta,
             delta_range: self.strategy.delta_range,
             delta_scan_steps: self.strategy.delta_scan_steps,
@@ -726,6 +778,21 @@ mod tests {
         let err = parse_snapshot_times("custom").unwrap_err().to_string();
         assert!(err.contains("custom"), "{err}");
         assert!(err.contains("open_close"), "{err}");
+    }
+
+    #[test]
+    fn explicit_hhmm_snapshot_times_are_parsed_and_validated() {
+        assert_eq!(
+            parse_snapshot_times("09:35,15:55").unwrap(),
+            SnapshotTimes::Custom {
+                open_hour: 9,
+                open_minute: 35,
+                close_hour: 15,
+                close_minute: 55,
+            }
+        );
+        assert!(parse_snapshot_times("25:00,15:55").is_err());
+        assert!(parse_snapshot_times("09:35,15:99").is_err());
     }
 
     /// The error message sends users to the config file, so it must carry the hours

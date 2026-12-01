@@ -23,6 +23,10 @@ pub struct SelectionArgs {
     #[arg(long)]
     pub max_long_dte: Option<i32>,
 
+    /// Minimum calendar days of remaining maturity required at exit (0 = expiry >= exit_date)
+    #[arg(long)]
+    pub min_exit_dte: Option<i64>,
+
     /// Target delta
     #[arg(long)]
     pub target_delta: Option<f64>,

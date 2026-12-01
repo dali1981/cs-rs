@@ -42,6 +42,9 @@ pub struct PyBacktestConfig {
     /// Maximum long DTE
     #[pyo3(get, set)]
     pub max_long_dte: i32,
+    /// Minimum remaining calendar days to expiry at exit (0 = expiry >= exit_date)
+    #[pyo3(get, set)]
+    pub min_exit_dte: i64,
     /// Target delta (optional)
     #[pyo3(get, set)]
     pub target_delta: Option<f64>,
@@ -92,7 +95,8 @@ impl PyBacktestConfig {
         parallel=true,
         wing_width=10.0,
         earnings_dir=None,
-        earnings_source="nasdaq".to_string()
+        earnings_source="nasdaq".to_string(),
+        min_exit_dte=0
     ))]
     fn new(
         data_dir: String,
@@ -113,6 +117,7 @@ impl PyBacktestConfig {
         wing_width: f64,
         earnings_dir: Option<String>,
         earnings_source: String,
+        min_exit_dte: i64,
     ) -> Self {
         Self {
             data_dir,
@@ -124,6 +129,7 @@ impl PyBacktestConfig {
             max_short_dte,
             min_long_dte,
             max_long_dte,
+            min_exit_dte,
             target_delta,
             min_iv_ratio,
             strategy,
@@ -292,6 +298,7 @@ impl PyBacktestUseCase {
                 max_short_dte: self.config.max_short_dte,
                 min_long_dte: self.config.min_long_dte,
                 max_long_dte: self.config.max_long_dte,
+                min_exit_dte: self.config.min_exit_dte,
                 target_delta: self.config.target_delta,
                 min_iv_ratio: self.config.min_iv_ratio,
                 min_iv_ratio_basis: IvRatioBasis::default(),

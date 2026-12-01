@@ -417,14 +417,21 @@ where
     // Build exit IV surface
     let exit_surface = build_iv_surface_minute_aligned(&exit_chain, equity_repo, symbol).await;
 
-    // Price at exit
-    let exit_pricing = pricer.price_with_surface(
+    // Price at exit (on-demand same-day fallback ONLY if MissingQuotePolicy::SameDaySameTypePrint)
+    let exit_pricing = cs_pricing::price_trade_with_same_day_fallback(
+        pricer,
         trade,
-        &exit_chain,
-        exit_spot_f64,
-        exit_time,
-        exit_surface.as_ref(),
-    )?;
+        cs_pricing::SameDayPricingInput {
+            symbol,
+            chain: &exit_chain,
+            spot: exit_spot_f64,
+            timestamp: exit_time,
+            iv_surface: exit_surface.as_ref(),
+        },
+        options_repo,
+        equity_repo,
+    )
+    .await?;
 
     // Log summary
     if let Some(ref pos) = hedge_position {

@@ -2,8 +2,8 @@ use crate::config::{BacktestConfig, ConfigError, MinEntryCostExt, SelectionType,
 use cs_analytics::PricingModel;
 use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::{
-    FillPolicy, FilterCriteria, HedgeCapitalBasis, IvRatioBasis, ReturnBasis, TradingPeriodSpec,
-    TradingRange,
+    ConditionPricingConfig, FillPolicy, FilterCriteria, HedgeCapitalBasis, IvRatioBasis,
+    ReturnBasis, TradingPeriodSpec, TradingRange,
 };
 use cs_position::ExecutionConfig;
 use cs_strategy::selection::{ATMStrategy, DeltaStrategy, StrikeSelector};
@@ -22,6 +22,7 @@ pub struct BacktestDependencies {
     pub exec_config: ExecutionConfig,
     pub pricing_model: PricingModel,
     pub fill_policy: FillPolicy,
+    pub condition_pricing: ConditionPricingConfig,
     pub trading_range: TradingRange,
     pub timing_spec: TradingPeriodSpec,
     pub filter_criteria: FilterCriteria,
@@ -46,12 +47,7 @@ pub fn compose_backtest_dependencies(
     let strategy = build_strategy_catalog(config)?;
     let selector = build_strike_selector(config);
     let exec_config = build_execution_config(config);
-    let criteria = ExpirationCriteria::new(
-        config.selection.min_short_dte,
-        config.selection.max_short_dte,
-        config.selection.min_long_dte,
-        config.selection.max_long_dte,
-    );
+    let criteria = ExpirationCriteria::from(&config.selection);
 
     Ok(BacktestDependencies {
         strategy,
@@ -59,6 +55,7 @@ pub fn compose_backtest_dependencies(
         exec_config,
         pricing_model: config.pricing_model,
         fill_policy: config.fill_policy,
+        condition_pricing: config.condition_pricing,
         trading_range: config.trading_range(),
         timing_spec,
         filter_criteria: config.filter_criteria(),

@@ -218,13 +218,14 @@ where
     }
 
     // 3. Select trade via pure OptionsStrategy
-    let strat_ctx = StrategyContext {
+    let strat_ctx = StrategyContext::new(
         event,
         entry_time,
-        spot: &data.spot,
-        surface: &data.surface,
+        exit_time,
+        &data.spot,
+        &data.surface,
         criteria,
-    };
+    );
     let trade = match strategy.select_trade(&strat_ctx, selector) {
         Ok(trade) => trade,
         Err(err) => {
@@ -321,13 +322,21 @@ where
         Some((chain, surface)) => (chain.as_slice(), surface.as_ref()),
         None => (data.entry_chain.as_slice(), Some(&data.surface)),
     };
-    let entry_pricing = match pricer.price_with_surface(
+    let entry_pricing = match cs_pricing::price_trade_with_same_day_fallback(
+        pricer,
         &trade,
-        pricing_chain,
-        data.spot.to_f64(),
-        entry_time,
-        pricing_surface,
-    ) {
+        cs_pricing::SameDayPricingInput {
+            symbol: ExecutableTrade::symbol(&trade),
+            chain: pricing_chain,
+            spot: data.spot.to_f64(),
+            timestamp: entry_time,
+            iv_surface: pricing_surface,
+        },
+        options_repo.as_ref(),
+        equity_repo.as_ref(),
+    )
+    .await
+    {
         Ok(pricing) => pricing,
         Err(err) => {
             return TradeExecutionOutcome::Dropped(drop_error(
@@ -448,7 +457,7 @@ where
         let total_pnl = TradeResult::pnl(&result) + hedge_pnl - pos.total_cost;
 
         let attribution = match exec_config.attribution_config.as_ref() {
-            Some(attr_config) if attr_config.enabled && !pos.hedges.is_empty() => {
+            Some(attr_config) if attr_config.enabled => {
                 match cs_position::compute_position_attribution(
                     trade.clone(),
                     &pos,
@@ -464,7 +473,11 @@ where
                 {
                     Ok(attr) => Some(attr),
                     Err(err) => {
-                        tracing::debug!(error = %err, "Attribution computation failed");
+                        tracing::warn!(
+                            symbol = %event.symbol,
+                            error = %err,
+                            "Attribution computation failed"
+                        );
                         None
                     }
                 }
@@ -561,13 +574,14 @@ mod tests {
         );
         let criteria = ExpirationCriteria::new(3, 45, 14, 90);
         let selector = cs_strategy::selection::ATMStrategy::default();
-        let ctx = StrategyContext {
-            event: &event,
-            entry_time: entry,
-            spot: &data.spot,
-            surface: &data.surface,
-            criteria: &criteria,
-        };
+        let ctx = StrategyContext::new(
+            &event,
+            entry,
+            entry + chrono::Duration::days(2),
+            &data.spot,
+            &data.surface,
+            &criteria,
+        );
 
         for (configured, traded) in [
             (None, finq_core::OptionType::Call),
@@ -1028,6 +1042,7 @@ mod tests {
             greeks: None,
             expiration,
             source: PriceSource::Print,
+            conditions: Vec::new(),
         };
         let pricing = CompositePricing::from_legs(vec![
             (no_iv(200, ymd(2025, 1, 31)), LegPosition::Short),
@@ -1137,15 +1152,70 @@ mod tests {
         );
         let criteria = ExpirationCriteria::new(3, 45, 14, 90);
         let selector = cs_strategy::selection::ATMStrategy::default();
-        let ctx = StrategyContext {
-            event: &event,
-            entry_time: entry,
-            spot: &data.spot,
-            surface: &data.surface,
-            criteria: &criteria,
-        };
+        let ctx = StrategyContext::new(
+            &event,
+            entry,
+            entry + chrono::Duration::days(2),
+            &data.spot,
+            &data.surface,
+            &criteria,
+        );
 
         let straddle = strat.select_trade(&ctx, &selector).expect("a straddle");
         assert_eq!(straddle.expiration(), ymd(2025, 2, 7));
+    }
+
+    #[test]
+    fn attribution_runs_mechanically_when_zero_rehedges_trigger() {
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let market = FixedMarket {
+            chain: chain(entry, &[(ymd(2025, 1, 31), 2.00), (ymd(2025, 2, 14), 3.00)]),
+            spot: Some(Decimal::new(100, 0)),
+            serves_exit: true,
+            within_missing: false,
+        };
+        // High delta threshold ensures hedging is enabled in config but 0 rehedges trigger
+        let hedge_cfg = HedgeConfig {
+            strategy: HedgeStrategy::DeltaThreshold { threshold: 100.0 },
+            delta_computation: DeltaComputation::GammaApproximation,
+            ..HedgeConfig::default()
+        };
+        let attr_cfg = AttributionConfig {
+            enabled: true,
+            vol_source: cs_domain::VolatilitySource::CurrentMarketIV,
+            snapshot_times: cs_domain::SnapshotTimes::OpenClose,
+        };
+        let exec_config = ExecutionConfig::for_calendar_spread(None)
+            .with_hedging(hedge_cfg)
+            .with_attribution(attr_cfg);
+
+        match execute_calendar_with(market, exec_config) {
+            TradeExecutionOutcome::Executed(result) => {
+                assert!(result.success);
+                let hedge = result
+                    .hedge_position
+                    .as_ref()
+                    .expect("hedge position should be attached");
+                assert_eq!(
+                    hedge.rehedge_count(),
+                    0,
+                    "expected 0 rehedges for unhedged attribution test"
+                );
+                let attr = result
+                    .position_attribution
+                    .as_ref()
+                    .expect("attribution must run mechanically even when rehedge_count == 0");
+                assert!(!attr.daily.is_empty());
+                assert_eq!(attr.total_hedge_delta_pnl, Decimal::ZERO);
+                assert_eq!(attr.hedge_efficiency, 0.0);
+                assert_eq!(attr.missing_days, 0);
+            }
+            TradeExecutionOutcome::Dropped(error) => {
+                panic!(
+                    "expected executed trade with attribution, got dropped: {} {:?}",
+                    error.reason, error.details
+                );
+            }
+        }
     }
 }

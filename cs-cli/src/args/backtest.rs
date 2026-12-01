@@ -1,8 +1,9 @@
 //! Backtest command arguments
 
 use super::{
-    AttributionArgs, EarningsSourceArg, FillPolicyArg, HedgingArgs, MetricsArgs, PricingModelArg,
-    RulesArgs, SelectionArgs, StrategyArgs, StrikeMatchModeArg, TimingArgs, VolModelArg,
+    AttributionArgs, CalendarArbPolicyArg, DeepItmPolicyArg, EarningsSourceArg, FillPolicyArg,
+    HedgingArgs, MetricsArgs, MissingQuotePolicyArg, PricingModelArg, RulesArgs, SelectionArgs,
+    StrategyArgs, StrikeMatchModeArg, TimingArgs, VolModelArg,
 };
 use clap::Args;
 use std::path::PathBuf;
@@ -60,6 +61,18 @@ pub struct BacktestArgs {
     /// How a leg takes its price from the chain (density parameters: `[pricing.fill]` in the config)
     #[arg(long)]
     pub fill_policy: Option<FillPolicyArg>,
+
+    /// Opt-in policy when same-type surface interpolation fails (default: error)
+    #[arg(long)]
+    pub missing_quote_policy: Option<MissingQuotePolicyArg>,
+
+    /// Opt-in policy for deep-ITM delta-1 contracts outside the core IV surface builder (default: off)
+    #[arg(long)]
+    pub deep_itm_policy: Option<DeepItmPolicyArg>,
+
+    /// Policy for static calendar no-arbitrage violations on modeled calendars (default: allow)
+    #[arg(long)]
+    pub calendar_arb_policy: Option<CalendarArbPolicyArg>,
 
     /// Volatility interpolation mode for delta selection
     #[arg(long)]

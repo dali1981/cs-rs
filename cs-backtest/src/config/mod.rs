@@ -143,6 +143,9 @@ pub struct BacktestConfig {
     /// How a leg takes its price from the chain: legacy, or by chain density
     #[serde(default)]
     pub fill_policy: cs_domain::FillPolicy,
+    /// Opt-in condition-tagged pricing policies (default: Error / Off / Allow)
+    #[serde(default)]
+    pub condition_pricing: cs_domain::ConditionPricingConfig,
     /// Target delta for delta strategies (default: 0.50)
     #[serde(default = "default_target_delta")]
     pub target_delta: f64,
@@ -349,6 +352,7 @@ impl Default for BacktestConfig {
             parallel: true,
             pricing_model: PricingModel::default(),
             fill_policy: cs_domain::FillPolicy::default(),
+            condition_pricing: cs_domain::ConditionPricingConfig::default(),
             target_delta: default_target_delta(),
             delta_range: default_delta_range(),
             delta_scan_steps: default_delta_scan_steps(),
@@ -413,6 +417,14 @@ impl BacktestConfig {
     pub fn validate(&self) -> Result<(), ConfigError> {
         self.build_rules_config()?;
 
+        if self.selection.min_exit_dte < 0 {
+            return Err(ConfigError::InvalidValue {
+                field: "selection.min_exit_dte",
+                value: self.selection.min_exit_dte.to_string(),
+                reason: "remaining maturity at exit cannot be negative",
+            });
+        }
+
         if self.max_option_bar_age_minutes == 0 {
             return Err(ConfigError::InvalidValue {
                 field: "max_option_bar_age_minutes",
@@ -458,16 +470,25 @@ impl BacktestConfig {
             });
         }
 
-        // Attribution decomposes the hedged P&L: execute_common computes it
-        // only on a hedge position, so without hedging it silently did nothing
-        if self.attribution_config.as_ref().is_some_and(|a| a.enabled)
-            && !self.hedge_config.is_enabled()
-        {
-            return Err(ConfigError::InvalidValue {
-                field: "attribution",
-                value: "enabled".into(),
-                reason: "attribution decomposes hedged P&L; enable hedging too",
-            });
+        // Attribution requires hedging to be enabled in config (`--hedge`).
+        // Once hedging is enabled, daily P&L attribution runs mechanically on
+        // every executed trade—both hedged (`rehedge_count > 0`) and unhedged
+        // (`rehedge_count == 0`, hedge shares = 0).
+        if let Some(attr) = self.attribution_config.as_ref().filter(|a| a.enabled) {
+            if !self.hedge_config.is_enabled() {
+                return Err(ConfigError::InvalidValue {
+                    field: "attribution",
+                    value: "enabled".into(),
+                    reason: "attribution decomposes hedged P&L; enable hedging too",
+                });
+            }
+            if attr.snapshot_times.eastern_times().is_err() {
+                return Err(ConfigError::InvalidValue {
+                    field: "attribution.snapshot_times",
+                    value: format!("{:?}", attr.snapshot_times),
+                    reason: "invalid Eastern Time hour/minute for attribution snapshot clock",
+                });
+            }
         }
 
         // Only the delta selectors read a vol slice between quotes (RS-2.1)
@@ -762,6 +783,19 @@ fn reject_unimplemented_rules(config: &cs_domain::RulesConfig) -> Result<(), Con
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validate_rejects_negative_min_exit_dte() {
+        let mut config = BacktestConfig::default();
+        config.selection.min_exit_dte = -1;
+        assert!(matches!(
+            config.validate(),
+            Err(ConfigError::InvalidValue {
+                field: "selection.min_exit_dte",
+                ..
+            })
+        ));
+    }
 
     #[test]
     fn test_backtest_config_default() {
@@ -1060,6 +1094,31 @@ mod tests {
             config.validate(),
             Err(ConfigError::InvalidValue {
                 field: "attribution",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn invalid_custom_attribution_snapshot_times_is_rejected() {
+        let mut config = BacktestConfig {
+            attribution_config: Some(AttributionConfig {
+                enabled: true,
+                snapshot_times: cs_domain::SnapshotTimes::Custom {
+                    open_hour: 25,
+                    open_minute: 0,
+                    close_hour: 15,
+                    close_minute: 55,
+                },
+                ..AttributionConfig::default()
+            }),
+            ..BacktestConfig::default()
+        };
+        config.hedge_config.strategy = cs_domain::HedgeStrategy::DeltaThreshold { threshold: 0.10 };
+        assert!(matches!(
+            config.validate(),
+            Err(ConfigError::InvalidValue {
+                field: "attribution.snapshot_times",
                 ..
             })
         ));

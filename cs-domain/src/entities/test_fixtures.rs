@@ -29,6 +29,8 @@ pub(crate) fn calendar_result(entry_cost: Decimal, pnl: Decimal) -> CalendarSpre
         entry_surface_time: None,
         entry_leg_sources: crate::value_objects::LegSources::default(),
         exit_leg_sources: crate::value_objects::LegSources::default(),
+        entry_pricing_conditions: Vec::new(),
+        exit_pricing_conditions: Vec::new(),
         exit_surface_time: None,
         pnl,
         pnl_per_contract: pnl,

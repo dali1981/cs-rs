@@ -19,14 +19,15 @@ use cs_domain::{
 use rust_decimal::Decimal;
 use std::sync::Arc;
 
-/// Compute P&L attribution from hedge history (standalone function)
+/// Compute daily P&L attribution mechanically for any trade (hedged or unhedged).
 ///
-/// This extracts the attribution computation logic from TradeExecutor,
-/// enabling reuse across different execution paths (backtest, rolling, etc.).
+/// Runs identically whether `hedge_position.hedges` has rehedges
+/// (`rehedge_count() > 0`, including hedge delta P&L) or is empty
+/// (`rehedge_count() == 0`, `hedge_shares == 0`, option Greeks only).
 ///
 /// # Arguments
 /// * `trade` - The composite trade (provides legs, symbol, expiration)
-/// * `hedge_position` - Completed hedge position with hedge transactions
+/// * `hedge_position` - Hedge position timeline (may be empty for unhedged trades)
 /// * `entry_time` - Trade entry time
 /// * `exit_time` - Trade exit time
 /// * `actual_pnl` - Actual P&L for unexplained calculation
@@ -74,5 +75,11 @@ pub async fn compute_position_attribution<T: CompositeTrade + Clone>(
     collector
         .build_attribution(actual_pnl)
         .map_err(|err| format!("{symbol}: {err}"))?
-        .ok_or_else(|| format!("{symbol}: No snapshots collected for attribution"))
+        .ok_or_else(|| match collector.missing_snapshots().first() {
+            Some((date, reason)) => format!(
+                "{symbol}: No snapshots collected for attribution ({} day(s) failed; first {date}: {reason})",
+                collector.missing_snapshot_count()
+            ),
+            None => format!("{symbol}: No snapshots collected for attribution"),
+        })
 }

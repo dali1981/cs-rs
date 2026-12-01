@@ -39,6 +39,6 @@ impl OptionsStrategy for CalendarStraddleStrategy {
         ctx: &StrategyContext<'_>,
         selector: &dyn StrikeSelector,
     ) -> Result<Self::Trade, SelectionError> {
-        selector.select_calendar_straddle(ctx.spot, ctx.surface, ctx.criteria)
+        selector.select_calendar_straddle(ctx.spot, ctx.surface, &ctx.criteria)
     }
 }

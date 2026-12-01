@@ -1,0 +1,1392 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>cs-rs Refactor Plan — Pure Strategy Abstraction & Clean Axes (P6–P10)</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text: #0f172a;
+    --text-muted: #475569;
+    --text-faint: #64748b;
+    --accent: #2563eb;
+    --accent-soft: #eff6ff;
+    --accent-border: #bfdbfe;
+    --green: #059669;
+    --green-soft: #ecfdf5;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --red: #dc2626;
+    --red-soft: #fef2f2;
+    --purple: #7c3aed;
+    --purple-soft: #f5f3ff;
+    --code-bg: #0f172a;
+    --code-text: #e2e8f0;
+    --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    --radius: 12px;
+  }
+
+  [data-theme="dark"] {
+    --bg: #0b1120;
+    --surface: #111827;
+    --surface-2: #1e293b;
+    --border: #1f2937;
+    --border-strong: #334155;
+    --text: #f1f5f9;
+    --text-muted: #94a3b8;
+    --text-faint: #64748b;
+    --accent: #60a5fa;
+    --accent-soft: rgba(59, 130, 246, 0.14);
+    --accent-border: rgba(96, 165, 250, 0.35);
+    --green: #34d399;
+    --green-soft: rgba(16, 185, 129, 0.14);
+    --amber: #fbbf24;
+    --amber-soft: rgba(245, 158, 11, 0.14);
+    --red: #f87171;
+    --red-soft: rgba(239, 68, 68, 0.14);
+    --purple: #a78bfa;
+    --purple-soft: rgba(139, 92, 246, 0.14);
+    --code-bg: #020617;
+    --code-text: #e2e8f0;
+    --shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    font-size: 14.5px;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 260px 1fr;
+    min-height: 100vh;
+  }
+
+  /* Sidebar */
+  aside {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    padding: 24px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .brand {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand-kicker {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .brand h1 {
+    font-size: 17px;
+    margin: 0;
+    line-height: 1.25;
+  }
+  .brand-meta {
+    font-size: 12px;
+    color: var(--text-faint);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  nav {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  nav a {
+    text-decoration: none;
+    color: var(--text-muted);
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 13.5px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    transition: background 0.15s, color 0.15s;
+  }
+  nav a:hover, nav a.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  nav .nav-pill {
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--text-faint);
+    font-weight: 600;
+  }
+
+  .sidebar-footer {
+    margin-top: auto;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  button.theme-btn, button.tab-btn, button.filter-btn, button.expand-btn {
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    padding: 7px 12px;
+    transition: all 0.15s;
+  }
+  button.theme-btn:hover, button.tab-btn:hover, button.filter-btn:hover, button.expand-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  button.tab-btn.active, button.filter-btn.active {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+
+  /* Main content */
+  main {
+    padding: 36px 48px 80px;
+    max-width: 1180px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  section {
+    margin-bottom: 48px;
+    scroll-margin-top: 24px;
+  }
+
+  .hero {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px 32px;
+    box-shadow: var(--shadow);
+  }
+  .hero-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 999px;
+    letter-spacing: 0.02em;
+  }
+  .badge-blue { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); }
+  .badge-green { background: var(--green-soft); color: var(--green); }
+  .badge-amber { background: var(--amber-soft); color: var(--amber); }
+  .badge-red { background: var(--red-soft); color: var(--red); }
+  .badge-purple { background: var(--purple-soft); color: var(--purple); }
+  .badge-neutral { background: var(--surface-2); color: var(--text-muted); }
+
+  .hero h2 {
+    margin: 0 0 10px;
+    font-size: 26px;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  .hero p {
+    margin: 0;
+    color: var(--text-muted);
+    max-width: 820px;
+    font-size: 15px;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    margin-top: 22px;
+  }
+  .kpi {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .kpi-value {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+  .kpi-label {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  h3.sec-title {
+    font-size: 19px;
+    margin: 0 0 6px;
+    letter-spacing: -0.015em;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .sec-sub {
+    margin: 0 0 18px;
+    color: var(--text-muted);
+    font-size: 14px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px 22px;
+    box-shadow: var(--shadow);
+  }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+    align-items: center;
+  }
+  .toolbar-spacer { flex: 1; }
+
+  /* Tables */
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+  th, td {
+    text-align: left;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    background: var(--surface-2);
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+  }
+  tr:last-child td { border-bottom: none; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.2px;
+    background: var(--surface-2);
+    padding: 1.5px 5px;
+    border-radius: 5px;
+    color: var(--text);
+  }
+
+  pre {
+    margin: 0;
+    background: var(--code-bg);
+    color: var(--code-text);
+    padding: 18px 20px;
+    border-radius: 10px;
+    overflow-x: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  pre code {
+    background: transparent;
+    color: inherit;
+    padding: 0;
+    font-size: inherit;
+  }
+
+  /* Diagram container */
+  .diagram-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    box-shadow: var(--shadow);
+    overflow-x: auto;
+  }
+  .diagram-panel { display: none; }
+  .diagram-panel.active { display: block; }
+
+  /* Defect cards */
+  .defect-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 14px;
+  }
+  .defect-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--border-strong);
+    border-radius: 10px;
+    padding: 16px 18px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .defect-card.sev-high { border-left-color: var(--red); }
+  .defect-card.sev-med { border-left-color: var(--amber); }
+  .defect-card.sev-low { border-left-color: var(--accent); }
+  .defect-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .defect-title {
+    font-weight: 700;
+    font-size: 14px;
+    margin: 0;
+  }
+  .defect-body {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  .defect-fix {
+    font-size: 12.5px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  /* Session Accordion */
+  .session-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .session-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  .session-header {
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: none;
+    padding: 16px 20px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    cursor: pointer;
+    color: var(--text);
+    font-family: inherit;
+  }
+  .session-header:hover { background: var(--surface-2); }
+  .session-num {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-weight: 800;
+    font-size: 12.5px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    white-space: nowrap;
+  }
+  .session-title-wrap { flex: 1; }
+  .session-title { font-weight: 700; font-size: 15px; display: block; }
+  .session-meta { font-size: 12.5px; color: var(--text-muted); margin-top: 2px; display: block; }
+  .session-chevron {
+    font-size: 13px;
+    color: var(--text-faint);
+    transition: transform 0.2s;
+  }
+  .session-card.open .session-chevron { transform: rotate(180deg); }
+  .session-body {
+    display: none;
+    padding: 0 20px 20px;
+    border-top: 1px solid var(--border);
+  }
+  .session-card.open .session-body { display: block; }
+  .session-body h4 {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-faint);
+    margin: 16px 0 8px;
+  }
+  .session-body ul {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13.5px;
+  }
+
+  /* Strategy boundary boxes */
+  .boundary-list {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    font-size: 13.5px;
+  }
+
+  /* Lifecycle pills */
+  .lifecycle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 14px 0 18px;
+  }
+  .stage-box {
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    padding: 10px 14px;
+    min-width: 140px;
+  }
+  .stage-box.highlight {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+  }
+  .stage-name {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-weight: 700;
+    font-size: 13px;
+    color: var(--text);
+  }
+  .stage-desc { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+  .stage-arrow { color: var(--text-faint); font-weight: 700; font-size: 16px; }
+
+  /* Checklist */
+  .check-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+  .check-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+  .check-icon {
+    color: var(--green);
+    font-weight: 800;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; }
+    aside { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+    main { padding: 24px 20px 60px; }
+    .kpi-grid, .two-col, .defect-grid, .check-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside>
+    <div class="brand">
+      <span class="brand-kicker">SPEC-AXES-001 · P6–P10</span>
+      <h1>cs-rs Axes &amp; Strategy Refactor</h1>
+      <span class="brand-meta">base: refactor/cs-backtest @ 3c7ac21</span>
+    </div>
+
+    <nav id="sidenav">
+      <a href="#overview" class="active">Overview <span class="nav-pill">P6–P10</span></a>
+      <a href="#architecture">Architecture Axes <span class="nav-pill">Before/After</span></a>
+      <a href="#strategy">Pure Strategy Axis <span class="nav-pill">7 strategies</span></a>
+      <a href="#defects">Defect Inventory <span class="nav-pill">10</span></a>
+      <a href="#plan">Actionable Sessions <span class="nav-pill">S01–S05</span></a>
+      <a href="#lib-vs-prog">Library vs. Program <span class="nav-pill">10 crates</span></a>
+      <a href="#work-dir">work/ Taxonomy <span class="nav-pill">5 states</span></a>
+      <a href="#decisions">Decisions &amp; Gates <span class="nav-pill">3 open</span></a>
+    </nav>
+
+    <div class="sidebar-footer">
+      <button class="theme-btn" id="themeToggle" type="button">Toggle Dark / Light</button>
+      <div style="font-size:11.5px;color:var(--text-faint);line-height:1.45;">
+        Source docs in repo:<br />
+        <code>work/specs/SPEC-axes-and-strategy-abstraction.md</code><br />
+        <code>work/input/axes-and-strategy-refactor/</code>
+      </div>
+    </div>
+  </aside>
+
+  <main>
+    <!-- 1. OVERVIEW -->
+    <section id="overview">
+      <div class="hero">
+        <div class="hero-badges">
+          <span class="badge badge-blue">Status: In work/input/ (Ready for Review)</span>
+          <span class="badge badge-green">Golden P&amp;L Invariant: $-99.00 (-6.45%)</span>
+          <span class="badge badge-purple">No Code Modified Yet</span>
+        </div>
+        <h2>Pure Strategy Abstraction, Decoupled Position Mechanics &amp; Zero Helpers</h2>
+        <p>
+          Phases P0–P5 cleaned the foundation (<code>cs-domain</code>, <code>cs-data</code>, <code>cs-studies</code>, <code>cs-pricing</code>).
+          Phases <strong>P6–P10</strong> complete the middle and upper layers: lifting a pure <code>cs-strategy</code> axis so you can read every options strategy independent of pricing, fill policies, hedging, or backtesting; extracting composable <code>cs-position</code> mechanics (hedging, PnL settlement, costs, BPR, attribution); deleting all <code>*helpers*</code> and dead code; shrinking <code>cs-backtest</code> to a pure simulation runner; and sealing the Library vs. Program boundary.
+        </p>
+
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="kpi-value" style="color:var(--red);">10</div>
+            <div class="kpi-label">Audited defects addressed (D-01 – D-10)</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-value" style="color:var(--accent);">5</div>
+            <div class="kpi-label">Incremental shippable sessions (S01 – S05)</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-value" style="color:var(--green);">0</div>
+            <div class="kpi-label">Target <code>*helpers*</code> files &amp; re-export facades</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-value" style="color:var(--purple);">10</div>
+            <div class="kpi-label">Clean workspace crates with enforced DAG</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. ARCHITECTURE BEFORE / AFTER -->
+    <section id="architecture">
+      <h3 class="sec-title">Architecture Axes: Before vs. Target</h3>
+      <p class="sec-sub">Switch between today's post-P5 layout (blurred middle layers) and the target post-P10 architecture where Strategy, Pricing, Position Mechanics, and Backtest Runner each own one clean axis.</p>
+
+      <div class="toolbar">
+        <button class="tab-btn active" data-diagram="after" type="button">Target Architecture (Post-P10)</button>
+        <button class="tab-btn" data-diagram="before" type="button">Current State (Post-P5 @ 3c7ac21)</button>
+      </div>
+
+      <div class="diagram-box">
+        <!-- TARGET DIAGRAM -->
+        <div class="diagram-panel active" id="diag-after">
+          <svg viewBox="0 0 980 500" width="100%" style="max-width:980px;display:block;margin:0 auto;" font-family="-apple-system, Inter, sans-serif">
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
+              </marker>
+            </defs>
+
+            <!-- Layer band: PROGRAMS -->
+            <rect x="16" y="12" width="948" height="92" rx="12" fill="rgba(37,99,235,0.06)" stroke="#93c5fd" stroke-dasharray="5 4" />
+            <text x="32" y="32" font-size="11" font-weight="700" fill="#2563eb" letter-spacing="0.08em">PROGRAMS &amp; RESEARCH RUNNERS (COMPOSITION ROOTS — WIRE &amp; PERSIST)</text>
+
+            <rect x="34" y="42" width="330" height="50" rx="8" fill="#2563eb" />
+            <text x="199" y="64" text-anchor="middle" font-size="13.5" font-weight="700" fill="#fff">cs-cli (bin: cs)</text>
+            <text x="199" y="81" text-anchor="middle" font-size="11" fill="#dbeafe">CLI args, TOML config, DI wiring, output formatting</text>
+
+            <rect x="384" y="42" width="230" height="50" rx="8" fill="#4f46e5" />
+            <text x="499" y="64" text-anchor="middle" font-size="13.5" font-weight="700" fill="#fff">cs-python (cdylib)</text>
+            <text x="499" y="81" text-anchor="middle" font-size="11" fill="#e0e7ff">PyO3 FFI bindings for notebooks</text>
+
+            <rect x="634" y="42" width="312" height="50" rx="8" fill="#0d9488" />
+            <text x="790" y="64" text-anchor="middle" font-size="13.5" font-weight="700" fill="#fff">cs-studies (Offline Research)</text>
+            <text x="790" y="81" text-anchor="middle" font-size="11" fill="#ccfbf1">pricing_study, atm_iv, minute_aligned_iv (0 backtest dep)</text>
+
+            <!-- Layer band: ORCHESTRATION & ADAPTERS -->
+            <rect x="16" y="124" width="948" height="84" rx="12" fill="rgba(100,116,139,0.05)" stroke="#cbd5e1" stroke-dasharray="5 4" />
+            <text x="32" y="144" font-size="11" font-weight="700" fill="#475569" letter-spacing="0.08em">SIMULATION HARNESS &amp; DATA ADAPTERS</text>
+
+            <rect x="34" y="152" width="580" height="46" rx="8" fill="#1e293b" />
+            <text x="324" y="172" text-anchor="middle" font-size="13.5" font-weight="700" fill="#fff">cs-backtest (Pure Runner)</text>
+            <text x="324" y="189" text-anchor="middle" font-size="11" fill="#cbd5e1">Session/event loop · TradeSimulator · Unified campaign runner · RunContract (injected collaborators)</text>
+
+            <rect x="634" y="152" width="312" height="46" rx="8" fill="#334155" />
+            <text x="790" y="172" text-anchor="middle" font-size="13.5" font-weight="700" fill="#fff">cs-data (Storage Adapters)</text>
+            <text x="790" y="189" text-anchor="middle" font-size="11" fill="#cbd5e1">Finq Parquet, IB, Demo repos implementing cs-domain ports</text>
+
+            <!-- Layer band: CORE DOMAIN AXES -->
+            <rect x="16" y="228" width="948" height="128" rx="12" fill="rgba(5,150,105,0.05)" stroke="#6ee7b7" stroke-dasharray="5 4" />
+            <text x="32" y="248" font-size="11" font-weight="700" fill="#059669" letter-spacing="0.08em">THREE CLEAN COMPOSABLE LIBRARY AXES (USABLE ANYWHERE — BACKTEST, LIVE, NOTEBOOK)</text>
+
+            <rect x="34" y="260" width="292" height="82" rx="10" fill="#7c3aed" />
+            <text x="180" y="284" text-anchor="middle" font-size="14" font-weight="800" fill="#fff">cs-strategy (NEW — Pure)</text>
+            <text x="180" y="302" text-anchor="middle" font-size="11" fill="#ede9fe">OptionsStrategy trait · 7 pure strategies</text>
+            <text x="180" y="317" text-anchor="middle" font-size="11" fill="#ede9fe">StrikeSelector · RuleEvaluator · Timing</text>
+            <text x="180" y="332" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fef08a">0 PricingModel · 0 FillPolicy · 0 Hedge</text>
+
+            <rect x="344" y="260" width="292" height="82" rx="10" fill="#0284c7" />
+            <text x="490" y="284" text-anchor="middle" font-size="14" font-weight="800" fill="#fff">cs-pricing (Valuation Only)</text>
+            <text x="490" y="302" text-anchor="middle" font-size="11" fill="#e0f2fe">IVSurfaceBuilder · IVValidation · HV</text>
+            <text x="490" y="317" text-anchor="middle" font-size="11" fill="#e0f2fe">SpreadPricer · CompositePricer · MultiLeg</text>
+            <text x="490" y="332" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fef08a">0 StrikeSelection · 0 Rules · 0 Helpers</text>
+
+            <rect x="654" y="260" width="292" height="82" rx="10" fill="#059669" />
+            <text x="800" y="284" text-anchor="middle" font-size="14" font-weight="800" fill="#fff">cs-position (NEW — PnL &amp; Hedge)</text>
+            <text x="800" y="302" text-anchor="middle" font-size="11" fill="#d1fae5">HedgingEngine · DeltaProviders · Schedule</text>
+            <text x="800" y="317" text-anchor="middle" font-size="11" fill="#d1fae5">Settlement (PnL + Costs) · BPR · Attribution</text>
+            <text x="800" y="332" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fef08a">0 Backtest dep · Reusable anywhere</text>
+
+            <!-- Layer band: FOUNDATIONS -->
+            <rect x="16" y="378" width="948" height="106" rx="12" fill="rgba(15,23,42,0.04)" stroke="#94a3b8" stroke-dasharray="5 4" />
+            <text x="32" y="398" font-size="11" font-weight="700" fill="#475569" letter-spacing="0.08em">PURE FOUNDATIONS (ZERO INTERNAL DEPS · ZERO POLARS · ZERO I/O)</text>
+
+            <rect x="34" y="410" width="444" height="60" rx="10" fill="#0f172a" />
+            <text x="256" y="434" text-anchor="middle" font-size="14" font-weight="800" fill="#fff">cs-domain</text>
+            <text x="256" y="453" text-anchor="middle" font-size="11" fill="#cbd5e1">Structures, Events, Policies, Accounting/Cost/Hedge models, Repo Ports</text>
+
+            <rect x="502" y="410" width="444" height="60" rx="10" fill="#0f172a" />
+            <text x="724" y="434" text-anchor="middle" font-size="14" font-weight="800" fill="#fff">cs-analytics (Polars Removed!)</text>
+            <text x="724" y="453" text-anchor="middle" font-size="11" fill="#cbd5e1">Black-Scholes, Greeks, SVI, IVSurface math, Realized Vol, Leg PnL math</text>
+
+            <!-- Arrows -->
+            <line x1="199" y1="92" x2="199" y2="152" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)" />
+            <line x1="499" y1="92" x2="499" y2="152" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)" />
+            <line x1="790" y1="92" x2="540" y2="260" stroke="#0d9488" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr)" />
+            <line x1="180" y1="198" x2="180" y2="260" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)" />
+            <line x1="380" y1="198" x2="460" y2="260" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)" />
+            <line x1="510" y1="198" x2="740" y2="260" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)" />
+            <line x1="654" y1="301" x2="636" y2="301" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)" />
+
+            <line x1="180" y1="342" x2="210" y2="410" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)" />
+            <line x1="230" y1="342" x2="580" y2="410" stroke="#64748b" stroke-width="1.3" marker-end="url(#arr)" />
+            <line x1="490" y1="342" x2="360" y2="410" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)" />
+            <line x1="490" y1="342" x2="650" y2="410" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)" />
+            <line x1="800" y1="342" x2="440" y2="410" stroke="#64748b" stroke-width="1.3" marker-end="url(#arr)" />
+            <line x1="800" y1="342" x2="780" y2="410" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)" />
+            <line x1="930" y1="198" x2="930" y2="370" stroke="#64748b" stroke-width="1.4" stroke-dasharray="3 3" />
+            <line x1="930" y1="370" x2="478" y2="430" stroke="#64748b" stroke-width="1.4" stroke-dasharray="3 3" marker-end="url(#arr)" />
+          </svg>
+        </div>
+
+        <!-- CURRENT DIAGRAM -->
+        <div class="diagram-panel" id="diag-before">
+          <svg viewBox="0 0 980 430" width="100%" style="max-width:980px;display:block;margin:0 auto;" font-family="-apple-system, Inter, sans-serif">
+            <rect x="30" y="20" width="920" height="72" rx="10" fill="#1e293b" />
+            <text x="490" y="48" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">cs-cli (bin: cs + 6 experimental bins)  ·  cs-python</text>
+            <text x="490" y="69" text-anchor="middle" font-size="11.5" fill="#cbd5e1">Calls BacktestUseCase(BacktestConfig) which internally constructs strategies, selectors, rules &amp; pricers</text>
+
+            <!-- Bloated cs-backtest -->
+            <rect x="30" y="114" width="600" height="176" rx="12" fill="rgba(220,38,38,0.08)" stroke="#dc2626" stroke-width="2" />
+            <text x="50" y="138" font-size="14" font-weight="800" fill="#dc2626">cs-backtest — 5 Tangled Responsibilities + Re-exports cs-pricing</text>
+
+            <rect x="50" y="150" width="175" height="54" rx="8" fill="#fef2f2" stroke="#fca5a5" />
+            <text x="137" y="172" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">TradeStrategy</text>
+            <text x="137" y="189" text-anchor="middle" font-size="10.5" fill="#b91c1c">tangled w/ BacktestConfig</text>
+
+            <rect x="240" y="150" width="175" height="54" rx="8" fill="#fef2f2" stroke="#fca5a5" />
+            <text x="327" y="172" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">Hedging &amp; Dead Code</text>
+            <text x="327" y="189" text-anchor="middle" font-size="10.5" fill="#b91c1c">hedging_executor unused</text>
+
+            <rect x="430" y="150" width="182" height="54" rx="8" fill="#fef2f2" stroke="#fca5a5" />
+            <text x="521" y="172" text-anchor="middle" font-size="12" font-weight="700" fill="#991b1b">Post-Trade &amp; PnL</text>
+            <text x="521" y="189" text-anchor="middle" font-size="10.5" fill="#b91c1c">BPR, attribution, costs</text>
+
+            <rect x="50" y="218" width="270" height="56" rx="8" fill="#fffbeb" stroke="#fcd34d" />
+            <text x="185" y="240" text-anchor="middle" font-size="12" font-weight="700" fill="#92400e">Dual Execution Path: campaign/</text>
+            <text x="185" y="257" text-anchor="middle" font-size="10.5" fill="#b45309">TradeExecutor duplicates hedging &amp; skips strategy</text>
+
+            <rect x="336" y="218" width="276" height="56" rx="8" fill="#fffbeb" stroke="#fcd34d" />
+            <text x="474" y="240" text-anchor="middle" font-size="12" font-weight="700" fill="#92400e">3 *helpers*.rs + cs-pricing facade</text>
+            <text x="474" y="257" text-anchor="middle" font-size="10.5" fill="#b45309">re-exports greeks_helpers &amp; pricers</text>
+
+            <!-- Mixed cs-pricing -->
+            <rect x="652" y="114" width="298" height="106" rx="12" fill="rgba(217,119,6,0.08)" stroke="#d97706" stroke-width="2" />
+            <text x="670" y="138" font-size="13.5" font-weight="800" fill="#b45309">cs-pricing (Mixed)</text>
+            <text x="670" y="159" font-size="11.5" fill="#78350f">• Valuation (pricers, IV surfaces)</text>
+            <text x="670" y="177" font-size="11.5" fill="#b91c1c">• StrikeSelector &amp; RuleEvaluator (Strategy!)</text>
+            <text x="670" y="195" font-size="11.5" fill="#b91c1c">• greeks_helpers.rs (6/7 dead fns!)</text>
+
+            <!-- cs-studies & cs-data -->
+            <rect x="652" y="232" width="142" height="58" rx="8" fill="#0d9488" />
+            <text x="723" y="256" text-anchor="middle" font-size="12.5" font-weight="700" fill="#fff">cs-studies</text>
+            <text x="723" y="273" text-anchor="middle" font-size="10.5" fill="#ccfbf1">Polars + Parquet I/O</text>
+
+            <rect x="808" y="232" width="142" height="58" rx="8" fill="#334155" />
+            <text x="879" y="256" text-anchor="middle" font-size="12.5" font-weight="700" fill="#fff">cs-data</text>
+            <text x="879" y="273" text-anchor="middle" font-size="10.5" fill="#cbd5e1">Clean adapters ✓</text>
+
+            <!-- Bottom crates -->
+            <rect x="30" y="316" width="445" height="84" rx="10" fill="#0f172a" />
+            <text x="252" y="344" text-anchor="middle" font-size="14" font-weight="700" fill="#34d399">cs-domain (Clean ✓ — except dead strategy struct)</text>
+            <text x="252" y="366" text-anchor="middle" font-size="11" fill="#cbd5e1">0 internal deps · 0 API purity violations</text>
+            <text x="252" y="384" text-anchor="middle" font-size="11" fill="#fbbf24">Unused strategy::TradeStrategy collides w/ cs-backtest trait</text>
+
+            <rect x="505" y="316" width="445" height="84" rx="10" fill="#0f172a" />
+            <text x="727" y="344" text-anchor="middle" font-size="14" font-weight="700" fill="#34d399">cs-analytics (Pure Math ✓)</text>
+            <text x="727" y="366" text-anchor="middle" font-size="11" fill="#cbd5e1">BS, Greeks, SVI, IVSurface, RV, Leg PnL math</text>
+            <text x="727" y="384" text-anchor="middle" font-size="11" fill="#f87171">Unused polars dep still in Cargo.toml (0 matches in src/)</text>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. PURE STRATEGY ABSTRACTION -->
+    <section id="strategy">
+      <h3 class="sec-title">The Heart: Pure Strategy Abstraction (<code>cs-strategy</code>)</h3>
+      <p class="sec-sub">Every options strategy stripped down to its pure trading intent—completely blind to pricing models, fill policies, hedging, margin, and backtesting.</p>
+
+      <div class="two-col" style="margin-bottom:18px;">
+        <div class="card">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+            <span class="badge badge-green">OWNS ONLY 3 QUESTIONS</span>
+          </div>
+          <ul class="boundary-list">
+            <li><strong>WHEN (<code>TimingStrategy</code>):</strong> Entry/exit timestamps relative to an event &amp; event lookahead window.</li>
+            <li><strong>WHETHER (<code>RuleEvaluator</code>):</strong> Pre-trade event &amp; market conditions (market cap, IV slope, front-month max IV, IV ratio).</li>
+            <li><strong>WHAT (<code>OptionsStrategy</code> + <code>StrikeSelector</code>):</strong> Which option legs (<code>CompositeTrade</code>) to pick from spot + <code>IVSurface</code>, plus structural bounds (DTE range, wing width, traded-leg IV ratio).</li>
+          </ul>
+        </div>
+        <div class="card">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+            <span class="badge badge-red">NEVER TOUCHES / ZERO KNOWLEDGE OF</span>
+          </div>
+          <ul class="boundary-list">
+            <li><code>PricingModel</code> (StickyStrike / StickyMoneyness / StickyDelta) → <code>cs-pricing</code></li>
+            <li><code>FillPolicy</code> (FixedWindow / Density windowing) → <code>cs-pricing</code> / <code>cs-backtest</code></li>
+            <li><code>HedgeConfig</code> &amp; <code>DeltaProvider</code>s → <code>cs-position</code></li>
+            <li><code>TradingCostConfig</code>, <code>MarginConfig</code>, BPR, Attribution → <code>cs-position</code></li>
+            <li><code>BacktestConfig</code>, Repositories, Async Simulation Loops → <code>cs-backtest</code> &amp; <code>cs-cli</code></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="table-wrap" style="margin-bottom:18px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Strategy</th>
+              <th>Trade Structure</th>
+              <th>Option Legs</th>
+              <th>When (Timing)</th>
+              <th>What (Selection)</th>
+              <th>Whether (Rules / Checks)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>CalendarSpreadStrategy</strong></td>
+              <td><code>CalendarSpread</code></td>
+              <td>Short near + Long far (Call or Put)</td>
+              <td>Earnings (pre → post)</td>
+              <td>ATM or Delta (<code>StrikeSelector</code>)</td>
+              <td>Market rules + optional <code>min_iv_ratio</code></td>
+            </tr>
+            <tr>
+              <td><strong>CalendarStraddleStrategy</strong></td>
+              <td><code>CalendarStraddle</code></td>
+              <td>Short near ATM straddle + Long far ATM straddle (4 legs)</td>
+              <td>Earnings (pre → post)</td>
+              <td>ATM</td>
+              <td>Market rules</td>
+            </tr>
+            <tr>
+              <td><strong>ShortIronButterflyStrategy</strong></td>
+              <td><code>IronButterfly</code></td>
+              <td>Short ATM call/put + Long OTM wings (<code>wing_width</code>)</td>
+              <td>Earnings (pre → post)</td>
+              <td>ATM center + wings</td>
+              <td>Market rules</td>
+            </tr>
+            <tr>
+              <td><strong>LongIronButterflyStrategy</strong></td>
+              <td><code>LongIronButterfly</code></td>
+              <td>Long ATM call/put + Short OTM wings (<code>wing_width</code>)</td>
+              <td>Earnings (pre → post)</td>
+              <td>ATM center + wings</td>
+              <td>Market rules</td>
+            </tr>
+            <tr>
+              <td><strong>LongStraddleStrategy</strong></td>
+              <td><code>LongStraddle</code></td>
+              <td>Long ATM call + Long ATM put</td>
+              <td>Pre-earnings (<code>entry_days</code> → <code>exit_days</code>)</td>
+              <td>ATM (<code>max(min_short_dte, min_straddle_dte)</code>)</td>
+              <td>Market rules + <code>dte &lt;= max_short_dte</code></td>
+            </tr>
+            <tr>
+              <td><strong>ShortStraddleStrategy</strong></td>
+              <td><code>ShortStraddle</code></td>
+              <td>Short ATM call + Short ATM put</td>
+              <td>Pre-earnings (<code>entry_days</code> → <code>exit_days</code>)</td>
+              <td>ATM (<code>max(min_short_dte, min_straddle_dte)</code>)</td>
+              <td>Market rules + <code>dte &lt;= max_short_dte</code></td>
+            </tr>
+            <tr>
+              <td><strong>PostEarningsStraddleStrategy</strong></td>
+              <td><code>LongStraddle</code></td>
+              <td>Long ATM call + Long ATM put</td>
+              <td>Post-earnings (<code>+1d</code> → <code>+holding_days</code>)</td>
+              <td>ATM (<code>max(min_short_dte, min_straddle_dte)</code>)</td>
+              <td>Market rules + <code>dte &lt;= max_short_dte</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <pre><code>/// Pure options strategy definition (lives in cs-strategy, depends ONLY on cs-domain + cs-analytics)
+pub struct StrategyContext&lt;'a&gt; {
+    pub event: &amp;'a EarningsEvent,
+    pub entry_time: DateTime&lt;Utc&gt;,
+    pub spot: &amp;'a SpotPrice,
+    pub surface: &amp;'a IVSurface,
+    pub criteria: &amp;'a ExpirationCriteria,
+}
+
+pub trait OptionsStrategy: Send + Sync {
+    type Trade: CompositeTrade + Clone + Send + Sync;
+
+    fn name(&amp;self) -&gt; &amp;'static str;
+    fn timing(&amp;self) -&gt; &amp;TimingStrategy;         // WHEN
+    fn rules(&amp;self) -&gt; &amp;RuleEvaluator;           // WHETHER (event &amp; market rules)
+    fn select_trade(&amp;self, ctx: &amp;StrategyContext&lt;'_&gt;, selector: &amp;dyn StrikeSelector)
+        -&gt; Result&lt;Self::Trade, SelectionError&gt;;   // WHAT
+    fn validate_structure(&amp;self, _trade: &amp;Self::Trade, _ctx: &amp;StrategyContext&lt;'_&gt;)
+        -&gt; Result&lt;(), StrategyRejection&gt; { Ok(()) }
+    fn check_entry_metrics(&amp;self, _trade: &amp;Self::Trade, _metrics: &amp;EntryMetrics)
+        -&gt; Result&lt;(), StrategyRejection&gt; { Ok(()) }
+}</code></pre>
+    </section>
+
+    <!-- 4. DEFECT INVENTORY -->
+    <section id="defects">
+      <h3 class="sec-title">Audited Defect Inventory (D-01 – D-10)</h3>
+      <p class="sec-sub">Filter the 10 verified defects discovered in <code>AUDIT-2026-11-28-axes-and-defects.md</code> by category.</p>
+
+      <div class="toolbar" id="defectFilters">
+        <button class="filter-btn active" data-cat="all" type="button">All (10)</button>
+        <button class="filter-btn" data-cat="strategy" type="button">Strategy (2)</button>
+        <button class="filter-btn" data-cat="helpers" type="button">Helpers &amp; Dead Code (4)</button>
+        <button class="filter-btn" data-cat="position" type="button">Position / Runner (2)</button>
+        <button class="filter-btn" data-cat="boundary" type="button">Boundaries (2)</button>
+      </div>
+
+      <div class="defect-grid" id="defectGrid">
+        <div class="defect-card sev-high" data-cat="strategy">
+          <div class="defect-head">
+            <h4 class="defect-title">D-01 · Fragmented Strategy Definition</h4>
+            <span class="badge badge-red">High · S02/S04</span>
+          </div>
+          <p class="defect-body">Strategies are split across <code>cs-domain/entities.rs</code>, <code>cs-pricing/strike_selection</code> + <code>rules</code>, and <code>cs-backtest/engine/trade_strategy/</code> where every strategy embeds <code>PricingModel</code>, <code>FillPolicy</code>, and <code>execute_common</code>.</p>
+          <div class="defect-fix"><strong>Fix:</strong> Extract pure <code>cs-strategy</code> crate owning <code>OptionsStrategy</code>, <code>StrikeSelector</code>, <code>RuleEvaluator</code>, and <code>TimingStrategy</code>.</div>
+        </div>
+
+        <div class="defect-card sev-med" data-cat="strategy">
+          <div class="defect-head">
+            <h4 class="defect-title">D-02 · Unused / Colliding <code>cs-domain::strategy</code></h4>
+            <span class="badge badge-amber">Medium · S02</span>
+          </div>
+          <p class="defect-body"><code>cs-domain/src/strategy/config.rs</code> defines <code>struct TradeStrategy</code> with 0 production callers, colliding with <code>cs-backtest</code>'s trait of the same name; <code>PositionSpec</code> overlaps it.</p>
+          <div class="defect-fix"><strong>Fix:</strong> Delete unused <code>TradeStrategy</code> struct and reconcile into one canonical strategy descriptor vocabulary.</div>
+        </div>
+
+        <div class="defect-card sev-med" data-cat="helpers">
+          <div class="defect-head">
+            <h4 class="defect-title">D-03 · <code>greeks_helpers.rs</code> (6/7 Dead Functions)</h4>
+            <span class="badge badge-amber">Medium · S01</span>
+          </div>
+          <p class="defect-body">6 of 7 functions in <code>cs-pricing/src/greeks_helpers.rs</code> have 0 production callers (tests only) and are re-exported into <code>cs-backtest</code>. Only <code>leg_time_to_expiry</code> is called (4-line wrapper).</p>
+          <div class="defect-fix"><strong>Fix:</strong> Delete 6 dead functions; move <code>time_to_expiry</code> onto domain type; delete <code>greeks_helpers.rs</code>.</div>
+        </div>
+
+        <div class="defect-card sev-med" data-cat="helpers">
+          <div class="defect-head">
+            <h4 class="defect-title">D-04 · 3 Other <code>*helpers*</code> Files in <code>cs-backtest</code></h4>
+            <span class="badge badge-amber">Medium · S01</span>
+          </div>
+          <p class="defect-body"><code>backtest_use_case_helpers.rs</code> (actually <code>TradeSimulator</code>), <code>execution/helpers.rs</code> (mixed batch + error mapping + attribution), and <code>execution/cost_helpers.rs</code> (<code>ToTradingContext</code> + cost fn).</p>
+          <div class="defect-fix"><strong>Fix:</strong> Rename to <code>trade_simulator.rs</code>, implement <code>From</code> trait &amp; type methods, delete all <code>*helpers*</code> files.</div>
+        </div>
+
+        <div class="defect-card sev-med" data-cat="helpers">
+          <div class="defect-head">
+            <h4 class="defect-title">D-05 · Dead <code>hedging_executor.rs</code> (351 LOC)</h4>
+            <span class="badge badge-amber">Medium · S01</span>
+          </div>
+          <p class="defect-body"><code>cs-backtest/src/hedging/hedging_executor.rs::apply_hedging</code> has 0 callers anywhere in the repo (<code>campaign/trade_executor.rs</code> has its own private copy).</p>
+          <div class="defect-fix"><strong>Fix:</strong> Delete dead module and remove from <code>hedging/mod.rs</code> &amp; <code>cs-backtest/src/lib.rs</code>.</div>
+        </div>
+
+        <div class="defect-card sev-low" data-cat="helpers">
+          <div class="defect-head">
+            <h4 class="defect-title">D-08 · Unused <code>polars</code> in <code>cs-analytics</code></h4>
+            <span class="badge badge-blue">Low · S01</span>
+          </div>
+          <p class="defect-body"><code>cs-analytics/Cargo.toml</code> pulls in <code>polars</code>, yet <code>rg "polars" cs-analytics/src/</code> returns 0 matches.</p>
+          <div class="defect-fix"><strong>Fix:</strong> Remove <code>polars</code> from <code>cs-analytics/Cargo.toml</code> and enforce via <code>check_arch.sh</code>.</div>
+        </div>
+
+        <div class="defect-card sev-high" data-cat="position">
+          <div class="defect-head">
+            <h4 class="defect-title">D-06 · Hedging, PnL, BPR &amp; Attribution in <code>cs-backtest</code></h4>
+            <span class="badge badge-red">High · S03</span>
+          </div>
+          <p class="defect-body">Delta hedging simulator, delta providers, gross PnL settlement, BPR timelines, and Greek attribution are trapped inside <code>cs-backtest</code> and fused into <code>simulate_with_hedging_prepriced</code>.</p>
+          <div class="defect-fix"><strong>Fix:</strong> Extract composable <code>cs-position</code> crate usable from backtest, campaign, live monitor, or notebook.</div>
+        </div>
+
+        <div class="defect-card sev-high" data-cat="position">
+          <div class="defect-head">
+            <h4 class="defect-title">D-07 · Dual Execution Paths (<code>engine/</code> vs. <code>campaign/</code>)</h4>
+            <span class="badge badge-red">High · S04</span>
+          </div>
+          <p class="defect-body"><code>BacktestUseCase</code> runs <code>TradeStrategy → execute_common</code> while <code>CampaignUseCase</code> runs <code>SessionExecutor → TradeExecutor</code> with its own private <code>apply_hedging</code>.</p>
+          <div class="defect-fix"><strong>Fix:</strong> Unify <code>campaign/</code> onto <code>cs-strategy</code> + <code>cs-position::HedgingEngine</code> and eliminate duplicate logic.</div>
+        </div>
+
+        <div class="defect-card sev-med" data-cat="boundary">
+          <div class="defect-head">
+            <h4 class="defect-title">D-09 · Leaky <code>cs-pricing</code> Facade in <code>cs-backtest/lib.rs</code></h4>
+            <span class="badge badge-amber">Medium · S01</span>
+          </div>
+          <p class="defect-body"><code>cs-backtest/src/lib.rs</code> re-exports 11 modules from <code>cs-pricing</code>, hiding the crate boundary so callers keep importing pricing through <code>cs_backtest::*</code>.</p>
+          <div class="defect-fix"><strong>Fix:</strong> Remove facade re-exports; update callers to import from <code>cs-pricing</code> directly; ban via <code>check_arch.sh</code>.</div>
+        </div>
+
+        <div class="defect-card sev-med" data-cat="boundary">
+          <div class="defect-head">
+            <h4 class="defect-title">D-10 · Blurred Library vs. Program &amp; Stale Docs</h4>
+            <span class="badge badge-amber">Medium · S05</span>
+          </div>
+          <p class="defect-body"><code>BacktestUseCase</code> self-wires from <code>BacktestConfig</code>; <code>cs-studies</code> embeds Parquet file writes; <code>docs/architecture/bounded-context-map.md</code> still describes the pre-P2/P3/P4 layout.</p>
+          <div class="defect-fix"><strong>Fix:</strong> Explicit DI in <code>cs-cli</code> composition root, separate Parquet I/O in <code>cs-studies</code>, refresh architecture docs &amp; ADRs.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. ACTIONABLE EXECUTION PLAN -->
+    <section id="plan">
+      <h3 class="sec-title">Actionable Execution Plan (Sessions S01 – S05)</h3>
+      <p class="sec-sub">Each session maps 1-to-1 to a card in <code>work/input/axes-and-strategy-refactor/sessions/</code>, ships independently, and keeps <code>fixtures/demo_golden.txt</code> byte-for-byte identical.</p>
+
+      <div class="toolbar">
+        <button class="expand-btn" id="expandAllBtn" type="button">Expand All Sessions</button>
+        <button class="expand-btn" id="collapseAllBtn" type="button">Collapse All</button>
+      </div>
+
+      <div class="session-list" id="sessionList">
+        <!-- S01 -->
+        <div class="session-card open">
+          <button class="session-header" type="button">
+            <span class="session-num">S01 · P6</span>
+            <span class="session-title-wrap">
+              <span class="session-title">Purge <code>*helpers*</code>, Dead Code, Unused <code>polars</code>, and Leaky Re-Exports</span>
+              <span class="session-meta">Fixes D-03, D-04, D-05, D-08, D-09 · Low risk, cleans terrain before crate extraction</span>
+            </span>
+            <span class="session-chevron">▼</span>
+          </button>
+          <div class="session-body">
+            <h4>Concrete Tasks</h4>
+            <ul>
+              <li>Move <code>leg_time_to_expiry</code> onto <code>TradingTimestamp</code> / <code>OptionLeg</code> in <code>cs-domain</code>; delete 6 dead functions and remove <code>cs-pricing/src/greeks_helpers.rs</code>.</li>
+              <li>Delete uncalled <code>cs-backtest/src/hedging/hedging_executor.rs</code> (351 LOC).</li>
+              <li>Rename <code>cs-backtest/src/engine/backtest_use_case_helpers.rs</code> → <code>trade_simulator.rs</code>.</li>
+              <li>Dissolve <code>execution/helpers.rs</code> (<code>From&lt;&amp;ExecutionError&gt; for FailureReason</code>, <code>CompositePricing::attribute_pnl</code>, <code>engine/batch.rs</code>) and <code>execution/cost_helpers.rs</code> (<code>ToTradingContext</code> into <code>cs-pricing</code>, cost settlement onto calculator).</li>
+              <li>Remove unused <code>polars</code> from <code>cs-analytics/Cargo.toml</code>.</li>
+              <li>Strip <code>pub use cs_pricing::{...}</code> facade from <code>cs-backtest/src/lib.rs</code> and fix caller imports in <code>cs-cli</code> and <code>cs-python</code>.</li>
+            </ul>
+            <h4>Gate</h4>
+            <ul>
+              <li><code>find cs-* -name "*helper*"</code> is empty · <code>scripts/check.sh task</code> + <code>demo_smoke</code> green.</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- S02 -->
+        <div class="session-card">
+          <button class="session-header" type="button">
+            <span class="session-num">S02 · P7</span>
+            <span class="session-title-wrap">
+              <span class="session-title">Extract Pure Strategy Axis (<code>cs-strategy</code>) &amp; Slim <code>cs-pricing</code> to Valuation Only</span>
+              <span class="session-meta">Fixes D-01, D-02 · Depends on S01 · Creates pure strategy catalog</span>
+            </span>
+            <span class="session-chevron">▼</span>
+          </button>
+          <div class="session-body">
+            <h4>Concrete Tasks</h4>
+            <ul>
+              <li>Create workspace crate <code>cs-strategy</code> depending <strong>only</strong> on <code>cs-domain</code> + <code>cs-analytics</code> (lift/decouple <code>MarketSnapshot</code> so strategies are compiler-blind to <code>cs-pricing</code>).</li>
+              <li>Move <code>strike_selection/</code>, <code>trade_factory_impl.rs</code>, and <code>rules/evaluator.rs</code> out of <code>cs-pricing</code> → <code>cs-strategy</code>.</li>
+              <li>Move <code>TimingStrategy</code> (entry/exit/lookahead only; split <code>rehedge_times</code> to hedging) out of <code>cs-backtest</code> → <code>cs-strategy</code>.</li>
+              <li>Implement <code>trait OptionsStrategy</code> and all 7 pure strategy structs in <code>cs-strategy/src/strategies/</code> — zero <code>PricingModel</code>, <code>FillPolicy</code>, <code>HedgeConfig</code>, or <code>BacktestConfig</code>.</li>
+              <li>Delete colliding unused <code>cs-domain/src/strategy/config.rs::TradeStrategy</code> and consolidate descriptor types.</li>
+              <li>Add <code>cs-strategy</code> forbidden edges to <code>scripts/check_dependencies.py</code>.</li>
+            </ul>
+            <h4>Gate</h4>
+            <ul>
+              <li><code>cs-pricing</code> contains Valuation only · <code>cs-strategy</code> has 0 path to <code>cs-pricing</code>/<code>cs-backtest</code>/<code>cs-data</code> · <code>scripts/check.sh task</code> green.</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- S03 -->
+        <div class="session-card">
+          <button class="session-header" type="button">
+            <span class="session-num">S03 · P8</span>
+            <span class="session-title-wrap">
+              <span class="session-title">Extract Position Mechanics (<code>cs-position</code>) — Hedging, PnL Settlement, Costs, BPR &amp; Attribution</span>
+              <span class="session-meta">Fixes D-06 · Depends on S02 · Makes hedging &amp; PnL reusable outside backtests</span>
+            </span>
+            <span class="session-chevron">▼</span>
+          </button>
+          <div class="session-body">
+            <h4>Concrete Tasks</h4>
+            <ul>
+              <li>Create workspace crate <code>cs-position</code> (deps: <code>cs-domain</code>, <code>cs-analytics</code>, <code>cs-pricing</code>; zero dep on <code>cs-strategy</code> or <code>cs-backtest</code>).</li>
+              <li>Move <code>delta_providers/</code>, <code>RehedgeSchedule</code>, and refactored <code>HedgingEngine</code> (decoupled from exit pricing) into <code>cs-position/src/hedging/</code>.</li>
+              <li>Move <code>attribution/</code> (<code>GreeksComputer</code>, <code>SnapshotCollector</code>), <code>bpr.rs</code>, and <code>hedging_analytics.rs</code> into <code>cs-position</code>.</li>
+              <li>Move per-trade entry validation, gross PnL / result settlement, and cost settlement into <code>cs-position/src/settlement/</code>.</li>
+              <li>Add a standalone <code>cs-position</code> test proving hedged PnL + costs + attribution run with zero <code>cs-backtest</code> import.</li>
+            </ul>
+            <h4>Gate</h4>
+            <ul>
+              <li><code>cs-backtest</code> has no <code>hedging/</code> or <code>post_trade/</code> dirs · <code>scripts/check.sh task</code> + <code>check_dependencies.py</code> green.</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- S04 -->
+        <div class="session-card">
+          <button class="session-header" type="button">
+            <span class="session-num">S04 · P9</span>
+            <span class="session-title-wrap">
+              <span class="session-title">Shrink <code>cs-backtest</code> to Pure Runner &amp; Unify <code>campaign/</code> Path</span>
+              <span class="session-meta">Fixes D-01, D-07, D-10 · Depends on S03 · Strict DI &amp; single execution pipeline</span>
+            </span>
+            <span class="session-chevron">▼</span>
+          </button>
+          <div class="session-body">
+            <h4>Concrete Tasks</h4>
+            <ul>
+              <li>Refactor <code>BacktestRunner</code> / <code>BacktestUseCase</code> to accept injected collaborators (<code>OptionsStrategy</code>, <code>StrikeSelector</code>, <code>TradePricer</code>, optional <code>HedgingEngine</code> / cost / margin / attribution configs) instead of constructing them from <code>BacktestConfig</code>.</li>
+              <li>Move trade lifecycle orchestration onto <code>BacktestRunner</code> / <code>TradeSimulator</code> and delete obsolete <code>engine/trade_strategy.rs</code>.</li>
+              <li>Eliminate private duplicate <code>TradeExecutor::apply_hedging</code> in <code>campaign/trade_executor.rs</code>; route <code>campaign/</code> through <code>cs-strategy</code> and <code>cs-position</code>.</li>
+              <li>Update <code>cs-cli/src/factory/</code> and <code>cs-python/src/backtest.rs</code> to compose components explicitly.</li>
+            </ul>
+            <h4>Gate</h4>
+            <ul>
+              <li><code>scripts/check.sh full</code> passes (all workspace tests + 77 <code>experimental-cli</code> tests + <code>cs-python</code> + <code>demo_smoke</code>).</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- S05 -->
+        <div class="session-card">
+          <button class="session-header" type="button">
+            <span class="session-num">S05 · P10</span>
+            <span class="session-title-wrap">
+              <span class="session-title">Lock Library vs. Program Boundaries, Decouple <code>cs-studies</code> I/O &amp; Refresh Docs</span>
+              <span class="session-meta">Fixes D-10 · Depends on S04 · Enforces all boundaries mechanically in CI</span>
+            </span>
+            <span class="session-chevron">▼</span>
+          </button>
+          <div class="session-body">
+            <h4>Concrete Tasks</h4>
+            <ul>
+              <li>Move <code>save_to_parquet</code> out of <code>cs-studies</code> use-case structs into an explicit persistence/CLI writer so study computation returns pure typed results.</li>
+              <li>Finalize <code>cs-cli</code> as the clean composition root with zero domain/strategy logic in commands.</li>
+              <li>Update <code>scripts/check_dependencies.py</code> (full 10-crate matrix) and <code>scripts/check_arch.sh</code> (ban <code>*helpers*.rs</code>, ban <code>cs-pricing</code> re-exports in <code>cs-backtest</code>, ban pricing/hedging/config leakage in <code>cs-strategy</code>, ban <code>polars</code> in pure libs).</li>
+              <li>Update <code>docs/architecture/bounded-context-map.md</code>, <code>CONSTRAINTS.md</code>, <code>scripts/warning_baseline.json</code>, and add <code>docs/adr/0012-pure-strategy-and-position-axes.md</code>.</li>
+              <li>Mark spec <code>Implemented</code> and archive initiative to <code>work/archived/</code>.</li>
+            </ul>
+            <h4>Gate</h4>
+            <ul>
+              <li><code>scripts/check.sh full</code> + <code>scripts/check.sh guard</code> + all arch/dependency/warning checks exit <code>0</code>.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. LIBRARY VS PROGRAM -->
+    <section id="lib-vs-prog">
+      <h3 class="sec-title">Library vs. Program Boundary Matrix (Target)</h3>
+      <p class="sec-sub">Clear separation between reusable library crates (no CLI, no config files, no stdout/file writes) and programs (composition roots that assemble &amp; run them).</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Crate</th>
+              <th>Classification</th>
+              <th>Single Responsibility</th>
+              <th>Allowed Workspace Deps</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>cs-domain</code></td>
+              <td><span class="badge badge-neutral">Pure Library</span></td>
+              <td>Vocabulary, trade structures, policies, accounting/cost/hedge types, repository ports</td>
+              <td><em>none</em></td>
+            </tr>
+            <tr>
+              <td><code>cs-analytics</code></td>
+              <td><span class="badge badge-neutral">Pure Library</span></td>
+              <td>Pure math: Black-Scholes, Greeks, SVI, IV surface math, RV, leg PnL formulas (0 Polars)</td>
+              <td><em>none</em></td>
+            </tr>
+            <tr>
+              <td><code>cs-data</code></td>
+              <td><span class="badge badge-neutral">Adapter Library</span></td>
+              <td>Finq Parquet, IB, Demo fixture adapters implementing <code>cs-domain</code> ports</td>
+              <td><code>cs-domain</code></td>
+            </tr>
+            <tr>
+              <td><code>cs-pricing</code></td>
+              <td><span class="badge badge-blue">Valuation Library</span></td>
+              <td>IV surface construction, IV validation, HV, leg/composite/multi-leg pricers</td>
+              <td><code>cs-domain</code>, <code>cs-analytics</code></td>
+            </tr>
+            <tr>
+              <td><code>cs-strategy</code></td>
+              <td><span class="badge badge-purple">Strategy Library</span></td>
+              <td>Pure <code>OptionsStrategy</code> catalog, strike selection, timing schedules, entry rules</td>
+              <td><code>cs-domain</code>, <code>cs-analytics</code></td>
+            </tr>
+            <tr>
+              <td><code>cs-position</code></td>
+              <td><span class="badge badge-green">Position Library</span></td>
+              <td>Delta hedging engine, delta providers, PnL/cost settlement, BPR, Greek attribution</td>
+              <td><code>cs-domain</code>, <code>cs-analytics</code>, <code>cs-pricing</code></td>
+            </tr>
+            <tr>
+              <td><code>cs-backtest</code></td>
+              <td><span class="badge badge-blue">Simulation Library</span></td>
+              <td>Time/event loop runner, <code>TradeSimulator</code>, unified campaign runner, <code>RunContract</code></td>
+              <td><code>domain</code>, <code>analytics</code>, <code>pricing</code>, <code>strategy</code>, <code>position</code></td>
+            </tr>
+            <tr>
+              <td><code>cs-studies</code></td>
+              <td><span class="badge badge-amber">Research Pipelines</span></td>
+              <td>Offline empirical studies (<code>pricing_study</code>, <code>atm_iv</code>, <code>minute_aligned_iv</code>); 0 backtest dep</td>
+              <td><code>cs-domain</code>, <code>cs-analytics</code>, <code>cs-pricing</code></td>
+            </tr>
+            <tr>
+              <td><code>cs-python</code></td>
+              <td><span class="badge badge-amber">FFI Program Surface</span></td>
+              <td>PyO3 bindings composing library crates for Python notebooks/scripts</td>
+              <td><code>domain</code>, <code>analytics</code>, <code>data</code>, <code>pricing</code>, <code>strategy</code>, <code>position</code>, <code>backtest</code></td>
+            </tr>
+            <tr>
+              <td><code>cs-cli</code></td>
+              <td><span class="badge badge-red">Program (bin: cs)</span></td>
+              <td>Composition root: parses CLI/TOML, wires concrete repos + library objects, writes output</td>
+              <td>All library crates</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 7. WORK/ DIRECTORY TAXONOMY -->
+    <section id="work-dir">
+      <h3 class="sec-title"><code>work/</code> Directory Taxonomy &amp; Lifecycle</h3>
+      <p class="sec-sub">Keeps unimplemented specs, staged plans, in-flight tasks, and audits cleanly isolated from <code>docs/</code> (repository &amp; library documentation).</p>
+
+      <div class="lifecycle">
+        <div class="stage-box">
+          <div class="stage-name">work/specs/</div>
+          <div class="stage-desc">Unimplemented / normative design docs</div>
+        </div>
+        <span class="stage-arrow">→</span>
+        <div class="stage-box highlight">
+          <div class="stage-name">work/input/</div>
+          <div class="stage-desc">Actionable plan ready for review (current)</div>
+        </div>
+        <span class="stage-arrow">→</span>
+        <div class="stage-box">
+          <div class="stage-name">work/active/</div>
+          <div class="stage-desc">In-flight execution on branch</div>
+        </div>
+        <span class="stage-arrow">↔</span>
+        <div class="stage-box">
+          <div class="stage-name">work/blocked/</div>
+          <div class="stage-desc">Waiting on decision / external dep</div>
+        </div>
+        <span class="stage-arrow">→</span>
+        <div class="stage-box">
+          <div class="stage-name">work/archived/</div>
+          <div class="stage-desc">Merged &amp; verified</div>
+        </div>
+      </div>
+
+      <pre><code>work/
+├── README.md                                          # Lifecycle rules &amp; initiative index
+├── specs/
+│   └── SPEC-axes-and-strategy-abstraction.md          # Unimplemented normative spec (SPEC-AXES-001)
+├── input/
+│   └── axes-and-strategy-refactor/
+│       ├── README.md                                  # Initiative hub with bidirectional links
+│       ├── STATUS.md                                  # Phase tracker &amp; verification gates
+│       ├── PLAN.md                                    # End-to-end P6–P10 execution plan
+│       ├── audits/
+│       │   └── AUDIT-2026-11-28-axes-and-defects.md   # Point-in-time evidence (D-01 – D-10)
+│       └── sessions/
+│           ├── S01-purge-helpers-dead-code-and-polars.md
+│           ├── S02-extract-pure-strategy-axis.md
+│           ├── S03-separate-position-mechanics-hedging-and-pnl.md
+│           ├── S04-shrink-backtest-to-pure-runner-and-unify-campaign.md
+│           └── S05-enforce-library-vs-program-boundaries-and-docs.md
+├── active/
+├── blocked/
+└── archived/</code></pre>
+    </section>
+
+    <!-- 8. DECISIONS & GATES -->
+    <section id="decisions">
+      <h3 class="sec-title">Decision Points &amp; Non-Regression Bar</h3>
+      <p class="sec-sub">Confirm these 3 design choices before moving <code>work/input/axes-and-strategy-refactor/</code> into <code>work/active/</code> and executing S01.</p>
+
+      <div class="table-wrap" style="margin-bottom:20px;">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Decision</th>
+              <th>Recommended Choice</th>
+              <th>Alternative</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1</strong></td>
+              <td>Crate granularity for Position Mechanics (P8)</td>
+              <td><strong>Single <code>cs-position</code> crate</strong> with <code>hedging/</code>, <code>settlement/</code>, <code>margin/</code>, <code>attribution/</code> submodules</td>
+              <td>Two separate crates: <code>cs-hedging</code> + <code>cs-accounting</code></td>
+            </tr>
+            <tr>
+              <td><strong>2</strong></td>
+              <td><code>cs-strategy</code> zero-dep on <code>cs-pricing</code> (P7)</td>
+              <td><strong>Yes — zero dep on <code>cs-pricing</code></strong> (lift <code>MarketSnapshot</code> so compiler guarantees strategies never see pricers/fill policy)</td>
+              <td>Allow <code>cs-strategy → cs-pricing</code> for <code>PreparedData</code> only</td>
+            </tr>
+            <tr>
+              <td><strong>3</strong></td>
+              <td><code>campaign/</code> disposition (P9)</td>
+              <td><strong>Unify onto <code>cs-strategy</code> + <code>cs-position</code></strong> (keeps all 77 <code>experimental-cli</code> tests green with 0 duplicated hedging code)</td>
+              <td>Quarantine / remove <code>campaign/</code> if no longer needed</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <div style="font-weight:700;margin-bottom:12px;">Mandatory Quality Gates (Enforced After Every Session — <code>CONSTRAINTS.md</code>)</div>
+        <div class="check-grid">
+          <div class="check-item"><span class="check-icon">✓</span><div><code>scripts/check.sh fast</code> — workspace builds incl. <code>cs-python</code> (Py 3.13) &amp; <code>cargo fmt --check</code></div></div>
+          <div class="check-item"><span class="check-icon">✓</span><div><code>scripts/check.sh task</code> — tests + <code>cs-cli --features experimental-cli</code> (77 tests)</div></div>
+          <div class="check-item"><span class="check-icon">✓</span><div><code>fixtures/demo_golden.txt</code> — frozen output unchanged (<code>Total P&amp;L $-99.00</code>, <code>-6.45%</code>)</div></div>
+          <div class="check-item"><span class="check-icon">✓</span><div><code>scripts/check_dependencies.py</code> — 0 dependency direction violations across all 10 crates</div></div>
+          <div class="check-item"><span class="check-icon">✓</span><div><code>scripts/check_public_api.sh</code> &amp; <code>check_arch.sh</code> — 0 purity, helper, or strategy-leakage violations</div></div>
+          <div class="check-item"><span class="check-icon">✓</span><div><code>scripts/check_warning_budget.py</code> &amp; <code>check.sh guard</code> — 0 warnings, 0 new <code>#[allow]</code> / <code>#[ignore]</code></div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+  // Theme toggle
+  const themeBtn = document.getElementById('themeToggle');
+  themeBtn.addEventListener('click', () => {
+    const html = document.documentElement;
+    html.dataset.theme = html.dataset.theme === 'dark' ? 'light' : 'dark';
+  });
+
+  // Architecture diagram tabs
+  document.querySelectorAll('[data-diagram]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-diagram]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const target = btn.dataset.diagram;
+      document.querySelectorAll('.diagram-panel').forEach(p => p.classList.remove('active'));
+      document.getElementById('diag-' + target).classList.add('active');
+    });
+  });
+
+  // Defect category filters
+  document.querySelectorAll('#defectFilters .filter-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#defectFilters .filter-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const cat = btn.dataset.cat;
+      document.querySelectorAll('#defectGrid .defect-card').forEach(card => {
+        card.style.display = (cat === 'all' || card.dataset.cat === cat) ? 'flex' : 'none';
+      });
+    });
+  });
+
+  // Session accordions
+  document.querySelectorAll('.session-header').forEach(hdr => {
+    hdr.addEventListener('click', () => {
+      hdr.parentElement.classList.toggle('open');
+    });
+  });
+  document.getElementById('expandAllBtn').addEventListener('click', () => {
+    document.querySelectorAll('.session-card').forEach(c => c.classList.add('open'));
+  });
+  document.getElementById('collapseAllBtn').addEventListener('click', () => {
+    document.querySelectorAll('.session-card').forEach(c => c.classList.remove('open'));
+  });
+
+  // Active nav highlight on scroll
+  const navLinks = Array.from(document.querySelectorAll('#sidenav a'));
+  const sections = navLinks.map(a => document.querySelector(a.getAttribute('href')));
+  window.addEventListener('scroll', () => {
+    const y = window.scrollY + 90;
+    let current = 0;
+    sections.forEach((sec, i) => {
+      if (sec && sec.offsetTop <= y) current = i;
+    });
+    navLinks.forEach((a, i) => a.classList.toggle('active', i === current));
+  }, { passive: true });
+</script>
+</body>
+</html>

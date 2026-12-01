@@ -398,6 +398,18 @@ impl BacktestConfigBuilder {
                 pricing.fill = Some(fill_policy.into());
                 has_pricing_override = true;
             }
+            if let Some(missing_quote_policy) = args.missing_quote_policy {
+                pricing.missing_quote_policy = Some(missing_quote_policy.into());
+                has_pricing_override = true;
+            }
+            if let Some(deep_itm_policy) = args.deep_itm_policy {
+                pricing.deep_itm_policy = Some(deep_itm_policy.into());
+                has_pricing_override = true;
+            }
+            if let Some(calendar_arb_policy) = args.calendar_arb_policy {
+                pricing.calendar_arb_policy = Some(calendar_arb_policy.into());
+                has_pricing_override = true;
+            }
             if has_pricing_override {
                 overrides.pricing = Some(pricing);
             }
@@ -413,6 +425,7 @@ impl BacktestConfigBuilder {
                 max_short_dte: args.selection.max_short_dte,
                 min_long_dte: args.selection.min_long_dte,
                 max_long_dte: args.selection.max_long_dte,
+                min_exit_dte: args.selection.min_exit_dte,
                 min_iv_ratio: args.selection.min_iv_ratio,
                 min_iv_ratio_basis: args.selection.min_iv_ratio_basis.map(Into::into),
             });
