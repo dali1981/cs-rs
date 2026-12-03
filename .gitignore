@@ -28,6 +28,7 @@ venv/
 .venv/
 ENV/
 *.py
+!notebooks/*.py
 pyproject.toml
 uv.lock
 
@@ -97,7 +98,7 @@ tickets/
 
 # local holding area -- the project rule is to move, never delete
 _archive/
-output/
+/output/
 custom_earnings/
 
 # Test outputs and results
