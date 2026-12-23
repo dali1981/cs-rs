@@ -20,6 +20,7 @@ pyo3 = { workspace = true }
 tokio = { workspace = true }
 chrono = { workspace = true }
 finq-core = { workspace = true }
+rust_decimal = { workspace = true }
 
 [build-dependencies]
 pyo3-build-config = "0.22"

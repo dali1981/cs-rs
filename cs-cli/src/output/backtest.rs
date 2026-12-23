@@ -661,31 +661,20 @@ impl BacktestOutputHandler {
         Ok(())
     }
 
-    /// Display unified backtest results (dispatches to appropriate display method)
-    /// Uses capital-weighted metrics for all supported trade types
+    /// Display unified backtest results with capital-weighted metrics
     pub fn display_unified(result: &UnifiedBacktestResult) {
-        match result {
-            UnifiedBacktestResult::CalendarSpread(r) => Self::display_with_accounting(r),
-            UnifiedBacktestResult::IronButterfly(r) => Self::display_with_accounting(r),
-            UnifiedBacktestResult::Straddle(r) => Self::display_with_accounting(r),
-            UnifiedBacktestResult::CalendarStraddle(r) => Self::display_with_accounting(r),
-            UnifiedBacktestResult::PostEarningsStraddle(r) => Self::display_with_accounting(r),
-        }
+        let UnifiedBacktestResult::Structured(r) = result;
+        Self::display_with_accounting(r);
     }
 
-    /// Save unified backtest results (dispatches to appropriate save method)
+    /// Save unified backtest results to JSON
     pub fn save_unified(
         result: &UnifiedBacktestResult,
         output: &PathBuf,
         run_config: &serde_json::Value,
     ) -> Result<()> {
-        match result {
-            UnifiedBacktestResult::CalendarSpread(r) => Self::save(r, output, run_config),
-            UnifiedBacktestResult::IronButterfly(r) => Self::save(r, output, run_config),
-            UnifiedBacktestResult::Straddle(r) => Self::save(r, output, run_config),
-            UnifiedBacktestResult::CalendarStraddle(r) => Self::save(r, output, run_config),
-            UnifiedBacktestResult::PostEarningsStraddle(r) => Self::save(r, output, run_config),
-        }
+        let UnifiedBacktestResult::Structured(r) = result;
+        Self::save(r, output, run_config)
     }
 }
 
@@ -829,7 +818,7 @@ where
 mod save_tests {
     use super::*;
     use cs_backtest::TradeGenerationError;
-    use cs_domain::{CalendarSpreadResult, EarningsTime, MarginConfig};
+    use cs_domain::{EarningsTime, MarginConfig, StructuredTradeResult};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn scratch(name: &str) -> PathBuf {
@@ -840,7 +829,7 @@ mod save_tests {
         std::env::temp_dir().join(format!("rs67_{ts}")).join(name)
     }
 
-    fn result_with_one_drop() -> BacktestResult<CalendarSpreadResult> {
+    fn result_with_one_drop() -> BacktestResult<StructuredTradeResult> {
         BacktestResult {
             results: Vec::new(),
             sessions_processed: 1,
@@ -889,57 +878,66 @@ mod save_tests {
 
     #[test]
     fn compute_basis_metrics_uses_hedge_capital_basis_and_prints_na_for_zero_capital() {
-        use cs_domain::{CalendarSpreadResult, FailureReason, LegSources, Strike};
+        use cs_domain::{
+            LegSources, Strike, StructureKind, SurfaceFeatureSnapshot, TradeDirection,
+        };
         use finq_core::OptionType;
 
-        let trade = CalendarSpreadResult {
+        let trade = StructuredTradeResult {
+            signal_name: "calendar_spread".into(),
+            vehicle_id: "calendar-call".into(),
+            structure_kind: StructureKind::Calendar,
+            direction: TradeDirection::Long,
+            option_type: OptionType::Call,
             symbol: "TEST".into(),
             earnings_date: None,
             earnings_time: None,
-            strike: Strike::new(Decimal::from(100)).unwrap(),
-            long_strike: None,
-            option_type: OptionType::Call,
-            short_expiry: chrono::NaiveDate::from_ymd_opt(2025, 2, 7).unwrap(),
-            long_expiry: chrono::NaiveDate::from_ymd_opt(2025, 2, 21).unwrap(),
             entry_time: chrono::Utc::now(),
-            short_entry_price: Decimal::from(200),
-            long_entry_price: Decimal::from(300),
-            entry_cost: Decimal::from(100),
             exit_time: chrono::Utc::now() + chrono::Duration::days(5),
-            short_exit_price: Decimal::from(100),
-            long_exit_price: Decimal::from(225),
-            exit_value: Decimal::from(125),
-            entry_surface_time: None,
+            n_legs: 2,
+            center_strike: Some(Strike::new(Decimal::from(100)).unwrap()),
+            lower_strike: None,
+            upper_strike: None,
+            front_expiry: Some(chrono::NaiveDate::from_ymd_opt(2025, 2, 7).unwrap()),
+            back_expiry: Some(chrono::NaiveDate::from_ymd_opt(2025, 2, 21).unwrap()),
+            wing_width_abs: None,
+            wing_width_pct_spot: None,
+            is_asymmetric_wings: false,
+            surface_features: SurfaceFeatureSnapshot::default(),
+            iv_entry: None,
+            iv_exit: None,
+            iv_change: None,
+            spot_at_entry: 100.0,
+            spot_at_exit: 100.0,
+            spot_ret_pct: Some(0.0),
+            is_0dte_exit: false,
+            entry_net_cost: Decimal::from(100),
+            exit_net_cost: Decimal::from(125),
+            capital_required_val: Some(Decimal::from(100)),
+            theoretical_max_loss: None,
+            has_static_arb_violation: false,
             entry_leg_sources: LegSources::default(),
             exit_leg_sources: LegSources::default(),
             entry_pricing_conditions: Vec::new(),
             exit_pricing_conditions: Vec::new(),
+            entry_surface_time: None,
             exit_surface_time: None,
+            legs: Vec::new(),
+            net_delta: None,
+            net_gamma: None,
+            net_theta: None,
+            net_vega: None,
+            front_vega: None,
+            back_vega: None,
+            weighted_vega: None,
+            gamma_1pct_delta_drift: None,
+            vega_pct_spot: None,
+            theta_pct_spot: None,
+            gross_pnl: Decimal::from(25),
+            trading_costs: Decimal::ZERO,
             pnl: Decimal::from(25),
-            pnl_per_contract: Decimal::from(25),
             pnl_pct: Decimal::from(25),
-            short_delta: None,
-            short_gamma: None,
-            short_theta: None,
-            short_vega: None,
-            long_delta: None,
-            long_gamma: None,
-            long_theta: None,
-            long_vega: None,
-            iv_short_entry: None,
-            iv_long_entry: None,
-            iv_short_exit: None,
-            iv_long_exit: None,
-            iv_ratio_entry: None,
-            delta_pnl: None,
-            gamma_pnl: None,
-            theta_pnl: None,
-            vega_pnl: None,
-            unexplained_pnl: None,
-            spot_at_entry: 100.0,
-            spot_at_exit: 100.0,
-            success: true,
-            failure_reason: Option::<FailureReason>::None,
+            ret_on_max_loss_pct: None,
             hedge_position: Some(cs_domain::HedgePosition {
                 peak_long_shares: 100,
                 peak_long_spot: 120.0,
@@ -948,9 +946,16 @@ mod save_tests {
             }),
             hedge_pnl: None,
             total_pnl_with_hedge: None,
-            position_attribution: None,
             cost_summary: None,
+            position_attribution: None,
             bpr_timeline: None,
+            delta_pnl: None,
+            gamma_pnl: None,
+            theta_pnl: None,
+            vega_pnl: None,
+            unexplained_pnl: None,
+            success: true,
+            failure_reason: None,
         };
 
         let make_result = |basis| BacktestResult {

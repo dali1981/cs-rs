@@ -19,5 +19,6 @@ pub use hedging::{
 };
 pub use margin::{build_bpr_timeline, BprPricingContext, HasBprTimeline};
 pub use settlement::{
-    EntryChecks, ExecutableTrade, ExecutionConfig, ExecutionError, MinEntryCost, SimulationOutput,
+    validate_structured_entry, EntryChecks, ExecutableTrade, ExecutionConfig, ExecutionError,
+    MinEntryCost, SimulationOutput,
 };

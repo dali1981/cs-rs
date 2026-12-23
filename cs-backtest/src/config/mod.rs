@@ -15,8 +15,8 @@ mod entry_checks;
 mod execution;
 
 pub use compose::{
-    build_execution_config, build_strategy_catalog, build_strike_selector,
-    compose_backtest_dependencies, BacktestDependencies,
+    build_composed_strategy, build_execution_config, build_strike_selector,
+    compose_backtest_dependencies, compose_matrix_dependencies, BacktestDependencies,
 };
 pub use cs_domain::config::{DataSourceConfig, EarningsProvider, EarningsSourceConfig};
 pub use entry_checks::{EntryChecks, MinEntryCost, MinEntryCostExt};
@@ -67,6 +67,9 @@ pub enum ConfigError {
         spread: SpreadType,
         reason: &'static str,
     },
+    /// Invalid vehicle specification for the selected spread
+    #[error("invalid vehicle `{vehicle}`: {reason}")]
+    InvalidVehicle { vehicle: String, reason: String },
     /// Invalid timing configuration
     #[error("timing config error: {0}")]
     Timing(String),
@@ -415,6 +418,19 @@ impl BacktestConfig {
     /// (the CLI before loading data, `BacktestUseCase::execute` before
     /// trading), so a setting is either applied or the run stops.
     pub fn validate(&self) -> Result<(), ConfigError> {
+        self.validate_inner(true)
+    }
+
+    /// Validate configuration for `cs matrix`, which supports multi-vehicle runs
+    /// and daily P&L attribution on unhedged vehicles without applying unused
+    /// single-spread TOML checks (`selection_type`, `vol_model`, `option_type`,
+    /// `wing_width`). Rejects `min_iv_ratio` with `traded-legs` basis because
+    /// matrix mode does not enforce per-vehicle traded-legs IV ratio filters.
+    pub fn validate_for_matrix(&self) -> Result<(), ConfigError> {
+        self.validate_inner(false)
+    }
+
+    fn validate_inner(&self, enforce_single_spread_rules: bool) -> Result<(), ConfigError> {
         self.build_rules_config()?;
 
         if self.selection.min_exit_dte < 0 {
@@ -443,39 +459,52 @@ impl BacktestConfig {
             }
         }
 
-        // Only calendars select strikes by delta: every other structure's
-        // selector falls back to ATM, and a straddle run with
-        // --selection delta returned the ATM run unchanged (RS-1.5)
-        if self.spread != SpreadType::Calendar && self.selection_strategy != SelectionType::ATM {
-            return Err(ConfigError::UnsupportedForSpread {
-                field: "selection_type",
-                value: format!("{:?}", self.selection_strategy),
-                spread: self.spread,
-                reason: "only calendar spreads select strikes by delta; \
-                         the other structures always trade the ATM strike",
-            });
-        }
+        if enforce_single_spread_rules {
+            // Only calendars select strikes by delta: every other structure's
+            // selector falls back to ATM, and a straddle run with
+            // --selection delta returned the ATM run unchanged (RS-1.5)
+            if self.spread != SpreadType::Calendar && self.selection_strategy != SelectionType::ATM
+            {
+                return Err(ConfigError::UnsupportedForSpread {
+                    field: "selection_type",
+                    value: format!("{:?}", self.selection_strategy),
+                    spread: self.spread,
+                    reason: "only calendar spreads select strikes by delta; \
+                             the other structures always trade the ATM strike",
+                });
+            }
 
-        // The traded legs' ratio exists for calendars only; the ATM 7/30
-        // basis applies to every structure (RS-1.7)
-        if self.selection.min_iv_ratio_basis == IvRatioBasis::TradedLegs
-            && self.spread != SpreadType::Calendar
+            // The traded legs' ratio exists for calendars only; the ATM 7/30
+            // basis applies to every structure (RS-1.7)
+            if self.selection.min_iv_ratio_basis == IvRatioBasis::TradedLegs
+                && self.spread != SpreadType::Calendar
+            {
+                return Err(ConfigError::UnsupportedForSpread {
+                    field: "min_iv_ratio_basis",
+                    value: "traded-legs".into(),
+                    spread: self.spread,
+                    reason: "only calendar spreads test min_iv_ratio on the traded legs; \
+                             use atm-7-30",
+                });
+            }
+        } else if self.selection.min_iv_ratio.is_some()
+            && self.selection.min_iv_ratio_basis == IvRatioBasis::TradedLegs
         {
-            return Err(ConfigError::UnsupportedForSpread {
-                field: "min_iv_ratio_basis",
+            return Err(ConfigError::InvalidValue {
+                field: "selection.min_iv_ratio_basis",
                 value: "traded-legs".into(),
-                spread: self.spread,
-                reason: "only calendar spreads test min_iv_ratio on the traded legs; \
-                         use atm-7-30",
+                reason: "matrix mode does not enforce per-vehicle traded-legs min_iv_ratio; \
+                         use atm-7-30 or remove min_iv_ratio",
             });
         }
 
-        // Attribution requires hedging to be enabled in config (`--hedge`).
-        // Once hedging is enabled, daily P&L attribution runs mechanically on
-        // every executed trade—both hedged (`rehedge_count > 0`) and unhedged
-        // (`rehedge_count == 0`, hedge shares = 0).
+        // Attribution requires hedging to be enabled in config (`--hedge`) for
+        // single-spread runs. Once hedging is enabled, daily P&L attribution runs
+        // mechanically on every executed trade—both hedged (`rehedge_count > 0`)
+        // and unhedged (`rehedge_count == 0`, hedge shares = 0). Matrix mode
+        // allows attribution on unhedged vehicles.
         if let Some(attr) = self.attribution_config.as_ref().filter(|a| a.enabled) {
-            if !self.hedge_config.is_enabled() {
+            if enforce_single_spread_rules && !self.hedge_config.is_enabled() {
                 return Err(ConfigError::InvalidValue {
                     field: "attribution",
                     value: "enabled".into(),
@@ -491,29 +520,32 @@ impl BacktestConfig {
             }
         }
 
-        // Only the delta selectors read a vol slice between quotes (RS-2.1)
-        if self.vol_model == InterpolationMode::SVI && self.selection_strategy == SelectionType::ATM
-        {
-            return Err(ConfigError::UnsupportedForSelection {
-                field: "vol_model",
-                value: "svi".into(),
-                selection: self.selection_strategy,
-                reason: "vol_model applies to delta and delta-scan selection; \
-                         ATM selection reads no vol slice",
-            });
-        }
-
-        // --option-type used to be parsed and never read (RS-1.4); a calendar
-        // now trades it, and a structure that fixes its own legs rejects it
-        if let Some(option_type) = self.option_type {
-            if self.spread != SpreadType::Calendar {
-                return Err(ConfigError::UnsupportedForSpread {
-                    field: "option_type",
-                    value: format!("{option_type:?}"),
-                    spread: self.spread,
-                    reason: "only calendar spreads trade a single option type; \
-                             the other structures fix their own legs",
+        if enforce_single_spread_rules {
+            // Only the delta selectors read a vol slice between quotes (RS-2.1)
+            if self.vol_model == InterpolationMode::SVI
+                && self.selection_strategy == SelectionType::ATM
+            {
+                return Err(ConfigError::UnsupportedForSelection {
+                    field: "vol_model",
+                    value: "svi".into(),
+                    selection: self.selection_strategy,
+                    reason: "vol_model applies to delta and delta-scan selection; \
+                             ATM selection reads no vol slice",
                 });
+            }
+
+            // --option-type used to be parsed and never read (RS-1.4); a calendar
+            // now trades it, and a structure that fixes its own legs rejects it
+            if let Some(option_type) = self.option_type {
+                if self.spread != SpreadType::Calendar {
+                    return Err(ConfigError::UnsupportedForSpread {
+                        field: "option_type",
+                        value: format!("{option_type:?}"),
+                        spread: self.spread,
+                        reason: "only calendar spreads trade a single option type; \
+                                 the other structures fix their own legs",
+                    });
+                }
             }
         }
 
@@ -795,6 +827,48 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn validate_for_matrix_skips_unused_single_spread_checks_while_validate_keeps_them() {
+        let mut config = BacktestConfig::default();
+        config.spread = SpreadType::Straddle;
+        config.selection_strategy = SelectionType::Delta;
+        config.selection.min_iv_ratio_basis = IvRatioBasis::TradedLegs;
+        config.option_type = Some(finq_core::OptionType::Put);
+        config.attribution_config = Some(cs_domain::AttributionConfig {
+            enabled: true,
+            ..Default::default()
+        });
+
+        assert!(config.validate().is_err());
+        assert!(config.validate_for_matrix().is_ok());
+
+        config.selection.min_exit_dte = -1;
+        assert!(matches!(
+            config.validate_for_matrix(),
+            Err(ConfigError::InvalidValue {
+                field: "selection.min_exit_dte",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn validate_for_matrix_rejects_traded_legs_min_iv_ratio() {
+        let mut config = BacktestConfig::default();
+        config.selection.min_iv_ratio = Some(1.25);
+        config.selection.min_iv_ratio_basis = IvRatioBasis::TradedLegs;
+        assert!(matches!(
+            config.validate_for_matrix(),
+            Err(ConfigError::InvalidValue {
+                field: "selection.min_iv_ratio_basis",
+                ..
+            })
+        ));
+
+        config.selection.min_iv_ratio_basis = IvRatioBasis::Atm7Over30;
+        assert!(config.validate_for_matrix().is_ok());
     }
 
     #[test]

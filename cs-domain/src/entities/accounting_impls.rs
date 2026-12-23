@@ -8,9 +8,10 @@ use rust_decimal::Decimal;
 use crate::accounting::{CapitalRequirement, HasAccounting, MarginCalculator};
 use crate::entities::{
     CalendarSpreadResult, CalendarStraddleResult, IronButterflyDirection, IronButterflyResult,
-    StraddleDirection, StraddleResult,
+    StraddleDirection, StraddleResult, StructuredTradeResult,
 };
 use crate::hedging::HedgePosition;
+use crate::value_objects::{StructureKind, TradeDirection};
 use crate::CONTRACT_MULTIPLIER;
 
 fn short_straddle_capital(result: &StraddleResult, spot: Decimal) -> CapitalRequirement {
@@ -178,6 +179,69 @@ impl HasAccounting for CalendarStraddleResult {
 
     fn hedge_pnl(&self) -> Option<Decimal> {
         // hedge_pnl is ALREADY per-contract
+        self.hedge_pnl
+    }
+
+    fn hedge_position(&self) -> Option<&HedgePosition> {
+        self.hedge_position.as_ref()
+    }
+}
+
+impl HasAccounting for StructuredTradeResult {
+    /// Trait-required non-Option capital requirement.
+    ///
+    /// Returns `CapitalRequirement::for_debit(Decimal::ZERO)` when
+    /// [`Self::try_capital_required`] is `None`; all basis metrics call
+    /// `try_capital_required()` directly so missing capital never falls back
+    /// silently to credit received.
+    fn capital_required(&self) -> CapitalRequirement {
+        self.try_capital_required()
+            .unwrap_or_else(|| CapitalRequirement::for_debit(Decimal::ZERO))
+    }
+
+    fn try_capital_required(&self) -> Option<CapitalRequirement> {
+        let capital = self.capital_required_val?;
+        let is_short_unbounded = self.direction == TradeDirection::Short
+            && self.theoretical_max_loss.is_none()
+            && matches!(
+                self.structure_kind,
+                StructureKind::Straddle
+                    | StructureKind::Strangle
+                    | StructureKind::Calendar
+                    | StructureKind::CalendarStraddle
+            );
+        if is_short_unbounded && !(self.spot_at_entry.is_finite() && self.spot_at_entry > 0.0) {
+            return None;
+        }
+        if self.entry_net_cost < Decimal::ZERO {
+            Some(CapitalRequirement::for_credit_margin(
+                self.entry_net_cost.abs(),
+                capital.abs(),
+            ))
+        } else {
+            Some(CapitalRequirement::for_debit(capital.abs()))
+        }
+    }
+
+    fn entry_cash_flow(&self) -> Decimal {
+        // entry_net_cost is signed cost (> 0 debit paid, < 0 credit received).
+        -self.entry_net_cost
+    }
+
+    fn exit_cash_flow(&self) -> Decimal {
+        // exit_net_cost is signed close value so exit - entry == gross_pnl.
+        self.exit_net_cost
+    }
+
+    fn realized_pnl(&self) -> Decimal {
+        self.total_pnl_with_hedge.unwrap_or(self.pnl)
+    }
+
+    fn max_loss(&self) -> Option<Decimal> {
+        self.theoretical_max_loss.map(|v| v.abs())
+    }
+
+    fn hedge_pnl(&self) -> Option<Decimal> {
         self.hedge_pnl
     }
 

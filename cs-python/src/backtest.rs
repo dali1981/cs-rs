@@ -332,29 +332,26 @@ impl PyBacktestUseCase {
         let backtest = BacktestUseCase::new(earnings_repo, options_repo, equity_repo, deps);
 
         // Run backtest (release GIL during async execution)
-        let result = py.allow_threads(|| {
-            tokio::runtime::Runtime::new()
-                .unwrap()
-                .block_on(async { backtest.execute().await })
-        });
+        let runtime = tokio::runtime::Runtime::new().map_err(|e| {
+            PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
+                "Failed to create Tokio runtime: {e}"
+            ))
+        })?;
+        let result = py.allow_threads(|| runtime.block_on(async { backtest.execute().await }));
 
         let result = result.map_err(|e| {
             PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!("Backtest failed: {}", e))
         })?;
 
-        // spread is Calendar, so any other result type is a bug
-        let UnifiedBacktestResult::CalendarSpread(result) = result else {
-            return Err(PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(
-                "calendar backtest returned a non-calendar result",
-            ));
-        };
+        let UnifiedBacktestResult::Structured(result) = result;
+        let results = result
+            .results
+            .iter()
+            .map(PyCalendarSpreadResult::try_from_structured)
+            .collect::<PyResult<Vec<_>>>()?;
 
         Ok(PyBacktestResult {
-            results: result
-                .results
-                .into_iter()
-                .map(PyCalendarSpreadResult::from)
-                .collect(),
+            results,
             sessions_processed: result.sessions_processed,
             total_entries: result.total_entries,
             total_opportunities: result.total_opportunities,

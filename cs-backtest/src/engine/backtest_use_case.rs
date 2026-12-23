@@ -4,17 +4,8 @@ use std::sync::Arc;
 use tracing::{debug, info, warn};
 
 use crate::config::BacktestDependencies;
-use crate::runner::{execute_trade_lifecycle, TradeExecutionOutcome};
 use cs_domain::pnl::{per_trade_sharpe, sample_std, PnlStatistics, ToPnlRecord, TradePnlRecord};
 use cs_domain::*;
-use cs_position::{ExecutionConfig, HasBprTimeline};
-use cs_pricing::composite_pricer::{
-    CalendarSpreadPricer, CalendarStraddleCompositePricer, CompositePricer, CompositePricing,
-    IronButterflyCompositePricer, LongIronButterflyCompositePricer, ShortStraddlePricer,
-};
-use cs_pricing::TradePricer;
-use cs_strategy::strategies::StrategyCatalog;
-use cs_strategy::{EntryMetrics, OptionsStrategy};
 
 /// Backtest execution result
 #[derive(Debug)]
@@ -30,14 +21,10 @@ pub struct BacktestResult<R> {
     pub hedge_margin_rate: f64,
 }
 
-/// Unified backtest result that can hold any strategy result type
+/// Unified backtest result holding `StructuredTradeResult` records.
 #[derive(Debug)]
 pub enum UnifiedBacktestResult {
-    CalendarSpread(BacktestResult<CalendarSpreadResult>),
-    IronButterfly(BacktestResult<IronButterflyResult>),
-    Straddle(BacktestResult<StraddleResult>),
-    CalendarStraddle(BacktestResult<CalendarStraddleResult>),
-    PostEarningsStraddle(BacktestResult<StraddleResult>),
+    Structured(BacktestResult<StructuredTradeResult>),
 }
 
 // Trait to unify result types for BacktestResult
@@ -76,7 +63,7 @@ pub trait TradeResultMethods {
     }
 }
 
-impl TradeResultMethods for CalendarSpreadResult {
+impl TradeResultMethods for StructuredTradeResult {
     fn is_winner(&self) -> bool {
         self.is_winner()
     }
@@ -87,41 +74,13 @@ impl TradeResultMethods for CalendarSpreadResult {
         self.pnl_pct
     }
     fn pnl_pct_basis(&self) -> Decimal {
-        self.entry_cost
+        self.entry_net_cost
     }
     fn has_hedge_data(&self) -> bool {
         self.hedge_pnl.is_some()
-    }
-    fn hedge_pnl(&self) -> Option<Decimal> {
-        self.hedge_pnl
-    }
-    fn total_pnl_with_hedge(&self) -> Option<Decimal> {
-        self.total_pnl_with_hedge
     }
     fn iv_ratio_entry(&self) -> Option<f64> {
-        self.iv_ratio_entry
-    }
-    fn entry_price(&self) -> Option<f64> {
-        use rust_decimal::prelude::ToPrimitive;
-        self.entry_cost.abs().to_f64()
-    }
-}
-
-impl TradeResultMethods for StraddleResult {
-    fn is_winner(&self) -> bool {
-        self.is_winner()
-    }
-    fn pnl(&self) -> Decimal {
-        self.pnl
-    }
-    fn pnl_pct(&self) -> Decimal {
-        self.pnl_pct
-    }
-    fn pnl_pct_basis(&self) -> Decimal {
-        self.entry_debit
-    }
-    fn has_hedge_data(&self) -> bool {
-        self.hedge_pnl.is_some()
+        self.entry_iv_ratio()
     }
     fn hedge_pnl(&self) -> Option<Decimal> {
         self.hedge_pnl
@@ -131,55 +90,7 @@ impl TradeResultMethods for StraddleResult {
     }
     fn entry_price(&self) -> Option<f64> {
         use rust_decimal::prelude::ToPrimitive;
-        self.entry_debit.abs().to_f64()
-    }
-}
-
-impl TradeResultMethods for IronButterflyResult {
-    fn is_winner(&self) -> bool {
-        self.is_winner()
-    }
-    fn pnl(&self) -> Decimal {
-        self.pnl
-    }
-    fn pnl_pct(&self) -> Decimal {
-        self.pnl_pct
-    }
-    fn pnl_pct_basis(&self) -> Decimal {
-        self.entry_credit
-    }
-    fn has_hedge_data(&self) -> bool {
-        self.hedge_pnl.is_some()
-    }
-    fn hedge_pnl(&self) -> Option<Decimal> {
-        self.hedge_pnl
-    }
-    fn total_pnl_with_hedge(&self) -> Option<Decimal> {
-        self.total_pnl_with_hedge
-    }
-}
-
-impl TradeResultMethods for CalendarStraddleResult {
-    fn is_winner(&self) -> bool {
-        self.is_winner()
-    }
-    fn pnl(&self) -> Decimal {
-        self.pnl
-    }
-    fn pnl_pct(&self) -> Decimal {
-        self.pnl_pct
-    }
-    fn pnl_pct_basis(&self) -> Decimal {
-        self.entry_cost
-    }
-    fn has_hedge_data(&self) -> bool {
-        self.hedge_pnl.is_some()
-    }
-    fn hedge_pnl(&self) -> Option<Decimal> {
-        self.hedge_pnl
-    }
-    fn total_pnl_with_hedge(&self) -> Option<Decimal> {
-        self.total_pnl_with_hedge
+        self.entry_net_cost.abs().to_f64()
     }
 }
 
@@ -437,7 +348,16 @@ impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
         let accountings: Vec<_> = self
             .results
             .iter()
-            .map(|r| r.to_accounting_with(self.hedge_capital_basis, self.hedge_margin_rate))
+            .filter_map(|r| {
+                let acct = r.try_to_accounting_with(
+                    self.hedge_capital_basis,
+                    self.hedge_margin_rate,
+                );
+                if acct.is_none() {
+                    warn!("Skipping trade with missing capital requirement from accounting statistics");
+                }
+                acct
+            })
             .collect();
 
         cs_domain::TradeStatistics::from_trades_with_basis(&accountings, self.return_basis)
@@ -583,9 +503,9 @@ where
     Eq: EquityDataRepository,
 {
     earnings_repo: Arc<dyn EarningsRepository>,
-    options_repo: Arc<Opt>,
-    equity_repo: Arc<Eq>,
-    deps: BacktestDependencies,
+    pub(crate) options_repo: Arc<Opt>,
+    pub(crate) equity_repo: Arc<Eq>,
+    pub(crate) deps: BacktestDependencies,
 }
 
 impl<Opt, Eq> BacktestUseCase<Opt, Eq>
@@ -607,84 +527,54 @@ where
         }
     }
 
-    fn base_pricer(&self) -> CompositePricer {
-        CompositePricer::with_pricing_model(self.deps.pricing_model)
+    pub(crate) fn base_pricer(&self) -> cs_pricing::composite_pricer::CompositePricer {
+        cs_pricing::composite_pricer::CompositePricer::with_pricing_model(self.deps.pricing_model)
             .with_fill_policy(self.deps.fill_policy)
             .with_condition_pricing(self.deps.condition_pricing)
     }
 
-    /// Execute backtest using the injected `StrategyCatalog`.
+    /// Execute backtest using the injected `ComposedStrategy` through the single
+    /// unified structured-trade execution pipeline.
     pub async fn execute(&self) -> Result<UnifiedBacktestResult, BacktestError> {
-        let base = self.base_pricer();
-        match &self.deps.strategy {
-            StrategyCatalog::CalendarSpread(s) => {
-                let result = self
-                    .execute_with_strategy(s, &CalendarSpreadPricer(base))
-                    .await?;
-                Ok(UnifiedBacktestResult::CalendarSpread(result))
-            }
-            StrategyCatalog::ShortIronButterfly(s) => {
-                let result = self
-                    .execute_with_strategy(s, &IronButterflyCompositePricer(base))
-                    .await?;
-                Ok(UnifiedBacktestResult::IronButterfly(result))
-            }
-            StrategyCatalog::LongIronButterfly(s) => {
-                let result = self
-                    .execute_with_strategy(s, &LongIronButterflyCompositePricer(base))
-                    .await?;
-                Ok(UnifiedBacktestResult::IronButterfly(result))
-            }
-            StrategyCatalog::LongStraddle(s) => {
-                let result = self.execute_with_strategy(s, &base).await?;
-                Ok(UnifiedBacktestResult::Straddle(result))
-            }
-            StrategyCatalog::ShortStraddle(s) => {
-                let result = self
-                    .execute_with_strategy(s, &ShortStraddlePricer(base))
-                    .await?;
-                Ok(UnifiedBacktestResult::Straddle(result))
-            }
-            StrategyCatalog::PostEarningsStraddle(s) => {
-                let result = self.execute_with_strategy(s, &base).await?;
-                Ok(UnifiedBacktestResult::PostEarningsStraddle(result))
-            }
-            StrategyCatalog::CalendarStraddle(s) => {
-                let result = self
-                    .execute_with_strategy(s, &CalendarStraddleCompositePricer(base))
-                    .await?;
-                Ok(UnifiedBacktestResult::CalendarStraddle(result))
-            }
-        }
+        let matrix = self
+            .execute_structured_vehicles(
+                self.deps.strategy.signal(),
+                std::slice::from_ref(self.deps.strategy.vehicle()),
+                Some(&self.deps.strategy),
+            )
+            .await?;
+        let total_entries = matrix.results.len();
+        let dropped_events = matrix
+            .dropped_events
+            .into_iter()
+            .map(|(_, err)| err)
+            .collect();
+
+        Ok(UnifiedBacktestResult::Structured(BacktestResult {
+            results: matrix.results,
+            sessions_processed: matrix.sessions_processed,
+            total_entries,
+            total_opportunities: matrix.total_opportunities,
+            dropped_events,
+            return_basis: matrix.return_basis,
+            margin_config: matrix.margin_config,
+            hedge_capital_basis: matrix.hedge_capital_basis,
+            hedge_margin_rate: matrix.hedge_margin_rate,
+        }))
     }
 
-    /// Generic backtest executor for any pure `OptionsStrategy` + `TradePricer`.
-    pub async fn execute_with_strategy<S, Pr, R>(
+    pub(crate) async fn load_and_filter_events(
         &self,
-        strategy: &S,
-        pricer: &Pr,
-    ) -> Result<BacktestResult<R>, BacktestError>
-    where
-        S: OptionsStrategy + Sync,
-        S::Trade: cs_position::ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = R>
-            + CompositeTrade
-            + Clone
-            + Send
-            + Sync,
-        Pr: TradePricer<Trade = S::Trade, Pricing = CompositePricing> + Send + Sync,
-        R: TradeResultMethods + TradeResult + ApplyCosts + HasBprTimeline + Send + Clone,
-    {
-        let mut all_results: Vec<R> = Vec::new();
-        let mut dropped_events: Vec<TradeGenerationError> = Vec::new();
-
+        rule_evaluator: &cs_strategy::RuleEvaluator,
+        run_label: &str,
+    ) -> Result<Vec<TradableEvent>, BacktestError> {
         let exec_config = &self.deps.exec_config;
-        let rule_evaluator = strategy.rules();
         let trading_range = &self.deps.trading_range;
         let timing_spec = &self.deps.timing_spec;
         let filter_criteria = &self.deps.filter_criteria;
 
         info!(
-            strategy = strategy.name(),
+            strategy = run_label,
             start = %trading_range.start,
             end = %trading_range.end,
             "Starting trade-centric backtest"
@@ -831,100 +721,7 @@ where
             }
         }
 
-        let total_opportunities = filtered_events.len();
-
-        let tradable_refs: Vec<&TradableEvent> = filtered_events.iter().collect();
-        let batch_results = self
-            .execute_tradable_batch(&tradable_refs, strategy, pricer, exec_config)
-            .await;
-
-        for (outcome, tradable) in batch_results.into_iter().zip(filtered_events.iter()) {
-            match outcome {
-                TradeExecutionOutcome::Executed(result) => {
-                    let metrics = EntryMetrics {
-                        success: result.success(),
-                        iv_ratio_entry: result.iv_ratio_entry(),
-                    };
-                    match strategy.check_entry_metrics(&metrics) {
-                        Ok(()) => all_results.push(result),
-                        Err(rej) => dropped_events.push(TradeGenerationError {
-                            symbol: tradable.event.symbol.clone(),
-                            earnings_date: tradable.event.earnings_date,
-                            earnings_time: tradable.event.earnings_time,
-                            reason: rej.reason.into(),
-                            details: Some(rej.details),
-                            phase: rej.phase.into(),
-                        }),
-                    }
-                }
-                TradeExecutionOutcome::Dropped(error) => {
-                    dropped_events.push(error);
-                }
-            }
-        }
-
-        let sessions_processed = 1usize;
-        let total_entries = all_results.len();
-
-        info!(
-            sessions_processed,
-            total_opportunities,
-            results_count = total_entries,
-            dropped_count = dropped_events.len(),
-            "Backtest completed"
-        );
-
-        Ok(BacktestResult {
-            results: all_results,
-            sessions_processed,
-            total_entries,
-            total_opportunities,
-            dropped_events,
-            return_basis: self.deps.return_basis,
-            margin_config: exec_config.margin_config.clone(),
-            hedge_capital_basis: self.deps.hedge_capital_basis,
-            hedge_margin_rate: self.deps.hedge_margin_rate,
-        })
-    }
-
-    async fn execute_tradable_batch<S, Pr, R>(
-        &self,
-        tradable_events: &[&TradableEvent],
-        strategy: &S,
-        pricer: &Pr,
-        exec_config: &ExecutionConfig,
-    ) -> Vec<TradeExecutionOutcome<R>>
-    where
-        S: OptionsStrategy + Sync,
-        S::Trade: cs_position::ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = R>
-            + CompositeTrade
-            + Clone
-            + Send
-            + Sync,
-        Pr: TradePricer<Trade = S::Trade, Pricing = CompositePricing> + Send + Sync,
-        R: TradeResultMethods + TradeResult + ApplyCosts + HasBprTimeline + Send,
-    {
-        let options_repo = Arc::clone(&self.options_repo);
-        let equity_repo = Arc::clone(&self.equity_repo);
-        let selector = self.deps.selector.as_ref();
-        let criteria = &self.deps.criteria;
-        crate::batch::BatchRunner::run(tradable_events, self.deps.parallel, |tradable| {
-            let tradable = *tradable;
-            let event = &tradable.event;
-            execute_trade_lifecycle(
-                strategy,
-                pricer,
-                Arc::clone(&options_repo) as Arc<dyn OptionsDataRepository>,
-                Arc::clone(&equity_repo) as Arc<dyn EquityDataRepository>,
-                selector,
-                criteria,
-                exec_config,
-                event,
-                tradable.entry_datetime(),
-                tradable.exit_datetime(),
-            )
-        })
-        .await
+        Ok(filtered_events)
     }
 }
 

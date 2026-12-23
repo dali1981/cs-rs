@@ -1,9 +1,11 @@
 //! Composite trade abstraction for multi-leg option strategies
 
 use crate::entities::OptionLeg;
+use serde::{Deserialize, Serialize};
 
 /// Position direction for a leg
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LegPosition {
     Long,  // +1: bought, profit when price rises
     Short, // -1: sold, profit when price falls

@@ -71,7 +71,7 @@ impl CompositePricing {
                 net_vega += greeks.vega * sign_f64;
             }
 
-            if let Some(iv) = pricing.iv {
+            if let Some(iv) = pricing.iv.filter(|v| v.is_finite()) {
                 iv_sum += iv;
                 iv_count += 1;
             }
@@ -333,7 +333,8 @@ impl Default for CompositePricer {
 // ============================================================================
 
 use cs_domain::{
-    CalendarSpread, CalendarStraddle, IronButterfly, LongIronButterfly, LongStraddle, ShortStraddle,
+    CalendarSpread, CalendarStraddle, IronButterfly, LongIronButterfly, LongStraddle,
+    ShortStraddle, StructuredTrade,
 };
 
 impl TradePricer for CompositePricer {
@@ -638,6 +639,59 @@ impl TradePricer for CalendarStraddleCompositePricer {
     }
 }
 
+/// Newtype wrapper to enable TradePricer impl for StructuredTrade
+pub struct StructuredTradePricer(pub CompositePricer);
+
+impl StructuredTradePricer {
+    pub fn new() -> Self {
+        Self(CompositePricer::default())
+    }
+}
+
+impl Default for StructuredTradePricer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TradePricer for StructuredTradePricer {
+    type Trade = StructuredTrade;
+    type Pricing = CompositePricing;
+
+    fn fill_policy(&self) -> cs_domain::FillPolicy {
+        self.0.inner().fill_policy()
+    }
+
+    fn condition_pricing(&self) -> ConditionPricingConfig {
+        self.0.inner().condition_pricing()
+    }
+
+    fn price_with_surface(
+        &self,
+        trade: &StructuredTrade,
+        chain: &[cs_domain::OptionBar],
+        spot: f64,
+        timestamp: DateTime<Utc>,
+        iv_surface: Option<&IVSurface>,
+    ) -> Result<CompositePricing, PricingError> {
+        self.0.price(trade, chain, spot, timestamp, iv_surface)
+    }
+
+    fn price_with_same_day_fallback(
+        &self,
+        trade: &StructuredTrade,
+        chain: &[cs_domain::OptionBar],
+        spot: f64,
+        timestamp: DateTime<Utc>,
+        iv_surface: Option<&IVSurface>,
+        _same_day_chain: &[cs_domain::OptionBar],
+        same_day_surface: Option<&IVSurface>,
+    ) -> Result<CompositePricing, PricingError> {
+        self.0
+            .price_with_same_day(trade, chain, spot, timestamp, iv_surface, same_day_surface)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -697,5 +751,166 @@ mod tests {
 
         // Verify average IV: (0.25 + 0.30) / 2 = 0.275
         assert_eq!(pricing.avg_iv, 0.275);
+    }
+
+    #[test]
+    fn structured_trade_pricer_forwards_policies_and_satisfies_put_call_parity() {
+        use chrono::NaiveDate;
+        use cs_analytics::bs_price;
+        use cs_domain::{
+            CallPut, MarketTime, OptionBar, OptionLeg, StandardButterfly, Strike, StructureKind,
+            TradeDirection,
+        };
+        use finq_core::OptionType;
+        use rust_decimal::prelude::ToPrimitive;
+
+        let pricing_time = NaiveDate::from_ymd_opt(2025, 2, 10)
+            .unwrap()
+            .and_hms_opt(20, 55, 0)
+            .unwrap()
+            .and_utc();
+        let exp = NaiveDate::from_ymd_opt(2025, 3, 12).unwrap();
+        let closed_time = pricing_time;
+        let bar_ts = closed_time - chrono::Duration::minutes(1);
+        let spot = 100.0;
+        let vol = 0.30;
+        let r = 0.05;
+        let ttm =
+            crate::iv_surface_builder::calculate_ttm(closed_time, exp, &MarketTime::new(16, 0));
+        let k_lo = 90.0;
+        let k_mid = 100.0;
+        let k_hi = 110.0;
+
+        let mut chain = Vec::new();
+        for strike in [k_lo, k_mid, k_hi] {
+            for (is_call, cp) in [(true, CallPut::Call), (false, CallPut::Put)] {
+                chain.push(OptionBar {
+                    strike,
+                    expiration: exp,
+                    option_type: cp,
+                    close: Some(bs_price(spot, strike, ttm, vol, is_call, r)),
+                    timestamp: Some(bar_ts),
+                });
+            }
+        }
+
+        let leg = |strike: Decimal, opt: OptionType| {
+            OptionLeg::new("TEST".to_string(), Strike::new(strike).unwrap(), exp, opt)
+        };
+        let bfly_entity = StandardButterfly::new(
+            leg(Decimal::from(90), OptionType::Call),
+            leg(Decimal::from(100), OptionType::Call),
+            leg(Decimal::from(110), OptionType::Call),
+            true,
+        )
+        .unwrap();
+        let long_call_butterfly = StructuredTrade::new(
+            "butterfly-call-long",
+            StructureKind::Butterfly,
+            TradeDirection::Long,
+            OptionType::Call,
+            bfly_entity
+                .legs()
+                .into_iter()
+                .map(|(l, p)| (l.clone(), p))
+                .collect(),
+            Some(Decimal::from(10)),
+            false,
+        )
+        .unwrap();
+        let short_iron_butterfly = StructuredTrade::new(
+            "iron-butterfly-short",
+            StructureKind::IronButterfly,
+            TradeDirection::Short,
+            OptionType::Call,
+            vec![
+                (
+                    leg(Decimal::from(100), OptionType::Call),
+                    LegPosition::Short,
+                ),
+                (leg(Decimal::from(100), OptionType::Put), LegPosition::Short),
+                (leg(Decimal::from(110), OptionType::Call), LegPosition::Long),
+                (leg(Decimal::from(90), OptionType::Put), LegPosition::Long),
+            ],
+            Some(Decimal::from(10)),
+            false,
+        )
+        .unwrap();
+
+        let fill_policy = cs_domain::FillPolicy::FixedWindow;
+        let condition_pricing = ConditionPricingConfig::default();
+        let pricer = StructuredTradePricer(
+            CompositePricer::default()
+                .with_fill_policy(fill_policy)
+                .with_condition_pricing(condition_pricing),
+        );
+        assert_eq!(pricer.fill_policy(), fill_policy);
+        assert_eq!(pricer.condition_pricing(), condition_pricing);
+
+        let bfly_px = pricer
+            .price_with_surface(&long_call_butterfly, &chain, spot, pricing_time, None)
+            .unwrap();
+        let ib_px = pricer
+            .price_with_surface(&short_iron_butterfly, &chain, spot, pricing_time, None)
+            .unwrap();
+        let bfly_fallback = pricer
+            .price_with_same_day_fallback(
+                &long_call_butterfly,
+                &chain,
+                spot,
+                pricing_time,
+                None,
+                &[],
+                None,
+            )
+            .unwrap();
+        assert_eq!(bfly_fallback.net_cost, bfly_px.net_cost);
+
+        // Long Call Butterfly pays debit (> 0); Short Iron Butterfly receives credit (< 0).
+        let bfly_debit = bfly_px.net_cost.to_f64().unwrap();
+        let ib_credit = -ib_px.net_cost.to_f64().unwrap();
+        assert!(bfly_debit > 0.0);
+        assert!(ib_credit > 0.0);
+
+        // Put-call parity identity (q = 0):
+        // Long Call Butterfly - Short Iron Butterfly
+        //   = (C(K_lo) - P(K_lo)) - (C(K_mid) - P(K_mid))
+        //   = (K_mid - K_lo) * exp(-rT) = (K_hi - K_mid) * exp(-rT)
+        let wing = k_hi - k_mid;
+        let discount = (-r * ttm).exp();
+        let pv_wing = wing * discount;
+        assert!(
+            ((bfly_debit + ib_credit) - pv_wing).abs() < 1e-4,
+            "debit={bfly_debit}, credit={ib_credit}, pv_wing={pv_wing}"
+        );
+
+        // Delta, gamma, and vega match identically under put-call parity.
+        assert!(
+            (bfly_px.net_delta - ib_px.net_delta).abs() < 1e-5,
+            "delta diff: {} vs {}",
+            bfly_px.net_delta,
+            ib_px.net_delta
+        );
+        assert!(
+            (bfly_px.net_gamma - ib_px.net_gamma).abs() < 1e-5,
+            "gamma diff: {} vs {}",
+            bfly_px.net_gamma,
+            ib_px.net_gamma
+        );
+        assert!(
+            (bfly_px.net_vega - ib_px.net_vega).abs() < 1e-5,
+            "vega diff: {} vs {}",
+            bfly_px.net_vega,
+            ib_px.net_vega
+        );
+
+        // Theta differs strictly by the risk-free carry of the synthetic zero-coupon bond
+        // pv_wing = (K_hi - K_mid) * exp(-rT): d/dt = +r * pv_wing / YEAR_DAYS.
+        let expected_theta_carry = r * pv_wing / cs_domain::YEAR_DAYS;
+        let theta_diff = bfly_px.net_theta - ib_px.net_theta;
+        assert!(
+            (theta_diff - expected_theta_carry).abs() < 1e-5,
+            "theta_diff={theta_diff}, expected_carry={expected_theta_carry}"
+        );
     }
 }

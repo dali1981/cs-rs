@@ -6,19 +6,21 @@
 pub mod market_snapshot;
 pub mod rules;
 pub mod selection;
-pub mod strategies;
+pub mod signal;
 pub mod strategy;
+pub mod surface_features;
 pub mod timing;
+pub mod vehicle;
 
 pub use market_snapshot::{MarketSnapshot, PreparedData};
 pub use rules::RuleEvaluator;
 pub use selection::{
     ATMStrategy, DeltaScanMode, DeltaStrategy, StrikeSelector, SymmetricMultiLegSelector,
 };
-pub use strategies::{
-    CalendarSpreadStrategy, CalendarStraddleStrategy, LongIronButterflyStrategy,
-    LongStraddleStrategy, PostEarningsStraddleStrategy, ShortIronButterflyStrategy,
-    ShortStraddleStrategy, StrategyCatalog,
-};
+pub use signal::SignalSpec;
 pub use strategy::{EntryMetrics, OptionsStrategy, StrategyContext, StrategyRejection};
+pub use surface_features::{extract_surface_features, DEFAULT_RISK_FREE_RATE};
 pub use timing::TimingStrategy;
+pub use vehicle::{
+    straddle_min_expiration, ComposedStrategy, VehicleBuilder, VehicleSpec, CANONICAL_VEHICLE_IDS,
+};

@@ -42,6 +42,12 @@ pub mod accounting_impls;
 // HasTradingCost trait implementations for trade results
 pub mod cost_impls;
 
+// Unified structured trade entities and results
+pub mod structured_result;
+pub mod structured_trade;
+pub use structured_result::{LegExecutionRecord, StructuredTradeResult};
+pub use structured_trade::{StandardButterfly, StructuredTrade, VerticalSpread};
+
 // Result fixtures shared by unit tests across the crate
 #[cfg(test)]
 pub(crate) mod test_fixtures;

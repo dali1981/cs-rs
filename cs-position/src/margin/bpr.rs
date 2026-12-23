@@ -9,7 +9,7 @@ use cs_domain::{
     margin_engine_for_config, BprInputs, BprSnapshot, BprTimeline, CalendarSpreadResult,
     CalendarStraddleResult, CompositeTrade, EquityDataRepository, HedgeInput, HedgePosition,
     IronButterflyResult, MarginConfig, MarginMode, OptionLegInput, OptionRight,
-    OptionsDataRepository, StraddleResult, TradeResult,
+    OptionsDataRepository, StraddleResult, StructuredTradeResult, TradeResult,
 };
 
 use crate::settlement::{ExecutableTrade, ExecutionError};
@@ -53,6 +53,16 @@ impl HasBprTimeline for StraddleResult {
 }
 
 impl HasBprTimeline for CalendarStraddleResult {
+    fn bpr_timeline(&self) -> Option<&BprTimeline> {
+        self.bpr_timeline.as_ref()
+    }
+
+    fn set_bpr_timeline(&mut self, timeline: Option<BprTimeline>) {
+        self.bpr_timeline = timeline;
+    }
+}
+
+impl HasBprTimeline for StructuredTradeResult {
     fn bpr_timeline(&self) -> Option<&BprTimeline> {
         self.bpr_timeline.as_ref()
     }

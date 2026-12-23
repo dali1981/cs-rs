@@ -2,7 +2,7 @@
 
 use crate::entities::{
     ButterflyResult, CalendarSpreadResult, CalendarStraddleResult, CondorResult, CostSummary,
-    IronButterflyResult, IronCondorResult, StraddleResult, StrangleResult,
+    IronButterflyResult, IronCondorResult, StraddleResult, StrangleResult, StructuredTradeResult,
 };
 use crate::trading_costs::{ApplyCosts, HasTradingCost, TradingCost};
 use crate::CONTRACT_MULTIPLIER;
@@ -55,6 +55,12 @@ impl HasTradingCost for CondorResult {
 }
 
 impl HasTradingCost for IronCondorResult {
+    fn cost_summary(&self) -> Option<&CostSummary> {
+        self.cost_summary.as_ref()
+    }
+}
+
+impl HasTradingCost for StructuredTradeResult {
     fn cost_summary(&self) -> Option<&CostSummary> {
         self.cost_summary.as_ref()
     }
@@ -208,6 +214,38 @@ impl ApplyCosts for IronCondorResult {
                 self.pnl,
                 self.entry_credit * Decimal::from(CONTRACT_MULTIPLIER),
             );
+            self.cost_summary = Some(CostSummary::new(costs, gross_pnl));
+        }
+    }
+}
+
+impl ApplyCosts for StructuredTradeResult {
+    fn pnl(&self) -> Decimal {
+        self.pnl
+    }
+
+    fn apply_costs(&mut self, costs: TradingCost) {
+        if costs.total > Decimal::ZERO {
+            let gross_pnl = if self.cost_summary.is_some() {
+                self.gross_pnl
+            } else {
+                self.pnl
+            };
+            let net_pnl = gross_pnl - costs.total;
+            self.gross_pnl = gross_pnl;
+            self.trading_costs = costs.total;
+            self.pnl = net_pnl;
+            self.pnl_pct = pnl_pct_on(net_pnl, self.entry_net_cost);
+            self.ret_on_max_loss_pct = self
+                .theoretical_max_loss
+                .filter(|ml| *ml > Decimal::ZERO)
+                .map(|ml| net_pnl / ml * Decimal::from(100));
+            let hedge_cost = self
+                .hedge_position
+                .as_ref()
+                .map(|p| p.total_cost)
+                .unwrap_or(Decimal::ZERO);
+            self.total_pnl_with_hedge = self.hedge_pnl.map(|h| net_pnl + h - hedge_cost);
             self.cost_summary = Some(CostSummary::new(costs, gross_pnl));
         }
     }

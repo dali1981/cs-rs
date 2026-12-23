@@ -8,7 +8,9 @@ pub mod engine;
 pub use campaign::{
     campaign_config, campaign_use_case, session_executor, trade_executor, trade_executor_factory,
 };
-pub use engine::{backtest_use_case, batch, commands, run_contract, runner, trade_simulator};
+pub use engine::{
+    backtest_use_case, batch, commands, matrix, run_contract, runner, trade_simulator,
+};
 
 // Application commands (clean boundary between CLI/config and use cases)
 pub use commands::{
@@ -18,9 +20,9 @@ pub use commands::{
 // Config
 pub use campaign_config::CampaignConfig;
 pub use config::{
-    compose_backtest_dependencies, BacktestConfig, BacktestDependencies, ConfigError,
-    DataSourceConfig, EarningsProvider, EarningsSourceConfig, EntryChecks, MinEntryCost,
-    SelectionType, SpreadType,
+    compose_backtest_dependencies, compose_matrix_dependencies, BacktestConfig,
+    BacktestDependencies, ConfigError, DataSourceConfig, EarningsProvider, EarningsSourceConfig,
+    EntryChecks, MinEntryCost, SelectionType, SpreadType,
 };
 
 // Use cases
@@ -29,6 +31,7 @@ pub use backtest_use_case::{
     UnifiedBacktestResult,
 };
 pub use campaign_use_case::{CampaignError, CampaignResult, CampaignUseCase};
+pub use matrix::MatrixBacktestResult;
 pub use run_contract::{RunInput, RunOutput, RunSummary, StrategyFamily};
 
 // Execution framework

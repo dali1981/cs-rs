@@ -139,48 +139,15 @@ impl RunOutput {
         let period = &input.command.period;
         let return_basis = input.command.risk.return_basis;
 
-        let summary = match result {
-            UnifiedBacktestResult::CalendarSpread(r) => RunSummary::from_backtest_result(
-                strategy_family,
-                strategy,
-                selection_strategy,
-                period,
-                return_basis,
-                r,
-            ),
-            UnifiedBacktestResult::IronButterfly(r) => RunSummary::from_backtest_result(
-                strategy_family,
-                strategy,
-                selection_strategy,
-                period,
-                return_basis,
-                r,
-            ),
-            UnifiedBacktestResult::Straddle(r) => RunSummary::from_backtest_result(
-                strategy_family,
-                strategy,
-                selection_strategy,
-                period,
-                return_basis,
-                r,
-            ),
-            UnifiedBacktestResult::CalendarStraddle(r) => RunSummary::from_backtest_result(
-                strategy_family,
-                strategy,
-                selection_strategy,
-                period,
-                return_basis,
-                r,
-            ),
-            UnifiedBacktestResult::PostEarningsStraddle(r) => RunSummary::from_backtest_result(
-                strategy_family,
-                strategy,
-                selection_strategy,
-                period,
-                return_basis,
-                r,
-            ),
-        };
+        let UnifiedBacktestResult::Structured(r) = result;
+        let summary = RunSummary::from_backtest_result(
+            strategy_family,
+            strategy,
+            selection_strategy,
+            period,
+            return_basis,
+            r,
+        );
 
         Self { input, summary }
     }

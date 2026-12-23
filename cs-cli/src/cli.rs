@@ -6,7 +6,7 @@ use clap::{Parser, Subcommand};
 use crate::args::{
     AnalyzeArgs, AtmIvArgs, CampaignArgs, EarningsAnalysisArgs, PriceArgs, PricingStudyArgs,
 };
-use crate::args::{BacktestArgs, GlobalArgs};
+use crate::args::{BacktestArgs, GlobalArgs, MatrixArgs};
 
 /// Calendar Spread Backtest CLI
 #[derive(Parser)]
@@ -27,6 +27,10 @@ pub enum Commands {
     /// Run backtest
     #[command(about = "Run backtest simulation")]
     Backtest(BacktestArgs),
+
+    /// Run a signal across multiple payoff vehicles on shared snapshots
+    #[command(about = "Run multi-vehicle matrix on shared market snapshots")]
+    Matrix(MatrixArgs),
 
     /// [experimental] Test how well each way of pricing a leg predicts its next print
     #[cfg(feature = "experimental-cli")]

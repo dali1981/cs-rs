@@ -60,9 +60,11 @@ pub trait HasAccounting {
         self.hedge_capital_with(HedgeCapitalBasis::default(), DEFAULT_HEDGE_MARGIN_RATE)
     }
 
-    /// Get return on capital (computed from realized P&L and capital)
+    /// Get return on capital (computed from realized P&L and fallible capital requirement)
     fn return_on_capital(&self) -> f64 {
-        let capital = self.capital_required().initial_requirement;
+        let Some(capital) = self.try_capital_required().map(|c| c.initial_requirement) else {
+            return 0.0;
+        };
         if capital.is_zero() {
             return 0.0;
         }
@@ -124,6 +126,36 @@ pub trait HasAccounting {
             HedgeCapitalBasis::default(),
             DEFAULT_HEDGE_MARGIN_RATE,
         )
+    }
+
+    /// Convert to full TradeAccounting record with explicit hedge capital basis,
+    /// returning `None` when [`Self::try_capital_required`] is `None`.
+    fn try_to_accounting_with(
+        &self,
+        hedge_basis: HedgeCapitalBasis,
+        margin_rate: f64,
+    ) -> Option<TradeAccounting> {
+        let capital_required = self.try_capital_required()?;
+        let pnl = self.realized_pnl();
+
+        let mut accounting = TradeAccounting::from_cashflows(
+            capital_required,
+            self.entry_cash_flow(),
+            self.exit_cash_flow(),
+            pnl,
+        );
+
+        accounting.hedge_pnl = self.hedge_pnl();
+
+        if let Some(max_loss) = self.max_loss() {
+            accounting = accounting.with_max_loss(max_loss);
+        }
+
+        if let Some(hc) = self.hedge_capital_with(hedge_basis, margin_rate) {
+            accounting = accounting.with_hedge_capital(hc);
+        }
+
+        Some(accounting)
     }
 
     /// Convert to full TradeAccounting record with explicit hedge capital basis.

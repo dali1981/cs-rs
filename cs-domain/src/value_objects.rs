@@ -7,6 +7,8 @@ mod fill;
 pub use fill::*;
 mod pricing_conditions;
 pub use pricing_conditions::*;
+mod structure_spec;
+pub use structure_spec::*;
 
 #[derive(Error, Debug)]
 pub enum ValidationError {

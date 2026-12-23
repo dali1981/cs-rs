@@ -311,18 +311,37 @@ impl Default for HedgingConfig {
     }
 }
 
-/// Load configuration with full layering
-pub fn load_config(conf_files: &[PathBuf], cli_overrides: CliOverrides) -> Result<AppConfig> {
+/// Load configuration with full layering over an explicit base [`AppConfig`].
+pub fn load_config_with_base(
+    base: AppConfig,
+    conf_files: &[PathBuf],
+    cli_overrides: CliOverrides,
+) -> Result<AppConfig> {
     let system_config = match dirs::home_dir() {
         Some(home) => find_system_config(&home, dirs::config_dir().as_deref())?,
         None => None,
     };
-    load_config_with_system(system_config.as_deref(), conf_files, cli_overrides)
+    load_config_with_system_and_base(base, system_config.as_deref(), conf_files, cli_overrides)
 }
 
 /// Load configuration over an explicit system config (None = no system
 /// config), so tests do not depend on the machine's files
 pub fn load_config_with_system(
+    system_config: Option<&Path>,
+    conf_files: &[PathBuf],
+    cli_overrides: CliOverrides,
+) -> Result<AppConfig> {
+    load_config_with_system_and_base(
+        AppConfig::default(),
+        system_config,
+        conf_files,
+        cli_overrides,
+    )
+}
+
+/// Load configuration over an explicit base [`AppConfig`] and system config.
+pub fn load_config_with_system_and_base(
+    base: AppConfig,
     system_config: Option<&Path>,
     conf_files: &[PathBuf],
     mut cli_overrides: CliOverrides,
@@ -337,7 +356,7 @@ pub fn load_config_with_system(
 
     let mut figment = Figment::new()
         // 1. Code defaults (lowest priority)
-        .merge(Serialized::defaults(AppConfig::default()));
+        .merge(Serialized::defaults(base));
 
     // 2. System config (if exists)
     if let Some(system_config) = system_config {

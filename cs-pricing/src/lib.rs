@@ -14,6 +14,7 @@ pub mod spread_pricer;
 pub use composite_pricer::{
     CalendarSpreadPricer, CalendarStraddleCompositePricer, CompositePricer, CompositePricing,
     IronButterflyCompositePricer, LongIronButterflyCompositePricer, ShortStraddlePricer,
+    StructuredTradePricer,
 };
 pub use condition_pricer::{
     price_trade_with_same_day_fallback, SameDayPricingInput, DEEP_ITM_DELTA_THRESHOLD,

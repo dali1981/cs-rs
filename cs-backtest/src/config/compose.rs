@@ -3,21 +3,17 @@ use cs_analytics::PricingModel;
 use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::{
     ConditionPricingConfig, FillPolicy, FilterCriteria, HedgeCapitalBasis, IvRatioBasis,
-    ReturnBasis, TradingPeriodSpec, TradingRange,
+    ReturnBasis, TradingPeriodSpec, TradingRange, WingWidthSpec,
 };
 use cs_position::ExecutionConfig;
 use cs_strategy::selection::{ATMStrategy, DeltaStrategy, StrikeSelector};
-use cs_strategy::strategies::{
-    CalendarSpreadStrategy, CalendarStraddleStrategy, LongIronButterflyStrategy,
-    LongStraddleStrategy, PostEarningsStraddleStrategy, ShortIronButterflyStrategy,
-    ShortStraddleStrategy, StrategyCatalog,
-};
-use cs_strategy::{RuleEvaluator, TimingStrategy};
+use cs_strategy::{ComposedStrategy, RuleEvaluator, SignalSpec, TimingStrategy, VehicleSpec};
+use finq_core::OptionType;
 use rust_decimal::Decimal;
 
 /// Pre-built collaborators and run parameters injected into `BacktestUseCase`.
 pub struct BacktestDependencies {
-    pub strategy: StrategyCatalog,
+    pub strategy: ComposedStrategy,
     pub selector: Box<dyn StrikeSelector>,
     pub exec_config: ExecutionConfig,
     pub pricing_model: PricingModel,
@@ -39,12 +35,31 @@ pub struct BacktestDependencies {
 pub fn compose_backtest_dependencies(
     config: &BacktestConfig,
 ) -> Result<BacktestDependencies, ConfigError> {
-    config.validate()?;
+    compose_dependencies_inner(config, true)
+}
+
+/// Compose dependencies for `cs matrix`, permitting daily attribution on
+/// unhedged vehicles without forcing `--hedge`.
+pub fn compose_matrix_dependencies(
+    config: &BacktestConfig,
+) -> Result<BacktestDependencies, ConfigError> {
+    compose_dependencies_inner(config, false)
+}
+
+fn compose_dependencies_inner(
+    config: &BacktestConfig,
+    require_hedge_for_attribution: bool,
+) -> Result<BacktestDependencies, ConfigError> {
+    if require_hedge_for_attribution {
+        config.validate()?;
+    } else {
+        config.validate_for_matrix()?;
+    }
     let timing_spec = config
         .timing_spec()
         .map_err(|e| ConfigError::Timing(e.to_string()))?;
 
-    let strategy = build_strategy_catalog(config)?;
+    let strategy = build_composed_strategy(config)?;
     let selector = build_strike_selector(config);
     let exec_config = build_execution_config(config);
     let criteria = ExpirationCriteria::from(&config.selection);
@@ -68,65 +83,105 @@ pub fn compose_backtest_dependencies(
     })
 }
 
-/// Build the pure `StrategyCatalog` from `BacktestConfig`.
-pub fn build_strategy_catalog(config: &BacktestConfig) -> Result<StrategyCatalog, ConfigError> {
+fn validated_wing_width(width: f64) -> Result<Decimal, ConfigError> {
+    if !width.is_finite() || width <= 0.0 {
+        return Err(ConfigError::InvalidValue {
+            field: "wing_width",
+            value: width.to_string(),
+            reason: "iron butterfly wing width must be finite and strictly positive",
+        });
+    }
+    Decimal::from_f64_retain(width).ok_or_else(|| ConfigError::InvalidValue {
+        field: "wing_width",
+        value: width.to_string(),
+        reason: "iron butterfly wing width is not representable as Decimal",
+    })
+}
+
+/// Build the pure `ComposedStrategy` (`SignalSpec × VehicleSpec`) from `BacktestConfig`.
+pub fn build_composed_strategy(config: &BacktestConfig) -> Result<ComposedStrategy, ConfigError> {
     let rules = RuleEvaluator::new(config.build_rules_config()?);
-    let wing_width = Decimal::from_f64_retain(config.wing_width).unwrap_or(Decimal::new(5, 0));
     let min_iv_ratio = match config.selection.min_iv_ratio_basis {
         IvRatioBasis::TradedLegs => config.selection.min_iv_ratio,
         IvRatioBasis::Atm7Over30 => None,
     };
+    let unit_wing = WingWidthSpec::Absolute(Decimal::ONE);
 
-    Ok(match config.spread {
-        SpreadType::Calendar => StrategyCatalog::CalendarSpread(CalendarSpreadStrategy::new(
+    let (signal_name, timing, vehicle_id, wing_width, strategy_min_iv_ratio) = match config.spread {
+        SpreadType::Calendar => {
+            let vehicle_id = match config.option_type.unwrap_or(OptionType::Call) {
+                OptionType::Call => "calendar-call",
+                OptionType::Put => "calendar-put",
+            };
+            (
+                "calendar_spread",
+                TimingStrategy::for_earnings(config.timing),
+                vehicle_id,
+                unit_wing,
+                min_iv_ratio,
+            )
+        }
+        SpreadType::IronButterfly => (
+            "short_iron_butterfly",
             TimingStrategy::for_earnings(config.timing),
-            rules,
-            config.option_type.unwrap_or(finq_core::OptionType::Call),
-            min_iv_ratio,
-        )),
-        SpreadType::IronButterfly => {
-            StrategyCatalog::ShortIronButterfly(ShortIronButterflyStrategy::new(
-                TimingStrategy::for_earnings(config.timing),
-                rules,
-                wing_width,
-            ))
-        }
-        SpreadType::LongIronButterfly => {
-            StrategyCatalog::LongIronButterfly(LongIronButterflyStrategy::new(
-                TimingStrategy::for_earnings(config.timing),
-                rules,
-                wing_width,
-            ))
-        }
-        SpreadType::Straddle => StrategyCatalog::LongStraddle(LongStraddleStrategy::new(
-            TimingStrategy::for_straddle(
-                config.timing,
-                config.straddle_entry_days,
-                config.straddle_exit_days,
-            ),
-            rules,
-            config.min_straddle_dte,
-        )),
-        SpreadType::ShortStraddle => StrategyCatalog::ShortStraddle(ShortStraddleStrategy::new(
-            TimingStrategy::for_straddle(
-                config.timing,
-                config.straddle_entry_days,
-                config.straddle_exit_days,
-            ),
-            rules,
-            config.min_straddle_dte,
-        )),
-        SpreadType::PostEarningsStraddle => {
-            StrategyCatalog::PostEarningsStraddle(PostEarningsStraddleStrategy::new(
-                TimingStrategy::for_post_earnings(config.timing, config.post_earnings_holding_days),
-                rules,
-                config.min_straddle_dte,
-            ))
-        }
-        SpreadType::CalendarStraddle => StrategyCatalog::CalendarStraddle(
-            CalendarStraddleStrategy::new(TimingStrategy::for_earnings(config.timing), rules),
+            "iron-butterfly-short",
+            WingWidthSpec::Absolute(validated_wing_width(config.wing_width)?),
+            None,
         ),
-    })
+        SpreadType::LongIronButterfly => (
+            "long_iron_butterfly",
+            TimingStrategy::for_earnings(config.timing),
+            "iron-butterfly-long",
+            WingWidthSpec::Absolute(validated_wing_width(config.wing_width)?),
+            None,
+        ),
+        SpreadType::Straddle => (
+            "long_straddle",
+            TimingStrategy::for_straddle(
+                config.timing,
+                config.straddle_entry_days,
+                config.straddle_exit_days,
+            ),
+            "straddle-long",
+            unit_wing,
+            None,
+        ),
+        SpreadType::ShortStraddle => (
+            "short_straddle",
+            TimingStrategy::for_straddle(
+                config.timing,
+                config.straddle_entry_days,
+                config.straddle_exit_days,
+            ),
+            "straddle-short",
+            unit_wing,
+            None,
+        ),
+        SpreadType::PostEarningsStraddle => (
+            "post_earnings_straddle",
+            TimingStrategy::for_post_earnings(config.timing, config.post_earnings_holding_days),
+            "straddle-long",
+            unit_wing,
+            None,
+        ),
+        SpreadType::CalendarStraddle => (
+            "calendar_straddle",
+            TimingStrategy::for_earnings(config.timing),
+            "calendar-straddle",
+            unit_wing,
+            None,
+        ),
+    };
+
+    let vehicle =
+        VehicleSpec::parse(vehicle_id, wing_width, config.min_straddle_dte).map_err(|reason| {
+            ConfigError::InvalidVehicle {
+                vehicle: vehicle_id.to_string(),
+                reason,
+            }
+        })?;
+    let signal = SignalSpec::new(signal_name, timing, rules);
+    Ok(ComposedStrategy::new(signal, vehicle).with_min_iv_ratio(strategy_min_iv_ratio))
 }
 
 /// Build the `StrikeSelector` from `BacktestConfig`.
@@ -183,5 +238,51 @@ pub fn build_execution_config(config: &BacktestConfig) -> ExecutionConfig {
             exec_config.with_attribution(attribution.clone())
         }
         _ => exec_config,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_composed_strategy_rejects_invalid_iron_butterfly_wing_width() {
+        for spread in [SpreadType::IronButterfly, SpreadType::LongIronButterfly] {
+            for bad in [0.0, -5.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                let cfg = BacktestConfig {
+                    spread,
+                    wing_width: bad,
+                    ..BacktestConfig::default()
+                };
+                let err = match build_composed_strategy(&cfg) {
+                    Ok(_) => panic!("expected error for {spread:?} wing_width={bad}"),
+                    Err(e) => e,
+                };
+                assert!(
+                    matches!(
+                        err,
+                        ConfigError::InvalidValue {
+                            field: "wing_width",
+                            ..
+                        }
+                    ),
+                    "unexpected error for {spread:?} wing_width={bad}: {err:?}"
+                );
+            }
+            let ok_cfg = BacktestConfig {
+                spread,
+                wing_width: 10.0,
+                ..BacktestConfig::default()
+            };
+            assert!(build_composed_strategy(&ok_cfg).is_ok());
+        }
+
+        // Non-iron-butterfly configs do not fail on wing_width.
+        let cal_cfg = BacktestConfig {
+            spread: SpreadType::Calendar,
+            wing_width: 0.0,
+            ..BacktestConfig::default()
+        };
+        assert!(build_composed_strategy(&cal_cfg).is_ok());
     }
 }

@@ -260,15 +260,27 @@ impl OptionMarginEngine for RegTOptionEngine {
             return (margin, margin);
         }
 
+        if let Some(margin) = self.short_strangle_margin(&inputs.option_legs, spot) {
+            return (margin, margin);
+        }
+
+        if let Some(margin) = self.vertical_spread_margin(&inputs.option_legs) {
+            return (margin, margin);
+        }
+
+        if let Some(margin) = self.standard_butterfly_margin(&inputs.option_legs) {
+            return (margin, margin);
+        }
+
         if let Some(margin) = self.iron_butterfly_margin(&inputs.option_legs) {
             return (margin, margin);
         }
 
-        if let Some(margin) = self.calendar_spread_margin(&inputs.option_legs) {
+        if let Some(margin) = self.calendar_spread_margin(&inputs.option_legs, spot) {
             return (margin, margin);
         }
 
-        if let Some(margin) = self.calendar_straddle_margin(&inputs.option_legs) {
+        if let Some(margin) = self.calendar_straddle_margin(&inputs.option_legs, spot) {
             return (margin, margin);
         }
 
@@ -396,7 +408,131 @@ impl RegTOptionEngine {
         Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty)
     }
 
-    fn calendar_spread_margin(&self, legs: &[OptionLegInput]) -> Option<Decimal> {
+    fn short_strangle_margin(&self, legs: &[OptionLegInput], spot: Decimal) -> Option<Decimal> {
+        if legs.len() != 2 {
+            return None;
+        }
+
+        let call = legs.iter().find(|l| matches!(l.right, OptionRight::Call))?;
+        let put = legs.iter().find(|l| matches!(l.right, OptionRight::Put))?;
+
+        if call.expiry != put.expiry || call.strike == put.strike {
+            return None;
+        }
+        if call.qty >= 0 || put.qty >= 0 || call.qty.abs() != put.qty.abs() {
+            return None;
+        }
+
+        let qty = Decimal::from(call.qty.unsigned_abs());
+        let call_premium = call.mark_premium.abs();
+        let put_premium = put.mark_premium.abs();
+        let call_naked = self
+            .calc
+            .naked_short_equity_margin(call_premium, spot, call.strike, true);
+        let put_naked = self
+            .calc
+            .naked_short_equity_margin(put_premium, spot, put.strike, false);
+        let per_share = (call_naked + put_premium).max(put_naked + call_premium);
+
+        Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty)
+    }
+
+    fn vertical_spread_margin(&self, legs: &[OptionLegInput]) -> Option<Decimal> {
+        if legs.len() != 2 {
+            return None;
+        }
+
+        let left = &legs[0];
+        let right = &legs[1];
+        if left.right != right.right || left.expiry != right.expiry || left.strike == right.strike {
+            return None;
+        }
+        if left.qty.signum() == 0
+            || right.qty.signum() == 0
+            || left.qty.signum() == right.qty.signum()
+        {
+            return None;
+        }
+        if left.qty.abs() != right.qty.abs() {
+            return None;
+        }
+
+        let (long_leg, short_leg) = if left.qty > 0 {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        let is_credit = match short_leg.right {
+            OptionRight::Call => short_leg.strike < long_leg.strike,
+            OptionRight::Put => short_leg.strike > long_leg.strike,
+        };
+        let width = (long_leg.strike - short_leg.strike).abs();
+        let net_premium = long_leg.mark_premium - short_leg.mark_premium;
+        let per_share = if is_credit {
+            width
+        } else {
+            self.calc.debit_spread_margin(net_premium)
+        };
+        let qty = Decimal::from(left.qty.unsigned_abs());
+
+        Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty)
+    }
+
+    fn standard_butterfly_margin(&self, legs: &[OptionLegInput]) -> Option<Decimal> {
+        if legs.len() != 4 {
+            return None;
+        }
+
+        let first = &legs[0];
+        if !legs
+            .iter()
+            .all(|l| l.expiry == first.expiry && l.right == first.right)
+        {
+            return None;
+        }
+
+        let mut sorted: Vec<&OptionLegInput> = legs.iter().collect();
+        sorted.sort_by_key(|l| l.strike);
+        if !(sorted[0].strike < sorted[1].strike
+            && sorted[1].strike == sorted[2].strike
+            && sorted[2].strike < sorted[3].strike)
+        {
+            return None;
+        }
+        let q = sorted[0].qty;
+        if q == 0 || sorted[1].qty != -q || sorted[2].qty != -q || sorted[3].qty != q {
+            return None;
+        }
+
+        let net_cost_per_share = sorted.iter().fold(Decimal::ZERO, |acc, leg| {
+            acc + Decimal::from(leg.qty.signum()) * leg.mark_premium
+        });
+        let breakpoints = [
+            Decimal::ZERO,
+            sorted[0].strike,
+            sorted[1].strike,
+            sorted[3].strike,
+        ];
+        let min_pnl = breakpoints
+            .into_iter()
+            .map(|s| {
+                let terminal_value = sorted.iter().fold(Decimal::ZERO, |acc, leg| {
+                    let intrinsic = match leg.right {
+                        OptionRight::Call => (s - leg.strike).max(Decimal::ZERO),
+                        OptionRight::Put => (leg.strike - s).max(Decimal::ZERO),
+                    };
+                    acc + Decimal::from(leg.qty.signum()) * intrinsic
+                });
+                terminal_value - net_cost_per_share
+            })
+            .min()?;
+
+        let max_loss_per_share = (-min_pnl).max(Decimal::ZERO);
+        let qty = Decimal::from(q.unsigned_abs());
+        Some(max_loss_per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty)
+    }
+
+    fn calendar_spread_margin(&self, legs: &[OptionLegInput], spot: Decimal) -> Option<Decimal> {
         if legs.len() != 2 {
             return None;
         }
@@ -417,14 +553,28 @@ impl RegTOptionEngine {
         }
 
         let qty = Decimal::from(left.qty.unsigned_abs());
-        let net_premium = Decimal::from(left.qty) * left.mark_premium
-            + Decimal::from(right.qty) * right.mark_premium;
-        let per_share = net_premium.abs();
+        let (_front, back) = if left.expiry < right.expiry {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        let per_share = if back.qty < 0 {
+            self.calc.naked_short_equity_margin(
+                back.mark_premium.abs(),
+                spot,
+                back.strike,
+                matches!(back.right, OptionRight::Call),
+            )
+        } else {
+            let net_premium = Decimal::from(left.qty.signum()) * left.mark_premium
+                + Decimal::from(right.qty.signum()) * right.mark_premium;
+            net_premium.abs()
+        };
 
         Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty)
     }
 
-    fn calendar_straddle_margin(&self, legs: &[OptionLegInput]) -> Option<Decimal> {
+    fn calendar_straddle_margin(&self, legs: &[OptionLegInput], spot: Decimal) -> Option<Decimal> {
         if legs.len() != 4 {
             return None;
         }
@@ -435,14 +585,49 @@ impl RegTOptionEngine {
         if expiries.len() != 2 {
             return None;
         }
+        let (front_exp, back_exp) = (expiries[0], expiries[1]);
+        let front_legs: Vec<&OptionLegInput> =
+            legs.iter().filter(|l| l.expiry == front_exp).collect();
+        let back_legs: Vec<&OptionLegInput> =
+            legs.iter().filter(|l| l.expiry == back_exp).collect();
+        if front_legs.len() != 2 || back_legs.len() != 2 {
+            return None;
+        }
 
-        let qty = legs.iter().map(|l| l.qty.unsigned_abs()).max().unwrap_or(1);
-        let net_premium = legs.iter().fold(Decimal::ZERO, |acc, leg| {
-            acc + (Decimal::from(leg.qty) * leg.mark_premium)
-        });
-        let per_share = net_premium.abs();
+        let qty_abs = legs[0].qty.unsigned_abs();
+        if qty_abs == 0 || !legs.iter().all(|l| l.qty.unsigned_abs() == qty_abs) {
+            return None;
+        }
+        let qty = Decimal::from(qty_abs);
 
-        Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * Decimal::from(qty))
+        if back_legs.iter().all(|l| l.qty < 0) {
+            let call = back_legs
+                .iter()
+                .find(|l| matches!(l.right, OptionRight::Call))?;
+            let put = back_legs
+                .iter()
+                .find(|l| matches!(l.right, OptionRight::Put))?;
+            let call_prem = call.mark_premium.abs();
+            let put_prem = put.mark_premium.abs();
+            let call_naked =
+                self.calc
+                    .naked_short_equity_margin(call_prem, spot, call.strike, true);
+            let put_naked = self
+                .calc
+                .naked_short_equity_margin(put_prem, spot, put.strike, false);
+            let per_share = (call_naked + put_prem).max(put_naked + call_prem);
+            return Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty);
+        }
+
+        if back_legs.iter().all(|l| l.qty > 0) && front_legs.iter().all(|l| l.qty < 0) {
+            let net_premium = legs.iter().fold(Decimal::ZERO, |acc, leg| {
+                acc + (Decimal::from(leg.qty.signum()) * leg.mark_premium)
+            });
+            let per_share = net_premium.abs();
+            return Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty);
+        }
+
+        None
     }
 }
 
@@ -483,5 +668,200 @@ pub fn margin_engine_for_config(cfg: &MarginConfig) -> Option<Box<dyn MarginEngi
             let stock: Box<dyn StockMarginEngine> = Box::new(RegTStockEngine);
             Some(Box::new(CompositeMarginEngine::new(opt, stock)))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+    use rust_decimal_macros::dec;
+
+    fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    fn bpr_inputs(spot: Decimal, option_legs: Vec<OptionLegInput>) -> BprInputs {
+        BprInputs {
+            ts: Utc.with_ymd_and_hms(2025, 2, 10, 20, 55, 0).unwrap(),
+            underlying_symbol: "TEST".to_string(),
+            underlying_spot: spot,
+            option_legs,
+            hedge: None,
+        }
+    }
+
+    fn opt_leg(
+        right: OptionRight,
+        strike: Decimal,
+        expiry: NaiveDate,
+        qty: i32,
+        mark_premium: Decimal,
+    ) -> OptionLegInput {
+        OptionLegInput {
+            right,
+            strike,
+            expiry,
+            qty,
+            mark_premium,
+        }
+    }
+
+    #[test]
+    fn reg_t_vertical_spread_credit_and_debit() {
+        let engine = RegTOptionEngine::default();
+        let exp = ymd(2025, 3, 21);
+
+        // Bear call credit spread (short 100C, long 110C): width = 10 => $1,000/contract
+        let bear_call = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Call, dec!(100), exp, -1, dec!(6)),
+                opt_leg(OptionRight::Call, dec!(110), exp, 1, dec!(2)),
+            ],
+        );
+        assert_eq!(engine.compute(&bear_call), (dec!(1000), dec!(1000)));
+
+        // Bull put credit spread (short 100P, long 90P): width = 10 => $1,000/contract
+        let bull_put = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Put, dec!(100), exp, -2, dec!(5)),
+                opt_leg(OptionRight::Put, dec!(90), exp, 2, dec!(1.5)),
+            ],
+        );
+        assert_eq!(engine.compute(&bull_put), (dec!(2000), dec!(2000)));
+
+        // Bull call debit spread (long 100C, short 110C): debit = 4 => $400/contract
+        let bull_call = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Call, dec!(100), exp, 1, dec!(6)),
+                opt_leg(OptionRight::Call, dec!(110), exp, -1, dec!(2)),
+            ],
+        );
+        assert_eq!(engine.compute(&bull_call), (dec!(400), dec!(400)));
+
+        // Bear put debit spread (long 100P, short 90P): debit = 3.5 => $350/contract
+        let bear_put = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Put, dec!(100), exp, 2, dec!(5)),
+                opt_leg(OptionRight::Put, dec!(90), exp, -2, dec!(1.5)),
+            ],
+        );
+        assert_eq!(engine.compute(&bear_put), (dec!(700), dec!(700)));
+    }
+
+    #[test]
+    fn reg_t_standard_butterfly_symmetric_and_asymmetric() {
+        let engine = RegTOptionEngine::default();
+        let exp = ymd(2025, 3, 21);
+
+        // Symmetric long call butterfly (90/100/110), debit = 2 => max_loss = $200
+        let sym_long = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Call, dec!(90), exp, 1, dec!(12)),
+                opt_leg(OptionRight::Call, dec!(100), exp, -1, dec!(6)),
+                opt_leg(OptionRight::Call, dec!(100), exp, -1, dec!(6)),
+                opt_leg(OptionRight::Call, dec!(110), exp, 1, dec!(2)),
+            ],
+        );
+        assert_eq!(engine.compute(&sym_long), (dec!(200), dec!(200)));
+
+        // Asymmetric broken-wing long call butterfly (90/100/115), debit = 2
+        // At S=115: (115-90) - 2*(115-100) = -5 => min PnL = -7 => $700
+        let asym_long = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Call, dec!(90), exp, 1, dec!(12)),
+                opt_leg(OptionRight::Call, dec!(100), exp, -1, dec!(6)),
+                opt_leg(OptionRight::Call, dec!(100), exp, -1, dec!(6)),
+                opt_leg(OptionRight::Call, dec!(115), exp, 1, dec!(2)),
+            ],
+        );
+        assert_eq!(engine.compute(&asym_long), (dec!(700), dec!(700)));
+
+        // Asymmetric short put butterfly (90/100/115), credit = 4
+        // At S=100: -15 - (-4) = -11 => $1,100
+        let asym_short = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Put, dec!(90), exp, -1, dec!(2)),
+                opt_leg(OptionRight::Put, dec!(100), exp, 1, dec!(6)),
+                opt_leg(OptionRight::Put, dec!(100), exp, 1, dec!(6)),
+                opt_leg(OptionRight::Put, dec!(115), exp, -1, dec!(14)),
+            ],
+        );
+        assert_eq!(engine.compute(&asym_short), (dec!(1100), dec!(1100)));
+    }
+
+    #[test]
+    fn reg_t_short_strangle_and_short_calendars() {
+        let engine = RegTOptionEngine::default();
+        let front = ymd(2025, 2, 21);
+        let back = ymd(2025, 3, 21);
+
+        // Short strangle: spot 100, short 110C @ 2, short 90P @ 3
+        // Call naked = max(2 + 20 - 10, 10 + 2) = 12 => 12 + 3 = 15
+        // Put naked  = max(3 + 20 - 10, 10 + 3) = 13 => 13 + 2 = 15
+        let short_strangle = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Call, dec!(110), back, -1, dec!(2)),
+                opt_leg(OptionRight::Put, dec!(90), back, -1, dec!(3)),
+            ],
+        );
+        assert_eq!(engine.compute(&short_strangle), (dec!(1500), dec!(1500)));
+
+        // Short call calendar (long front 100C @ 2, short back 100C @ 5) => credit is $3,
+        // NOT $300 margin! Naked margin on short back 100C @ 5 with spot 100 = 25 => $2,500
+        let short_cal = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Call, dec!(100), front, 1, dec!(2)),
+                opt_leg(OptionRight::Call, dec!(100), back, -1, dec!(5)),
+            ],
+        );
+        assert_eq!(engine.compute(&short_cal), (dec!(2500), dec!(2500)));
+
+        // Long call calendar unchanged (debit = $3, qty = 2 => $600, not $1,200)
+        let long_cal = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Call, dec!(100), front, -2, dec!(2)),
+                opt_leg(OptionRight::Call, dec!(100), back, 2, dec!(5)),
+            ],
+        );
+        assert_eq!(engine.compute(&long_cal), (dec!(600), dec!(600)));
+
+        // Short calendar straddle: naked straddle margin on short back 100C @ 5 / 100P @ 4
+        // call_naked = 25 => 25 + 4 = 29; put_naked = 24 => 24 + 5 = 29 => $2,900
+        let short_cal_straddle = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Call, dec!(100), front, 1, dec!(2)),
+                opt_leg(OptionRight::Put, dec!(100), front, 1, dec!(2)),
+                opt_leg(OptionRight::Call, dec!(100), back, -1, dec!(5)),
+                opt_leg(OptionRight::Put, dec!(100), back, -1, dec!(4)),
+            ],
+        );
+        assert_eq!(
+            engine.compute(&short_cal_straddle),
+            (dec!(2900), dec!(2900))
+        );
+
+        // Long calendar straddle unchanged (debit = 5 => $500 * 2 = $1,000)
+        let long_cal_straddle = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Call, dec!(100), front, -2, dec!(2)),
+                opt_leg(OptionRight::Put, dec!(100), front, -2, dec!(2)),
+                opt_leg(OptionRight::Call, dec!(100), back, 2, dec!(5)),
+                opt_leg(OptionRight::Put, dec!(100), back, 2, dec!(4)),
+            ],
+        );
+        assert_eq!(engine.compute(&long_cal_straddle), (dec!(1000), dec!(1000)));
     }
 }

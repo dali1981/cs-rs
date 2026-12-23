@@ -6,6 +6,7 @@ use super::TradePnlRecord;
 use crate::accounting::HasAccounting;
 use crate::entities::{
     CalendarSpreadResult, CalendarStraddleResult, IronButterflyResult, StraddleResult,
+    StructuredTradeResult,
 };
 use crate::hedging::{HedgeCapitalBasis, HedgePosition};
 
@@ -147,6 +148,36 @@ impl ToPnlRecord for CalendarStraddleResult {
     ) -> Result<TradePnlRecord, String> {
         let duration_days = (self.exit_time - self.entry_time).num_days();
         let option_premium = self.entry_cost.abs();
+        let option_capital = option_capital_for(&self.symbol, self)?;
+        let option_pnl = self.pnl;
+        let hedge_pnl = self.hedge_pnl.unwrap_or(Decimal::ZERO);
+        let hedge_costs = hedge_costs(self.hedge_position.as_ref());
+        let hedge_capital = hedge_capital_for(
+            &self.symbol,
+            self.hedge_position.as_ref(),
+            hedge_capital_basis,
+            margin_rate,
+        )?;
+
+        Ok(TradePnlRecord::new(
+            option_premium,
+            option_pnl,
+            hedge_pnl,
+            hedge_costs,
+            option_capital + hedge_capital,
+            duration_days,
+        ))
+    }
+}
+
+impl ToPnlRecord for StructuredTradeResult {
+    fn to_pnl_record(
+        &self,
+        hedge_capital_basis: HedgeCapitalBasis,
+        margin_rate: f64,
+    ) -> Result<TradePnlRecord, String> {
+        let duration_days = (self.exit_time - self.entry_time).num_days();
+        let option_premium = self.entry_net_cost.abs();
         let option_capital = option_capital_for(&self.symbol, self)?;
         let option_pnl = self.pnl;
         let hedge_pnl = self.hedge_pnl.unwrap_or(Decimal::ZERO);

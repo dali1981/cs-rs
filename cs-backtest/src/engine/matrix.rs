@@ -1,0 +1,1416 @@
+//! Shared-snapshot multi-vehicle matrix backtest runner.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use chrono::NaiveDate;
+use cs_domain::{
+    EquityDataRepository, HedgeCapitalBasis, HedgePosition, MarginConfig, OptionsDataRepository,
+    ReturnBasis, StructuredTrade, StructuredTradeResult, SurfaceFeatureSnapshot, TradableEvent,
+    CONTRACT_MULTIPLIER,
+};
+use cs_position::validate_structured_entry;
+use cs_pricing::composite_pricer::{CompositePricing, StructuredTradePricer};
+use cs_pricing::TradePricer;
+use cs_strategy::{
+    extract_surface_features, ComposedStrategy, EntryMetrics, OptionsStrategy, SignalSpec,
+    StrategyContext, VehicleBuilder, VehicleSpec,
+};
+use tracing::info;
+
+use crate::backtest_use_case::{BacktestError, BacktestUseCase, TradeGenerationError};
+use crate::runner::{
+    drop_error, entry_price_per_contract, passes_market_rules, passes_trade_rules,
+    prepare_density_entry_window, price_entry_with_fill_policy, simulate_and_finalize_trade,
+    TradeExecutionOutcome,
+};
+use crate::trade_simulator::TradeSimulator;
+
+/// Aggregated results across a shared-snapshot `(signal × vehicles)` matrix run.
+#[derive(Debug)]
+pub struct MatrixBacktestResult {
+    pub signal_name: String,
+    pub vehicles: Vec<String>,
+    pub results: Vec<StructuredTradeResult>,
+    pub dropped_events: Vec<(String, TradeGenerationError)>,
+    pub total_opportunities: usize,
+    pub sessions_processed: usize,
+    pub return_basis: ReturnBasis,
+    pub margin_config: MarginConfig,
+    pub hedge_capital_basis: HedgeCapitalBasis,
+    pub hedge_margin_rate: f64,
+}
+
+fn entry_iv_ratio_from_pricing(trade: &StructuredTrade, pricing: &CompositePricing) -> Option<f64> {
+    if !trade.structure_kind.is_multi_expiry() {
+        return None;
+    }
+    let front_expiry = trade.front_expiry()?;
+    let back_expiry = trade.back_expiry()?;
+    let mean_iv = |expiry: NaiveDate| -> Option<f64> {
+        let mut sum = 0.0;
+        let mut count = 0usize;
+        for (leg, _) in &pricing.legs {
+            if leg.expiration == expiry {
+                if let Some(iv) = leg.iv.filter(|v| v.is_finite() && *v > 0.0) {
+                    sum += iv;
+                    count += 1;
+                }
+            }
+        }
+        if count == 0 {
+            None
+        } else {
+            let mean = sum / count as f64;
+            (mean.is_finite() && mean > 0.0).then_some(mean)
+        }
+    };
+    let front = mean_iv(front_expiry)?;
+    let back = mean_iv(back_expiry)?;
+    let ratio = front / back;
+    ratio.is_finite().then_some(ratio)
+}
+
+impl<Opt, Eq> BacktestUseCase<Opt, Eq>
+where
+    Opt: OptionsDataRepository + 'static,
+    Eq: EquityDataRepository + 'static,
+{
+    /// Execute a structure-blind `SignalSpec` across multiple `VehicleSpec`s sharing
+    /// the exact same loaded events, `PreparedData` snapshot, and market-rule check.
+    pub async fn execute_vehicle_matrix(
+        &self,
+        signal: &SignalSpec,
+        vehicles: &[VehicleSpec],
+    ) -> Result<MatrixBacktestResult, BacktestError> {
+        self.execute_structured_vehicles(signal, vehicles, None)
+            .await
+    }
+
+    pub(crate) async fn execute_structured_vehicles(
+        &self,
+        signal: &SignalSpec,
+        vehicles: &[VehicleSpec],
+        entry_metrics_strategy: Option<&ComposedStrategy>,
+    ) -> Result<MatrixBacktestResult, BacktestError> {
+        let filtered_events = self
+            .load_and_filter_events(&signal.rules, &signal.name)
+            .await?;
+
+        let pricer = StructuredTradePricer(self.base_pricer());
+        let exec_config = &self.deps.exec_config;
+        let selector = self.deps.selector.as_ref();
+        let criteria = &self.deps.criteria;
+        let options_repo = Arc::clone(&self.options_repo) as Arc<dyn OptionsDataRepository>;
+        let equity_repo = Arc::clone(&self.equity_repo) as Arc<dyn EquityDataRepository>;
+
+        let total_opportunities = filtered_events.len() * vehicles.len();
+        let event_refs: Vec<&TradableEvent> = filtered_events.iter().collect();
+
+        let per_event_outcomes =
+            crate::batch::BatchRunner::run(&event_refs, self.deps.parallel, |tradable| {
+                let tradable = *tradable;
+                let options_repo = Arc::clone(&options_repo);
+                let equity_repo = Arc::clone(&equity_repo);
+                let pricer = &pricer;
+                async move {
+                    let event = &tradable.event;
+                    let entry_time = tradable.entry_datetime();
+                    let exit_time = tradable.exit_datetime();
+
+                    let simulator = TradeSimulator::new(
+                        options_repo.as_ref(),
+                        equity_repo.as_ref(),
+                        &event.symbol,
+                        entry_time,
+                        exit_time,
+                        exec_config,
+                    );
+
+                    // 1. Prepare market snapshot ONCE per event.
+                    let data = match simulator.prepare().await {
+                        Ok(data) => data,
+                        Err(err) => {
+                            let details = err.to_string();
+                            return vehicles
+                                .iter()
+                                .map(|v| {
+                                    (
+                                        v.id.clone(),
+                                        TradeExecutionOutcome::Dropped(drop_error(
+                                            event,
+                                            "NO_MARKET_DATA",
+                                            details.clone(),
+                                            "data",
+                                        )),
+                                    )
+                                })
+                                .collect::<Vec<_>>();
+                        }
+                    };
+
+                    // 2. Evaluate signal market rules ONCE per event.
+                    if let Err(error) = passes_market_rules(&signal.rules, event, &data) {
+                        return vehicles
+                            .iter()
+                            .map(|v| (v.id.clone(), TradeExecutionOutcome::Dropped(error.clone())))
+                            .collect::<Vec<_>>();
+                    }
+
+                    // 3. Precompute optional FillPolicy::Density long-window snapshot ONCE per event.
+                    let density_window = match prepare_density_entry_window(
+                        &event.symbol,
+                        pricer.fill_policy(),
+                        options_repo.as_ref(),
+                        equity_repo.as_ref(),
+                        event,
+                        entry_time,
+                    )
+                    .await
+                    {
+                        Ok(window) => window,
+                        Err(error) => {
+                            return vehicles
+                                .iter()
+                                .map(|v| {
+                                    (v.id.clone(), TradeExecutionOutcome::Dropped(error.clone()))
+                                })
+                                .collect::<Vec<_>>();
+                        }
+                    };
+                    let active_surface = match &density_window {
+                        None => Some(&data.surface),
+                        Some((_, surface)) => surface.as_ref(),
+                    };
+
+                    // 4. Construct shared StrategyContext ONCE per event.
+                    let strat_ctx = StrategyContext::new(
+                        event,
+                        entry_time,
+                        exit_time,
+                        &data.spot,
+                        &data.surface,
+                        criteria,
+                    );
+
+                    let mut surface_cache: HashMap<
+                        (Option<NaiveDate>, Option<NaiveDate>),
+                        SurfaceFeatureSnapshot,
+                    > = HashMap::new();
+                    let mut outcomes = Vec::with_capacity(vehicles.len());
+
+                    for vehicle in vehicles {
+                        let trade = match VehicleBuilder::build_trade(vehicle, &strat_ctx, selector)
+                        {
+                            Ok(trade) => trade,
+                            Err(err) => {
+                                outcomes.push((
+                                    vehicle.id.clone(),
+                                    TradeExecutionOutcome::Dropped(drop_error(
+                                        event,
+                                        "SELECTION_FAILED",
+                                        err.to_string(),
+                                        "selection",
+                                    )),
+                                ));
+                                continue;
+                            }
+                        };
+
+                        let expiry_key = (trade.front_expiry(), trade.back_expiry());
+                        let surface_features = *surface_cache.entry(expiry_key).or_insert_with(
+                            || match active_surface {
+                                Some(surface) => extract_surface_features(
+                                    &data.spot,
+                                    surface,
+                                    entry_time,
+                                    Some(event.earnings_date),
+                                    expiry_key.0,
+                                    expiry_key.1,
+                                ),
+                                None => {
+                                    let entry_date = entry_time.date_naive();
+                                    SurfaceFeatureSnapshot {
+                                        dte_front: expiry_key
+                                            .0
+                                            .map(|exp| (exp - entry_date).num_days() as i32),
+                                        dte_back: expiry_key
+                                            .1
+                                            .map(|exp| (exp - entry_date).num_days() as i32),
+                                        days_to_earnings: Some(
+                                            (event.earnings_date - entry_date).num_days() as i32,
+                                        ),
+                                        ..SurfaceFeatureSnapshot::default()
+                                    }
+                                }
+                            },
+                        );
+
+                        let (entry_pricing, entry_surface_time) =
+                            match price_entry_with_fill_policy(
+                                &trade,
+                                pricer,
+                                &data,
+                                density_window.as_ref(),
+                                options_repo.as_ref(),
+                                equity_repo.as_ref(),
+                                event,
+                                entry_time,
+                            )
+                            .await
+                            {
+                                Ok(priced) => priced,
+                                Err(error) => {
+                                    outcomes.push((
+                                        vehicle.id.clone(),
+                                        TradeExecutionOutcome::Dropped(error),
+                                    ));
+                                    continue;
+                                }
+                            };
+
+                        if let Err(err) =
+                            validate_structured_entry(&trade, &entry_pricing, exec_config)
+                        {
+                            outcomes.push((
+                                vehicle.id.clone(),
+                                TradeExecutionOutcome::Dropped(drop_error(
+                                    event,
+                                    "ENTRY_VALIDATION_FAILED",
+                                    err.to_string(),
+                                    "entry",
+                                )),
+                            ));
+                            continue;
+                        }
+
+                        let entry_price = entry_price_per_contract(&entry_pricing);
+                        if let Err(error) = passes_trade_rules(&signal.rules, event, entry_price) {
+                            outcomes
+                                .push((vehicle.id.clone(), TradeExecutionOutcome::Dropped(error)));
+                            continue;
+                        }
+
+                        if let Some(strategy) = entry_metrics_strategy {
+                            let metrics = EntryMetrics {
+                                success: true,
+                                iv_ratio_entry: entry_iv_ratio_from_pricing(&trade, &entry_pricing),
+                            };
+                            if let Err(rej) = strategy.check_entry_metrics(&metrics) {
+                                outcomes.push((
+                                    vehicle.id.clone(),
+                                    TradeExecutionOutcome::Dropped(drop_error(
+                                        event,
+                                        rej.reason,
+                                        rej.details,
+                                        rej.phase,
+                                    )),
+                                ));
+                                continue;
+                            }
+                        }
+
+                        let trade_type = trade.trade_type();
+                        let outcome = simulate_and_finalize_trade(
+                            trade.clone(),
+                            pricer,
+                            entry_pricing,
+                            entry_surface_time,
+                            &data,
+                            Arc::clone(&options_repo),
+                            Arc::clone(&equity_repo),
+                            exec_config,
+                            event,
+                            entry_time,
+                            exit_time,
+                            trade_type,
+                        )
+                        .await;
+
+                        let outcome = match outcome {
+                            TradeExecutionOutcome::Executed(mut result) => {
+                                // Populate daily PositionAttribution for unhedged trades too when enabled.
+                                if result.hedge_position.is_none()
+                                    && result.position_attribution.is_none()
+                                {
+                                    if let Some(attr_config) =
+                                        exec_config.attribution_config.as_ref()
+                                    {
+                                        if attr_config.enabled {
+                                            match cs_position::compute_position_attribution(
+                                                trade,
+                                                &HedgePosition::new(),
+                                                entry_time,
+                                                exit_time,
+                                                result.pnl,
+                                                attr_config,
+                                                Arc::clone(&options_repo),
+                                                Arc::clone(&equity_repo),
+                                                CONTRACT_MULTIPLIER,
+                                            )
+                                            .await
+                                            {
+                                                Ok(attr) => {
+                                                    result.position_attribution = Some(attr);
+                                                }
+                                                Err(err) => {
+                                                    tracing::warn!(
+                                                        symbol = %event.symbol,
+                                                        vehicle = %vehicle.id,
+                                                        error = %err,
+                                                        "Unhedged attribution computation failed"
+                                                    );
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                result.signal_name = signal.name.clone();
+                                result.surface_features = surface_features;
+                                TradeExecutionOutcome::Executed(result)
+                            }
+                            other => other,
+                        };
+
+                        outcomes.push((vehicle.id.clone(), outcome));
+                    }
+
+                    outcomes
+                }
+            })
+            .await;
+
+        let mut results = Vec::new();
+        let mut dropped_events = Vec::new();
+        for event_outcomes in per_event_outcomes {
+            for (vehicle_id, outcome) in event_outcomes {
+                match outcome {
+                    TradeExecutionOutcome::Executed(result) => results.push(result),
+                    TradeExecutionOutcome::Dropped(err) => dropped_events.push((vehicle_id, err)),
+                }
+            }
+        }
+
+        let sessions_processed = 1usize;
+        info!(
+            signal = %signal.name,
+            vehicles = vehicles.len(),
+            sessions_processed,
+            total_opportunities,
+            results_count = results.len(),
+            dropped_count = dropped_events.len(),
+            "Vehicle matrix backtest completed"
+        );
+
+        Ok(MatrixBacktestResult {
+            signal_name: signal.name.clone(),
+            vehicles: vehicles.iter().map(|v| v.id.clone()).collect(),
+            results,
+            dropped_events,
+            total_opportunities,
+            sessions_processed,
+            return_basis: self.deps.return_basis,
+            margin_config: exec_config.margin_config.clone(),
+            hedge_capital_basis: self.deps.hedge_capital_basis,
+            hedge_margin_rate: self.deps.hedge_margin_rate,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use async_trait::async_trait;
+    use chrono::{DateTime, Duration, Timelike, Utc};
+    use cs_analytics::{bs_price, PricingModel};
+    use cs_domain::strike_selection::ExpirationCriteria;
+    use cs_domain::{
+        AttributionConfig, CallPut, ConditionPricingConfig, DensityFill, EarningsEvent,
+        EarningsRepository, EarningsTime, EquityBar, FillPolicy, FilterCriteria, HedgeCapitalBasis,
+        HedgeConfig, HedgeStrategy, MarginConfig, MarginMode, MarketRule, MarketTime, OptionBar,
+        RepositoryError, RulesConfig, SpotPrice, Strike, TimingConfig, TradeResult,
+        TradingCostConfig, TradingPeriodSpec, TradingRange, WingWidthSpec,
+        DEFAULT_HEDGE_MARGIN_RATE,
+    };
+    use cs_position::ExecutionConfig;
+    use cs_strategy::{selection::ATMStrategy, RuleEvaluator, TimingStrategy};
+    use rust_decimal::Decimal;
+
+    use super::*;
+    use crate::config::BacktestDependencies;
+    use crate::engine::backtest_use_case::TradeResultMethods;
+    use crate::engine::backtest_use_case::UnifiedBacktestResult;
+
+    fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    struct SingleEventEarnings(Vec<EarningsEvent>);
+
+    #[async_trait]
+    impl EarningsRepository for SingleEventEarnings {
+        async fn load_earnings(
+            &self,
+            _start: NaiveDate,
+            _end: NaiveDate,
+            _symbols: Option<&[String]>,
+        ) -> Result<Vec<EarningsEvent>, RepositoryError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    #[derive(Clone)]
+    struct SyntheticMarket {
+        spot: Decimal,
+        exit_spot: Decimal,
+        front_exp: NaiveDate,
+        back_exp: NaiveDate,
+        front_vol: f64,
+        back_vol: f64,
+        entry_time: DateTime<Utc>,
+        entry_chain_fetches: Arc<AtomicUsize>,
+        entry_within_fetches: Arc<AtomicUsize>,
+        entry_spot_fetches: Arc<AtomicUsize>,
+    }
+
+    impl SyntheticMarket {
+        fn spot_at(&self, at_time: DateTime<Utc>) -> Decimal {
+            if self.spot == self.exit_spot || at_time <= self.entry_time {
+                return self.spot;
+            }
+            // Move halfway on intermediate days and full move by exit date so daily open->close moves.
+            if at_time.hour() >= 15
+                || at_time.date_naive() > self.entry_time.date_naive() + Duration::days(1)
+            {
+                self.exit_spot
+            } else {
+                (self.spot + self.exit_spot) / Decimal::from(2)
+            }
+        }
+
+        fn build_chain(&self, at_time: DateTime<Utc>) -> Vec<OptionBar> {
+            let spot_f64 =
+                rust_decimal::prelude::ToPrimitive::to_f64(&self.spot_at(at_time)).unwrap_or(100.0);
+            let bar_ts = at_time - Duration::minutes(1);
+            let close = MarketTime::new(16, 0);
+            let mut bars = Vec::new();
+            for (exp, base_vol) in [
+                (self.front_exp, self.front_vol),
+                (self.back_exp, self.back_vol),
+            ] {
+                let ttm = cs_pricing::iv_surface_builder::calculate_ttm(at_time, exp, &close);
+                for strike in [85.0_f64, 90.0, 95.0, 100.0, 105.0, 110.0, 115.0] {
+                    let lm = (strike / spot_f64).ln();
+                    let iv = (base_vol - 0.10 * lm + 0.50 * lm * lm).max(0.05);
+                    for (is_call, cp) in [(true, CallPut::Call), (false, CallPut::Put)] {
+                        let px = bs_price(spot_f64, strike, ttm.max(1e-4), iv, is_call, 0.05);
+                        bars.push(OptionBar {
+                            strike,
+                            expiration: exp,
+                            option_type: cp,
+                            close: Some(px),
+                            timestamp: Some(bar_ts),
+                        });
+                    }
+                }
+            }
+            bars
+        }
+    }
+
+    #[async_trait]
+    impl OptionsDataRepository for SyntheticMarket {
+        async fn get_option_bars(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            Err(RepositoryError::NotFound("unused".into()))
+        }
+        async fn get_option_minute_bars(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            Err(RepositoryError::NotFound("unused".into()))
+        }
+        async fn get_option_bars_at_time(
+            &self,
+            _: &str,
+            time: DateTime<Utc>,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            if time == self.entry_time {
+                self.entry_chain_fetches.fetch_add(1, Ordering::SeqCst);
+            }
+            Ok(self.build_chain(time))
+        }
+        async fn get_option_bars_at_time_within(
+            &self,
+            _: &str,
+            time: DateTime<Utc>,
+            _: Duration,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            if time == self.entry_time {
+                self.entry_within_fetches.fetch_add(1, Ordering::SeqCst);
+            }
+            Ok(self.build_chain(time))
+        }
+        async fn get_option_bars_at_or_after_time(
+            &self,
+            _: &str,
+            time: DateTime<Utc>,
+            _: u32,
+        ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
+            Ok((self.build_chain(time), time))
+        }
+        async fn get_available_expirations(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<NaiveDate>, RepositoryError> {
+            Ok(vec![self.front_exp, self.back_exp])
+        }
+        async fn get_available_strikes(
+            &self,
+            _: &str,
+            _: NaiveDate,
+            _: NaiveDate,
+        ) -> Result<Vec<Strike>, RepositoryError> {
+            Err(RepositoryError::NotFound("unused".into()))
+        }
+    }
+
+    #[async_trait]
+    impl EquityDataRepository for SyntheticMarket {
+        async fn get_spot_price(
+            &self,
+            _: &str,
+            time: DateTime<Utc>,
+        ) -> Result<SpotPrice, RepositoryError> {
+            if time == self.entry_time {
+                self.entry_spot_fetches.fetch_add(1, Ordering::SeqCst);
+            }
+            Ok(SpotPrice::new(self.spot_at(time), time))
+        }
+        async fn get_bars(&self, _: &str, _: NaiveDate) -> Result<Vec<EquityBar>, RepositoryError> {
+            Err(RepositoryError::NotFound("unused".into()))
+        }
+    }
+
+    fn test_timing_spec(timing: TimingConfig) -> TradingPeriodSpec {
+        TradingPeriodSpec::CrossEarnings {
+            entry_days_before: 1,
+            exit_days_after: 1,
+            entry_time: timing.entry_time(),
+            exit_time: timing.exit_time(),
+        }
+    }
+
+    fn make_use_case_with_fill(
+        market: SyntheticMarket,
+        event: EarningsEvent,
+        exec_config: ExecutionConfig,
+        fill_policy: FillPolicy,
+    ) -> BacktestUseCase<SyntheticMarket, SyntheticMarket> {
+        let timing = TimingConfig::default();
+        let timing_spec = test_timing_spec(timing);
+        let dummy_strat = ComposedStrategy::new(
+            SignalSpec::new(
+                "long_straddle",
+                TimingStrategy::for_earnings(timing),
+                RuleEvaluator::new(RulesConfig::default()),
+            ),
+            VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE), 1).unwrap(),
+        );
+        let deps = BacktestDependencies {
+            strategy: dummy_strat,
+            selector: Box::new(ATMStrategy::default()),
+            exec_config,
+            pricing_model: PricingModel::default(),
+            fill_policy,
+            condition_pricing: ConditionPricingConfig::default(),
+            trading_range: TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28)),
+            timing_spec,
+            filter_criteria: FilterCriteria::default(),
+            criteria: ExpirationCriteria::new(3, 45, 14, 90),
+            parallel: false,
+            return_basis: ReturnBasis::Premium,
+            hedge_capital_basis: HedgeCapitalBasis::default(),
+            hedge_margin_rate: DEFAULT_HEDGE_MARGIN_RATE,
+            earnings_source_label: "synthetic".to_string(),
+        };
+        BacktestUseCase::new(
+            Box::new(SingleEventEarnings(vec![event])),
+            market.clone(),
+            market,
+            deps,
+        )
+    }
+
+    fn make_use_case(
+        market: SyntheticMarket,
+        event: EarningsEvent,
+        exec_config: ExecutionConfig,
+    ) -> BacktestUseCase<SyntheticMarket, SyntheticMarket> {
+        make_use_case_with_fill(market, event, exec_config, FillPolicy::FixedWindow)
+    }
+
+    #[test]
+    fn vehicle_matrix_shares_snapshot_and_populates_unhedged_attribution() {
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 2, 11),
+            EarningsTime::AfterMarketClose,
+        );
+        let timing = TimingConfig::default();
+        let timing_spec = test_timing_spec(timing);
+        let tradable = TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28))
+            .discover_tradable_events(&[event.clone()], &timing_spec)
+            .pop()
+            .unwrap();
+        let entry_time = tradable.entry_datetime();
+
+        let entry_chain_fetches = Arc::new(AtomicUsize::new(0));
+        let entry_spot_fetches = Arc::new(AtomicUsize::new(0));
+        let market = SyntheticMarket {
+            spot: Decimal::from(100),
+            exit_spot: Decimal::from(100),
+            front_exp: ymd(2025, 2, 25),
+            back_exp: ymd(2025, 3, 25),
+            front_vol: 0.40,
+            back_vol: 0.30,
+            entry_time,
+            entry_chain_fetches: Arc::clone(&entry_chain_fetches),
+            entry_within_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_spot_fetches: Arc::clone(&entry_spot_fetches),
+        };
+        let exec_config = ExecutionConfig::for_iron_butterfly(Some(2.0))
+            .with_min_entry_cost(Decimal::new(5, 2))
+            .with_margin_config(MarginConfig {
+                mode: MarginMode::Off,
+                ..MarginConfig::default()
+            })
+            .with_attribution(AttributionConfig {
+                enabled: true,
+                ..AttributionConfig::default()
+            });
+        let use_case = make_use_case(market, event, exec_config);
+
+        let signal = SignalSpec::new(
+            "organic_pre_earnings",
+            TimingStrategy::for_earnings(timing),
+            RuleEvaluator::new(RulesConfig::default()),
+        );
+        let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
+        let vehicles: Vec<VehicleSpec> = [
+            "straddle-long",
+            "butterfly-call-long",
+            "iron-butterfly-short",
+            "vertical-call-long",
+            "calendar-call",
+        ]
+        .into_iter()
+        .map(|id| VehicleSpec::parse(id, wing, 1).unwrap())
+        .collect();
+
+        let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
+            .expect("matrix run succeeds");
+
+        assert_eq!(matrix.signal_name, "organic_pre_earnings");
+        assert_eq!(matrix.total_opportunities, 5);
+        assert_eq!(
+            matrix.results.len(),
+            5,
+            "drops: {:?}",
+            matrix.dropped_events
+        );
+        assert!(matrix.dropped_events.is_empty());
+
+        // TradeSimulator::prepare runs ONCE across all 5 vehicles.
+        assert_eq!(entry_chain_fetches.load(Ordering::SeqCst), 1);
+        assert_eq!(entry_spot_fetches.load(Ordering::SeqCst), 1);
+
+        let first_entry = matrix.results[0].entry_time;
+        let first_spot = matrix.results[0].spot_at_entry;
+        for res in &matrix.results {
+            assert_eq!(res.entry_time, first_entry);
+            assert_eq!(res.spot_at_entry, first_spot);
+            assert_eq!(res.signal_name, "organic_pre_earnings");
+            assert!(res.surface_features.atm_iv_front.is_some());
+            assert!(res.surface_features.skew_25d_front.is_some());
+            assert!(res.surface_features.butterfly_25d_front.is_some());
+            assert!(res.hedge_position.is_none());
+            assert!(res.hedge_pnl.is_none());
+            assert!(res.total_pnl_with_hedge.is_none());
+            assert!(
+                res.position_attribution.is_some(),
+                "unhedged daily attribution missing for {}",
+                res.vehicle_id
+            );
+            assert_eq!(TradeResult::pnl(res), TradeResultMethods::pnl(res));
+            assert!(!res.has_static_arb_violation, "{}", res.vehicle_id);
+        }
+
+        let cal = matrix
+            .results
+            .iter()
+            .find(|r| r.vehicle_id == "calendar-call")
+            .unwrap();
+        assert!(cal.surface_features.atm_iv_back.is_some());
+        assert!(cal.surface_features.iv_term_ratio.is_some());
+        assert!(cal.weighted_vega.is_some());
+
+        // Ensure UnifiedBacktestResult::Structured variant constructs cleanly and
+        // accounting_statistics skips trades with missing capital_required_val.
+        let mut missing_cap = matrix.results[0].clone();
+        missing_cap.capital_required_val = None;
+        missing_cap.pnl = Decimal::from(99999);
+        let with_missing_bt = crate::BacktestResult {
+            results: vec![matrix.results[0].clone(), missing_cap],
+            sessions_processed: matrix.sessions_processed,
+            total_entries: 2,
+            total_opportunities: 2,
+            dropped_events: Vec::new(),
+            return_basis: matrix.return_basis,
+            margin_config: matrix.margin_config.clone(),
+            hedge_capital_basis: matrix.hedge_capital_basis,
+            hedge_margin_rate: matrix.hedge_margin_rate,
+        };
+        assert_eq!(with_missing_bt.accounting_statistics().total_trades, 1);
+
+        let unified = UnifiedBacktestResult::Structured(crate::BacktestResult {
+            results: matrix.results,
+            sessions_processed: matrix.sessions_processed,
+            total_entries: 5,
+            total_opportunities: matrix.total_opportunities,
+            dropped_events: Vec::new(),
+            return_basis: matrix.return_basis,
+            margin_config: matrix.margin_config,
+            hedge_capital_basis: matrix.hedge_capital_basis,
+            hedge_margin_rate: matrix.hedge_margin_rate,
+        });
+        assert!(matches!(unified, UnifiedBacktestResult::Structured(_)));
+    }
+
+    #[test]
+    fn sign_inverted_vehicle_drops_without_affecting_siblings() {
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 2, 11),
+            EarningsTime::AfterMarketClose,
+        );
+        let timing = TimingConfig::default();
+        let timing_spec = test_timing_spec(timing);
+        let tradable = TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28))
+            .discover_tradable_events(&[event.clone()], &timing_spec)
+            .pop()
+            .unwrap();
+        let entry_time = tradable.entry_datetime();
+
+        // Extreme inverted term structure makes long calendar net_cost < 0 (credit),
+        // while straddle-long and vertical-call-long remain valid debits (> 0).
+        let market = SyntheticMarket {
+            spot: Decimal::from(100),
+            exit_spot: Decimal::from(100),
+            front_exp: ymd(2025, 2, 25),
+            back_exp: ymd(2025, 3, 25),
+            front_vol: 0.90,
+            back_vol: 0.15,
+            entry_time,
+            entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_within_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
+        };
+        let exec_config = ExecutionConfig::for_iron_butterfly(Some(2.0))
+            .with_min_entry_cost(Decimal::new(5, 2))
+            .with_margin_config(MarginConfig {
+                mode: MarginMode::Off,
+                ..MarginConfig::default()
+            });
+        let use_case = make_use_case(market, event, exec_config);
+
+        let signal = SignalSpec::new(
+            "inverted_term",
+            TimingStrategy::for_earnings(timing),
+            RuleEvaluator::new(RulesConfig::default()),
+        );
+        let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
+        let vehicles: Vec<VehicleSpec> = ["straddle-long", "calendar-call", "vertical-call-long"]
+            .into_iter()
+            .map(|id| VehicleSpec::parse(id, wing, 1).unwrap())
+            .collect();
+
+        let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
+            .expect("matrix run succeeds");
+
+        assert_eq!(matrix.total_opportunities, 3);
+        assert_eq!(matrix.results.len(), 2);
+        assert_eq!(matrix.dropped_events.len(), 1);
+        assert_eq!(matrix.dropped_events[0].0, "calendar-call");
+        assert_eq!(matrix.dropped_events[0].1.reason, "ENTRY_VALIDATION_FAILED");
+        assert_eq!(matrix.dropped_events[0].1.phase, "entry");
+    }
+
+    #[test]
+    fn vehicle_matrix_density_fill_fetches_long_window_once() {
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 2, 11),
+            EarningsTime::AfterMarketClose,
+        );
+        let timing = TimingConfig::default();
+        let timing_spec = test_timing_spec(timing);
+        let tradable = TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28))
+            .discover_tradable_events(&[event.clone()], &timing_spec)
+            .pop()
+            .unwrap();
+        let entry_time = tradable.entry_datetime();
+
+        let entry_within_fetches = Arc::new(AtomicUsize::new(0));
+        let market = SyntheticMarket {
+            spot: Decimal::from(100),
+            exit_spot: Decimal::from(100),
+            front_exp: ymd(2025, 2, 25),
+            back_exp: ymd(2025, 3, 25),
+            front_vol: 0.40,
+            back_vol: 0.30,
+            entry_time,
+            entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_within_fetches: Arc::clone(&entry_within_fetches),
+            entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
+        };
+        let exec_config = ExecutionConfig::for_iron_butterfly(Some(2.0))
+            .with_min_entry_cost(Decimal::new(5, 2))
+            .with_margin_config(MarginConfig {
+                mode: MarginMode::Off,
+                ..MarginConfig::default()
+            });
+        let use_case = make_use_case_with_fill(
+            market,
+            event,
+            exec_config,
+            FillPolicy::Density(DensityFill::default()),
+        );
+        let signal = SignalSpec::new(
+            "density_pre_earnings",
+            TimingStrategy::for_earnings(timing),
+            RuleEvaluator::new(RulesConfig::default()),
+        );
+        let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
+        let vehicles: Vec<VehicleSpec> = ["straddle-long", "vertical-call-long", "calendar-call"]
+            .into_iter()
+            .map(|id| VehicleSpec::parse(id, wing, 1).unwrap())
+            .collect();
+
+        let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
+            .expect("density matrix run succeeds");
+        assert_eq!(
+            matrix.results.len(),
+            3,
+            "drops: {:?}",
+            matrix.dropped_events
+        );
+        assert_eq!(entry_within_fetches.load(Ordering::SeqCst), 1);
+        for res in &matrix.results {
+            assert!(res.surface_features.atm_iv_front.is_some());
+        }
+    }
+
+    #[test]
+    fn vehicle_matrix_hedged_run_keeps_hedged_attribution_and_applies_costs_and_market_rules() {
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 2, 11),
+            EarningsTime::AfterMarketClose,
+        );
+        let timing = TimingConfig::default();
+        let timing_spec = test_timing_spec(timing);
+        let tradable = TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28))
+            .discover_tradable_events(&[event.clone()], &timing_spec)
+            .pop()
+            .unwrap();
+        let entry_time = tradable.entry_datetime();
+
+        let market = SyntheticMarket {
+            spot: Decimal::from(100),
+            exit_spot: Decimal::from(108),
+            front_exp: ymd(2025, 2, 25),
+            back_exp: ymd(2025, 3, 25),
+            front_vol: 0.40,
+            back_vol: 0.30,
+            entry_time,
+            entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_within_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
+        };
+        let hedge_cfg = HedgeConfig {
+            strategy: HedgeStrategy::DeltaThreshold { threshold: 0.05 },
+            transaction_cost_per_share: Decimal::new(1, 2),
+            ..HedgeConfig::default()
+        };
+        let exec_config = ExecutionConfig::for_iron_butterfly(Some(2.0))
+            .with_min_entry_cost(Decimal::new(5, 2))
+            .with_trading_costs(TradingCostConfig::fixed_per_leg(Decimal::new(1, 2)))
+            .with_hedging(hedge_cfg)
+            .with_attribution(AttributionConfig {
+                enabled: true,
+                ..AttributionConfig::default()
+            })
+            .with_margin_config(MarginConfig {
+                mode: MarginMode::Off,
+                ..MarginConfig::default()
+            });
+        let use_case = make_use_case(market, event.clone(), exec_config);
+
+        let signal = SignalSpec::new(
+            "hedged_costs",
+            TimingStrategy::for_earnings(timing),
+            RuleEvaluator::new(RulesConfig::default()),
+        );
+        let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
+        let vehicles: Vec<VehicleSpec> = ["vertical-call-long", "iron-butterfly-short"]
+            .into_iter()
+            .map(|id| VehicleSpec::parse(id, wing, 1).unwrap())
+            .collect();
+
+        let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
+            .expect("hedged matrix run succeeds");
+        assert_eq!(
+            matrix.results.len(),
+            2,
+            "drops: {:?}",
+            matrix.dropped_events
+        );
+
+        let vert = matrix
+            .results
+            .iter()
+            .find(|r| r.vehicle_id == "vertical-call-long")
+            .unwrap();
+        assert_eq!(vert.trading_costs, Decimal::from(4));
+        assert_eq!(vert.pnl, vert.gross_pnl - Decimal::from(4));
+        let pos = vert.hedge_position.as_ref().expect("hedge position kept");
+        assert!(pos.rehedge_count() > 0);
+        let hedge_pnl = vert.hedge_pnl.expect("hedge pnl present");
+        assert_eq!(
+            vert.total_pnl_with_hedge,
+            Some(vert.pnl + hedge_pnl - pos.total_cost)
+        );
+        let attr = vert
+            .position_attribution
+            .as_ref()
+            .expect("hedged attribution present");
+        assert_ne!(
+            attr.total_hedge_delta_pnl,
+            Decimal::ZERO,
+            "unhedged fallback must not overwrite hedged attribution"
+        );
+
+        let ib = matrix
+            .results
+            .iter()
+            .find(|r| r.vehicle_id == "iron-butterfly-short")
+            .unwrap();
+        assert_eq!(ib.trading_costs, Decimal::from(8));
+        assert_eq!(ib.pnl, ib.gross_pnl - Decimal::from(8));
+        assert!(ib.cost_summary.is_some());
+
+        // Shared market-rule rejection drops all vehicles after one snapshot fetch.
+        let rule_chain_fetches = Arc::new(AtomicUsize::new(0));
+        let rule_market = SyntheticMarket {
+            spot: Decimal::from(100),
+            exit_spot: Decimal::from(100),
+            front_exp: ymd(2025, 2, 25),
+            back_exp: ymd(2025, 3, 25),
+            front_vol: 0.40,
+            back_vol: 0.30,
+            entry_time,
+            entry_chain_fetches: Arc::clone(&rule_chain_fetches),
+            entry_within_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
+        };
+        let rule_use_case = make_use_case(
+            rule_market,
+            event,
+            ExecutionConfig::for_iron_butterfly(Some(2.0)).with_margin_config(MarginConfig {
+                mode: MarginMode::Off,
+                ..MarginConfig::default()
+            }),
+        );
+        let strict_signal = SignalSpec::new(
+            "reject_high_iv",
+            TimingStrategy::for_earnings(timing),
+            RuleEvaluator::new(
+                RulesConfig::default().with_market_rule(MarketRule::MaxEntryIv { threshold: 0.10 }),
+            ),
+        );
+        let rejected =
+            tokio_test::block_on(rule_use_case.execute_vehicle_matrix(&strict_signal, &vehicles))
+                .expect("market rule rejection run succeeds");
+        assert!(rejected.results.is_empty());
+        assert_eq!(rejected.dropped_events.len(), 2);
+        assert_eq!(rule_chain_fetches.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            rejected.dropped_events[0].1.reason,
+            rejected.dropped_events[1].1.reason
+        );
+        assert_eq!(
+            rejected.dropped_events[0].1.phase,
+            rejected.dropped_events[1].1.phase
+        );
+    }
+
+    #[test]
+    fn vehicle_matrix_straddle_long_plus_short_equals_negative_commissions() {
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 2, 11),
+            EarningsTime::AfterMarketClose,
+        );
+        let timing = TimingConfig::default();
+        let timing_spec = test_timing_spec(timing);
+        let tradable = TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28))
+            .discover_tradable_events(&[event.clone()], &timing_spec)
+            .pop()
+            .unwrap();
+        let entry_time = tradable.entry_datetime();
+
+        let market = SyntheticMarket {
+            spot: Decimal::from(100),
+            exit_spot: Decimal::from(108),
+            front_exp: ymd(2025, 2, 25),
+            back_exp: ymd(2025, 3, 25),
+            front_vol: 0.40,
+            back_vol: 0.30,
+            entry_time,
+            entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_within_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
+        };
+        let exec_config = ExecutionConfig::for_straddle(Some(2.0))
+            .with_min_entry_cost(Decimal::new(5, 2))
+            .with_trading_costs(TradingCostConfig::Commission {
+                per_contract: Decimal::new(65, 2),
+                max_per_leg: None,
+            })
+            .with_margin_config(MarginConfig {
+                mode: MarginMode::Off,
+                ..MarginConfig::default()
+            });
+        let use_case = make_use_case(market, event, exec_config);
+
+        let signal = SignalSpec::new(
+            "commission_conservation",
+            TimingStrategy::for_earnings(timing),
+            RuleEvaluator::new(RulesConfig::default()),
+        );
+        let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
+        let vehicles: Vec<VehicleSpec> = ["straddle-long", "straddle-short"]
+            .into_iter()
+            .map(|id| VehicleSpec::parse(id, wing, 1).unwrap())
+            .collect();
+
+        let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
+            .expect("matrix run succeeds");
+        assert_eq!(
+            matrix.results.len(),
+            2,
+            "drops: {:?}",
+            matrix.dropped_events
+        );
+
+        let long = matrix
+            .results
+            .iter()
+            .find(|r| r.vehicle_id == "straddle-long")
+            .unwrap();
+        let short = matrix
+            .results
+            .iter()
+            .find(|r| r.vehicle_id == "straddle-short")
+            .unwrap();
+        // 2 legs x 2 sides x 2 trades x $0.65 = $5.20
+        assert_eq!(
+            long.pnl + short.pnl,
+            -(long.trading_costs + short.trading_costs)
+        );
+        assert_eq!(long.pnl + short.pnl, Decimal::new(-520, 2));
+    }
+
+    #[test]
+    fn entry_metrics_rejects_before_exit_simulation_and_matches_result_iv_ratio() {
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 2, 11),
+            EarningsTime::AfterMarketClose,
+        );
+        let timing = TimingConfig::default();
+        let timing_spec = test_timing_spec(timing);
+        let tradable = TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28))
+            .discover_tradable_events(&[event.clone()], &timing_spec)
+            .pop()
+            .unwrap();
+        let entry_time = tradable.entry_datetime();
+        let exit_time = tradable.exit_datetime();
+
+        struct ExitCountingMarket {
+            inner: SyntheticMarket,
+            exit_time: DateTime<Utc>,
+            exit_fetches: Arc<AtomicUsize>,
+        }
+
+        #[async_trait]
+        impl OptionsDataRepository for ExitCountingMarket {
+            async fn get_option_bars(
+                &self,
+                s: &str,
+                d: NaiveDate,
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
+                self.inner.get_option_bars(s, d).await
+            }
+            async fn get_option_minute_bars(
+                &self,
+                s: &str,
+                d: NaiveDate,
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
+                self.inner.get_option_minute_bars(s, d).await
+            }
+            async fn get_option_bars_at_time(
+                &self,
+                s: &str,
+                time: DateTime<Utc>,
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
+                if time == self.exit_time {
+                    self.exit_fetches.fetch_add(1, Ordering::SeqCst);
+                }
+                self.inner.get_option_bars_at_time(s, time).await
+            }
+            async fn get_option_bars_at_time_within(
+                &self,
+                s: &str,
+                time: DateTime<Utc>,
+                w: Duration,
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
+                if time == self.exit_time {
+                    self.exit_fetches.fetch_add(1, Ordering::SeqCst);
+                }
+                self.inner.get_option_bars_at_time_within(s, time, w).await
+            }
+            async fn get_option_bars_at_or_after_time(
+                &self,
+                s: &str,
+                time: DateTime<Utc>,
+                m: u32,
+            ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
+                if time == self.exit_time {
+                    self.exit_fetches.fetch_add(1, Ordering::SeqCst);
+                }
+                self.inner
+                    .get_option_bars_at_or_after_time(s, time, m)
+                    .await
+            }
+            async fn get_available_expirations(
+                &self,
+                s: &str,
+                d: NaiveDate,
+            ) -> Result<Vec<NaiveDate>, RepositoryError> {
+                self.inner.get_available_expirations(s, d).await
+            }
+            async fn get_available_strikes(
+                &self,
+                s: &str,
+                e: NaiveDate,
+                d: NaiveDate,
+            ) -> Result<Vec<Strike>, RepositoryError> {
+                self.inner.get_available_strikes(s, e, d).await
+            }
+        }
+
+        #[async_trait]
+        impl EquityDataRepository for ExitCountingMarket {
+            async fn get_spot_price(
+                &self,
+                s: &str,
+                time: DateTime<Utc>,
+            ) -> Result<SpotPrice, RepositoryError> {
+                if time == self.exit_time {
+                    self.exit_fetches.fetch_add(1, Ordering::SeqCst);
+                }
+                self.inner.get_spot_price(s, time).await
+            }
+            async fn get_bars(
+                &self,
+                s: &str,
+                d: NaiveDate,
+            ) -> Result<Vec<EquityBar>, RepositoryError> {
+                self.inner.get_bars(s, d).await
+            }
+        }
+
+        let make_counted_uc = |exit_fetches: Arc<AtomicUsize>, min_ratio: f64| {
+            let market = ExitCountingMarket {
+                inner: SyntheticMarket {
+                    spot: Decimal::from(100),
+                    exit_spot: Decimal::from(100),
+                    front_exp: ymd(2025, 2, 25),
+                    back_exp: ymd(2025, 3, 25),
+                    front_vol: 0.40,
+                    back_vol: 0.30,
+                    entry_time,
+                    entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
+                    entry_within_fetches: Arc::new(AtomicUsize::new(0)),
+                    entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
+                },
+                exit_time,
+                exit_fetches,
+            };
+            let exec_config = ExecutionConfig::for_calendar_spread(Some(2.0))
+                .with_min_entry_cost(Decimal::new(5, 2))
+                .with_margin_config(MarginConfig {
+                    mode: MarginMode::Off,
+                    ..MarginConfig::default()
+                });
+            let cal_spec =
+                VehicleSpec::parse("calendar-call", WingWidthSpec::Absolute(Decimal::ONE), 1)
+                    .unwrap();
+            let strategy = ComposedStrategy::new(
+                SignalSpec::new(
+                    "cal_iv_filter",
+                    TimingStrategy::for_earnings(timing),
+                    RuleEvaluator::new(RulesConfig::default()),
+                ),
+                cal_spec.clone(),
+            )
+            .with_min_iv_ratio(Some(min_ratio));
+            let deps = BacktestDependencies {
+                strategy: strategy.clone(),
+                selector: Box::new(ATMStrategy::default()),
+                exec_config,
+                pricing_model: PricingModel::default(),
+                fill_policy: FillPolicy::FixedWindow,
+                condition_pricing: ConditionPricingConfig::default(),
+                trading_range: TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28)),
+                timing_spec: timing_spec.clone(),
+                filter_criteria: FilterCriteria::default(),
+                criteria: ExpirationCriteria::new(3, 45, 14, 90),
+                parallel: false,
+                return_basis: ReturnBasis::Premium,
+                hedge_capital_basis: HedgeCapitalBasis::default(),
+                hedge_margin_rate: DEFAULT_HEDGE_MARGIN_RATE,
+                earnings_source_label: "synthetic".to_string(),
+            };
+            let market = Arc::new(market);
+            struct SharedMarket(Arc<ExitCountingMarket>);
+            #[async_trait]
+            impl OptionsDataRepository for SharedMarket {
+                async fn get_option_bars(
+                    &self,
+                    s: &str,
+                    d: NaiveDate,
+                ) -> Result<Vec<OptionBar>, RepositoryError> {
+                    self.0.get_option_bars(s, d).await
+                }
+                async fn get_option_minute_bars(
+                    &self,
+                    s: &str,
+                    d: NaiveDate,
+                ) -> Result<Vec<OptionBar>, RepositoryError> {
+                    self.0.get_option_minute_bars(s, d).await
+                }
+                async fn get_option_bars_at_time(
+                    &self,
+                    s: &str,
+                    t: DateTime<Utc>,
+                ) -> Result<Vec<OptionBar>, RepositoryError> {
+                    self.0.get_option_bars_at_time(s, t).await
+                }
+                async fn get_option_bars_at_time_within(
+                    &self,
+                    s: &str,
+                    t: DateTime<Utc>,
+                    w: Duration,
+                ) -> Result<Vec<OptionBar>, RepositoryError> {
+                    self.0.get_option_bars_at_time_within(s, t, w).await
+                }
+                async fn get_option_bars_at_or_after_time(
+                    &self,
+                    s: &str,
+                    t: DateTime<Utc>,
+                    m: u32,
+                ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
+                    self.0.get_option_bars_at_or_after_time(s, t, m).await
+                }
+                async fn get_available_expirations(
+                    &self,
+                    s: &str,
+                    d: NaiveDate,
+                ) -> Result<Vec<NaiveDate>, RepositoryError> {
+                    self.0.get_available_expirations(s, d).await
+                }
+                async fn get_available_strikes(
+                    &self,
+                    s: &str,
+                    e: NaiveDate,
+                    d: NaiveDate,
+                ) -> Result<Vec<Strike>, RepositoryError> {
+                    self.0.get_available_strikes(s, e, d).await
+                }
+            }
+            #[async_trait]
+            impl EquityDataRepository for SharedMarket {
+                async fn get_spot_price(
+                    &self,
+                    s: &str,
+                    t: DateTime<Utc>,
+                ) -> Result<SpotPrice, RepositoryError> {
+                    self.0.get_spot_price(s, t).await
+                }
+                async fn get_bars(
+                    &self,
+                    s: &str,
+                    d: NaiveDate,
+                ) -> Result<Vec<EquityBar>, RepositoryError> {
+                    self.0.get_bars(s, d).await
+                }
+            }
+            let uc = BacktestUseCase::new(
+                Box::new(SingleEventEarnings(vec![event.clone()])),
+                SharedMarket(Arc::clone(&market)),
+                SharedMarket(market),
+                deps,
+            );
+            (uc, strategy, cal_spec)
+        };
+
+        let reject_exit_fetches = Arc::new(AtomicUsize::new(0));
+        let (uc_rej, strat_rej, cal_spec) = make_counted_uc(Arc::clone(&reject_exit_fetches), 2.0);
+        let rejected = tokio_test::block_on(uc_rej.execute_structured_vehicles(
+            strat_rej.signal(),
+            &[cal_spec.clone()],
+            Some(&strat_rej),
+        ))
+        .expect("run succeeds");
+        assert!(rejected.results.is_empty());
+        assert_eq!(rejected.dropped_events.len(), 1);
+        assert_eq!(rejected.dropped_events[0].1.reason, "IV_RATIO_BELOW_MIN");
+        assert_eq!(rejected.dropped_events[0].1.phase, "filter");
+        assert_eq!(
+            reject_exit_fetches.load(Ordering::SeqCst),
+            0,
+            "entry IV ratio rejection must skip exit simulation fetches"
+        );
+
+        let pass_exit_fetches = Arc::new(AtomicUsize::new(0));
+        let (uc_pass, strat_pass, cal_spec) = make_counted_uc(Arc::clone(&pass_exit_fetches), 1.1);
+        let passed = tokio_test::block_on(uc_pass.execute_structured_vehicles(
+            strat_pass.signal(),
+            &[cal_spec],
+            Some(&strat_pass),
+        ))
+        .expect("run succeeds");
+        assert_eq!(passed.results.len(), 1);
+        assert!(passed.results[0].entry_iv_ratio().unwrap() >= 1.1);
+        assert!(pass_exit_fetches.load(Ordering::SeqCst) > 0);
+    }
+}

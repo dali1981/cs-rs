@@ -43,6 +43,17 @@ impl BacktestUseCaseEnum {
             Self::Ib(uc) => uc.execute().await,
         }
     }
+
+    pub async fn execute_matrix(
+        &self,
+        signal: &cs_strategy::SignalSpec,
+        vehicles: &[cs_strategy::VehicleSpec],
+    ) -> Result<cs_backtest::MatrixBacktestResult, cs_backtest::BacktestError> {
+        match self {
+            Self::Finq(uc) => uc.execute_vehicle_matrix(signal, vehicles).await,
+            Self::Ib(uc) => uc.execute_vehicle_matrix(signal, vehicles).await,
+        }
+    }
 }
 
 /// Factory for creating use case instances with all dependencies wired up
@@ -91,6 +102,40 @@ impl UseCaseFactory {
         let config = Self::command_to_config(command, data_source, earnings_source);
         let factory = RepositoryFactory;
         Self::create_backtest_with_factory(&factory, config)
+    }
+
+    /// Create a backtest use case configured for `cs matrix` (allows unhedged daily attribution).
+    #[cfg(feature = "full")]
+    pub fn create_matrix_backtest(
+        command: RunBacktestCommand,
+        data_source: DataSourceConfig,
+        earnings_source: EarningsSourceConfig,
+    ) -> Result<BacktestUseCaseEnum> {
+        let config = Self::command_to_config(command, data_source, earnings_source);
+        match &config.data_source {
+            DataSourceConfig::Finq { data_dir: _ } => {
+                let factory = RepositoryFactory;
+                let use_case = Self::create_matrix_backtest_with_factory(&factory, config)?;
+                Ok(BacktestUseCaseEnum::Finq(use_case))
+            }
+            DataSourceConfig::Ib { data_dir: _ } => {
+                let factory = IbRepositoryFactory;
+                let use_case = Self::create_matrix_backtest_with_factory(&factory, config)?;
+                Ok(BacktestUseCaseEnum::Ib(use_case))
+            }
+        }
+    }
+
+    /// Create a matrix backtest use case in demo mode.
+    #[cfg(feature = "demo")]
+    pub fn create_matrix_backtest(
+        command: RunBacktestCommand,
+        data_source: DataSourceConfig,
+        earnings_source: EarningsSourceConfig,
+    ) -> Result<BacktestUseCase<DemoOptionsRepository, DemoEquityRepository>> {
+        let config = Self::command_to_config(command, data_source, earnings_source);
+        let factory = RepositoryFactory;
+        Self::create_matrix_backtest_with_factory(&factory, config)
     }
 
     /// Reconstruct a `BacktestConfig` from explicit command and infrastructure config.
@@ -173,6 +218,34 @@ impl UseCaseFactory {
         F::OptionsRepo: OptionsDataRepository + 'static,
         F::EquityRepo: EquityDataRepository + 'static,
     {
+        let deps = cs_backtest::compose_backtest_dependencies(&config)?;
+        Self::wire_backtest_use_case(factory, config, deps)
+    }
+
+    /// Create a matrix backtest use case with a custom repository factory.
+    pub fn create_matrix_backtest_with_factory<F>(
+        factory: &F,
+        config: BacktestConfig,
+    ) -> Result<BacktestUseCase<F::OptionsRepo, F::EquityRepo>>
+    where
+        F: DataRepositoryFactory,
+        F::OptionsRepo: OptionsDataRepository + 'static,
+        F::EquityRepo: EquityDataRepository + 'static,
+    {
+        let deps = cs_backtest::compose_matrix_dependencies(&config)?;
+        Self::wire_backtest_use_case(factory, config, deps)
+    }
+
+    fn wire_backtest_use_case<F>(
+        factory: &F,
+        config: BacktestConfig,
+        deps: cs_backtest::BacktestDependencies,
+    ) -> Result<BacktestUseCase<F::OptionsRepo, F::EquityRepo>>
+    where
+        F: DataRepositoryFactory,
+        F::OptionsRepo: OptionsDataRepository + 'static,
+        F::EquityRepo: EquityDataRepository + 'static,
+    {
         let data_dir = config.data_source.data_dir();
         let options_repo = factory.create_options_repo(
             data_dir,
@@ -182,8 +255,6 @@ impl UseCaseFactory {
 
         // Create earnings repository from unified config
         let earnings_repo = factory.create_earnings_repo(&config.earnings_source)?;
-
-        let deps = cs_backtest::compose_backtest_dependencies(&config)?;
 
         Ok(BacktestUseCase::new(
             earnings_repo,

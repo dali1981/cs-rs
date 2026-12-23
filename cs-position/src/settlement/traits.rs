@@ -27,6 +27,11 @@ pub trait ExecutableTrade: Sized + Send + Sync {
     /// Get the trade type (for cost calculations)
     fn trade_type() -> TradeType;
 
+    /// Instance-level trade type (overridden by structure-agnostic trades such as `StructuredTrade`).
+    fn instance_trade_type(&self) -> TradeType {
+        Self::trade_type()
+    }
+
     /// Validate entry pricing against config
     ///
     /// Returns Ok(()) if valid, Err with reason if invalid.

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use super::validation::validate_run_input;
 use crate::args::{BacktestArgs, GlobalArgs};
 use crate::cli_args::CliOverrides;
-use crate::config::{load_config, load_config_with_system};
+use crate::config::{load_config_with_base, load_config_with_system_and_base, AppConfig};
 use crate::mapping::map_config_to_command;
 use cs_backtest::{BacktestConfig, DataSourceConfig, EarningsSourceConfig, RunBacktestCommand};
 
@@ -16,6 +16,8 @@ pub struct BacktestConfigBuilder {
     config_files: Vec<PathBuf>,
     global: Option<GlobalArgs>,
     args: Option<BacktestArgs>,
+    /// Optional lowest-priority default for `selection.min_exit_dte`.
+    default_min_exit_dte: Option<i64>,
     /// Read the machine's system.toml (off in tests)
     read_system_config: bool,
 }
@@ -27,6 +29,7 @@ impl BacktestConfigBuilder {
             config_files: Vec::new(),
             global: None,
             args: None,
+            default_min_exit_dte: None,
             read_system_config: true,
         }
     }
@@ -37,8 +40,16 @@ impl BacktestConfigBuilder {
             config_files: Vec::new(),
             global: None,
             args: Some(args.clone()),
+            default_min_exit_dte: None,
             read_system_config: true,
         }
+    }
+
+    /// Set the lowest-priority default for `selection.min_exit_dte`, so TOML
+    /// configs and explicit CLI flags still override it cleanly.
+    pub fn with_default_min_exit_dte(mut self, min_exit_dte: i64) -> Self {
+        self.default_min_exit_dte = Some(min_exit_dte);
+        self
     }
 
     /// Apply global args
@@ -92,10 +103,14 @@ impl BacktestConfigBuilder {
         let cli_overrides = self.build_cli_overrides()?;
 
         // Load config using figment (merges defaults, system config, strategy configs, CLI)
+        let mut base = AppConfig::default();
+        if let Some(min_exit_dte) = self.default_min_exit_dte {
+            base.selection.min_exit_dte = min_exit_dte;
+        }
         let app_config = if self.read_system_config {
-            load_config(&self.config_files, cli_overrides)
+            load_config_with_base(base, &self.config_files, cli_overrides)
         } else {
-            load_config_with_system(None, &self.config_files, cli_overrides)
+            load_config_with_system_and_base(base, None, &self.config_files, cli_overrides)
         }
         .context("Failed to load configuration")?;
 

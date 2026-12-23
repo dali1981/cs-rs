@@ -17,6 +17,7 @@ pub mod common;
 pub mod earnings;
 pub mod hedging;
 pub mod market_cap;
+pub mod matrix;
 pub mod metrics;
 #[cfg(feature = "experimental-cli")]
 pub mod price;
@@ -50,6 +51,7 @@ pub use common::GlobalArgs;
 #[cfg(feature = "experimental-cli")]
 pub use earnings::EarningsAnalysisArgs;
 pub use hedging::HedgingArgs;
+pub use matrix::MatrixArgs;
 pub use metrics::MetricsArgs;
 #[cfg(feature = "experimental-cli")]
 pub use price::PriceArgs;

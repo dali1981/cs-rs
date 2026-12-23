@@ -46,6 +46,8 @@ Frozen golden (`fixtures/demo_golden.txt`, enforced in `scripts/check.sh task` a
 
 The demo output (`Results:` section) must equal `fixtures/demo_golden.txt`, and any change that moves it must say so and update `fixtures/demo_golden.txt` in the same commit.
 Known upcoming moves: (none).
+Historical moves:
+- 2026-12-23 (`refactor/signal-structure-decoupling`, Step 3b): unified `BacktestUseCase::execute` onto `ComposedStrategy` + `StructuredTradeResult` and removed legacy `StrategyCatalog` / `cs-strategy/src/strategies/`. Only the `max-loss` row in `Basis Metrics` moved (`n/a | $0.00 | 0/1` → `-6.45% | -6.45% | -6.45% | n/a | n/a | $1536.00 | 1/1`) because `StructuredTradeResult` reports exact piecewise-linear `max_loss` for long straddles (debit paid = `$1536.00`); `Total P&L` (`$-99.00`), `Mean Return` (`-6.45%`), `premium`/`capital-required` (`$1536.00`), `Mean Daily Return` (`-1.1043%`), and `Sample Trades` (`1. NVDA | P&L: $-99.00 (-6.44%)`) are unchanged.
 
 ## Exceptions
 
