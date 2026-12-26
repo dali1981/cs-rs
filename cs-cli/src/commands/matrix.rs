@@ -188,15 +188,22 @@ impl CommandHandler for MatrixCommand {
             output::check_parent_dir(drops_path, "--drops-output")?;
             output::structured_df::validate_output_extension(drops_path, "--drops-output")?;
         }
+        if let Some(ref marks_path) = self.args.daily_marks_output {
+            output::check_parent_dir(marks_path, "--daily-marks-output")?;
+            output::structured_df::validate_output_extension(marks_path, "--daily-marks-output")?;
+        }
 
         let vehicles = self.args.parse_vehicles()?;
         let bt_args = self.args.to_backtest_args();
-        let config = BacktestConfigBuilder::from_args(&bt_args)
+        let mut config = BacktestConfigBuilder::from_args(&bt_args)
             .with_global(&self.global)
             .with_default_min_exit_dte(1)
             .with_config_files(&self.args.conf)?
             .build_raw_config()
             .context("Failed to load matrix configuration")?;
+        if self.args.daily_marks_output.is_some() {
+            config.capture_daily_marks = true;
+        }
 
         let timing_spec = config
             .timing_spec()
@@ -276,6 +283,16 @@ impl CommandHandler for MatrixCommand {
             println!(
                 "  Saved matrix drops to {}",
                 style(drops_path.display()).cyan()
+            );
+        }
+
+        if let Some(ref marks_path) = self.args.daily_marks_output {
+            output::structured_df::write_daily_marks_parquet(&result, marks_path).with_context(
+                || format!("Failed to save daily marks to {}", marks_path.display()),
+            )?;
+            println!(
+                "  Saved daily marks to {}",
+                style(marks_path.display()).cyan()
             );
         }
 

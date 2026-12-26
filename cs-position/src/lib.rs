@@ -8,9 +8,11 @@ pub mod attribution;
 pub mod hedging;
 pub mod margin;
 pub mod settlement;
+pub mod sizing;
 
 pub use attribution::{
-    compute_position_attribution, GreeksComputer, LegAttributionCalculator, SnapshotCollector,
+    collect_daily_marks, compute_position_attribution, DailyMarksInput, DailyMarksOutput,
+    GreeksComputer, HasDailyMarks, LegAttributionCalculator, SnapshotCollector,
 };
 pub use hedging::{
     simulate_with_hedging, simulate_with_hedging_prepriced, EntryPricingContext, HasDelta,

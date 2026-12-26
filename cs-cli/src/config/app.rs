@@ -628,6 +628,7 @@ impl AppConfig {
             rules: self.rules.clone(),
             return_basis: self.metrics.return_basis,
             margin: self.margin.clone(),
+            capture_daily_marks: false,
         })
     }
 

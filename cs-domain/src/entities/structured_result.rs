@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::entities::CostSummary;
 use crate::hedging::HedgePosition;
-use crate::position::PositionAttribution;
+use crate::position::{DailyMarkSnapshot, PositionAttribution};
 use crate::trade::{CompositeIV, LegPosition, TradeResult};
 use crate::value_objects::{
     EarningsTime, FailureReason, LegSources, PriceSource, PricingConditionTag, Strike,
@@ -132,6 +132,8 @@ pub struct StructuredTradeResult {
     pub position_attribution: Option<PositionAttribution>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bpr_timeline: Option<BprTimeline>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daily_marks: Option<Vec<DailyMarkSnapshot>>,
     pub delta_pnl: Option<Decimal>,
     pub gamma_pnl: Option<Decimal>,
     pub theta_pnl: Option<Decimal>,
@@ -373,6 +375,7 @@ mod tests {
             cost_summary: None,
             position_attribution: None,
             bpr_timeline: None,
+            daily_marks: None,
             delta_pnl: None,
             gamma_pnl: None,
             theta_pnl: None,

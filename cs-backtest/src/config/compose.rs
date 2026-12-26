@@ -225,7 +225,8 @@ pub fn build_execution_config(config: &BacktestConfig) -> ExecutionConfig {
     let exec_config = base_config
         .with_min_entry_cost(config.entry_checks.min_entry_cost.for_spread(config.spread))
         .with_trading_costs(config.trading_costs.clone())
-        .with_margin_config(config.margin.clone());
+        .with_margin_config(config.margin.clone())
+        .with_capture_daily_marks(config.capture_daily_marks);
 
     let exec_config = if config.hedge_config.is_enabled() {
         exec_config.with_hedging(config.hedge_config.clone())

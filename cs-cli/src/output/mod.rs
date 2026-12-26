@@ -3,6 +3,7 @@
 pub mod atm_iv;
 pub mod backtest;
 pub mod campaign;
+pub mod investment_io;
 pub mod structured_df;
 
 pub use backtest::BacktestOutputHandler;

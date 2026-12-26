@@ -6,8 +6,15 @@ use anyhow::{bail, Result};
 use cs_backtest::{MatrixBacktestResult, TradeGenerationError};
 use cs_domain::{
     EarningsTime, HasAccounting, HedgeCapitalBasis, PricingConditionTag, ReturnBasis,
-    StructuredTradeResult, TradeDirection,
+    StructuredTradeResult, TradeDirection, CONTRACT_MULTIPLIER,
 };
+use cs_position::sizing::{
+    compute_entry_min_capital_floor, compute_expected_move_100x, compute_min_capital_floor,
+    unit_snapshot_from_structured_result,
+};
+
+/// Default risk-free rate used when projecting `StructuredTradeResult` ex-ante stress fields.
+pub const DEFAULT_RISK_FREE_RATE: f64 = 0.05;
 use finq_core::OptionType;
 use polars::prelude::*;
 use rust_decimal::prelude::ToPrimitive;
@@ -18,6 +25,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StructuredMatrixRow {
     // Identity & structure
+    pub trade_id: String,
     pub signal_name: String,
     pub vehicle_id: String,
     pub structure_kind: String,
@@ -73,8 +81,19 @@ pub struct StructuredMatrixRow {
     pub entry_net_cost: f64,
     pub exit_net_cost: f64,
     pub capital_required: Option<f64>,
+    pub bpr_peak_option: Option<f64>,
+    pub hedge_capital: Option<f64>,
+    pub min_capital_floor: Option<f64>,
+    pub entry_initial_margin: Option<f64>,
+    pub notional_100x: f64,
+    pub expected_move_100x: Option<f64>,
+    pub hold_trading_days: u32,
+    pub ex_ante_stress_loss: Option<f64>,
+    pub gross_leg_premium_entry: Option<f64>,
+    pub gross_leg_premium_exit: Option<f64>,
     pub theoretical_max_loss: Option<f64>,
     pub has_static_arb_violation: bool,
+    pub entry_static_arb_violation: bool,
     pub is_0dte_exit: bool,
     pub entry_print_legs: u32,
     pub entry_parity_legs: u32,
@@ -255,7 +274,47 @@ impl StructuredMatrixRow {
                 )
             };
 
+        let snap = unit_snapshot_from_structured_result(
+            r,
+            hedge_capital_basis,
+            hedge_margin_rate,
+            DEFAULT_RISK_FREE_RATE,
+        )
+        .map_err(anyhow::Error::msg)?;
+        let bpr_peak_option = r
+            .bpr_timeline
+            .as_ref()
+            .and_then(|tl| tl.snapshots.iter().map(|s| s.option_initial).max())
+            .filter(|v| *v > Decimal::ZERO)
+            .map(|d| dec_f64(d, "bpr_peak_option"))
+            .transpose()?;
+        let hedge_capital = snap
+            .hedge_capital
+            .map(|d| dec_f64(d, "hedge_capital"))
+            .transpose()?;
+        let min_capital_floor = compute_min_capital_floor(&snap, true)
+            .map(|d| dec_f64(d, "min_capital_floor"))
+            .transpose()?;
+        let entry_initial_margin = compute_entry_min_capital_floor(&snap)
+            .map(|d| dec_f64(d, "entry_initial_margin"))
+            .transpose()?;
+        let notional_100x = snap.spot_at_entry * f64::from(CONTRACT_MULTIPLIER);
+        let expected_move_100x = compute_expected_move_100x(
+            snap.spot_at_entry,
+            snap.atm_iv_front,
+            snap.hold_trading_days,
+        );
+        let gross_leg_premium_entry = snap
+            .gross_leg_premium_entry
+            .map(|d| dec_f64(d, "gross_leg_premium_entry"))
+            .transpose()?;
+        let gross_leg_premium_exit = snap
+            .gross_leg_premium_exit
+            .map(|d| dec_f64(d, "gross_leg_premium_exit"))
+            .transpose()?;
+
         Ok(Self {
+            trade_id: snap.trade_id,
             signal_name: r.signal_name.clone(),
             vehicle_id: r.vehicle_id.clone(),
             structure_kind: r.structure_kind.as_str().to_string(),
@@ -319,11 +378,22 @@ impl StructuredMatrixRow {
                 .capital_required_val
                 .map(|cap| dec_f64(cap, "capital_required"))
                 .transpose()?,
+            bpr_peak_option,
+            hedge_capital,
+            min_capital_floor,
+            entry_initial_margin,
+            notional_100x,
+            expected_move_100x,
+            hold_trading_days: snap.hold_trading_days,
+            ex_ante_stress_loss: snap.ex_ante_stress_loss,
+            gross_leg_premium_entry,
+            gross_leg_premium_exit,
             theoretical_max_loss: r
                 .theoretical_max_loss
                 .map(|d| dec_f64(d, "theoretical_max_loss"))
                 .transpose()?,
             has_static_arb_violation: r.has_static_arb_violation,
+            entry_static_arb_violation: snap.entry_static_arb_violation,
             is_0dte_exit: r.is_0dte_exit,
             entry_print_legs: u32::from(r.entry_leg_sources.print),
             entry_parity_legs: u32::from(r.entry_leg_sources.parity),
@@ -381,6 +451,10 @@ pub fn matrix_to_rows(result: &MatrixBacktestResult) -> Result<Vec<StructuredMat
 /// Build a typed Polars [`DataFrame`] from flat matrix rows.
 pub fn rows_to_dataframe(rows: &[StructuredMatrixRow]) -> Result<DataFrame> {
     let df = DataFrame::new(vec![
+        Series::new(
+            "trade_id",
+            rows.iter().map(|r| r.trade_id.as_str()).collect::<Vec<_>>(),
+        ),
         Series::new(
             "signal_name",
             rows.iter()
@@ -603,6 +677,56 @@ pub fn rows_to_dataframe(rows: &[StructuredMatrixRow]) -> Result<DataFrame> {
             rows.iter().map(|r| r.capital_required).collect::<Vec<_>>(),
         ),
         Series::new(
+            "bpr_peak_option",
+            rows.iter().map(|r| r.bpr_peak_option).collect::<Vec<_>>(),
+        ),
+        Series::new(
+            "hedge_capital",
+            rows.iter().map(|r| r.hedge_capital).collect::<Vec<_>>(),
+        ),
+        Series::new(
+            "min_capital_floor",
+            rows.iter().map(|r| r.min_capital_floor).collect::<Vec<_>>(),
+        ),
+        Series::new(
+            "entry_initial_margin",
+            rows.iter()
+                .map(|r| r.entry_initial_margin)
+                .collect::<Vec<_>>(),
+        ),
+        Series::new(
+            "notional_100x",
+            rows.iter().map(|r| r.notional_100x).collect::<Vec<_>>(),
+        ),
+        Series::new(
+            "expected_move_100x",
+            rows.iter()
+                .map(|r| r.expected_move_100x)
+                .collect::<Vec<_>>(),
+        ),
+        Series::new(
+            "hold_trading_days",
+            rows.iter().map(|r| r.hold_trading_days).collect::<Vec<_>>(),
+        ),
+        Series::new(
+            "ex_ante_stress_loss",
+            rows.iter()
+                .map(|r| r.ex_ante_stress_loss)
+                .collect::<Vec<_>>(),
+        ),
+        Series::new(
+            "gross_leg_premium_entry",
+            rows.iter()
+                .map(|r| r.gross_leg_premium_entry)
+                .collect::<Vec<_>>(),
+        ),
+        Series::new(
+            "gross_leg_premium_exit",
+            rows.iter()
+                .map(|r| r.gross_leg_premium_exit)
+                .collect::<Vec<_>>(),
+        ),
+        Series::new(
             "theoretical_max_loss",
             rows.iter()
                 .map(|r| r.theoretical_max_loss)
@@ -612,6 +736,12 @@ pub fn rows_to_dataframe(rows: &[StructuredMatrixRow]) -> Result<DataFrame> {
             "has_static_arb_violation",
             rows.iter()
                 .map(|r| r.has_static_arb_violation)
+                .collect::<Vec<_>>(),
+        ),
+        Series::new(
+            "entry_static_arb_violation",
+            rows.iter()
+                .map(|r| r.entry_static_arb_violation)
                 .collect::<Vec<_>>(),
         ),
         Series::new(
@@ -758,7 +888,7 @@ pub fn rows_to_dataframe(rows: &[StructuredMatrixRow]) -> Result<DataFrame> {
     Ok(df)
 }
 
-fn write_parquet_atomic(df: &mut DataFrame, output_path: &Path) -> Result<()> {
+pub(crate) fn write_parquet_atomic(df: &mut DataFrame, output_path: &Path) -> Result<()> {
     let name = output_path
         .file_name()
         .ok_or_else(|| anyhow::anyhow!("{} has no file name", output_path.display()))?;
@@ -794,6 +924,110 @@ pub fn validate_output_extension(path: &Path, flag: &str) -> Result<bool> {
             other,
             path.display()
         ),
+    }
+}
+
+/// Flat tidy daily mark-to-market row joined to matrix rows by `trade_id`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DailyMarkRow {
+    pub trade_id: String,
+    pub vehicle_id: String,
+    pub symbol: String,
+    pub date: String,
+    pub spot: f64,
+    pub option_mark_value: f64,
+    pub hedge_cum_pnl: f64,
+    pub daily_mtm_pnl: f64,
+    pub option_daily_mtm_pnl: Option<f64>,
+    pub bpr_required: Option<f64>,
+}
+
+/// Write tidy daily MTM sidecar Parquet (or JSON) for all results containing `daily_marks`.
+pub fn write_daily_marks_parquet(result: &MatrixBacktestResult, output_path: &Path) -> Result<()> {
+    let is_parquet = validate_output_extension(output_path, "--daily-marks-output")?;
+    let mut rows: Vec<DailyMarkRow> = Vec::new();
+    for r in &result.results {
+        let Some(marks) = r.daily_marks.as_ref().filter(|m| !m.is_empty()) else {
+            continue;
+        };
+        let snap = unit_snapshot_from_structured_result(
+            r,
+            result.hedge_capital_basis,
+            result.hedge_margin_rate,
+            DEFAULT_RISK_FREE_RATE,
+        )
+        .map_err(anyhow::Error::msg)?;
+        for mark in marks {
+            rows.push(DailyMarkRow {
+                trade_id: snap.trade_id.clone(),
+                vehicle_id: r.vehicle_id.clone(),
+                symbol: r.symbol.clone(),
+                date: mark.date.format("%Y-%m-%d").to_string(),
+                spot: mark.spot,
+                option_mark_value: dec_f64(mark.option_mark_value, "option_mark_value")?,
+                hedge_cum_pnl: dec_f64(mark.hedge_cum_pnl, "hedge_cum_pnl")?,
+                daily_mtm_pnl: dec_f64(mark.daily_mtm_pnl, "daily_mtm_pnl")?,
+                option_daily_mtm_pnl: mark
+                    .option_daily_mtm_pnl
+                    .map(|d| dec_f64(d, "option_daily_mtm_pnl"))
+                    .transpose()?,
+                bpr_required: mark
+                    .bpr_required
+                    .map(|d| dec_f64(d, "bpr_required"))
+                    .transpose()?,
+            });
+        }
+    }
+
+    if is_parquet {
+        let mut df = DataFrame::new(vec![
+            Series::new(
+                "trade_id",
+                rows.iter().map(|r| r.trade_id.as_str()).collect::<Vec<_>>(),
+            ),
+            Series::new(
+                "vehicle_id",
+                rows.iter()
+                    .map(|r| r.vehicle_id.as_str())
+                    .collect::<Vec<_>>(),
+            ),
+            Series::new(
+                "symbol",
+                rows.iter().map(|r| r.symbol.as_str()).collect::<Vec<_>>(),
+            ),
+            Series::new(
+                "date",
+                rows.iter().map(|r| r.date.as_str()).collect::<Vec<_>>(),
+            ),
+            Series::new("spot", rows.iter().map(|r| r.spot).collect::<Vec<_>>()),
+            Series::new(
+                "option_mark_value",
+                rows.iter().map(|r| r.option_mark_value).collect::<Vec<_>>(),
+            ),
+            Series::new(
+                "hedge_cum_pnl",
+                rows.iter().map(|r| r.hedge_cum_pnl).collect::<Vec<_>>(),
+            ),
+            Series::new(
+                "daily_mtm_pnl",
+                rows.iter().map(|r| r.daily_mtm_pnl).collect::<Vec<_>>(),
+            ),
+            Series::new(
+                "option_daily_mtm_pnl",
+                rows.iter()
+                    .map(|r| r.option_daily_mtm_pnl)
+                    .collect::<Vec<_>>(),
+            ),
+            Series::new(
+                "bpr_required",
+                rows.iter().map(|r| r.bpr_required).collect::<Vec<_>>(),
+            ),
+        ])?;
+        write_parquet_atomic(&mut df, output_path)
+    } else {
+        let json = serde_json::to_vec_pretty(&rows)?;
+        super::write_atomic(output_path, json)?;
+        Ok(())
     }
 }
 
@@ -888,6 +1122,7 @@ mod tests {
     };
 
     const EXPECTED_COLUMNS: &[&str] = &[
+        "trade_id",
         "signal_name",
         "vehicle_id",
         "structure_kind",
@@ -936,8 +1171,19 @@ mod tests {
         "entry_net_cost",
         "exit_net_cost",
         "capital_required",
+        "bpr_peak_option",
+        "hedge_capital",
+        "min_capital_floor",
+        "entry_initial_margin",
+        "notional_100x",
+        "expected_move_100x",
+        "hold_trading_days",
+        "ex_ante_stress_loss",
+        "gross_leg_premium_entry",
+        "gross_leg_premium_exit",
         "theoretical_max_loss",
         "has_static_arb_violation",
+        "entry_static_arb_violation",
         "is_0dte_exit",
         "entry_print_legs",
         "entry_parity_legs",
@@ -1149,6 +1395,7 @@ mod tests {
             cost_summary: None,
             position_attribution,
             bpr_timeline: None,
+            daily_marks: None,
             delta_pnl: Some(Decimal::from(99)),
             gamma_pnl: Some(Decimal::from(88)),
             theta_pnl: Some(Decimal::from(77)),

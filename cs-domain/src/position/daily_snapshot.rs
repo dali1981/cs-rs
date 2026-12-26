@@ -1,5 +1,50 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+
+/// Daily mark-to-market snapshot for a single 1-contract position.
+///
+/// Sign convention:
+/// - `option_mark_value`: signed option liquidation value at close (`> 0` long asset value, `< 0` short liability).
+/// - `hedge_cum_pnl`: cumulative stock-hedge P&L through `date`.
+/// - `daily_mtm_pnl`: exact mark-to-market P&L change for `date` (including hedge MTM and costs;
+///   round-trip option and hedge transaction costs are booked on `exit_date`).
+/// - `option_daily_mtm_pnl`: optional option-only daily MTM P&L change for `date` (excluding
+///   hedge P&L and hedge costs; option transaction costs are booked on `exit_date`).
+/// - `bpr_required`: optional broker buying-power requirement at close.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DailyMarkSnapshot {
+    pub date: NaiveDate,
+    pub spot: f64,
+    pub option_mark_value: Decimal,
+    pub hedge_cum_pnl: Decimal,
+    pub daily_mtm_pnl: Decimal,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub option_daily_mtm_pnl: Option<Decimal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bpr_required: Option<Decimal>,
+}
+
+impl DailyMarkSnapshot {
+    /// Validate finite positive spot and non-negative optional buying-power requirement.
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.spot.is_finite() || self.spot <= 0.0 {
+            return Err(format!(
+                "DailyMarkSnapshot spot must be finite and > 0 on {}, got {}",
+                self.date, self.spot
+            ));
+        }
+        if let Some(bpr) = self.bpr_required {
+            if bpr < Decimal::ZERO {
+                return Err(format!(
+                    "DailyMarkSnapshot bpr_required must be >= 0 on {}, got {bpr}",
+                    self.date
+                ));
+            }
+        }
+        Ok(())
+    }
+}
 
 /// Position-level Greeks (already scaled by contract multiplier)
 /// These represent real P&L exposure, not per-share values
@@ -98,6 +143,34 @@ impl PositionSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_daily_mark_snapshot_validate_and_serde() {
+        use rust_decimal_macros::dec;
+        let snap = DailyMarkSnapshot {
+            date: chrono::NaiveDate::from_ymd_opt(2025, 8, 1).unwrap(),
+            spot: 150.0,
+            option_mark_value: dec!(-450.00),
+            hedge_cum_pnl: dec!(25.00),
+            daily_mtm_pnl: dec!(10.00),
+            option_daily_mtm_pnl: Some(dec!(-15.00)),
+            bpr_required: Some(dec!(1200.00)),
+        };
+        assert!(snap.validate().is_ok());
+        let json = serde_json::to_string(&snap).unwrap();
+        let parsed: DailyMarkSnapshot = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed, snap);
+
+        let mut bad_spot = snap.clone();
+        bad_spot.spot = 0.0;
+        assert!(bad_spot.validate().is_err());
+        bad_spot.spot = f64::NAN;
+        assert!(bad_spot.validate().is_err());
+
+        let mut bad_bpr = snap;
+        bad_bpr.bpr_required = Some(dec!(-1));
+        assert!(bad_bpr.validate().is_err());
+    }
 
     #[test]
     fn test_position_greeks_from_per_share() {

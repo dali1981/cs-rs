@@ -1413,4 +1413,78 @@ mod tests {
         assert!(passed.results[0].entry_iv_ratio().unwrap() >= 1.1);
         assert!(pass_exit_fetches.load(Ordering::SeqCst) > 0);
     }
+
+    #[test]
+    fn vehicle_matrix_capture_daily_marks_conserves_pnl() {
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 2, 11),
+            EarningsTime::AfterMarketClose,
+        );
+        let timing = TimingConfig::default();
+        let timing_spec = test_timing_spec(timing);
+        let tradable = TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28))
+            .discover_tradable_events(&[event.clone()], &timing_spec)
+            .pop()
+            .unwrap();
+        let market = SyntheticMarket {
+            spot: Decimal::from(100),
+            exit_spot: Decimal::from(106),
+            front_exp: ymd(2025, 2, 25),
+            back_exp: ymd(2025, 3, 25),
+            front_vol: 0.45,
+            back_vol: 0.30,
+            entry_time: tradable.entry_datetime(),
+            entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_within_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
+        };
+        let exec_config = ExecutionConfig::for_straddle(Some(2.0))
+            .with_min_entry_cost(Decimal::new(5, 2))
+            .with_margin_config(MarginConfig {
+                mode: MarginMode::Off,
+                ..MarginConfig::default()
+            })
+            .with_capture_daily_marks(true);
+        let use_case = make_use_case(market, event, exec_config);
+
+        let signal = SignalSpec::new(
+            "pre_earnings_mtm",
+            TimingStrategy::for_earnings(timing),
+            RuleEvaluator::new(RulesConfig::default()),
+        );
+        let vehicles =
+            vec![
+                VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE), 1)
+                    .unwrap(),
+            ];
+
+        let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
+            .expect("matrix run succeeds");
+        assert_eq!(matrix.results.len(), 1);
+        let res = &matrix.results[0];
+        let marks = res
+            .daily_marks
+            .as_ref()
+            .expect("daily_marks must be captured");
+        assert!(marks.len() >= 2);
+        let expected_total = res.total_pnl_with_hedge.unwrap_or(res.pnl);
+        let sum_mtm: Decimal = marks.iter().map(|m| m.daily_mtm_pnl).sum();
+        let sum_opt: Decimal = marks
+            .iter()
+            .map(|m| {
+                m.option_daily_mtm_pnl
+                    .expect("option_daily_mtm_pnl present")
+            })
+            .sum();
+        assert!(
+            (sum_mtm - expected_total).abs() < Decimal::new(1, 5),
+            "daily_mtm_pnl sum ({sum_mtm}) != total pnl ({expected_total})"
+        );
+        assert!(
+            (sum_opt - res.pnl).abs() < Decimal::new(1, 5),
+            "option_daily_mtm_pnl sum ({sum_opt}) != option pnl ({})",
+            res.pnl
+        );
+    }
 }

@@ -69,6 +69,10 @@ pub struct MatrixArgs {
     #[arg(long)]
     pub drops_output: Option<PathBuf>,
 
+    /// Optional tidy daily MTM sidecar output path (.parquet or .json); enables daily mark capture
+    #[arg(long)]
+    pub daily_marks_output: Option<PathBuf>,
+
     /// Pricing IV interpolation model
     #[arg(long)]
     pub pricing_model: Option<PricingModelArg>,

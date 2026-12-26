@@ -3,10 +3,12 @@
 //! Collects daily snapshots of position Greeks and computes P&L attribution
 //! by delta, gamma, theta, and vega contributions.
 
+mod daily_marks;
 mod greeks_computer;
 mod leg_attribution;
 mod snapshot_collector;
 
+pub use daily_marks::{collect_daily_marks, DailyMarksInput, DailyMarksOutput, HasDailyMarks};
 pub use greeks_computer::GreeksComputer;
 pub use leg_attribution::LegAttributionCalculator;
 pub use snapshot_collector::SnapshotCollector;

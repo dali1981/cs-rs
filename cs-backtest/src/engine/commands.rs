@@ -103,6 +103,7 @@ pub struct RiskConfig {
     pub hedge_config: HedgeConfig,
     pub attribution_config: Option<AttributionConfig>,
     pub trading_costs: TradingCostConfig,
+    pub capture_daily_marks: bool,
 }
 
 // ── Top-level command ─────────────────────────────────────────────────────────

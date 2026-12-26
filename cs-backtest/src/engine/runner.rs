@@ -6,8 +6,9 @@ use chrono::{DateTime, Utc};
 use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::*;
 use cs_position::{
-    build_bpr_timeline, simulate_with_hedging_prepriced, BprPricingContext, EntryPricingContext,
-    ExecutableTrade, ExecutionConfig, HasBprTimeline, HedgedSimulationOutput,
+    build_bpr_timeline, collect_daily_marks, simulate_with_hedging_prepriced, BprPricingContext,
+    DailyMarksInput, EntryPricingContext, ExecutableTrade, ExecutionConfig, HasBprTimeline,
+    HasDailyMarks, HedgedSimulationOutput,
 };
 use cs_pricing::composite_pricer::CompositePricing;
 use cs_pricing::TradePricer;
@@ -167,6 +168,86 @@ async fn maybe_attach_bpr_timeline<T, Pr, R>(
     }
 }
 
+async fn maybe_attach_daily_marks<T, Pr, R>(
+    result: &mut R,
+    trade: &T,
+    pricer: &Pr,
+    options_repo: &dyn OptionsDataRepository,
+    equity_repo: &dyn EquityDataRepository,
+    entry_time: DateTime<Utc>,
+    exit_time: DateTime<Utc>,
+    entry_spot: f64,
+    exit_spot: f64,
+    exec_config: &ExecutionConfig,
+) where
+    T: ExecutableTrade<Pricer = Pr> + CompositeTrade + Send + Sync,
+    Pr: TradePricer<Trade = T, Pricing = CompositePricing>,
+    R: TradeResult + HasBprTimeline + HasDailyMarks,
+{
+    if !exec_config.capture_daily_marks {
+        return;
+    }
+    if !result.supports_daily_marks() {
+        tracing::warn!(
+            symbol = %result.symbol(),
+            "capture_daily_marks enabled on result type that does not store daily marks"
+        );
+        return;
+    }
+
+    let (close_hour, close_minute) = exec_config
+        .attribution_config
+        .as_ref()
+        .and_then(|cfg| cfg.snapshot_times.eastern_times().ok())
+        .map(|(_, close)| {
+            use chrono::Timelike;
+            (close.hour(), close.minute())
+        })
+        .unwrap_or((
+            SnapshotTimes::DEFAULT_CLOSE_HOUR,
+            SnapshotTimes::DEFAULT_CLOSE_MINUTE,
+        ));
+
+    let entry_net_cost = result.entry_cost();
+    let exit_net_cost = result.exit_value();
+    let trading_costs = (exit_net_cost - entry_net_cost) - TradeResult::pnl(result);
+    let input = DailyMarksInput {
+        symbol: result.symbol(),
+        entry_time,
+        exit_time,
+        entry_spot,
+        exit_spot,
+        entry_net_cost,
+        exit_net_cost,
+        trading_costs,
+        hedge_position: result.hedge_position(),
+        bpr_timeline: result.bpr_timeline(),
+        contract_multiplier: CONTRACT_MULTIPLIER,
+        close_hour,
+        close_minute,
+    };
+
+    match collect_daily_marks(trade, pricer, options_repo, equity_repo, input).await {
+        Ok(output) => {
+            if !output.missing_dates.is_empty() {
+                tracing::warn!(
+                    symbol = %result.symbol(),
+                    missing_days = output.missing_dates.len(),
+                    "Daily MTM mark collection skipped missing intermediate trading day(s)"
+                );
+            }
+            result.set_daily_marks(Some(output.snapshots));
+        }
+        Err(err) => {
+            tracing::warn!(
+                symbol = %result.symbol(),
+                error = %err,
+                "Daily MTM mark collection failed"
+            );
+        }
+    }
+}
+
 /// Execute one trade lifecycle for any pure `OptionsStrategy` and `TradePricer`.
 pub async fn execute_trade_lifecycle<S, Pr, R>(
     strategy: &S,
@@ -188,7 +269,7 @@ where
         + Send
         + Sync,
     Pr: TradePricer<Trade = S::Trade, Pricing = CompositePricing> + Send + Sync,
-    R: TradeResultMethods + TradeResult + ApplyCosts + HasBprTimeline + Send,
+    R: TradeResultMethods + TradeResult + ApplyCosts + HasBprTimeline + HasDailyMarks + Send,
 {
     let simulator = TradeSimulator::new(
         options_repo.as_ref(),
@@ -352,7 +433,7 @@ where
         + Send
         + Sync,
     Pr: TradePricer<Trade = T, Pricing = CompositePricing> + Send + Sync,
-    R: TradeResultMethods + TradeResult + ApplyCosts + HasBprTimeline + Send,
+    R: TradeResultMethods + TradeResult + ApplyCosts + HasBprTimeline + HasDailyMarks + Send,
 {
     let bpr_entry_context = BprPricingContext {
         ts: entry_time,
@@ -420,14 +501,19 @@ where
         );
     }
 
+    let entry_time_sim = sim.entry_time;
+    let exit_time_sim = sim.exit_time;
+    let entry_spot_sim = sim.entry_spot;
+    let exit_spot_sim = sim.exit_spot;
+
     maybe_attach_bpr_timeline(
         &mut result,
         &trade,
         pricer,
         options_repo.as_ref(),
         equity_repo.as_ref(),
-        entry_time,
-        exit_time,
+        entry_time_sim,
+        exit_time_sim,
         sim.hedge_position.as_ref(),
         Some(&bpr_contexts),
         exec_config,
@@ -435,7 +521,7 @@ where
     .await;
 
     if let Some(pos) = sim.hedge_position {
-        let hedge_pnl = match pos.try_calculate_pnl(sim.exit_spot) {
+        let hedge_pnl = match pos.try_calculate_pnl(exit_spot_sim) {
             Ok(pnl) => pnl,
             Err(reason) => {
                 return TradeExecutionOutcome::Dropped(drop_error(
@@ -480,6 +566,20 @@ where
         result.apply_hedge_results(pos, hedge_pnl, total_pnl, attribution);
     }
 
+    maybe_attach_daily_marks(
+        &mut result,
+        &trade,
+        pricer,
+        options_repo.as_ref(),
+        equity_repo.as_ref(),
+        entry_time_sim,
+        exit_time_sim,
+        entry_spot_sim,
+        exit_spot_sim,
+        exec_config,
+    )
+    .await;
+
     TradeExecutionOutcome::Executed(result)
 }
 
@@ -503,7 +603,7 @@ where
         + Send
         + Sync,
     Pr: TradePricer<Trade = T, Pricing = CompositePricing> + Send + Sync,
-    R: TradeResultMethods + TradeResult + ApplyCosts + HasBprTimeline + Send,
+    R: TradeResultMethods + TradeResult + ApplyCosts + HasBprTimeline + HasDailyMarks + Send,
 {
     let density_window = match prepare_density_entry_window(
         ExecutableTrade::symbol(&trade),

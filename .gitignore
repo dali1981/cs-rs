@@ -29,15 +29,21 @@ venv/
 ENV/
 *.py
 !notebooks/*.py
+!notebooks/*/*.py
 pyproject.toml
 uv.lock
 
 # IDE
 .vscode/
 .idea/
+.ipynb_checkpoints/
 *.swp
 *.swo
 *~
+
+# Local environment secrets
+.env
+!.env.example
 
 # OS
 .DS_Store
@@ -112,6 +118,7 @@ test_*/
 *.bak
 *.backup
 *.tmp
+*.log
 *.txt
 !fixtures/demo_golden.txt
 

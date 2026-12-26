@@ -6,6 +6,7 @@ pub mod atm_iv_computer;
 pub mod black_scholes;
 pub mod delta_surface;
 pub mod greeks;
+pub mod investment;
 pub mod iv_model;
 pub mod iv_surface;
 pub mod math_utils;

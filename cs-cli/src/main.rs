@@ -5,11 +5,13 @@ use clap::Parser;
 use console::style;
 use tracing_subscriber::EnvFilter;
 
+use cs_cli::args::{
+    AllocateArgs, BacktestArgs, EvaluateArgs, GlobalArgs, MatrixArgs, RiskSweepArgs,
+};
 #[cfg(feature = "experimental-cli")]
 use cs_cli::args::{
     AnalyzeArgs, AtmIvArgs, CampaignArgs, EarningsAnalysisArgs, PriceArgs, PricingStudyArgs,
 };
-use cs_cli::args::{BacktestArgs, GlobalArgs, MatrixArgs};
 use cs_cli::cli::{Cli, Commands};
 
 #[tokio::main]
@@ -37,6 +39,9 @@ async fn main() -> Result<()> {
     match &cli.command {
         Commands::Backtest(args) => handle_backtest(args, cli.global).await,
         Commands::Matrix(args) => handle_matrix(args, cli.global).await,
+        Commands::Evaluate(args) => handle_evaluate(args, cli.global).await,
+        Commands::RiskSweep(args) => handle_risk_sweep(args, cli.global).await,
+        Commands::Allocate(args) => handle_allocate(args, cli.global).await,
         #[cfg(feature = "experimental-cli")]
         Commands::PricingStudy(args) => handle_pricing_study(args, cli.global).await,
         #[cfg(feature = "experimental-cli")]
@@ -61,7 +66,12 @@ use cs_cli::commands::{
     analyze::AnalyzeCommand, atm_iv::AtmIvCommand, campaign::CampaignCommand,
     earnings::EarningsAnalysisCommand, price::PriceCommand, pricing_study::PricingStudyCommand,
 };
-use cs_cli::commands::{backtest::BacktestCommand, matrix::MatrixCommand, CommandHandler};
+use cs_cli::commands::{
+    backtest::BacktestCommand,
+    investment::{AllocateCommand, EvaluateCommand, RiskSweepCommand},
+    matrix::MatrixCommand,
+    CommandHandler,
+};
 
 async fn handle_backtest(args: &BacktestArgs, global: GlobalArgs) -> Result<()> {
     let command = BacktestCommand::new(args.clone(), global);
@@ -70,6 +80,21 @@ async fn handle_backtest(args: &BacktestArgs, global: GlobalArgs) -> Result<()> 
 
 async fn handle_matrix(args: &MatrixArgs, global: GlobalArgs) -> Result<()> {
     let command = MatrixCommand::new(args.clone(), global);
+    command.execute().await
+}
+
+async fn handle_evaluate(args: &EvaluateArgs, global: GlobalArgs) -> Result<()> {
+    let command = EvaluateCommand::new(args.clone(), global);
+    command.execute().await
+}
+
+async fn handle_risk_sweep(args: &RiskSweepArgs, global: GlobalArgs) -> Result<()> {
+    let command = RiskSweepCommand::new(args.clone(), global);
+    command.execute().await
+}
+
+async fn handle_allocate(args: &AllocateArgs, global: GlobalArgs) -> Result<()> {
+    let command = AllocateCommand::new(args.clone(), global);
     command.execute().await
 }
 

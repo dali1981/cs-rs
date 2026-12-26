@@ -949,6 +949,7 @@ mod save_tests {
             cost_summary: None,
             position_attribution: None,
             bpr_timeline: None,
+            daily_marks: None,
             delta_pnl: None,
             gamma_pnl: None,
             theta_pnl: None,

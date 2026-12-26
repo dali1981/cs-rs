@@ -62,6 +62,9 @@ pub struct ExecutionConfig {
 
     /// P&L attribution configuration (None = attribution disabled)
     pub attribution_config: Option<AttributionConfig>,
+
+    /// Whether to capture daily mark-to-market option snapshots (default: false)
+    pub capture_daily_marks: bool,
 }
 
 impl ExecutionConfig {
@@ -75,6 +78,7 @@ impl ExecutionConfig {
             hedge_config: None,
             margin_config: MarginConfig::default(),
             attribution_config: None,
+            capture_daily_marks: false,
         }
     }
 
@@ -88,6 +92,7 @@ impl ExecutionConfig {
             hedge_config: None,
             margin_config: MarginConfig::default(),
             attribution_config: None,
+            capture_daily_marks: false,
         }
     }
 
@@ -101,6 +106,7 @@ impl ExecutionConfig {
             hedge_config: None,
             margin_config: MarginConfig::default(),
             attribution_config: None,
+            capture_daily_marks: false,
         }
     }
 
@@ -114,6 +120,7 @@ impl ExecutionConfig {
             hedge_config: None,
             margin_config: MarginConfig::default(),
             attribution_config: None,
+            capture_daily_marks: false,
         }
     }
 
@@ -138,6 +145,12 @@ impl ExecutionConfig {
     /// Enable P&L attribution (builder pattern)
     pub fn with_attribution(mut self, attribution_config: AttributionConfig) -> Self {
         self.attribution_config = Some(attribution_config);
+        self
+    }
+
+    /// Enable or disable daily mark-to-market snapshot collection (builder pattern)
+    pub fn with_capture_daily_marks(mut self, capture_daily_marks: bool) -> Self {
+        self.capture_daily_marks = capture_daily_marks;
         self
     }
 

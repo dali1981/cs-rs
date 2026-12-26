@@ -3,6 +3,7 @@
 pub mod campaign;
 pub mod config;
 pub mod engine;
+pub mod investment;
 
 // Preserve flat module paths for internal and external callers
 pub use campaign::{

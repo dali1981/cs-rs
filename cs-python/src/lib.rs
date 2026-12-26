@@ -7,10 +7,12 @@ use pyo3::prelude::*;
 mod analytics;
 mod backtest;
 mod domain;
+mod investment;
 
 use analytics::*;
 use backtest::*;
 use domain::*;
+use investment::*;
 
 /// Calendar Spread Backtest - Rust Edition
 ///
@@ -37,6 +39,21 @@ fn cs_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // Domain types
     m.add_class::<PyGreeks>()?;
     m.add_class::<PyCalendarSpreadResult>()?;
+
+    // Investment evaluation & hypothesis kernels
+    m.add_class::<PyQuantileSummary>()?;
+    m.add_class::<PyReturnDistribution>()?;
+    m.add_class::<PyMechanismDistribution>()?;
+    m.add_class::<PyInferenceSummary>()?;
+    m.add_class::<PyHypothesisEvaluation>()?;
+    m.add_class::<PyCostStressRung>()?;
+    m.add_class::<PyCostStressReport>()?;
+    m.add_function(wrap_pyfunction!(py_return_distribution, m)?)?;
+    m.add_function(wrap_pyfunction!(py_mechanism_distribution, m)?)?;
+    m.add_function(wrap_pyfunction!(py_date_clustered_inference, m)?)?;
+    m.add_function(wrap_pyfunction!(py_evaluate_hypothesis, m)?)?;
+    m.add_function(wrap_pyfunction!(py_cost_stress_report, m)?)?;
+    m.add_function(wrap_pyfunction!(py_cross_trial_sr_variance, m)?)?;
 
     // Backtest
     m.add_class::<PyBacktestConfig>()?;

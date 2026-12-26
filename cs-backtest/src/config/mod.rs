@@ -223,6 +223,9 @@ pub struct BacktestConfig {
     /// Margin & buying power configuration (IBKR-like)
     #[serde(default)]
     pub margin: MarginConfig,
+    /// Whether to capture exact daily mark-to-market option snapshots (default: false)
+    #[serde(default)]
+    pub capture_daily_marks: bool,
 }
 
 fn default_wing_width() -> f64 {
@@ -379,6 +382,7 @@ impl Default for BacktestConfig {
             rules: FileRulesConfig::default(),    // No entry rules by default
             return_basis: ReturnBasis::default(),
             margin: MarginConfig::default(),
+            capture_daily_marks: false,
         }
     }
 }

@@ -171,7 +171,11 @@ impl TradingCalendar {
 
     /// Count trading days between two dates (exclusive of start, inclusive of end)
     pub fn trading_days_count(start: NaiveDate, end: NaiveDate) -> usize {
-        Self::trading_days_between(start, end).count()
+        if end <= start {
+            0
+        } else {
+            Self::trading_days_between(start + Duration::days(1), end).count()
+        }
     }
 }
 
@@ -518,6 +522,44 @@ mod tests {
         assert_eq!(
             TradingCalendar::trade_time(d(2024, 12, 2), t(15, 55)),
             eastern_to_utc(d(2024, 12, 2), t(15, 55))
+        );
+    }
+
+    #[test]
+    fn trading_days_count_is_half_open_start_exclusive_end_inclusive() {
+        // Same day (Mon -> Mon) and reversed ranges yield 0
+        assert_eq!(
+            TradingCalendar::trading_days_count(d(2025, 8, 4), d(2025, 8, 4)),
+            0
+        );
+        assert_eq!(
+            TradingCalendar::trading_days_count(d(2025, 8, 6), d(2025, 8, 4)),
+            0
+        );
+        // Mon -> Tue = 1
+        assert_eq!(
+            TradingCalendar::trading_days_count(d(2025, 8, 4), d(2025, 8, 5)),
+            1
+        );
+        // Mon -> Fri = 4 (Tue, Wed, Thu, Fri)
+        assert_eq!(
+            TradingCalendar::trading_days_count(d(2025, 8, 4), d(2025, 8, 8)),
+            4
+        );
+        // Fri -> Mon = 1 (skips Sat/Sun)
+        assert_eq!(
+            TradingCalendar::trading_days_count(d(2025, 8, 8), d(2025, 8, 11)),
+            1
+        );
+        // Thu before Good Friday (2025-04-18) -> Mon (2025-04-21) = 1
+        assert_eq!(
+            TradingCalendar::trading_days_count(d(2025, 4, 17), d(2025, 4, 21)),
+            1
+        );
+        // Wed before Thanksgiving (2024-11-28) -> Fri (2024-11-29) = 1
+        assert_eq!(
+            TradingCalendar::trading_days_count(d(2024, 11, 27), d(2024, 11, 29)),
+            1
         );
     }
 }

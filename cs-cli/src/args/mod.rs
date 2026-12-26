@@ -16,6 +16,7 @@ pub mod common;
 #[cfg(feature = "experimental-cli")]
 pub mod earnings;
 pub mod hedging;
+pub mod investment;
 pub mod market_cap;
 pub mod matrix;
 pub mod metrics;
@@ -51,6 +52,10 @@ pub use common::GlobalArgs;
 #[cfg(feature = "experimental-cli")]
 pub use earnings::EarningsAnalysisArgs;
 pub use hedging::HedgingArgs;
+pub use investment::{
+    AllocateArgs, AllocationPolicyArg, EvaluateArgs, RebalanceArg, RiskMeasureArg, RiskSweepArgs,
+    RiskSweepPolicyArg,
+};
 pub use matrix::MatrixArgs;
 pub use metrics::MetricsArgs;
 #[cfg(feature = "experimental-cli")]

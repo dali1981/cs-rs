@@ -62,6 +62,8 @@ vocab_check "Straddle alias not reintroduced"           "pub type Straddle"     
 vocab_check "ShortIronButterfly alias not reintroduced" "pub type ShortIronButterfly" cs-domain/src/
 vocab_check "TradingStrategy trait not reintroduced"    "pub trait TradingStrategy"   cs-domain/src/
 vocab_check "StraddleStrategy alias not reintroduced"   "pub type StraddleStrategy"   cs-backtest/src/
+vocab_check "no clap:: in cs-analytics"                 "clap::\|use clap"            cs-analytics/src/
+vocab_check "no polars:: in cs-analytics"               "polars::\|use polars"        cs-analytics/src/
 vocab_check "no clap:: in cs-domain"                    "clap::\|use clap"            cs-domain/src/
 vocab_check "no polars:: in cs-domain"                  "polars::\|use polars"        cs-domain/src/
 vocab_check "no clap:: in cs-data"                      "clap::\|use clap"            cs-data/src/
@@ -77,6 +79,67 @@ vocab_check "no clap:: in cs-backtest"                  "clap::\|use clap"      
 vocab_check "no polars:: in cs-backtest"                "polars::\|use polars"        cs-backtest/src/
 vocab_check "no cs_pricing re-export in cs-backtest"    "pub use cs_pricing"          cs-backtest/src/
 vocab_check "no pricing/hedge/config leakage in cs-strategy" "PricingModel\|FillPolicy\|HedgeConfig\|MarginConfig\|BacktestConfig" cs-strategy/src/
+vocab_check "no investment:: in cs-strategy"               "investment::"                cs-strategy/src/
+vocab_check "no root pub use investment in cs-domain"       "pub use.*investment"         cs-domain/src/lib.rs
+
+strip_comments_check() {
+  local label=$1 pattern=$2 path=$3
+  local hits
+  hits=$(python3 - "$pattern" "$path" <<'PY'
+import pathlib, re, sys
+pat = re.compile(sys.argv[1])
+target = pathlib.Path(sys.argv[2])
+files = [target] if target.is_file() else sorted(target.rglob("*.rs"))
+found = []
+for f in files:
+    for lineno, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+        code = line.split("//", 1)[0]
+        if pat.search(code):
+            found.append(f"{f}:{lineno}: {line.strip()}")
+print("\n".join(found))
+PY
+)
+  if [ -n "$hits" ]; then
+    echo "  FAIL [$label]: pattern '$pattern' found in $path"
+    printf '%s\n' "$hits" | sed 's/^/    /'
+    vocab_fail=1
+    overall_fail=1
+  else
+    pass "$label"
+  fi
+}
+
+for entry in cs-domain/src/*; do
+  base="$(basename "$entry")"
+  if [ "$base" = "investment" ] || [ "$base" = "lib.rs" ]; then
+    continue
+  fi
+  strip_comments_check "no investment import in $entry" '(use\b.*\binvestment\b|\binvestment::)' "$entry"
+done
+
+for entry in cs-analytics/src/*; do
+  base="$(basename "$entry")"
+  if [ "$base" = "investment" ] || [ "$base" = "lib.rs" ]; then
+    continue
+  fi
+  strip_comments_check "no investment import in $entry" '(use\b.*\binvestment\b|\binvestment::)' "$entry"
+done
+
+investment_layer_check() {
+  local label=$1 pattern=$2 file=$3
+  if grep -n "$pattern" "$file" >/dev/null 2>&1; then
+    echo "  FAIL [$label]: pattern '$pattern' found in $file"
+    grep -n "$pattern" "$file" | sed 's/^/    /'
+    vocab_fail=1
+    overall_fail=1
+  else
+    pass "$label"
+  fi
+}
+
+investment_layer_check "investment::common acyclic"      "pure_signal\|risk_target\|allocation" cs-domain/src/investment/common.rs
+investment_layer_check "investment::pure_signal acyclic" "risk_target\|allocation"              cs-domain/src/investment/pure_signal.rs
+investment_layer_check "investment::risk_target acyclic" "allocation"                           cs-domain/src/investment/risk_target.rs
 
 helper_files=$(find cs-*/src -type f \( -name '*_helpers.rs' -o -name 'helpers.rs' \) 2>/dev/null || true)
 if [ -n "$helper_files" ]; then

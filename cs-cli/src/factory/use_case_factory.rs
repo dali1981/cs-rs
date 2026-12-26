@@ -205,6 +205,7 @@ impl UseCaseFactory {
             hedge_config: cmd.risk.hedge_config,
             attribution_config: cmd.risk.attribution_config,
             trading_costs: cmd.risk.trading_costs,
+            capture_daily_marks: cmd.risk.capture_daily_marks,
         }
     }
 

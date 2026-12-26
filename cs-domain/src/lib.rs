@@ -12,6 +12,7 @@ pub mod datetime;
 pub mod entities;
 pub mod expiration;
 pub mod hedging;
+pub mod investment;
 pub mod pnl;
 pub mod ports;
 pub mod position;
@@ -50,7 +51,9 @@ pub use expiration::{ExpirationCycle, ExpirationPolicy};
 pub use hedging::*;
 pub use pnl::{per_trade_sharpe, sample_std, PnlStatistics, ToPnlRecord, TradePnlRecord};
 pub use ports::{TradeFactory, TradeFactoryError};
-pub use position::{DailyAttribution, PositionAttribution, PositionGreeks, PositionSnapshot};
+pub use position::{
+    DailyAttribution, DailyMarkSnapshot, PositionAttribution, PositionGreeks, PositionSnapshot,
+};
 pub use repositories::*;
 pub use roll::{RollEvent, RollPolicy};
 pub use rules::{

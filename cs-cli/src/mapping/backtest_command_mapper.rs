@@ -67,6 +67,7 @@ pub fn map_config_to_command(cfg: &BacktestConfig) -> RunBacktestCommand {
             hedge_config: cfg.hedge_config.clone(),
             attribution_config: cfg.attribution_config.clone(),
             trading_costs: cfg.trading_costs.clone(),
+            capture_daily_marks: cfg.capture_daily_marks,
         },
     }
 }
