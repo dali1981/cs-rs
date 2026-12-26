@@ -1,6 +1,5 @@
 use cs_domain::trade::LegPosition;
-use cs_domain::{StructureKind, StructuredTradeResult, CONTRACT_MULTIPLIER};
-use finq_core::OptionType;
+use cs_domain::{CallPut, StructureKind, StructuredTradeResult, CONTRACT_MULTIPLIER};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use rust_decimal::prelude::ToPrimitive;
@@ -217,7 +216,7 @@ impl PyCalendarSpreadResult {
                 .map(|t| format!("{t:?}"))
                 .unwrap_or_default(),
             strike: decimal_to_f64(strike.value(), "strike")?,
-            option_type: if r.option_type == OptionType::Call {
+            option_type: if r.option_type == CallPut::Call {
                 "Call".into()
             } else {
                 "Put".into()
@@ -284,7 +283,7 @@ mod tests {
             },
             structure_kind: StructureKind::Calendar,
             direction,
-            option_type: OptionType::Call,
+            option_type: CallPut::Call,
             symbol: "AAPL".into(),
             earnings_date: Some(NaiveDate::from_ymd_opt(2025, 2, 12).unwrap()),
             earnings_time: Some(EarningsTime::AfterMarketClose),
@@ -323,7 +322,7 @@ mod tests {
                     symbol: "AAPL".into(),
                     strike: Strike::new(Decimal::from(100)).unwrap(),
                     expiration: short_exp,
-                    option_type: OptionType::Call,
+                    option_type: CallPut::Call,
                     position: LegPosition::Short,
                     entry_price: Decimal::new(300, 2),
                     exit_price: Decimal::new(150, 2),
@@ -336,7 +335,7 @@ mod tests {
                     symbol: "AAPL".into(),
                     strike: Strike::new(Decimal::from(100)).unwrap(),
                     expiration: long_exp,
-                    option_type: OptionType::Call,
+                    option_type: CallPut::Call,
                     position: LegPosition::Long,
                     entry_price: Decimal::new(500, 2),
                     exit_price: Decimal::new(400, 2),

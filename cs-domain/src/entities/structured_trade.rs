@@ -3,14 +3,13 @@
 use std::collections::BTreeSet;
 
 use chrono::NaiveDate;
-use finq_core::OptionType;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::entities::OptionLeg;
 use crate::trade::{CompositeTrade, LegPosition};
 use crate::trading_costs::TradeType;
-use crate::value_objects::{Strike, StructureKind, TradeDirection, ValidationError};
+use crate::value_objects::{CallPut, Strike, StructureKind, TradeDirection, ValidationError};
 
 /// Single-expiry vertical spread (one long leg + one short leg, same option type, distinct strikes).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,7 +54,7 @@ impl VerticalSpread {
         &self.long_leg.symbol
     }
 
-    pub fn option_type(&self) -> OptionType {
+    pub fn option_type(&self) -> CallPut {
         self.long_leg.option_type
     }
 
@@ -153,7 +152,7 @@ impl StandardButterfly {
         &self.center_leg.symbol
     }
 
-    pub fn option_type(&self) -> OptionType {
+    pub fn option_type(&self) -> CallPut {
         self.center_leg.option_type
     }
 
@@ -213,7 +212,7 @@ pub struct StructuredTrade {
     pub vehicle_id: String,
     pub structure_kind: StructureKind,
     pub direction: TradeDirection,
-    pub option_type: OptionType,
+    pub option_type: CallPut,
     pub legs: Vec<(OptionLeg, LegPosition)>,
     pub wing_width_abs: Option<Decimal>,
     pub is_asymmetric_wings: bool,
@@ -224,7 +223,7 @@ impl StructuredTrade {
         vehicle_id: impl Into<String>,
         structure_kind: StructureKind,
         direction: TradeDirection,
-        option_type: OptionType,
+        option_type: CallPut,
         legs: Vec<(OptionLeg, LegPosition)>,
         wing_width_abs: Option<Decimal>,
         is_asymmetric_wings: bool,
@@ -328,7 +327,7 @@ impl StructuredTrade {
         let slope_inf: Decimal = self
             .legs
             .iter()
-            .filter(|(leg, _)| leg.option_type == OptionType::Call)
+            .filter(|(leg, _)| leg.option_type == CallPut::Call)
             .map(|(_, pos)| pos.sign_decimal())
             .sum();
 
@@ -347,8 +346,8 @@ impl StructuredTrade {
                     .map(|(leg, pos)| {
                         let k = leg.strike.value();
                         let intrinsic = match leg.option_type {
-                            OptionType::Call => (s - k).max(Decimal::ZERO),
-                            OptionType::Put => (k - s).max(Decimal::ZERO),
+                            CallPut::Call => (s - k).max(Decimal::ZERO),
+                            CallPut::Put => (k - s).max(Decimal::ZERO),
                         };
                         pos.sign_decimal() * intrinsic
                     })
@@ -419,7 +418,7 @@ mod tests {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
     }
 
-    fn leg(strike: Decimal, exp: NaiveDate, opt: OptionType) -> OptionLeg {
+    fn leg(strike: Decimal, exp: NaiveDate, opt: CallPut) -> OptionLeg {
         OptionLeg::new("TEST".to_string(), Strike::new(strike).unwrap(), exp, opt)
     }
 
@@ -427,7 +426,7 @@ mod tests {
         id: &str,
         kind: StructureKind,
         dir: TradeDirection,
-        opt: OptionType,
+        opt: CallPut,
         legs: Vec<(OptionLeg, LegPosition)>,
     ) -> StructuredTrade {
         StructuredTrade::new(id, kind, dir, opt, legs, None, false).unwrap()
@@ -437,9 +436,9 @@ mod tests {
     fn standard_butterfly_emits_four_signed_legs_and_validates_order() {
         let exp = ymd(2025, 2, 21);
         let long_bfly = StandardButterfly::new(
-            leg(dec!(95), exp, OptionType::Call),
-            leg(dec!(100), exp, OptionType::Call),
-            leg(dec!(110), exp, OptionType::Call),
+            leg(dec!(95), exp, CallPut::Call),
+            leg(dec!(100), exp, CallPut::Call),
+            leg(dec!(110), exp, CallPut::Call),
             true,
         )
         .unwrap();
@@ -453,9 +452,9 @@ mod tests {
         assert!(long_bfly.is_asymmetric());
 
         let short_bfly = StandardButterfly::new(
-            leg(dec!(95), exp, OptionType::Put),
-            leg(dec!(100), exp, OptionType::Put),
-            leg(dec!(105), exp, OptionType::Put),
+            leg(dec!(95), exp, CallPut::Put),
+            leg(dec!(100), exp, CallPut::Put),
+            leg(dec!(105), exp, CallPut::Put),
             false,
         )
         .unwrap();
@@ -469,9 +468,9 @@ mod tests {
 
         // Non-strict strike order rejected
         let collapsed = StandardButterfly::new(
-            leg(dec!(100), exp, OptionType::Call),
-            leg(dec!(100), exp, OptionType::Call),
-            leg(dec!(105), exp, OptionType::Call),
+            leg(dec!(100), exp, CallPut::Call),
+            leg(dec!(100), exp, CallPut::Call),
+            leg(dec!(105), exp, CallPut::Call),
             true,
         );
         assert!(matches!(
@@ -484,13 +483,13 @@ mod tests {
     fn vertical_spread_rejects_duplicate_strike_and_mixed_type() {
         let exp = ymd(2025, 2, 21);
         assert!(VerticalSpread::new(
-            leg(dec!(100), exp, OptionType::Call),
-            leg(dec!(100), exp, OptionType::Call),
+            leg(dec!(100), exp, CallPut::Call),
+            leg(dec!(100), exp, CallPut::Call),
         )
         .is_err());
         assert!(VerticalSpread::new(
-            leg(dec!(100), exp, OptionType::Call),
-            leg(dec!(105), exp, OptionType::Put),
+            leg(dec!(100), exp, CallPut::Call),
+            leg(dec!(105), exp, CallPut::Put),
         )
         .is_err());
     }
@@ -502,9 +501,9 @@ mod tests {
 
         // Symmetric long call butterfly (90/100/110), debit $2
         let bfly_call_long = StandardButterfly::new(
-            leg(dec!(90), front, OptionType::Call),
-            leg(dec!(100), front, OptionType::Call),
-            leg(dec!(110), front, OptionType::Call),
+            leg(dec!(90), front, CallPut::Call),
+            leg(dec!(100), front, CallPut::Call),
+            leg(dec!(110), front, CallPut::Call),
             true,
         )
         .unwrap();
@@ -512,7 +511,7 @@ mod tests {
             "butterfly-call-long",
             StructureKind::Butterfly,
             TradeDirection::Long,
-            OptionType::Call,
+            CallPut::Call,
             bfly_call_long
                 .legs()
                 .into_iter()
@@ -539,9 +538,9 @@ mod tests {
         // At S=100: 115P=15, 100P=0, 90P=0 => terminal value = -15.
         // At S=0: -90 + 200 - 115 = -5; at S=115: 0. Min PnL = -15 - (-4) = -11.
         let bfly_put_short = StandardButterfly::new(
-            leg(dec!(90), front, OptionType::Put),
-            leg(dec!(100), front, OptionType::Put),
-            leg(dec!(115), front, OptionType::Put),
+            leg(dec!(90), front, CallPut::Put),
+            leg(dec!(100), front, CallPut::Put),
+            leg(dec!(115), front, CallPut::Put),
             false,
         )
         .unwrap();
@@ -549,7 +548,7 @@ mod tests {
             "butterfly-put-short",
             StructureKind::Butterfly,
             TradeDirection::Short,
-            OptionType::Put,
+            CallPut::Put,
             bfly_put_short
                 .legs()
                 .into_iter()
@@ -566,12 +565,12 @@ mod tests {
             "iron-butterfly-short",
             StructureKind::IronButterfly,
             TradeDirection::Short,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec!(100), front, OptionType::Call), LegPosition::Short),
-                (leg(dec!(100), front, OptionType::Put), LegPosition::Short),
-                (leg(dec!(115), front, OptionType::Call), LegPosition::Long),
-                (leg(dec!(90), front, OptionType::Put), LegPosition::Long),
+                (leg(dec!(100), front, CallPut::Call), LegPosition::Short),
+                (leg(dec!(100), front, CallPut::Put), LegPosition::Short),
+                (leg(dec!(115), front, CallPut::Call), LegPosition::Long),
+                (leg(dec!(90), front, CallPut::Put), LegPosition::Long),
             ],
         );
         assert_eq!(
@@ -584,12 +583,12 @@ mod tests {
             "iron-butterfly-long",
             StructureKind::IronButterfly,
             TradeDirection::Long,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec!(100), front, OptionType::Call), LegPosition::Long),
-                (leg(dec!(100), front, OptionType::Put), LegPosition::Long),
-                (leg(dec!(115), front, OptionType::Call), LegPosition::Short),
-                (leg(dec!(90), front, OptionType::Put), LegPosition::Short),
+                (leg(dec!(100), front, CallPut::Call), LegPosition::Long),
+                (leg(dec!(100), front, CallPut::Put), LegPosition::Long),
+                (leg(dec!(115), front, CallPut::Call), LegPosition::Short),
+                (leg(dec!(90), front, CallPut::Put), LegPosition::Short),
             ],
         );
         assert_eq!(
@@ -602,10 +601,10 @@ mod tests {
             "vertical-call-long",
             StructureKind::Vertical,
             TradeDirection::Long,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec!(100), front, OptionType::Call), LegPosition::Long),
-                (leg(dec!(110), front, OptionType::Call), LegPosition::Short),
+                (leg(dec!(100), front, CallPut::Call), LegPosition::Long),
+                (leg(dec!(110), front, CallPut::Call), LegPosition::Short),
             ],
         );
         assert_eq!(
@@ -619,10 +618,10 @@ mod tests {
             "vertical-call-short",
             StructureKind::Vertical,
             TradeDirection::Short,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec!(100), front, OptionType::Call), LegPosition::Short),
-                (leg(dec!(110), front, OptionType::Call), LegPosition::Long),
+                (leg(dec!(100), front, CallPut::Call), LegPosition::Short),
+                (leg(dec!(110), front, CallPut::Call), LegPosition::Long),
             ],
         );
         assert_eq!(
@@ -635,10 +634,10 @@ mod tests {
             "vertical-put-long",
             StructureKind::Vertical,
             TradeDirection::Long,
-            OptionType::Put,
+            CallPut::Put,
             vec![
-                (leg(dec!(100), front, OptionType::Put), LegPosition::Long),
-                (leg(dec!(90), front, OptionType::Put), LegPosition::Short),
+                (leg(dec!(100), front, CallPut::Put), LegPosition::Long),
+                (leg(dec!(90), front, CallPut::Put), LegPosition::Short),
             ],
         );
         assert_eq!(
@@ -651,10 +650,10 @@ mod tests {
             "vertical-put-short",
             StructureKind::Vertical,
             TradeDirection::Short,
-            OptionType::Put,
+            CallPut::Put,
             vec![
-                (leg(dec!(100), front, OptionType::Put), LegPosition::Short),
-                (leg(dec!(90), front, OptionType::Put), LegPosition::Long),
+                (leg(dec!(100), front, CallPut::Put), LegPosition::Short),
+                (leg(dec!(90), front, CallPut::Put), LegPosition::Long),
             ],
         );
         assert_eq!(
@@ -667,10 +666,10 @@ mod tests {
             "straddle-long",
             StructureKind::Straddle,
             TradeDirection::Long,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec!(100), front, OptionType::Call), LegPosition::Long),
-                (leg(dec!(100), front, OptionType::Put), LegPosition::Long),
+                (leg(dec!(100), front, CallPut::Call), LegPosition::Long),
+                (leg(dec!(100), front, CallPut::Put), LegPosition::Long),
             ],
         );
         assert_eq!(
@@ -684,10 +683,10 @@ mod tests {
             "straddle-short",
             StructureKind::Straddle,
             TradeDirection::Short,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec!(100), front, OptionType::Call), LegPosition::Short),
-                (leg(dec!(100), front, OptionType::Put), LegPosition::Short),
+                (leg(dec!(100), front, CallPut::Call), LegPosition::Short),
+                (leg(dec!(100), front, CallPut::Put), LegPosition::Short),
             ],
         );
         assert_eq!(
@@ -700,10 +699,10 @@ mod tests {
             "strangle-long",
             StructureKind::Strangle,
             TradeDirection::Long,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec!(110), front, OptionType::Call), LegPosition::Long),
-                (leg(dec!(90), front, OptionType::Put), LegPosition::Long),
+                (leg(dec!(110), front, CallPut::Call), LegPosition::Long),
+                (leg(dec!(90), front, CallPut::Put), LegPosition::Long),
             ],
         );
         assert_eq!(
@@ -715,10 +714,10 @@ mod tests {
             "strangle-short",
             StructureKind::Strangle,
             TradeDirection::Short,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec!(110), front, OptionType::Call), LegPosition::Short),
-                (leg(dec!(90), front, OptionType::Put), LegPosition::Short),
+                (leg(dec!(110), front, CallPut::Call), LegPosition::Short),
+                (leg(dec!(90), front, CallPut::Put), LegPosition::Short),
             ],
         );
         assert_eq!(
@@ -729,9 +728,9 @@ mod tests {
         // Asymmetric long call butterfly (90/100/115), debit $2
         // At S=115: (115-90) - 2*(115-100) + 0 = -5; min PnL = -5 - 2 = -7 => max loss = $7.
         let asym_call_long = StandardButterfly::new(
-            leg(dec!(90), front, OptionType::Call),
-            leg(dec!(100), front, OptionType::Call),
-            leg(dec!(115), front, OptionType::Call),
+            leg(dec!(90), front, CallPut::Call),
+            leg(dec!(100), front, CallPut::Call),
+            leg(dec!(115), front, CallPut::Call),
             true,
         )
         .unwrap();
@@ -739,7 +738,7 @@ mod tests {
             "butterfly-call-long-asym",
             StructureKind::Butterfly,
             TradeDirection::Long,
-            OptionType::Call,
+            CallPut::Call,
             asym_call_long
                 .legs()
                 .into_iter()
@@ -754,9 +753,9 @@ mod tests {
         // Asymmetric long put butterfly (85/100/110), debit $2
         // At S=0: 85 - 200 + 110 = -5; at S=85: -30 + 25 = -5; min PnL = -5 - 2 = -7 => max loss = $7.
         let asym_put_long = StandardButterfly::new(
-            leg(dec!(85), front, OptionType::Put),
-            leg(dec!(100), front, OptionType::Put),
-            leg(dec!(110), front, OptionType::Put),
+            leg(dec!(85), front, CallPut::Put),
+            leg(dec!(100), front, CallPut::Put),
+            leg(dec!(110), front, CallPut::Put),
             true,
         )
         .unwrap();
@@ -764,7 +763,7 @@ mod tests {
             "butterfly-put-long-asym",
             StructureKind::Butterfly,
             TradeDirection::Long,
-            OptionType::Put,
+            CallPut::Put,
             asym_put_long
                 .legs()
                 .into_iter()
@@ -817,10 +816,10 @@ mod tests {
             "calendar-call",
             StructureKind::Calendar,
             TradeDirection::Long,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec!(100), front, OptionType::Call), LegPosition::Short),
-                (leg(dec!(100), back, OptionType::Call), LegPosition::Long),
+                (leg(dec!(100), front, CallPut::Call), LegPosition::Short),
+                (leg(dec!(100), back, CallPut::Call), LegPosition::Long),
             ],
         );
         assert!(calendar.is_multi_expiry());
@@ -835,12 +834,12 @@ mod tests {
             "calendar-straddle",
             StructureKind::CalendarStraddle,
             TradeDirection::Long,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec!(100), front, OptionType::Call), LegPosition::Short),
-                (leg(dec!(100), front, OptionType::Put), LegPosition::Short),
-                (leg(dec!(100), back, OptionType::Call), LegPosition::Long),
-                (leg(dec!(100), back, OptionType::Put), LegPosition::Long),
+                (leg(dec!(100), front, CallPut::Call), LegPosition::Short),
+                (leg(dec!(100), front, CallPut::Put), LegPosition::Short),
+                (leg(dec!(100), back, CallPut::Call), LegPosition::Long),
+                (leg(dec!(100), back, CallPut::Put), LegPosition::Long),
             ],
         );
         assert!(cal_straddle.is_multi_expiry());
@@ -861,7 +860,7 @@ mod tests {
             "empty",
             StructureKind::Straddle,
             TradeDirection::Long,
-            OptionType::Call,
+            CallPut::Call,
             Vec::new(),
             None,
             false,
@@ -873,16 +872,16 @@ mod tests {
             "OTHER".to_string(),
             Strike::new(dec!(100)).unwrap(),
             front,
-            OptionType::Put,
+            CallPut::Put,
         );
         assert!(matches!(
             StructuredTrade::new(
                 "mismatch",
                 StructureKind::Straddle,
                 TradeDirection::Long,
-                OptionType::Call,
+                CallPut::Call,
                 vec![
-                    (leg(dec!(100), front, OptionType::Call), LegPosition::Long),
+                    (leg(dec!(100), front, CallPut::Call), LegPosition::Long),
                     (other_sym.clone(), LegPosition::Long),
                 ],
                 None,
@@ -894,27 +893,27 @@ mod tests {
         // StandardButterfly reports actual differing leg for symbol/expiry/option_type.
         assert!(matches!(
             StandardButterfly::new(
-                leg(dec!(95), front, OptionType::Call),
-                leg(dec!(100), front, OptionType::Call),
-                OptionLeg::new("OTHER".to_string(), Strike::new(dec!(105)).unwrap(), front, OptionType::Call),
+                leg(dec!(95), front, CallPut::Call),
+                leg(dec!(100), front, CallPut::Call),
+                OptionLeg::new("OTHER".to_string(), Strike::new(dec!(105)).unwrap(), front, CallPut::Call),
                 true,
             ),
             Err(ValidationError::SymbolMismatch(a, b)) if a == "TEST" && b == "OTHER"
         ));
         assert!(matches!(
             StandardButterfly::new(
-                leg(dec!(95), front, OptionType::Call),
-                leg(dec!(100), back, OptionType::Call),
-                leg(dec!(105), front, OptionType::Call),
+                leg(dec!(95), front, CallPut::Call),
+                leg(dec!(100), back, CallPut::Call),
+                leg(dec!(105), front, CallPut::Call),
                 true,
             ),
             Err(ValidationError::ExpirationMismatch { short, long }) if short == front && long == back
         ));
         assert!(matches!(
             StandardButterfly::new(
-                leg(dec!(95), front, OptionType::Put),
-                leg(dec!(100), front, OptionType::Call),
-                leg(dec!(105), front, OptionType::Call),
+                leg(dec!(95), front, CallPut::Put),
+                leg(dec!(100), front, CallPut::Call),
+                leg(dec!(105), front, CallPut::Call),
                 true,
             ),
             Err(ValidationError::OptionTypeMismatch { short, long }) if short == "Put" && long == "Call"

@@ -1,9 +1,8 @@
 //! Trade result fixtures for unit tests.
 
 use crate::entities::CalendarSpreadResult;
-use crate::value_objects::{EarningsTime, Strike};
+use crate::value_objects::{CallPut, EarningsTime, Strike};
 use chrono::{NaiveDate, TimeZone, Utc};
-use finq_core::OptionType;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
@@ -15,7 +14,7 @@ pub(crate) fn calendar_result(entry_cost: Decimal, pnl: Decimal) -> CalendarSpre
         earnings_time: Some(EarningsTime::AfterMarketClose),
         strike: Strike::new(dec!(235)).unwrap(),
         long_strike: None,
-        option_type: OptionType::Call,
+        option_type: CallPut::Call,
         short_expiry: NaiveDate::from_ymd_opt(2025, 2, 7).unwrap(),
         long_expiry: NaiveDate::from_ymd_opt(2025, 2, 21).unwrap(),
         entry_time: Utc.with_ymd_and_hms(2025, 1, 28, 14, 35, 0).unwrap(),

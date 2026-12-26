@@ -761,7 +761,6 @@ mod tests {
             CallPut, MarketTime, OptionBar, OptionLeg, StandardButterfly, Strike, StructureKind,
             TradeDirection,
         };
-        use finq_core::OptionType;
         use rust_decimal::prelude::ToPrimitive;
 
         let pricing_time = NaiveDate::from_ymd_opt(2025, 2, 10)
@@ -794,13 +793,13 @@ mod tests {
             }
         }
 
-        let leg = |strike: Decimal, opt: OptionType| {
+        let leg = |strike: Decimal, opt: CallPut| {
             OptionLeg::new("TEST".to_string(), Strike::new(strike).unwrap(), exp, opt)
         };
         let bfly_entity = StandardButterfly::new(
-            leg(Decimal::from(90), OptionType::Call),
-            leg(Decimal::from(100), OptionType::Call),
-            leg(Decimal::from(110), OptionType::Call),
+            leg(Decimal::from(90), CallPut::Call),
+            leg(Decimal::from(100), CallPut::Call),
+            leg(Decimal::from(110), CallPut::Call),
             true,
         )
         .unwrap();
@@ -808,7 +807,7 @@ mod tests {
             "butterfly-call-long",
             StructureKind::Butterfly,
             TradeDirection::Long,
-            OptionType::Call,
+            CallPut::Call,
             bfly_entity
                 .legs()
                 .into_iter()
@@ -822,15 +821,12 @@ mod tests {
             "iron-butterfly-short",
             StructureKind::IronButterfly,
             TradeDirection::Short,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (
-                    leg(Decimal::from(100), OptionType::Call),
-                    LegPosition::Short,
-                ),
-                (leg(Decimal::from(100), OptionType::Put), LegPosition::Short),
-                (leg(Decimal::from(110), OptionType::Call), LegPosition::Long),
-                (leg(Decimal::from(90), OptionType::Put), LegPosition::Long),
+                (leg(Decimal::from(100), CallPut::Call), LegPosition::Short),
+                (leg(Decimal::from(100), CallPut::Put), LegPosition::Short),
+                (leg(Decimal::from(110), CallPut::Call), LegPosition::Long),
+                (leg(Decimal::from(90), CallPut::Put), LegPosition::Long),
             ],
             Some(Decimal::from(10)),
             false,

@@ -15,7 +15,6 @@ use cs_position::sizing::{
 
 /// Default risk-free rate used when projecting `StructuredTradeResult` ex-ante stress fields.
 pub const DEFAULT_RISK_FREE_RATE: f64 = 0.05;
-use finq_core::OptionType;
 use polars::prelude::*;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
@@ -156,13 +155,6 @@ fn direction_str(direction: TradeDirection) -> &'static str {
     match direction {
         TradeDirection::Long => "long",
         TradeDirection::Short => "short",
-    }
-}
-
-fn option_type_str(option_type: OptionType) -> &'static str {
-    match option_type {
-        OptionType::Call => "call",
-        OptionType::Put => "put",
     }
 }
 
@@ -319,7 +311,7 @@ impl StructuredMatrixRow {
             vehicle_id: r.vehicle_id.clone(),
             structure_kind: r.structure_kind.as_str().to_string(),
             direction: direction_str(r.direction).to_string(),
-            option_type: option_type_str(r.option_type).to_string(),
+            option_type: r.option_type.as_str().to_string(),
             symbol: r.symbol.clone(),
             earnings_date: r.earnings_date.map(|d| d.format("%Y-%m-%d").to_string()),
             earnings_time: r.earnings_time.map(|t| earnings_time_str(t).to_string()),
@@ -1116,8 +1108,8 @@ mod tests {
     use super::*;
     use chrono::{NaiveDate, TimeZone, Utc};
     use cs_domain::{
-        DailyAttribution, EarningsTime, HedgeAction, HedgeCapitalBasis, HedgePosition, LegSources,
-        MarginConfig, PositionAttribution, ReturnBasis, Strike, StructureKind,
+        CallPut, DailyAttribution, EarningsTime, HedgeAction, HedgeCapitalBasis, HedgePosition,
+        LegSources, MarginConfig, PositionAttribution, ReturnBasis, Strike, StructureKind,
         SurfaceFeatureSnapshot, DEFAULT_HEDGE_MARGIN_RATE,
     };
 
@@ -1281,7 +1273,7 @@ mod tests {
             } else {
                 TradeDirection::Long
             },
-            option_type: OptionType::Call,
+            option_type: CallPut::Call,
             symbol: "AAPL".to_string(),
             earnings_date: Some(NaiveDate::from_ymd_opt(2025, 8, 7).unwrap()),
             earnings_time: Some(EarningsTime::AfterMarketClose),

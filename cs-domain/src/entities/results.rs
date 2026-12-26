@@ -1,7 +1,7 @@
 //! Completed-trade result records, one per trade structure
 
+use crate::value_objects::CallPut;
 use chrono::{DateTime, NaiveDate, Utc};
-use finq_core::OptionType;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -20,7 +20,7 @@ pub struct CalendarSpreadResult {
     /// Long leg strike if different from short (diagonal spread)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub long_strike: Option<Strike>,
-    pub option_type: OptionType,
+    pub option_type: CallPut,
     pub short_expiry: NaiveDate,
     pub long_expiry: NaiveDate,
 

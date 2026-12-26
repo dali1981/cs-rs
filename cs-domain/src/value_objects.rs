@@ -1474,4 +1474,24 @@ mod tests {
             _ => panic!("Expected Moneyness mode"),
         }
     }
+
+    #[test]
+    fn test_call_put_serde_display_debug() {
+        assert_eq!(serde_json::to_string(&CallPut::Call).unwrap(), "\"call\"");
+        assert_eq!(serde_json::to_string(&CallPut::Put).unwrap(), "\"put\"");
+        assert_eq!(
+            serde_json::from_str::<CallPut>("\"call\"").unwrap(),
+            CallPut::Call
+        );
+        assert_eq!(
+            serde_json::from_str::<CallPut>("\"put\"").unwrap(),
+            CallPut::Put
+        );
+
+        assert_eq!(CallPut::Call.to_string(), "call");
+        assert_eq!(CallPut::Put.to_string(), "put");
+
+        assert_eq!(format!("{:?}", CallPut::Call), "Call");
+        assert_eq!(format!("{:?}", CallPut::Put), "Put");
+    }
 }

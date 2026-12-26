@@ -5,9 +5,8 @@ use cs_domain::entities::CalendarSpread;
 use cs_domain::strike_selection::{ExpirationCriteria, MultiLegStrikeSelection, SelectionError};
 use cs_domain::value_objects::Strike;
 use cs_domain::value_objects::{
-    CenterConfig, DistanceSpec, MultiLegStrategyConfig, SpotPrice, SpreadType,
+    CallPut, CenterConfig, DistanceSpec, MultiLegStrategyConfig, SpotPrice, SpreadType,
 };
-use finq_core::OptionType;
 use rust_decimal::Decimal;
 
 /// Unified selector for all symmetric multi-leg volatility strategies.
@@ -156,7 +155,7 @@ impl StrikeSelector for SymmetricMultiLegSelector {
         &self,
         _spot: &SpotPrice,
         _surface: &IVSurface,
-        _option_type: OptionType,
+        _option_type: CallPut,
         _criteria: &ExpirationCriteria,
     ) -> Result<CalendarSpread, SelectionError> {
         Err(SelectionError::UnsupportedStrategy(

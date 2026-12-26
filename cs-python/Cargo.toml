@@ -19,7 +19,6 @@ cs-backtest = { workspace = true }
 pyo3 = { workspace = true }
 tokio = { workspace = true }
 chrono = { workspace = true }
-finq-core = { workspace = true }
 rust_decimal = { workspace = true }
 
 [build-dependencies]

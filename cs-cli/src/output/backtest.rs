@@ -879,16 +879,15 @@ mod save_tests {
     #[test]
     fn compute_basis_metrics_uses_hedge_capital_basis_and_prints_na_for_zero_capital() {
         use cs_domain::{
-            LegSources, Strike, StructureKind, SurfaceFeatureSnapshot, TradeDirection,
+            CallPut, LegSources, Strike, StructureKind, SurfaceFeatureSnapshot, TradeDirection,
         };
-        use finq_core::OptionType;
 
         let trade = StructuredTradeResult {
             signal_name: "calendar_spread".into(),
             vehicle_id: "calendar-call".into(),
             structure_kind: StructureKind::Calendar,
             direction: TradeDirection::Long,
-            option_type: OptionType::Call,
+            option_type: CallPut::Call,
             symbol: "TEST".into(),
             earnings_date: None,
             earnings_time: None,

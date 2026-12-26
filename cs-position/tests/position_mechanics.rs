@@ -3,7 +3,7 @@ use chrono::{DateTime, Duration, NaiveDate, Utc};
 use cs_domain::datetime::eastern_to_utc;
 use cs_domain::entities::{LongStraddle, OptionLeg};
 use cs_domain::{
-    AttributionConfig, DeltaComputation, EquityBar, EquityDataRepository, HedgeConfig,
+    AttributionConfig, CallPut, DeltaComputation, EquityBar, EquityDataRepository, HedgeConfig,
     HedgeStrategy, OptionBar, OptionsDataRepository, RepositoryError, SpotPrice, Strike,
     TradeResult, TradeType, TradingCostConfig,
 };
@@ -13,7 +13,6 @@ use cs_position::{
 };
 use cs_pricing::composite_pricer::CompositePricing;
 use cs_pricing::spread_pricer::LegPricing;
-use finq_core::OptionType;
 use rust_decimal::Decimal;
 use std::sync::Arc;
 
@@ -138,13 +137,13 @@ async fn position_settlement_hedging_and_attribution_run_without_backtest() {
             "TEST".into(),
             cs_domain::Strike::new(Decimal::new(100, 0)).unwrap(),
             exp,
-            OptionType::Call,
+            CallPut::Call,
         ),
         OptionLeg::new(
             "TEST".into(),
             cs_domain::Strike::new(Decimal::new(100, 0)).unwrap(),
             exp,
-            OptionType::Put,
+            CallPut::Put,
         ),
     )
     .unwrap();

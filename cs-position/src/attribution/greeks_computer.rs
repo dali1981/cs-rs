@@ -7,8 +7,7 @@ use chrono::{DateTime, Utc};
 use rust_decimal::prelude::ToPrimitive;
 
 use cs_analytics::{bs_greeks, Greeks, IVSurface, PricingIVProvider};
-use cs_domain::{CompositeTrade, PositionGreeks};
-use finq_core::OptionType;
+use cs_domain::{CallPut, CompositeTrade, PositionGreeks};
 
 /// Computes position-level Greeks for attribution
 ///
@@ -56,7 +55,7 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
                 continue; // expired: past 16:00 ET on expiry day
             }
 
-            let is_call = leg.option_type == OptionType::Call;
+            let is_call = leg.option_type == CallPut::Call;
             let strike = leg.strike.value().to_f64().unwrap_or(0.0);
 
             let leg_greeks = bs_greeks(spot, strike, tte, volatility, is_call, self.risk_free_rate);
@@ -107,7 +106,7 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
                 continue; // expired: past 16:00 ET on expiry day
             }
 
-            let is_call = leg.option_type == OptionType::Call;
+            let is_call = leg.option_type == CallPut::Call;
             let strike = leg.strike.value();
             let strike_f64 = strike.to_f64().unwrap_or(0.0);
 
@@ -156,7 +155,7 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
             .legs()
             .iter()
             .filter_map(|(leg, _)| {
-                let is_call = leg.option_type == OptionType::Call;
+                let is_call = leg.option_type == CallPut::Call;
                 provider.get_iv(surface, leg.strike.value(), leg.expiration, is_call)
             })
             .collect();
@@ -173,8 +172,7 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
 mod tests {
     use super::*;
     use chrono::{TimeZone, Utc};
-    use cs_domain::{LegPosition, OptionLeg, Strike};
-    use finq_core::OptionType;
+    use cs_domain::{CallPut, LegPosition, OptionLeg, Strike};
     use rust_decimal::Decimal;
 
     // Mock trade for testing
@@ -196,7 +194,7 @@ mod tests {
             symbol: "SPY".to_string(),
             expiration,
             strike: Strike::new(Decimal::new(500, 0)).unwrap(),
-            option_type: OptionType::Call,
+            option_type: CallPut::Call,
         };
 
         let trade = MockTrade {
@@ -225,13 +223,13 @@ mod tests {
             symbol: "SPY".to_string(),
             expiration,
             strike: Strike::new(Decimal::new(500, 0)).unwrap(),
-            option_type: OptionType::Call,
+            option_type: CallPut::Call,
         };
         let put = OptionLeg {
             symbol: "SPY".to_string(),
             expiration,
             strike: Strike::new(Decimal::new(500, 0)).unwrap(),
-            option_type: OptionType::Put,
+            option_type: CallPut::Put,
         };
 
         let trade = MockTrade {
@@ -261,7 +259,7 @@ mod tests {
             symbol: "SPY".to_string(),
             expiration,
             strike: Strike::new(Decimal::new(500, 0)).unwrap(),
-            option_type: OptionType::Call,
+            option_type: CallPut::Call,
         };
 
         let trade = MockTrade {

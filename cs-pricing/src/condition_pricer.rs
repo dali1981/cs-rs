@@ -10,11 +10,10 @@ use cs_analytics::{
 };
 use cs_domain::trade::LegPosition;
 use cs_domain::{
-    datetime::EASTERN, eastern_to_utc, CalendarArbPolicy, DeepItmPolicy, EquityDataRepository,
-    MissingQuotePolicy, OptionBar, OptionLeg, OptionsDataRepository, PriceSource,
-    PricingConditionTag, Strike,
+    datetime::EASTERN, eastern_to_utc, CalendarArbPolicy, CallPut, DeepItmPolicy,
+    EquityDataRepository, MissingQuotePolicy, OptionBar, OptionLeg, OptionsDataRepository,
+    PriceSource, PricingConditionTag, Strike,
 };
-use finq_core::OptionType;
 use rust_decimal::Decimal;
 use tracing::debug;
 
@@ -31,7 +30,7 @@ pub const DEEP_ITM_DELTA_THRESHOLD: f64 = 0.95;
 pub struct DeepItmContract {
     pub strike: f64,
     pub expiration: NaiveDate,
-    pub option_type: OptionType,
+    pub option_type: CallPut,
     pub spot: f64,
     pub ttm: f64,
     pub risk_free_rate: f64,
@@ -42,7 +41,7 @@ pub struct DeepItmContract {
 pub struct CalendarArbPair<'a> {
     pub symbol: &'a str,
     pub strike: f64,
-    pub option_type: OptionType,
+    pub option_type: CallPut,
     pub spot: f64,
     pub short_ttm: f64,
     pub long_ttm: f64,
@@ -138,7 +137,7 @@ pub fn try_price_deep_itm(
     if policy == DeepItmPolicy::Off {
         return None;
     }
-    let is_call = contract.option_type == OptionType::Call;
+    let is_call = contract.option_type == CallPut::Call;
     let is_itm = if is_call {
         contract.spot > contract.strike
     } else {
@@ -315,7 +314,7 @@ pub fn apply_calendar_arb_pair(
             };
 
             let clamped_short_iv = (long_iv * long_iv * pair.long_ttm / pair.short_ttm).sqrt();
-            let is_call = pair.option_type == OptionType::Call;
+            let is_call = pair.option_type == CallPut::Call;
             let repriced = bs_price(
                 pair.spot,
                 pair.strike,
@@ -506,8 +505,8 @@ mod tests {
     fn barrick_calendar() -> CalendarSpread {
         let strike = Strike::try_from(21.5).unwrap();
         CalendarSpread::new(
-            OptionLeg::new("B".to_string(), strike, ymd(2025, 8, 8), OptionType::Call),
-            OptionLeg::new("B".to_string(), strike, ymd(2025, 8, 15), OptionType::Call),
+            OptionLeg::new("B".to_string(), strike, ymd(2025, 8, 8), CallPut::Call),
+            OptionLeg::new("B".to_string(), strike, ymd(2025, 8, 15), CallPut::Call),
         )
         .unwrap()
     }
@@ -561,7 +560,7 @@ mod tests {
                 "HCA",
                 &strike,
                 exp,
-                OptionType::Call,
+                CallPut::Call,
                 &[],
                 spot,
                 ts,
@@ -597,7 +596,7 @@ mod tests {
                 "HCA",
                 &strike,
                 exp,
-                OptionType::Call,
+                CallPut::Call,
                 &[],
                 spot,
                 ts,
@@ -643,13 +642,13 @@ mod tests {
                 "HCA".into(),
                 Strike::try_from(360.0).unwrap(),
                 short_exp,
-                OptionType::Call,
+                CallPut::Call,
             ),
             OptionLeg::new(
                 "HCA".into(),
                 Strike::try_from(360.0).unwrap(),
                 long_exp,
-                OptionType::Call,
+                CallPut::Call,
             ),
         )
         .unwrap();

@@ -1,9 +1,8 @@
 use crate::entities::{
     Butterfly, CalendarSpread, Condor, IronButterfly, IronCondor, LongStraddle, Strangle,
 };
-use crate::value_objects::{IronButterflyConfig, MultiLegStrategyConfig, TradeDirection};
+use crate::value_objects::{CallPut, IronButterflyConfig, MultiLegStrategyConfig, TradeDirection};
 use chrono::{DateTime, NaiveDate, Utc};
-use finq_core::OptionType;
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -68,7 +67,7 @@ pub trait TradeFactory: Send + Sync {
         min_short_dte: u32,
         max_short_dte: u32,
         min_long_dte: u32,
-        option_type: OptionType,
+        option_type: CallPut,
     ) -> Result<CalendarSpread, TradeFactoryError>;
 
     /// Create an iron butterfly (short ATM straddle + long OTM wings)

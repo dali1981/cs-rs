@@ -5,11 +5,10 @@ use std::sync::Arc;
 
 use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::{
-    CalendarSpread, EquityDataRepository, IronButterfly, LongStraddle, OptionsDataRepository,
-    SpotPrice, TradeFactory, TradeFactoryError,
+    CalendarSpread, CallPut, EquityDataRepository, IronButterfly, LongStraddle,
+    OptionsDataRepository, SpotPrice, TradeFactory, TradeFactoryError,
 };
 use cs_strategy::selection::{ATMStrategy, StrikeSelector};
-use finq_core::OptionType;
 
 /// Default implementation of TradeFactory using ATM selection strategy
 ///
@@ -98,7 +97,7 @@ impl TradeFactory for DefaultTradeFactory {
         min_short_dte: u32,
         max_short_dte: u32,
         min_long_dte: u32,
-        option_type: OptionType,
+        option_type: CallPut,
     ) -> Result<CalendarSpread, TradeFactoryError> {
         // 1. Get option chain
         let chain = self
@@ -349,14 +348,14 @@ impl TradeFactory for DefaultTradeFactory {
             symbol.to_string(),
             call_strike,
             selection.expiration,
-            finq_core::OptionType::Call,
+            cs_domain::CallPut::Call,
         );
 
         let put_leg = cs_domain::entities::OptionLeg::new(
             symbol.to_string(),
             put_strike,
             selection.expiration,
-            finq_core::OptionType::Put,
+            cs_domain::CallPut::Put,
         );
 
         // 8. Construct and validate strangle
@@ -440,28 +439,28 @@ impl TradeFactory for DefaultTradeFactory {
             symbol.to_string(),
             center_strike,
             selection.expiration,
-            finq_core::OptionType::Call,
+            cs_domain::CallPut::Call,
         );
 
         let short_put = cs_domain::entities::OptionLeg::new(
             symbol.to_string(),
             center_strike,
             selection.expiration,
-            finq_core::OptionType::Put,
+            cs_domain::CallPut::Put,
         );
 
         let long_upper_call = cs_domain::entities::OptionLeg::new(
             symbol.to_string(),
             upper_wing_strike,
             selection.expiration,
-            finq_core::OptionType::Call,
+            cs_domain::CallPut::Call,
         );
 
         let long_lower_put = cs_domain::entities::OptionLeg::new(
             symbol.to_string(),
             lower_wing_strike,
             selection.expiration,
-            finq_core::OptionType::Put,
+            cs_domain::CallPut::Put,
         );
 
         // 9. Construct and validate butterfly
@@ -552,28 +551,28 @@ impl TradeFactory for DefaultTradeFactory {
             symbol.to_string(),
             near_call_strike,
             selection.expiration,
-            finq_core::OptionType::Call,
+            cs_domain::CallPut::Call,
         );
 
         let near_put = cs_domain::entities::OptionLeg::new(
             symbol.to_string(),
             near_put_strike,
             selection.expiration,
-            finq_core::OptionType::Put,
+            cs_domain::CallPut::Put,
         );
 
         let far_upper_call = cs_domain::entities::OptionLeg::new(
             symbol.to_string(),
             far_upper_call_strike,
             selection.expiration,
-            finq_core::OptionType::Call,
+            cs_domain::CallPut::Call,
         );
 
         let far_lower_put = cs_domain::entities::OptionLeg::new(
             symbol.to_string(),
             far_lower_put_strike,
             selection.expiration,
-            finq_core::OptionType::Put,
+            cs_domain::CallPut::Put,
         );
 
         // 9. Construct and validate condor
@@ -663,28 +662,28 @@ impl TradeFactory for DefaultTradeFactory {
             symbol.to_string(),
             near_call_strike,
             selection.expiration,
-            finq_core::OptionType::Call,
+            cs_domain::CallPut::Call,
         );
 
         let near_put = cs_domain::entities::OptionLeg::new(
             symbol.to_string(),
             near_put_strike,
             selection.expiration,
-            finq_core::OptionType::Put,
+            cs_domain::CallPut::Put,
         );
 
         let far_upper_call = cs_domain::entities::OptionLeg::new(
             symbol.to_string(),
             far_upper_call_strike,
             selection.expiration,
-            finq_core::OptionType::Call,
+            cs_domain::CallPut::Call,
         );
 
         let far_lower_put = cs_domain::entities::OptionLeg::new(
             symbol.to_string(),
             far_lower_put_strike,
             selection.expiration,
-            finq_core::OptionType::Put,
+            cs_domain::CallPut::Put,
         );
 
         // 8. Construct and validate iron condor

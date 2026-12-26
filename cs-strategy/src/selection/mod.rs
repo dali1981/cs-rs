@@ -17,8 +17,7 @@ use cs_domain::entities::{
     CalendarSpread, CalendarStraddle, IronButterfly, LongIronButterfly, LongStraddle, ShortStraddle,
 };
 use cs_domain::strike_selection::{ExpirationCriteria, MultiLegStrikeSelection, SelectionError};
-use cs_domain::value_objects::{MultiLegStrategyConfig, SpotPrice};
-use finq_core::OptionType;
+use cs_domain::value_objects::{CallPut, MultiLegStrategyConfig, SpotPrice};
 use rust_decimal::Decimal;
 
 /// New trait for strike selection using IVSurface directly.
@@ -30,7 +29,7 @@ pub trait StrikeSelector: Send + Sync {
         &self,
         spot: &SpotPrice,
         surface: &IVSurface,
-        option_type: OptionType,
+        option_type: CallPut,
         criteria: &ExpirationCriteria,
     ) -> Result<CalendarSpread, SelectionError>;
 

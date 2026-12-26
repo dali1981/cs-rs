@@ -156,6 +156,33 @@ pub enum TradeDirection {
 
 ---
 
+## CallPut
+
+**Canonical name:** `CallPut`
+**Defined in:** `cs-domain/src/value_objects.rs`
+**Owning context:** Market Data / Strategy Definition
+**Kind:** Value object (enum)
+
+**Canonical shape:**
+
+```rust
+#[serde(rename_all = "lowercase")]
+pub enum CallPut {
+    Call,
+    Put,
+}
+```
+
+**Rules:**
+
+- Two variants only: `Call` and `Put`.
+- Serializes and displays as `"call"` / `"put"`; `Debug` formats as `Call` / `Put` (error messages use `{:?}`).
+- Use `CallPut` in all domain types, ports, and application crates. Do not expose vendor option-right enums (`finq_core::OptionType`, `ib_data_collector::domain::OptionType`) outside adapter crates.
+
+**Deprecated synonyms:** `finq_core::OptionType` (removed from inner crates in vendor-boundary S01).
+
+---
+
 ## Greeks
 
 **Canonical name:** `Greeks`

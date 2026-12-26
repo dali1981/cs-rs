@@ -527,10 +527,9 @@ mod tests {
     use cs_backtest::MatrixBacktestResult;
     use cs_domain::position::DailyMarkSnapshot;
     use cs_domain::{
-        EarningsTime, LegSources, MarginConfig, ReturnBasis, Strike, StructureKind,
+        CallPut, EarningsTime, LegSources, MarginConfig, ReturnBasis, Strike, StructureKind,
         StructuredTradeResult, SurfaceFeatureSnapshot, TradeDirection, TradingCalendar,
     };
-    use finq_core::OptionType;
     use polars::prelude::*;
 
     fn temp_dir(name: &str) -> std::path::PathBuf {
@@ -594,7 +593,7 @@ mod tests {
             vehicle_id: vehicle.to_string(),
             structure_kind: StructureKind::Straddle,
             direction: TradeDirection::Short,
-            option_type: OptionType::Call,
+            option_type: CallPut::Call,
             symbol: symbol.to_string(),
             earnings_date: Some(exit_date),
             earnings_time: Some(EarningsTime::AfterMarketClose),

@@ -1,5 +1,4 @@
 use chrono::{DateTime, NaiveDate, Utc};
-use finq_core::OptionType;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -92,7 +91,7 @@ pub struct OptionLeg {
     pub symbol: String,
     pub strike: Strike,
     pub expiration: NaiveDate,
-    pub option_type: OptionType,
+    pub option_type: CallPut,
 }
 
 impl OptionLeg {
@@ -100,7 +99,7 @@ impl OptionLeg {
         symbol: String,
         strike: Strike,
         expiration: NaiveDate,
-        option_type: OptionType,
+        option_type: CallPut,
     ) -> Self {
         Self {
             symbol,
@@ -113,8 +112,8 @@ impl OptionLeg {
     /// Generate OCC ticker (e.g., "O:AAPL250117C00180000")
     pub fn occ_ticker(&self) -> String {
         let opt_char = match self.option_type {
-            OptionType::Call => 'C',
-            OptionType::Put => 'P',
+            CallPut::Call => 'C',
+            CallPut::Put => 'P',
         };
         // Convert strike to cents (multiply by 1000 for OCC format)
         let strike_millis = self.strike.value() * Decimal::from(1000);
@@ -180,7 +179,7 @@ impl CalendarSpread {
     pub fn strike(&self) -> Strike {
         self.short_leg.strike
     }
-    pub fn option_type(&self) -> OptionType {
+    pub fn option_type(&self) -> CallPut {
         self.short_leg.option_type
     }
     pub fn short_expiry(&self) -> NaiveDate {
@@ -266,12 +265,12 @@ fn validate_straddle_legs(
     }
 
     // Validate option types
-    if call_leg.option_type != OptionType::Call {
+    if call_leg.option_type != CallPut::Call {
         return Err(ValidationError::InvalidOptionType(
             "Call leg must be a Call".to_string(),
         ));
     }
-    if put_leg.option_type != OptionType::Put {
+    if put_leg.option_type != CallPut::Put {
         return Err(ValidationError::InvalidOptionType(
             "Put leg must be a Put".to_string(),
         ));
@@ -411,22 +410,22 @@ impl IronButterfly {
         }
 
         // Validate option types
-        if short_call.option_type != OptionType::Call {
+        if short_call.option_type != CallPut::Call {
             return Err(ValidationError::InvalidOptionType(
                 "Short call must be a Call".to_string(),
             ));
         }
-        if short_put.option_type != OptionType::Put {
+        if short_put.option_type != CallPut::Put {
             return Err(ValidationError::InvalidOptionType(
                 "Short put must be a Put".to_string(),
             ));
         }
-        if long_call.option_type != OptionType::Call {
+        if long_call.option_type != CallPut::Call {
             return Err(ValidationError::InvalidOptionType(
                 "Long call must be a Call".to_string(),
             ));
         }
-        if long_put.option_type != OptionType::Put {
+        if long_put.option_type != CallPut::Put {
             return Err(ValidationError::InvalidOptionType(
                 "Long put must be a Put".to_string(),
             ));
@@ -542,22 +541,22 @@ impl LongIronButterfly {
         }
 
         // Validate option types
-        if center_call.option_type != OptionType::Call {
+        if center_call.option_type != CallPut::Call {
             return Err(ValidationError::InvalidOptionType(
                 "Center call must be a Call".to_string(),
             ));
         }
-        if center_put.option_type != OptionType::Put {
+        if center_put.option_type != CallPut::Put {
             return Err(ValidationError::InvalidOptionType(
                 "Center put must be a Put".to_string(),
             ));
         }
-        if upper_call.option_type != OptionType::Call {
+        if upper_call.option_type != CallPut::Call {
             return Err(ValidationError::InvalidOptionType(
                 "Upper call must be a Call".to_string(),
             ));
         }
-        if lower_put.option_type != OptionType::Put {
+        if lower_put.option_type != CallPut::Put {
             return Err(ValidationError::InvalidOptionType(
                 "Lower put must be a Put".to_string(),
             ));
@@ -741,22 +740,22 @@ impl CalendarStraddle {
         }
 
         // Validate option types
-        if short_call.option_type != OptionType::Call {
+        if short_call.option_type != CallPut::Call {
             return Err(ValidationError::InvalidOptionType(
                 "Short call must be a Call".to_string(),
             ));
         }
-        if short_put.option_type != OptionType::Put {
+        if short_put.option_type != CallPut::Put {
             return Err(ValidationError::InvalidOptionType(
                 "Short put must be a Put".to_string(),
             ));
         }
-        if long_call.option_type != OptionType::Call {
+        if long_call.option_type != CallPut::Call {
             return Err(ValidationError::InvalidOptionType(
                 "Long call must be a Call".to_string(),
             ));
         }
-        if long_put.option_type != OptionType::Put {
+        if long_put.option_type != CallPut::Put {
             return Err(ValidationError::InvalidOptionType(
                 "Long put must be a Put".to_string(),
             ));
@@ -1275,7 +1274,7 @@ mod tests {
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 1, 17).unwrap(),
-            OptionType::Call,
+            CallPut::Call,
         );
 
         let ticker = leg.occ_ticker();
@@ -1288,7 +1287,7 @@ mod tests {
             "AAPL".to_string(),
             Strike::new(Decimal::new(1755, 1)).unwrap(), // 175.5
             NaiveDate::from_ymd_opt(2025, 1, 17).unwrap(),
-            OptionType::Put,
+            CallPut::Put,
         );
 
         let ticker = leg.occ_ticker();
@@ -1301,7 +1300,7 @@ mod tests {
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 1, 17).unwrap(),
-            OptionType::Call,
+            CallPut::Call,
         );
 
         let from_date = NaiveDate::from_ymd_opt(2025, 1, 10).unwrap();
@@ -1314,14 +1313,14 @@ mod tests {
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 1, 17).unwrap(),
-            OptionType::Call,
+            CallPut::Call,
         );
 
         let long = OptionLeg::new(
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 1, 31).unwrap(),
-            OptionType::Call,
+            CallPut::Call,
         );
 
         let spread = CalendarSpread::new(short, long);
@@ -1329,7 +1328,7 @@ mod tests {
 
         let spread = spread.unwrap();
         assert_eq!(spread.symbol(), "AAPL");
-        assert_eq!(spread.option_type(), OptionType::Call);
+        assert_eq!(spread.option_type(), CallPut::Call);
     }
 
     /// A calendar is one option type across two expirations; a call short leg with a put long
@@ -1348,13 +1347,13 @@ mod tests {
             NaiveDate::from_ymd_opt(2025, 1, 17).unwrap(),
             NaiveDate::from_ymd_opt(2025, 1, 31).unwrap(),
         );
-        let err = CalendarSpread::new(leg(near, OptionType::Call), leg(far, OptionType::Put))
-            .unwrap_err();
+        let err =
+            CalendarSpread::new(leg(near, CallPut::Call), leg(far, CallPut::Put)).unwrap_err();
         assert!(
             matches!(err, ValidationError::OptionTypeMismatch { .. }),
             "{err}"
         );
-        assert!(CalendarSpread::new(leg(near, OptionType::Put), leg(far, OptionType::Put)).is_ok());
+        assert!(CalendarSpread::new(leg(near, CallPut::Put), leg(far, CallPut::Put)).is_ok());
     }
 
     #[test]
@@ -1363,14 +1362,14 @@ mod tests {
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 1, 17).unwrap(),
-            OptionType::Call,
+            CallPut::Call,
         );
 
         let long = OptionLeg::new(
             "GOOGL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 1, 31).unwrap(),
-            OptionType::Call,
+            CallPut::Call,
         );
 
         let spread = CalendarSpread::new(short, long);
@@ -1387,14 +1386,14 @@ mod tests {
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 1, 31).unwrap(),
-            OptionType::Call,
+            CallPut::Call,
         );
 
         let long = OptionLeg::new(
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 1, 17).unwrap(),
-            OptionType::Call,
+            CallPut::Call,
         );
 
         let spread = CalendarSpread::new(short, long);
@@ -1413,7 +1412,7 @@ mod tests {
             earnings_time: Some(EarningsTime::AfterMarketClose),
             strike: Strike::new(Decimal::new(180, 0)).unwrap(),
             long_strike: None,
-            option_type: OptionType::Call,
+            option_type: CallPut::Call,
             short_expiry: NaiveDate::from_ymd_opt(2025, 1, 17).unwrap(),
             long_expiry: NaiveDate::from_ymd_opt(2025, 1, 31).unwrap(),
             entry_time: Utc::now(),
@@ -1489,7 +1488,7 @@ mod tests {
             earnings_time: Some(EarningsTime::AfterMarketClose),
             strike: Strike::new(Decimal::new(180, 0)).unwrap(),
             long_strike: None,
-            option_type: OptionType::Call,
+            option_type: CallPut::Call,
             short_expiry: NaiveDate::from_ymd_opt(2025, 1, 17).unwrap(),
             long_expiry: NaiveDate::from_ymd_opt(2025, 1, 31).unwrap(),
             entry_time: Utc::now(),
@@ -1556,25 +1555,25 @@ mod tests {
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 11, 7).unwrap(), // Near-term
-            OptionType::Call,
+            CallPut::Call,
         );
         let short_put = OptionLeg::new(
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 11, 7).unwrap(),
-            OptionType::Put,
+            CallPut::Put,
         );
         let long_call = OptionLeg::new(
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 11, 21).unwrap(), // Far-term
-            OptionType::Call,
+            CallPut::Call,
         );
         let long_put = OptionLeg::new(
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 11, 21).unwrap(),
-            OptionType::Put,
+            CallPut::Put,
         );
 
         let straddle = CalendarStraddle::new(short_call, short_put, long_call, long_put);
@@ -1600,25 +1599,25 @@ mod tests {
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 11, 7).unwrap(),
-            OptionType::Call,
+            CallPut::Call,
         );
         let short_put = OptionLeg::new(
             "GOOGL".to_string(), // Different symbol
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 11, 7).unwrap(),
-            OptionType::Put,
+            CallPut::Put,
         );
         let long_call = OptionLeg::new(
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 11, 21).unwrap(),
-            OptionType::Call,
+            CallPut::Call,
         );
         let long_put = OptionLeg::new(
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 11, 21).unwrap(),
-            OptionType::Put,
+            CallPut::Put,
         );
 
         let straddle = CalendarStraddle::new(short_call, short_put, long_call, long_put);
@@ -1636,25 +1635,25 @@ mod tests {
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 11, 21).unwrap(), // Far-term in short position
-            OptionType::Call,
+            CallPut::Call,
         );
         let short_put = OptionLeg::new(
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 11, 21).unwrap(),
-            OptionType::Put,
+            CallPut::Put,
         );
         let long_call = OptionLeg::new(
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 11, 7).unwrap(), // Near-term in long position
-            OptionType::Call,
+            CallPut::Call,
         );
         let long_put = OptionLeg::new(
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 11, 7).unwrap(),
-            OptionType::Put,
+            CallPut::Put,
         );
 
         let straddle = CalendarStraddle::new(short_call, short_put, long_call, long_put);
@@ -1672,25 +1671,25 @@ mod tests {
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 11, 7).unwrap(),
-            OptionType::Call,
+            CallPut::Call,
         );
         let short_put = OptionLeg::new(
             "AAPL".to_string(),
             Strike::new(Decimal::new(175, 0)).unwrap(), // Different strike
             NaiveDate::from_ymd_opt(2025, 11, 7).unwrap(),
-            OptionType::Put,
+            CallPut::Put,
         );
         let long_call = OptionLeg::new(
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 11, 21).unwrap(),
-            OptionType::Call,
+            CallPut::Call,
         );
         let long_put = OptionLeg::new(
             "AAPL".to_string(),
             Strike::new(Decimal::new(180, 0)).unwrap(),
             NaiveDate::from_ymd_opt(2025, 11, 21).unwrap(),
-            OptionType::Put,
+            CallPut::Put,
         );
 
         let straddle = CalendarStraddle::new(short_call, short_put, long_call, long_put);

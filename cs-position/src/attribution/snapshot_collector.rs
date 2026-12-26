@@ -613,7 +613,6 @@ mod tests {
         use chrono::NaiveTime;
         use cs_domain::datetime::eastern_to_utc;
         use cs_domain::CallPut;
-        use finq_core::OptionType;
 
         let t_0930 = eastern_to_utc(day, NaiveTime::from_hms_opt(9, 30, 0).unwrap());
         let t_0934 = eastern_to_utc(day, NaiveTime::from_hms_opt(9, 34, 0).unwrap());
@@ -626,7 +625,7 @@ mod tests {
                     "SPY".to_string(),
                     Strike::new(Decimal::new(100, 0)).unwrap(),
                     exp,
-                    OptionType::Call,
+                    CallPut::Call,
                 ),
                 LegPosition::Long,
             )],

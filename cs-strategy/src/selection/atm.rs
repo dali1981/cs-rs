@@ -10,8 +10,7 @@ use cs_domain::strike_selection::{
     find_closest_strike, select_expirations, ExpirationCriteria, SelectionError, StrategyError,
     TradeSelectionCriteria,
 };
-use cs_domain::value_objects::{SpotPrice, Strike};
-use finq_core::OptionType;
+use cs_domain::value_objects::{CallPut, SpotPrice, Strike};
 use rust_decimal::Decimal;
 
 /// ATM strategy — select strike closest to spot.
@@ -113,8 +112,8 @@ impl ATMStrategy {
         let atm_strike = find_closest_strike(&strikes, spot_f64)?;
 
         let symbol = surface.underlying().to_string();
-        let call_leg = OptionLeg::new(symbol.clone(), atm_strike, expiration, OptionType::Call);
-        let put_leg = OptionLeg::new(symbol, atm_strike, expiration, OptionType::Put);
+        let call_leg = OptionLeg::new(symbol.clone(), atm_strike, expiration, CallPut::Call);
+        let put_leg = OptionLeg::new(symbol, atm_strike, expiration, CallPut::Put);
 
         Ok((call_leg, put_leg))
     }
@@ -125,7 +124,7 @@ impl StrikeSelector for ATMStrategy {
         &self,
         spot: &SpotPrice,
         surface: &IVSurface,
-        option_type: OptionType,
+        option_type: CallPut,
         criteria: &ExpirationCriteria,
     ) -> Result<CalendarSpread, SelectionError> {
         let strikes: Vec<Strike> = surface
@@ -164,7 +163,7 @@ impl StrikeSelector for ATMStrategy {
             StrikeMatchMode::SameDelta => {
                 let delta_surface = DeltaVolSurface::from_iv_surface(surface, self.risk_free_rate);
 
-                let is_call = option_type == OptionType::Call;
+                let is_call = option_type == CallPut::Call;
                 let short_strike_f64: f64 = short_atm_strike.into();
 
                 let short_slice = delta_surface
@@ -268,10 +267,10 @@ impl StrikeSelector for ATMStrategy {
         })?;
 
         let symbol = surface.underlying().to_string();
-        let short_call = OptionLeg::new(symbol.clone(), atm_strike, short_exp, OptionType::Call);
-        let short_put = OptionLeg::new(symbol.clone(), atm_strike, short_exp, OptionType::Put);
-        let long_call = OptionLeg::new(symbol.clone(), atm_strike, long_exp, OptionType::Call);
-        let long_put = OptionLeg::new(symbol, atm_strike, long_exp, OptionType::Put);
+        let short_call = OptionLeg::new(symbol.clone(), atm_strike, short_exp, CallPut::Call);
+        let short_put = OptionLeg::new(symbol.clone(), atm_strike, short_exp, CallPut::Put);
+        let long_call = OptionLeg::new(symbol.clone(), atm_strike, long_exp, CallPut::Call);
+        let long_put = OptionLeg::new(symbol, atm_strike, long_exp, CallPut::Put);
 
         CalendarStraddle::new(short_call, short_put, long_call, long_put).map_err(Into::into)
     }
@@ -317,10 +316,10 @@ impl StrikeSelector for ATMStrategy {
         let lower = Self::snap_to_strike(lower_target, &strikes, false)?;
 
         let symbol = surface.underlying().to_string();
-        let short_call = OptionLeg::new(symbol.clone(), center, expiration, OptionType::Call);
-        let short_put = OptionLeg::new(symbol.clone(), center, expiration, OptionType::Put);
-        let long_call = OptionLeg::new(symbol.clone(), upper, expiration, OptionType::Call);
-        let long_put = OptionLeg::new(symbol, lower, expiration, OptionType::Put);
+        let short_call = OptionLeg::new(symbol.clone(), center, expiration, CallPut::Call);
+        let short_put = OptionLeg::new(symbol.clone(), center, expiration, CallPut::Put);
+        let long_call = OptionLeg::new(symbol.clone(), upper, expiration, CallPut::Call);
+        let long_put = OptionLeg::new(symbol, lower, expiration, CallPut::Put);
 
         IronButterfly::new(short_call, short_put, long_call, long_put).map_err(Into::into)
     }
@@ -366,10 +365,10 @@ impl StrikeSelector for ATMStrategy {
         let lower = Self::snap_to_strike(lower_target, &strikes, false)?;
 
         let symbol = surface.underlying().to_string();
-        let center_call = OptionLeg::new(symbol.clone(), center, expiration, OptionType::Call);
-        let center_put = OptionLeg::new(symbol.clone(), center, expiration, OptionType::Put);
-        let upper_call = OptionLeg::new(symbol.clone(), upper, expiration, OptionType::Call);
-        let lower_put = OptionLeg::new(symbol, lower, expiration, OptionType::Put);
+        let center_call = OptionLeg::new(symbol.clone(), center, expiration, CallPut::Call);
+        let center_put = OptionLeg::new(symbol.clone(), center, expiration, CallPut::Put);
+        let upper_call = OptionLeg::new(symbol.clone(), upper, expiration, CallPut::Call);
+        let lower_put = OptionLeg::new(symbol, lower, expiration, CallPut::Put);
 
         LongIronButterfly::new(center_call, center_put, upper_call, lower_put).map_err(Into::into)
     }
@@ -476,25 +475,11 @@ impl StrikeSelector for ATMStrategy {
                 TradeDirection::Long => (upper, lower, center, center),
             };
 
-        let short_call = OptionLeg::new(
-            symbol.clone(),
-            short_call_strike,
-            expiration,
-            OptionType::Call,
-        );
-        let short_put = OptionLeg::new(
-            symbol.clone(),
-            short_put_strike,
-            expiration,
-            OptionType::Put,
-        );
-        let long_call = OptionLeg::new(
-            symbol.clone(),
-            long_call_strike,
-            expiration,
-            OptionType::Call,
-        );
-        let long_put = OptionLeg::new(symbol, long_put_strike, expiration, OptionType::Put);
+        let short_call =
+            OptionLeg::new(symbol.clone(), short_call_strike, expiration, CallPut::Call);
+        let short_put = OptionLeg::new(symbol.clone(), short_put_strike, expiration, CallPut::Put);
+        let long_call = OptionLeg::new(symbol.clone(), long_call_strike, expiration, CallPut::Call);
+        let long_put = OptionLeg::new(symbol, long_put_strike, expiration, CallPut::Put);
 
         IronButterfly::new(short_call, short_put, long_call, long_put).map_err(Into::into)
     }

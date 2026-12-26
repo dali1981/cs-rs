@@ -10,9 +10,8 @@ use cs_domain::entities::{
 use cs_domain::strike_selection::{find_closest_strike, ExpirationCriteria, SelectionError};
 use cs_domain::trade::{CompositeTrade, LegPosition};
 use cs_domain::value_objects::{
-    SpotPrice, Strike, StructureKind, TradeDirection, ValidationError, WingWidthSpec,
+    CallPut, SpotPrice, Strike, StructureKind, TradeDirection, ValidationError, WingWidthSpec,
 };
-use finq_core::OptionType;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -64,7 +63,7 @@ pub struct VehicleSpec {
     pub id: String,
     pub kind: StructureKind,
     pub direction: TradeDirection,
-    pub option_type: OptionType,
+    pub option_type: CallPut,
     pub wing_width: WingWidthSpec,
     pub min_straddle_dte: i32,
 }
@@ -83,121 +82,121 @@ impl VehicleSpec {
                 "straddle-long",
                 StructureKind::Straddle,
                 TradeDirection::Long,
-                OptionType::Call,
+                CallPut::Call,
             ),
             "straddle-short" => (
                 "straddle-short",
                 StructureKind::Straddle,
                 TradeDirection::Short,
-                OptionType::Call,
+                CallPut::Call,
             ),
             "strangle-long" => (
                 "strangle-long",
                 StructureKind::Strangle,
                 TradeDirection::Long,
-                OptionType::Call,
+                CallPut::Call,
             ),
             "strangle-short" => (
                 "strangle-short",
                 StructureKind::Strangle,
                 TradeDirection::Short,
-                OptionType::Call,
+                CallPut::Call,
             ),
             "butterfly-call-long" => (
                 "butterfly-call-long",
                 StructureKind::Butterfly,
                 TradeDirection::Long,
-                OptionType::Call,
+                CallPut::Call,
             ),
             "butterfly-call-short" => (
                 "butterfly-call-short",
                 StructureKind::Butterfly,
                 TradeDirection::Short,
-                OptionType::Call,
+                CallPut::Call,
             ),
             "butterfly-put-long" => (
                 "butterfly-put-long",
                 StructureKind::Butterfly,
                 TradeDirection::Long,
-                OptionType::Put,
+                CallPut::Put,
             ),
             "butterfly-put-short" => (
                 "butterfly-put-short",
                 StructureKind::Butterfly,
                 TradeDirection::Short,
-                OptionType::Put,
+                CallPut::Put,
             ),
             "iron-butterfly-short" => (
                 "iron-butterfly-short",
                 StructureKind::IronButterfly,
                 TradeDirection::Short,
-                OptionType::Call,
+                CallPut::Call,
             ),
             "iron-butterfly-long" => (
                 "iron-butterfly-long",
                 StructureKind::IronButterfly,
                 TradeDirection::Long,
-                OptionType::Call,
+                CallPut::Call,
             ),
             "vertical-call-long" => (
                 "vertical-call-long",
                 StructureKind::Vertical,
                 TradeDirection::Long,
-                OptionType::Call,
+                CallPut::Call,
             ),
             "vertical-call-short" => (
                 "vertical-call-short",
                 StructureKind::Vertical,
                 TradeDirection::Short,
-                OptionType::Call,
+                CallPut::Call,
             ),
             "vertical-put-long" => (
                 "vertical-put-long",
                 StructureKind::Vertical,
                 TradeDirection::Long,
-                OptionType::Put,
+                CallPut::Put,
             ),
             "vertical-put-short" => (
                 "vertical-put-short",
                 StructureKind::Vertical,
                 TradeDirection::Short,
-                OptionType::Put,
+                CallPut::Put,
             ),
             "calendar-call" => (
                 "calendar-call",
                 StructureKind::Calendar,
                 TradeDirection::Long,
-                OptionType::Call,
+                CallPut::Call,
             ),
             "calendar-call-short" => (
                 "calendar-call-short",
                 StructureKind::Calendar,
                 TradeDirection::Short,
-                OptionType::Call,
+                CallPut::Call,
             ),
             "calendar-put" => (
                 "calendar-put",
                 StructureKind::Calendar,
                 TradeDirection::Long,
-                OptionType::Put,
+                CallPut::Put,
             ),
             "calendar-put-short" => (
                 "calendar-put-short",
                 StructureKind::Calendar,
                 TradeDirection::Short,
-                OptionType::Put,
+                CallPut::Put,
             ),
             "calendar-straddle" => (
                 "calendar-straddle",
                 StructureKind::CalendarStraddle,
                 TradeDirection::Long,
-                OptionType::Call,
+                CallPut::Call,
             ),
             "calendar-straddle-short" => (
                 "calendar-straddle-short",
                 StructureKind::CalendarStraddle,
                 TradeDirection::Short,
-                OptionType::Call,
+                CallPut::Call,
             ),
             _ => {
                 return Err(format!(
@@ -347,10 +346,10 @@ impl VehicleBuilder {
                 };
                 let legs = vec![
                     (
-                        OptionLeg::new(symbol.clone(), upper, exp, OptionType::Call),
+                        OptionLeg::new(symbol.clone(), upper, exp, CallPut::Call),
                         pos,
                     ),
-                    (OptionLeg::new(symbol, lower, exp, OptionType::Put), pos),
+                    (OptionLeg::new(symbol, lower, exp, CallPut::Put), pos),
                 ];
                 let (width, asym) = wing_geometry(lower, center, upper);
                 StructuredTrade::new(
@@ -374,7 +373,7 @@ impl VehicleBuilder {
                 )?;
                 let symbol = ctx.surface.underlying().to_string();
                 let (long_strike, short_strike) = match spec.option_type {
-                    OptionType::Call => {
+                    CallPut::Call => {
                         let upper = resolve_single_wing(
                             spec.wing_width,
                             ctx.spot,
@@ -389,7 +388,7 @@ impl VehicleBuilder {
                             TradeDirection::Short => (upper, center),
                         }
                     }
-                    OptionType::Put => {
+                    CallPut::Put => {
                         let lower = resolve_single_wing(
                             spec.wing_width,
                             ctx.spot,
@@ -487,19 +486,19 @@ impl VehicleBuilder {
                 let legs = match spec.direction {
                     TradeDirection::Short => {
                         let ib = IronButterfly::new(
-                            OptionLeg::new(symbol.clone(), center, exp, OptionType::Call),
-                            OptionLeg::new(symbol.clone(), center, exp, OptionType::Put),
-                            OptionLeg::new(symbol.clone(), upper, exp, OptionType::Call),
-                            OptionLeg::new(symbol, lower, exp, OptionType::Put),
+                            OptionLeg::new(symbol.clone(), center, exp, CallPut::Call),
+                            OptionLeg::new(symbol.clone(), center, exp, CallPut::Put),
+                            OptionLeg::new(symbol.clone(), upper, exp, CallPut::Call),
+                            OptionLeg::new(symbol, lower, exp, CallPut::Put),
                         )?;
                         ib.legs().into_iter().map(|(l, p)| (l.clone(), p)).collect()
                     }
                     TradeDirection::Long => {
                         let ib = LongIronButterfly::new(
-                            OptionLeg::new(symbol.clone(), center, exp, OptionType::Call),
-                            OptionLeg::new(symbol.clone(), center, exp, OptionType::Put),
-                            OptionLeg::new(symbol.clone(), upper, exp, OptionType::Call),
-                            OptionLeg::new(symbol, lower, exp, OptionType::Put),
+                            OptionLeg::new(symbol.clone(), center, exp, CallPut::Call),
+                            OptionLeg::new(symbol.clone(), center, exp, CallPut::Put),
+                            OptionLeg::new(symbol.clone(), upper, exp, CallPut::Call),
+                            OptionLeg::new(symbol, lower, exp, CallPut::Put),
                         )?;
                         ib.legs().into_iter().map(|(l, p)| (l.clone(), p)).collect()
                     }
@@ -1096,7 +1095,7 @@ mod tests {
         let ctx = StrategyContext::new(&event, entry, exit, &spot, &surface, &criteria);
         let abs5 = WingWidthSpec::absolute(Decimal::from(5)).unwrap();
 
-        let leg_sig = |t: &StructuredTrade| -> Vec<(Decimal, NaiveDate, OptionType, LegPosition)> {
+        let leg_sig = |t: &StructuredTrade| -> Vec<(Decimal, NaiveDate, CallPut, LegPosition)> {
             let mut v: Vec<_> = t
                 .legs
                 .iter()
@@ -1106,7 +1105,7 @@ mod tests {
                 (
                     exp,
                     k,
-                    matches!(opt, OptionType::Put),
+                    matches!(opt, CallPut::Put),
                     matches!(pos, LegPosition::Short),
                 )
             });
@@ -1122,64 +1121,29 @@ mod tests {
         assert_eq!(
             leg_sig(&build("vertical-call-long")),
             vec![
-                (
-                    Decimal::from(100),
-                    front,
-                    OptionType::Call,
-                    LegPosition::Long
-                ),
-                (
-                    Decimal::from(105),
-                    front,
-                    OptionType::Call,
-                    LegPosition::Short
-                ),
+                (Decimal::from(100), front, CallPut::Call, LegPosition::Long),
+                (Decimal::from(105), front, CallPut::Call, LegPosition::Short),
             ]
         );
         assert_eq!(
             leg_sig(&build("vertical-call-short")),
             vec![
-                (
-                    Decimal::from(100),
-                    front,
-                    OptionType::Call,
-                    LegPosition::Short
-                ),
-                (
-                    Decimal::from(105),
-                    front,
-                    OptionType::Call,
-                    LegPosition::Long
-                ),
+                (Decimal::from(100), front, CallPut::Call, LegPosition::Short),
+                (Decimal::from(105), front, CallPut::Call, LegPosition::Long),
             ]
         );
         assert_eq!(
             leg_sig(&build("vertical-put-long")),
             vec![
-                (
-                    Decimal::from(95),
-                    front,
-                    OptionType::Put,
-                    LegPosition::Short
-                ),
-                (
-                    Decimal::from(100),
-                    front,
-                    OptionType::Put,
-                    LegPosition::Long
-                ),
+                (Decimal::from(95), front, CallPut::Put, LegPosition::Short),
+                (Decimal::from(100), front, CallPut::Put, LegPosition::Long),
             ]
         );
         assert_eq!(
             leg_sig(&build("vertical-put-short")),
             vec![
-                (Decimal::from(95), front, OptionType::Put, LegPosition::Long),
-                (
-                    Decimal::from(100),
-                    front,
-                    OptionType::Put,
-                    LegPosition::Short
-                ),
+                (Decimal::from(95), front, CallPut::Put, LegPosition::Long),
+                (Decimal::from(100), front, CallPut::Put, LegPosition::Short),
             ]
         );
 
@@ -1187,64 +1151,24 @@ mod tests {
         assert_eq!(
             leg_sig(&build("calendar-call-short")),
             vec![
-                (
-                    Decimal::from(100),
-                    front,
-                    OptionType::Call,
-                    LegPosition::Long
-                ),
-                (
-                    Decimal::from(100),
-                    back,
-                    OptionType::Call,
-                    LegPosition::Short
-                ),
+                (Decimal::from(100), front, CallPut::Call, LegPosition::Long),
+                (Decimal::from(100), back, CallPut::Call, LegPosition::Short),
             ]
         );
         assert_eq!(
             leg_sig(&build("calendar-put-short")),
             vec![
-                (
-                    Decimal::from(100),
-                    front,
-                    OptionType::Put,
-                    LegPosition::Long
-                ),
-                (
-                    Decimal::from(100),
-                    back,
-                    OptionType::Put,
-                    LegPosition::Short
-                ),
+                (Decimal::from(100), front, CallPut::Put, LegPosition::Long),
+                (Decimal::from(100), back, CallPut::Put, LegPosition::Short),
             ]
         );
         assert_eq!(
             leg_sig(&build("calendar-straddle-short")),
             vec![
-                (
-                    Decimal::from(100),
-                    front,
-                    OptionType::Call,
-                    LegPosition::Long
-                ),
-                (
-                    Decimal::from(100),
-                    front,
-                    OptionType::Put,
-                    LegPosition::Long
-                ),
-                (
-                    Decimal::from(100),
-                    back,
-                    OptionType::Call,
-                    LegPosition::Short
-                ),
-                (
-                    Decimal::from(100),
-                    back,
-                    OptionType::Put,
-                    LegPosition::Short
-                ),
+                (Decimal::from(100), front, CallPut::Call, LegPosition::Long),
+                (Decimal::from(100), front, CallPut::Put, LegPosition::Long),
+                (Decimal::from(100), back, CallPut::Call, LegPosition::Short),
+                (Decimal::from(100), back, CallPut::Put, LegPosition::Short),
             ]
         );
 
@@ -1252,59 +1176,19 @@ mod tests {
         assert_eq!(
             leg_sig(&build("butterfly-call-short")),
             vec![
-                (
-                    Decimal::from(95),
-                    front,
-                    OptionType::Call,
-                    LegPosition::Short
-                ),
-                (
-                    Decimal::from(100),
-                    front,
-                    OptionType::Call,
-                    LegPosition::Long
-                ),
-                (
-                    Decimal::from(100),
-                    front,
-                    OptionType::Call,
-                    LegPosition::Long
-                ),
-                (
-                    Decimal::from(105),
-                    front,
-                    OptionType::Call,
-                    LegPosition::Short
-                ),
+                (Decimal::from(95), front, CallPut::Call, LegPosition::Short),
+                (Decimal::from(100), front, CallPut::Call, LegPosition::Long),
+                (Decimal::from(100), front, CallPut::Call, LegPosition::Long),
+                (Decimal::from(105), front, CallPut::Call, LegPosition::Short),
             ]
         );
         assert_eq!(
             leg_sig(&build("butterfly-put-short")),
             vec![
-                (
-                    Decimal::from(95),
-                    front,
-                    OptionType::Put,
-                    LegPosition::Short
-                ),
-                (
-                    Decimal::from(100),
-                    front,
-                    OptionType::Put,
-                    LegPosition::Long
-                ),
-                (
-                    Decimal::from(100),
-                    front,
-                    OptionType::Put,
-                    LegPosition::Long
-                ),
-                (
-                    Decimal::from(105),
-                    front,
-                    OptionType::Put,
-                    LegPosition::Short
-                ),
+                (Decimal::from(95), front, CallPut::Put, LegPosition::Short),
+                (Decimal::from(100), front, CallPut::Put, LegPosition::Long),
+                (Decimal::from(100), front, CallPut::Put, LegPosition::Long),
+                (Decimal::from(105), front, CallPut::Put, LegPosition::Short),
             ]
         );
 
@@ -1312,30 +1196,10 @@ mod tests {
         assert_eq!(
             leg_sig(&build("iron-butterfly-long")),
             vec![
-                (
-                    Decimal::from(95),
-                    front,
-                    OptionType::Put,
-                    LegPosition::Short
-                ),
-                (
-                    Decimal::from(100),
-                    front,
-                    OptionType::Call,
-                    LegPosition::Long
-                ),
-                (
-                    Decimal::from(100),
-                    front,
-                    OptionType::Put,
-                    LegPosition::Long
-                ),
-                (
-                    Decimal::from(105),
-                    front,
-                    OptionType::Call,
-                    LegPosition::Short
-                ),
+                (Decimal::from(95), front, CallPut::Put, LegPosition::Short),
+                (Decimal::from(100), front, CallPut::Call, LegPosition::Long),
+                (Decimal::from(100), front, CallPut::Put, LegPosition::Long),
+                (Decimal::from(105), front, CallPut::Call, LegPosition::Short),
             ]
         );
 
@@ -1343,18 +1207,8 @@ mod tests {
         assert_eq!(
             leg_sig(&build("strangle-short")),
             vec![
-                (
-                    Decimal::from(95),
-                    front,
-                    OptionType::Put,
-                    LegPosition::Short
-                ),
-                (
-                    Decimal::from(105),
-                    front,
-                    OptionType::Call,
-                    LegPosition::Short
-                ),
+                (Decimal::from(95), front, CallPut::Put, LegPosition::Short),
+                (Decimal::from(105), front, CallPut::Call, LegPosition::Short),
             ]
         );
     }

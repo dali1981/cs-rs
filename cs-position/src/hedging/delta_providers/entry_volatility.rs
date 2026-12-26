@@ -71,7 +71,7 @@ mod tests {
     use cs_domain::entities::OptionLeg;
     use cs_domain::trade::LegPosition;
     use cs_domain::value_objects::Strike;
-    use finq_core::OptionType;
+    use cs_domain::CallPut;
     use rust_decimal::Decimal;
 
     // Simple test trade implementation
@@ -94,7 +94,7 @@ mod tests {
                 "TEST".to_string(),
                 Strike::new(Decimal::from(200)).unwrap(),
                 NaiveDate::from_ymd_opt(y, m, d).unwrap(),
-                OptionType::Call,
+                CallPut::Call,
             )
         };
         let trade = TestTrade {
@@ -124,7 +124,7 @@ mod tests {
             "SPY".to_string(),
             Strike::new(Decimal::from(100)).unwrap(),
             expiration,
-            OptionType::Call,
+            CallPut::Call,
         );
         let position = LegPosition::Long;
 
@@ -157,7 +157,7 @@ mod tests {
             "SPY".to_string(),
             Strike::new(Decimal::from(100)).unwrap(),
             expiration,
-            OptionType::Call,
+            CallPut::Call,
         );
         let position = LegPosition::Long;
 
@@ -189,7 +189,7 @@ mod tests {
             "SPY".to_string(),
             Strike::new(Decimal::from(100)).unwrap(),
             expiration,
-            OptionType::Call,
+            CallPut::Call,
         );
         let position = LegPosition::Long;
 
@@ -218,7 +218,7 @@ mod tests {
             "SPY".to_string(),
             Strike::new(Decimal::from(100)).unwrap(),
             expiration,
-            OptionType::Call,
+            CallPut::Call,
         );
         let position = LegPosition::Short; // Short position
 

@@ -76,7 +76,6 @@ anyhow = { workspace = true }
 thiserror = { workspace = true }
 serde_json = { workspace = true }
 chrono = { workspace = true }
-finq-core = { workspace = true }
 rust_decimal = { workspace = true }
 polars = { workspace = true }
 figment = { version = "0.10", features = ["toml", "env"] }

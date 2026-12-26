@@ -1,7 +1,6 @@
 //! Unified completed-trade result record for all decoupled payoff vehicles.
 
 use chrono::{DateTime, NaiveDate, Utc};
-use finq_core::OptionType;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +9,7 @@ use crate::hedging::HedgePosition;
 use crate::position::{DailyMarkSnapshot, PositionAttribution};
 use crate::trade::{CompositeIV, LegPosition, TradeResult};
 use crate::value_objects::{
-    EarningsTime, FailureReason, LegSources, PriceSource, PricingConditionTag, Strike,
+    CallPut, EarningsTime, FailureReason, LegSources, PriceSource, PricingConditionTag, Strike,
     StructureKind, SurfaceFeatureSnapshot, TradeDirection,
 };
 use crate::BprTimeline;
@@ -21,7 +20,7 @@ pub struct LegExecutionRecord {
     pub symbol: String,
     pub strike: Strike,
     pub expiration: NaiveDate,
-    pub option_type: OptionType,
+    pub option_type: CallPut,
     pub position: LegPosition,
     pub entry_price: Decimal,
     pub exit_price: Decimal,
@@ -43,7 +42,7 @@ pub struct StructuredTradeResult {
     pub vehicle_id: String,
     pub structure_kind: StructureKind,
     pub direction: TradeDirection,
-    pub option_type: OptionType,
+    pub option_type: CallPut,
     pub symbol: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub earnings_date: Option<NaiveDate>,
@@ -319,7 +318,7 @@ mod tests {
             vehicle_id: "iron-butterfly-short".to_string(),
             structure_kind: kind,
             direction,
-            option_type: OptionType::Call,
+            option_type: CallPut::Call,
             symbol: "TEST".to_string(),
             earnings_date: Some(NaiveDate::from_ymd_opt(2025, 2, 12).unwrap()),
             earnings_time: Some(EarningsTime::AfterMarketClose),
@@ -425,7 +424,7 @@ mod tests {
 
     fn leg_record(
         expiration: NaiveDate,
-        option_type: OptionType,
+        option_type: CallPut,
         position: LegPosition,
         entry_iv: Option<f64>,
         exit_iv: Option<f64>,
@@ -461,14 +460,14 @@ mod tests {
         res.legs = vec![
             leg_record(
                 front,
-                OptionType::Call,
+                CallPut::Call,
                 LegPosition::Short,
                 Some(0.60),
                 Some(0.30),
             ),
             leg_record(
                 back,
-                OptionType::Call,
+                CallPut::Call,
                 LegPosition::Long,
                 Some(0.40),
                 Some(0.30),

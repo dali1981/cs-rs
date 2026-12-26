@@ -110,7 +110,7 @@ pub struct StrategyConfig {
     #[serde(default, alias = "selection")]
     pub selection_type: SelectionType,
     /// Calendar spreads: "call" or "put" (unset = call)
-    pub option_type: Option<finq_core::OptionType>,
+    pub option_type: Option<cs_domain::CallPut>,
     pub target_delta: f64,
     pub delta_range: (f64, f64),
     pub delta_scan_steps: usize,

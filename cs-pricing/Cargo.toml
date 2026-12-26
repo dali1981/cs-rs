@@ -6,7 +6,6 @@ edition.workspace = true
 [dependencies]
 cs-analytics = { workspace = true }
 cs-domain = { workspace = true }
-finq-core = { workspace = true }
 rust_decimal = { workspace = true }
 chrono = { workspace = true }
 thiserror = { workspace = true }

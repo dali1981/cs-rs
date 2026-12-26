@@ -2,13 +2,12 @@ use crate::config::{BacktestConfig, ConfigError, MinEntryCostExt, SelectionType,
 use cs_analytics::PricingModel;
 use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::{
-    ConditionPricingConfig, FillPolicy, FilterCriteria, HedgeCapitalBasis, IvRatioBasis,
+    CallPut, ConditionPricingConfig, FillPolicy, FilterCriteria, HedgeCapitalBasis, IvRatioBasis,
     ReturnBasis, TradingPeriodSpec, TradingRange, WingWidthSpec,
 };
 use cs_position::ExecutionConfig;
 use cs_strategy::selection::{ATMStrategy, DeltaStrategy, StrikeSelector};
 use cs_strategy::{ComposedStrategy, RuleEvaluator, SignalSpec, TimingStrategy, VehicleSpec};
-use finq_core::OptionType;
 use rust_decimal::Decimal;
 
 /// Pre-built collaborators and run parameters injected into `BacktestUseCase`.
@@ -109,9 +108,9 @@ pub fn build_composed_strategy(config: &BacktestConfig) -> Result<ComposedStrate
 
     let (signal_name, timing, vehicle_id, wing_width, strategy_min_iv_ratio) = match config.spread {
         SpreadType::Calendar => {
-            let vehicle_id = match config.option_type.unwrap_or(OptionType::Call) {
-                OptionType::Call => "calendar-call",
-                OptionType::Put => "calendar-put",
+            let vehicle_id = match config.option_type.unwrap_or(CallPut::Call) {
+                CallPut::Call => "calendar-call",
+                CallPut::Put => "calendar-put",
             };
             (
                 "calendar_spread",

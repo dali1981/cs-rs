@@ -1,7 +1,7 @@
 # S01: one option-right type, owned by the domain
 
 - **Implements Spec:** [`SPEC-vendor-boundary.md`](../../../specs/SPEC-vendor-boundary.md) (R1, R3)
-- **Status:** Not started
+- **Status:** Implemented, not committed, not reviewed (see [`STATUS.md`](../STATUS.md))
 
 ## Scope
 

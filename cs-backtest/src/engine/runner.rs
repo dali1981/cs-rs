@@ -760,8 +760,8 @@ mod tests {
         );
 
         for (configured, traded) in [
-            (None, finq_core::OptionType::Call),
-            (Some(finq_core::OptionType::Put), finq_core::OptionType::Put),
+            (None, cs_domain::CallPut::Call),
+            (Some(cs_domain::CallPut::Put), cs_domain::CallPut::Put),
         ] {
             let config = BacktestConfig {
                 option_type: configured,
@@ -1168,14 +1168,14 @@ mod tests {
                 "TEST".into(),
                 Strike::new(Decimal::new(100, 0)).unwrap(),
                 expiration,
-                finq_core::OptionType::Call,
+                cs_domain::CallPut::Call,
             )
         };
         let trade = StructuredTrade::new(
             "calendar-call",
             StructureKind::Calendar,
             TradeDirection::Long,
-            finq_core::OptionType::Call,
+            cs_domain::CallPut::Call,
             vec![
                 (leg(ymd(2025, 1, 31)), LegPosition::Short),
                 (leg(ymd(2025, 2, 14)), LegPosition::Long),
@@ -1231,15 +1231,15 @@ mod tests {
 
     #[test]
     fn entry_iv_mode_without_iv_is_flagged() {
+        use cs_domain::CallPut;
         use cs_pricing::spread_pricer::LegPricing;
-        use finq_core::OptionType;
 
         let leg = |expiration| {
             OptionLeg::new(
                 "TEST".into(),
                 Strike::new(Decimal::new(100, 0)).unwrap(),
                 expiration,
-                OptionType::Call,
+                CallPut::Call,
             )
         };
         let trade = CalendarSpread::new(leg(ymd(2025, 1, 31)), leg(ymd(2025, 2, 14))).unwrap();

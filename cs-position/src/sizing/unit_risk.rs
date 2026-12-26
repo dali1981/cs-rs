@@ -6,10 +6,9 @@ use cs_domain::investment::{
     RiskEstimateSource, TradeUnitSnapshot, UnitHygieneFlag, UnitRiskMeasure,
 };
 use cs_domain::{
-    HedgeCapitalBasis, LegPosition, OptionLeg, StructureKind, StructuredTrade,
+    CallPut, HedgeCapitalBasis, LegPosition, OptionLeg, StructureKind, StructuredTrade,
     StructuredTradeResult, TradeDirection, TradingCalendar, CONTRACT_MULTIPLIER,
 };
-use finq_core::OptionType;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 
@@ -337,8 +336,8 @@ pub fn entry_hygiene_flags_for_snapshot(
 
 fn entry_static_arb_from_result(result: &StructuredTradeResult) -> bool {
     if result.structure_kind.is_multi_expiry() {
-        let check_sign = result.structure_kind == StructureKind::Calendar
-            && result.option_type == OptionType::Call;
+        let check_sign =
+            result.structure_kind == StructureKind::Calendar && result.option_type == CallPut::Call;
         if !check_sign {
             return false;
         }
@@ -421,7 +420,7 @@ fn compute_bs_stress_from_result(
             LegPosition::Short => -1,
         };
         stress_legs.push(StressLegInput {
-            is_call: leg.option_type == OptionType::Call,
+            is_call: leg.option_type == CallPut::Call,
             strike,
             dte_days_at_entry: dte_days,
             entry_iv,
@@ -870,7 +869,7 @@ mod tests {
             vehicle_id: "straddle-short".to_string(),
             structure_kind: StructureKind::Straddle,
             direction: TradeDirection::Short,
-            option_type: OptionType::Call,
+            option_type: CallPut::Call,
             symbol: "AAPL".to_string(),
             earnings_date: Some(NaiveDate::from_ymd_opt(2025, 8, 4).unwrap()),
             earnings_time: None,
@@ -918,7 +917,7 @@ mod tests {
                     symbol: "AAPL".to_string(),
                     strike: Strike::new(Decimal::from(200)).unwrap(),
                     expiration: exp,
-                    option_type: OptionType::Call,
+                    option_type: CallPut::Call,
                     position: LegPosition::Short,
                     entry_price: Decimal::from(4),
                     exit_price: Decimal::new(250, 2),
@@ -931,7 +930,7 @@ mod tests {
                     symbol: "AAPL".to_string(),
                     strike: Strike::new(Decimal::from(200)).unwrap(),
                     expiration: exp,
-                    option_type: OptionType::Put,
+                    option_type: CallPut::Put,
                     position: LegPosition::Short,
                     entry_price: Decimal::from(4),
                     exit_price: Decimal::new(250, 2),

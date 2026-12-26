@@ -142,8 +142,8 @@ where
                 break;
             };
             let right = match leg.option_type {
-                finq_core::OptionType::Call => OptionRight::Call,
-                finq_core::OptionType::Put => OptionRight::Put,
+                cs_domain::CallPut::Call => OptionRight::Call,
+                cs_domain::CallPut::Put => OptionRight::Put,
             };
             let qty = match position {
                 cs_domain::trade::LegPosition::Long => 1,

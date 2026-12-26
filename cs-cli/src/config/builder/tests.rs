@@ -177,7 +177,7 @@ fn cli_option_type_reaches_config() {
         .build_raw_config()
         .unwrap();
 
-    assert_eq!(config.option_type, Some(finq_core::OptionType::Put));
+    assert_eq!(config.option_type, Some(cs_domain::CallPut::Put));
 }
 
 #[test]

@@ -1,5 +1,4 @@
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use finq_core::OptionType;
 use rust_decimal::Decimal;
 use tracing::{debug, warn};
 
@@ -123,13 +122,6 @@ fn price_to_decimal(price: f64, what: &str) -> Result<Decimal, PricingError> {
     Decimal::try_from(price).map_err(|_| PricingError::InvalidPrice(format!("{what}: {price}")))
 }
 
-fn matches_option_type(bar_type: CallPut, target: OptionType) -> bool {
-    matches!(
-        (bar_type, target),
-        (CallPut::Call, OptionType::Call) | (CallPut::Put, OptionType::Put)
-    )
-}
-
 fn closed_ns(bar: &OptionBar) -> Option<i64> {
     bar.timestamp
         .map(|t| TradingTimestamp::from_datetime_utc(t + Duration::minutes(1)).to_nanos())
@@ -140,7 +132,7 @@ struct PricingPoint<'a> {
     symbol: &'a str,
     strike: f64,
     expiration: NaiveDate,
-    option_type: OptionType,
+    option_type: CallPut,
     spot: f64,
     ttm: f64,
     time: DateTime<Utc>,
@@ -344,7 +336,7 @@ impl SpreadPricer {
         symbol: &str,
         strike: &Strike,
         expiration: NaiveDate,
-        option_type: OptionType,
+        option_type: CallPut,
         chain: &[OptionBar],
         spot_price: f64,
         pricing_time: DateTime<Utc>,
@@ -372,7 +364,7 @@ impl SpreadPricer {
         symbol: &str,
         strike: &Strike,
         expiration: NaiveDate,
-        option_type: OptionType,
+        option_type: CallPut,
         chain: &[OptionBar],
         spot_price: f64,
         pricing_time: DateTime<Utc>,
@@ -384,10 +376,7 @@ impl SpreadPricer {
         let ttm = self.validate_not_expired(expiration, pricing_time)?;
 
         let strike_f64: f64 = (*strike).into();
-        let opt_type_str = match option_type {
-            OptionType::Call => "call",
-            OptionType::Put => "put",
-        };
+        let opt_type_str = option_type.as_str();
         let point = PricingPoint {
             symbol,
             strike: strike_f64,
@@ -411,9 +400,7 @@ impl SpreadPricer {
         }
 
         let first_match = chain.iter().find(|b| {
-            b.strike == strike_f64
-                && b.expiration == expiration
-                && matches_option_type(b.option_type, option_type)
+            b.strike == strike_f64 && b.expiration == expiration && b.option_type == option_type
         });
 
         let Some(matched_bar) = first_match else {
@@ -448,7 +435,7 @@ impl SpreadPricer {
             }
 
             // Fall back to standard same-type IV surface interpolation
-            let is_call = option_type == OptionType::Call;
+            let is_call = option_type == CallPut::Call;
             if let Some(estimated_iv) = iv_surface.and_then(|surface| {
                 let result = pricing_provider.get_iv(surface, strike.value(), expiration, is_call);
 
@@ -545,7 +532,7 @@ impl SpreadPricer {
         same_day_surface: Option<&IVSurface>,
         pricing_provider: &dyn PricingIVProvider,
     ) -> Result<Option<LegPricing>, PricingError> {
-        let is_call = point.option_type == OptionType::Call;
+        let is_call = point.option_type == CallPut::Call;
         match self.condition_pricing.missing_quote_policy {
             MissingQuotePolicy::Error => Ok(None),
             MissingQuotePolicy::OppositeTypeParity => {
@@ -612,13 +599,13 @@ impl SpreadPricer {
             .count();
 
         // The contract's latest print and its age
-        let is_call = p.option_type == OptionType::Call;
+        let is_call = p.option_type == CallPut::Call;
         let print = chain
             .iter()
             .filter(|b| {
                 b.strike == p.strike
                     && b.expiration == p.expiration
-                    && matches_option_type(b.option_type, p.option_type)
+                    && b.option_type == p.option_type
             })
             .filter_map(|b| Some((closed_ns(b)?, b.close.filter(|c| *c > 0.0)?)))
             .max_by_key(|(t, _)| *t)
@@ -680,7 +667,7 @@ impl SpreadPricer {
         iv: f64,
         conditions: Vec<PricingConditionTag>,
     ) -> Result<LegPricing, PricingError> {
-        let is_call = p.option_type == OptionType::Call;
+        let is_call = p.option_type == CallPut::Call;
         let r = self.bs_config.risk_free_rate;
         let price = bs_price(p.spot, p.strike, p.ttm, iv, is_call, r);
         let greeks = bs_greeks(p.spot, p.strike, p.ttm, iv, is_call, r);
@@ -702,7 +689,7 @@ impl SpreadPricer {
         source: PriceSource,
     ) -> Result<LegPricing, PricingError> {
         let (spot_price, strike_f64, ttm, expiration) = (p.spot, p.strike, p.ttm, p.expiration);
-        let is_call = p.option_type == OptionType::Call;
+        let is_call = p.option_type == CallPut::Call;
         let iv = bs_implied_volatility(
             market_price,
             spot_price,
@@ -765,15 +752,15 @@ impl SpreadPricer {
         &self,
         strike: f64,
         expiration: NaiveDate,
-        needed_type: OptionType,
+        needed_type: CallPut,
         chain: &[OptionBar],
         spot_price: f64,
         ttm: f64,
     ) -> Option<LegPricing> {
         // Look for the opposite option type at the same strike/expiration
         let opposite_type = match needed_type {
-            OptionType::Call => CallPut::Put,
-            OptionType::Put => CallPut::Call,
+            CallPut::Call => CallPut::Put,
+            CallPut::Put => CallPut::Call,
         };
 
         let matched = chain.iter().find(|b| {
@@ -793,11 +780,11 @@ impl SpreadPricer {
 
         // Apply put-call parity
         let derived_price = match needed_type {
-            OptionType::Call => {
+            CallPut::Call => {
                 // C = P + S - K × e^(-rT)
                 opposite_price + spot_price - pv_strike
             }
-            OptionType::Put => {
+            CallPut::Put => {
                 // P = C - S + K × e^(-rT)
                 opposite_price - spot_price + pv_strike
             }
@@ -814,7 +801,7 @@ impl SpreadPricer {
             spot_price,
             strike,
             ttm,
-            needed_type == OptionType::Call,
+            needed_type == CallPut::Call,
             &self.bs_config,
         );
 
@@ -825,7 +812,7 @@ impl SpreadPricer {
                 strike,
                 ttm,
                 vol,
-                needed_type == OptionType::Call,
+                needed_type == CallPut::Call,
                 self.bs_config.risk_free_rate,
             )
         });

@@ -4,12 +4,11 @@ use chrono::NaiveDate;
 use cs_domain::entities::cost_impls::pnl_pct_on;
 use cs_domain::trade::{CompositeTrade, LegPosition};
 use cs_domain::{
-    EarningsEvent, FailureReason, LegExecutionRecord, LegSources, MarginCalculator, StructureKind,
-    StructuredTrade, StructuredTradeResult, SurfaceFeatureSnapshot, TradeDirection, TradeType,
-    CONTRACT_MULTIPLIER,
+    CallPut, EarningsEvent, FailureReason, LegExecutionRecord, LegSources, MarginCalculator,
+    StructureKind, StructuredTrade, StructuredTradeResult, SurfaceFeatureSnapshot, TradeDirection,
+    TradeType, CONTRACT_MULTIPLIER,
 };
 use cs_pricing::composite_pricer::{CompositePricing, StructuredTradePricer};
-use finq_core::OptionType;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 
@@ -103,8 +102,8 @@ fn capital_required_per_contract(
             for ((leg, _), (lp, _)) in trade.legs.iter().zip(entry_pricing.legs.iter()) {
                 strike.get_or_insert(leg.strike.value());
                 match leg.option_type {
-                    OptionType::Call => call_prem = Some(lp.price),
-                    OptionType::Put => put_prem = Some(lp.price),
+                    CallPut::Call => call_prem = Some(lp.price),
+                    CallPut::Put => put_prem = Some(lp.price),
                 }
             }
             match (call_prem, put_prem, strike) {
@@ -119,8 +118,8 @@ fn capital_required_per_contract(
             let mut put_leg = None;
             for ((leg, _), (lp, _)) in trade.legs.iter().zip(entry_pricing.legs.iter()) {
                 match leg.option_type {
-                    OptionType::Call => call_leg = Some((lp.price, leg.strike.value())),
-                    OptionType::Put => put_leg = Some((lp.price, leg.strike.value())),
+                    CallPut::Call => call_leg = Some((lp.price, leg.strike.value())),
+                    CallPut::Put => put_leg = Some((lp.price, leg.strike.value())),
                 }
             }
             match (call_leg, put_leg) {
@@ -144,8 +143,8 @@ fn capital_required_per_contract(
                 return None;
             }
             if short_legs.len() == 2 {
-                let c = short_legs.iter().find(|(_, _, t)| *t == OptionType::Call);
-                let p = short_legs.iter().find(|(_, _, t)| *t == OptionType::Put);
+                let c = short_legs.iter().find(|(_, _, t)| *t == CallPut::Call);
+                let p = short_legs.iter().find(|(_, _, t)| *t == CallPut::Put);
                 if let (Some((cp, ck, _)), Some((pp, pk, _))) = (c, p) {
                     let c_margin = calc.naked_short_equity_margin(*cp, spot_dec, *ck, true);
                     let p_margin = calc.naked_short_equity_margin(*pp, spot_dec, *pk, false);
@@ -156,7 +155,7 @@ fn capital_required_per_contract(
                 short_legs
                     .into_iter()
                     .map(|(prem, k, opt)| {
-                        calc.naked_short_equity_margin(prem, spot_dec, k, opt == OptionType::Call)
+                        calc.naked_short_equity_margin(prem, spot_dec, k, opt == CallPut::Call)
                     })
                     .sum::<Decimal>()
                     * mult,
@@ -180,8 +179,8 @@ fn has_static_arb_violation(
         // On real-market dividend-paying stocks even call calendars can invert, so restrict
         // sign-based static-arb flagging to pure call calendars (exact no-arb at q == 0) and
         // keep CalendarStraddle out of false-positive static-arb flags.
-        let check_sign = trade.structure_kind == StructureKind::Calendar
-            && trade.option_type == OptionType::Call;
+        let check_sign =
+            trade.structure_kind == StructureKind::Calendar && trade.option_type == CallPut::Call;
         if !check_sign {
             return false;
         }
@@ -648,7 +647,7 @@ mod tests {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
     }
 
-    fn leg(strike: Decimal, exp: NaiveDate, opt: OptionType) -> OptionLeg {
+    fn leg(strike: Decimal, exp: NaiveDate, opt: CallPut) -> OptionLeg {
         OptionLeg::new("TEST".to_string(), Strike::new(strike).unwrap(), exp, opt)
     }
 
@@ -680,12 +679,12 @@ mod tests {
             "iron-butterfly-long",
             StructureKind::IronButterfly,
             TradeDirection::Long,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec(100), exp, OptionType::Call), LegPosition::Long),
-                (leg(dec(100), exp, OptionType::Put), LegPosition::Long),
-                (leg(dec(110), exp, OptionType::Call), LegPosition::Short),
-                (leg(dec(90), exp, OptionType::Put), LegPosition::Short),
+                (leg(dec(100), exp, CallPut::Call), LegPosition::Long),
+                (leg(dec(100), exp, CallPut::Put), LegPosition::Long),
+                (leg(dec(110), exp, CallPut::Call), LegPosition::Short),
+                (leg(dec(90), exp, CallPut::Put), LegPosition::Short),
             ],
             Some(dec(10)),
             false,
@@ -695,12 +694,12 @@ mod tests {
             "iron-butterfly-short",
             StructureKind::IronButterfly,
             TradeDirection::Short,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec(100), exp, OptionType::Call), LegPosition::Short),
-                (leg(dec(100), exp, OptionType::Put), LegPosition::Short),
-                (leg(dec(110), exp, OptionType::Call), LegPosition::Long),
-                (leg(dec(90), exp, OptionType::Put), LegPosition::Long),
+                (leg(dec(100), exp, CallPut::Call), LegPosition::Short),
+                (leg(dec(100), exp, CallPut::Put), LegPosition::Short),
+                (leg(dec(110), exp, CallPut::Call), LegPosition::Long),
+                (leg(dec(90), exp, CallPut::Put), LegPosition::Long),
             ],
             Some(dec(10)),
             false,
@@ -761,10 +760,10 @@ mod tests {
             "calendar-call",
             StructureKind::Calendar,
             TradeDirection::Long,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec(100), front, OptionType::Call), LegPosition::Short),
-                (leg(dec(100), back, OptionType::Call), LegPosition::Long),
+                (leg(dec(100), front, CallPut::Call), LegPosition::Short),
+                (leg(dec(100), back, CallPut::Call), LegPosition::Long),
             ],
             None,
             false,
@@ -818,12 +817,12 @@ mod tests {
             "iron-butterfly-short",
             StructureKind::IronButterfly,
             TradeDirection::Short,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec(100), back, OptionType::Call), LegPosition::Short),
-                (leg(dec(100), back, OptionType::Put), LegPosition::Short),
-                (leg(dec(110), back, OptionType::Call), LegPosition::Long),
-                (leg(dec(90), back, OptionType::Put), LegPosition::Long),
+                (leg(dec(100), back, CallPut::Call), LegPosition::Short),
+                (leg(dec(100), back, CallPut::Put), LegPosition::Short),
+                (leg(dec(110), back, CallPut::Call), LegPosition::Long),
+                (leg(dec(90), back, CallPut::Put), LegPosition::Long),
             ],
             Some(dec(10)),
             false,
@@ -850,10 +849,10 @@ mod tests {
             "straddle-short",
             StructureKind::Straddle,
             TradeDirection::Short,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec(100), back, OptionType::Call), LegPosition::Short),
-                (leg(dec(100), back, OptionType::Put), LegPosition::Short),
+                (leg(dec(100), back, CallPut::Call), LegPosition::Short),
+                (leg(dec(100), back, CallPut::Put), LegPosition::Short),
             ],
             None,
             false,
@@ -925,12 +924,12 @@ mod tests {
             "butterfly-call-long-asym",
             StructureKind::Butterfly,
             TradeDirection::Long,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec(90), back, OptionType::Call), LegPosition::Long),
-                (leg(dec(100), back, OptionType::Call), LegPosition::Short),
-                (leg(dec(100), back, OptionType::Call), LegPosition::Short),
-                (leg(dec(115), back, OptionType::Call), LegPosition::Long),
+                (leg(dec(90), back, CallPut::Call), LegPosition::Long),
+                (leg(dec(100), back, CallPut::Call), LegPosition::Short),
+                (leg(dec(100), back, CallPut::Call), LegPosition::Short),
+                (leg(dec(115), back, CallPut::Call), LegPosition::Long),
             ],
             Some(dec(15)),
             true,
@@ -962,10 +961,10 @@ mod tests {
             "calendar-put",
             StructureKind::Calendar,
             TradeDirection::Long,
-            OptionType::Put,
+            CallPut::Put,
             vec![
-                (leg(dec(150), front, OptionType::Put), LegPosition::Short),
-                (leg(dec(150), back, OptionType::Put), LegPosition::Long),
+                (leg(dec(150), front, CallPut::Put), LegPosition::Short),
+                (leg(dec(150), back, CallPut::Put), LegPosition::Long),
             ],
             None,
             false,
@@ -986,10 +985,10 @@ mod tests {
             "calendar-call",
             StructureKind::Calendar,
             TradeDirection::Long,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec(100), front, OptionType::Call), LegPosition::Short),
-                (leg(dec(100), back, OptionType::Call), LegPosition::Long),
+                (leg(dec(100), front, CallPut::Call), LegPosition::Short),
+                (leg(dec(100), back, CallPut::Call), LegPosition::Long),
             ],
             None,
             false,
@@ -1004,12 +1003,12 @@ mod tests {
             "calendar-straddle",
             StructureKind::CalendarStraddle,
             TradeDirection::Long,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec(150), front, OptionType::Call), LegPosition::Short),
-                (leg(dec(150), front, OptionType::Put), LegPosition::Short),
-                (leg(dec(150), back, OptionType::Call), LegPosition::Long),
-                (leg(dec(150), back, OptionType::Put), LegPosition::Long),
+                (leg(dec(150), front, CallPut::Call), LegPosition::Short),
+                (leg(dec(150), front, CallPut::Put), LegPosition::Short),
+                (leg(dec(150), back, CallPut::Call), LegPosition::Long),
+                (leg(dec(150), back, CallPut::Put), LegPosition::Long),
             ],
             None,
             false,
@@ -1035,10 +1034,10 @@ mod tests {
             "vertical-call-long",
             StructureKind::Vertical,
             TradeDirection::Long,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec(100), back, OptionType::Call), LegPosition::Long),
-                (leg(dec(110), back, OptionType::Call), LegPosition::Short),
+                (leg(dec(100), back, CallPut::Call), LegPosition::Long),
+                (leg(dec(110), back, CallPut::Call), LegPosition::Short),
             ],
             Some(dec(10)),
             false,
@@ -1123,10 +1122,10 @@ mod tests {
             "strangle-short",
             StructureKind::Strangle,
             TradeDirection::Short,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec(110), back, OptionType::Call), LegPosition::Short),
-                (leg(dec(90), back, OptionType::Put), LegPosition::Short),
+                (leg(dec(110), back, CallPut::Call), LegPosition::Short),
+                (leg(dec(90), back, CallPut::Put), LegPosition::Short),
             ],
             None,
             false,
@@ -1152,10 +1151,10 @@ mod tests {
             "vertical-call-short",
             StructureKind::Vertical,
             TradeDirection::Short,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec(100), back, OptionType::Call), LegPosition::Short),
-                (leg(dec(110), back, OptionType::Call), LegPosition::Long),
+                (leg(dec(100), back, CallPut::Call), LegPosition::Short),
+                (leg(dec(110), back, CallPut::Call), LegPosition::Long),
             ],
             Some(dec(10)),
             false,
@@ -1180,10 +1179,10 @@ mod tests {
             "calendar-call-short",
             StructureKind::Calendar,
             TradeDirection::Short,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec(100), front, OptionType::Call), LegPosition::Long),
-                (leg(dec(100), back, OptionType::Call), LegPosition::Short),
+                (leg(dec(100), front, CallPut::Call), LegPosition::Long),
+                (leg(dec(100), back, CallPut::Call), LegPosition::Short),
             ],
             None,
             false,
@@ -1208,12 +1207,12 @@ mod tests {
             "calendar-straddle-short",
             StructureKind::CalendarStraddle,
             TradeDirection::Short,
-            OptionType::Call,
+            CallPut::Call,
             vec![
-                (leg(dec(100), front, OptionType::Call), LegPosition::Long),
-                (leg(dec(100), front, OptionType::Put), LegPosition::Long),
-                (leg(dec(100), back, OptionType::Call), LegPosition::Short),
-                (leg(dec(100), back, OptionType::Put), LegPosition::Short),
+                (leg(dec(100), front, CallPut::Call), LegPosition::Long),
+                (leg(dec(100), front, CallPut::Put), LegPosition::Long),
+                (leg(dec(100), back, CallPut::Call), LegPosition::Short),
+                (leg(dec(100), back, CallPut::Put), LegPosition::Short),
             ],
             None,
             false,

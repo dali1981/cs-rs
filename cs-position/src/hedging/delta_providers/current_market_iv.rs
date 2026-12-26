@@ -223,7 +223,7 @@ mod tests {
                 "TEST".into(),
                 Strike::new(Decimal::new(100, 0)).unwrap(),
                 expiration,
-                finq_core::OptionType::Call,
+                cs_domain::CallPut::Call,
             )
         };
         CalendarSpread::new(leg(ymd(2025, 1, 31)), leg(ymd(2025, 2, 14))).unwrap()

@@ -143,10 +143,10 @@ impl RollableTrade for CalendarSpread {
             .create_calendar_spread(
                 symbol,
                 dt,
-                0,                           // min_short_dte
-                45,                          // max_short_dte
-                45,                          // min_long_dte (must be >= max_short_dte)
-                finq_core::OptionType::Call, // Default to Call; can be parameterized
+                0,                                   // min_short_dte
+                45,                                  // max_short_dte
+                45,                                  // min_long_dte (must be >= max_short_dte)
+                crate::value_objects::CallPut::Call, // Default to Call; can be parameterized
             )
             .await
             .map_err(|e| TradeConstructionError::FactoryError(e.to_string()))

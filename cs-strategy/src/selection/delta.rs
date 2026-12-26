@@ -13,7 +13,7 @@ use cs_domain::strike_selection::{
     TradeSelectionCriteria,
 };
 use cs_domain::value_objects::SpotPrice;
-use finq_core::OptionType;
+use cs_domain::CallPut;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -115,7 +115,7 @@ impl StrikeSelector for DeltaStrategy {
         &self,
         _spot: &SpotPrice,
         surface: &IVSurface,
-        option_type: OptionType,
+        option_type: CallPut,
         criteria: &ExpirationCriteria,
     ) -> Result<CalendarSpread, SelectionError> {
         tracing::debug!(
@@ -177,7 +177,7 @@ impl StrikeSelector for DeltaStrategy {
             }
         };
 
-        let is_call = option_type == OptionType::Call;
+        let is_call = option_type == CallPut::Call;
 
         let theoretical_short_strike = delta_surface
             .delta_to_strike(target_delta, short_exp, is_call)
@@ -320,7 +320,7 @@ mod tests {
             .select_calendar_spread(
                 &spot,
                 &surface(as_of, strikes),
-                OptionType::Call,
+                CallPut::Call,
                 &ExpirationCriteria::new(3, 45, 14, 90),
             )
     }

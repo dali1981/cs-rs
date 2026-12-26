@@ -240,8 +240,8 @@ impl PyBacktestUseCase {
         })?;
 
         let option_type = match option_type.to_lowercase().as_str() {
-            "call" => finq_core::OptionType::Call,
-            "put" => finq_core::OptionType::Put,
+            "call" => cs_domain::CallPut::Call,
+            "put" => cs_domain::CallPut::Put,
             _ => {
                 return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
                     "option_type must be 'call' or 'put'",

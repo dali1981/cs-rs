@@ -323,7 +323,6 @@ mod tests {
         OptionLeg, RepositoryError, SpotPrice, Strike,
     };
     use cs_pricing::{LegPricing, PricingError};
-    use finq_core::OptionType;
     use rust_decimal::prelude::ToPrimitive;
     use std::collections::BTreeMap;
 
@@ -486,7 +485,7 @@ mod tests {
                     "TEST".into(),
                     Strike::new(Decimal::from(100)).unwrap(),
                     exp,
-                    OptionType::Call,
+                    CallPut::Call,
                 ),
                 LegPosition::Short,
             )],
@@ -681,7 +680,7 @@ mod tests {
                     "TEST".into(),
                     Strike::new(Decimal::from(100)).unwrap(),
                     exp,
-                    OptionType::Call,
+                    CallPut::Call,
                 ),
                 LegPosition::Long,
             )],
@@ -769,7 +768,7 @@ mod tests {
                         "TEST".into(),
                         Strike::new(Decimal::from(100)).unwrap(),
                         exp,
-                        OptionType::Call,
+                        CallPut::Call,
                     ),
                     LegPosition::Long,
                 ),
@@ -778,7 +777,7 @@ mod tests {
                         "TEST".into(),
                         Strike::new(Decimal::from(110)).unwrap(),
                         exp,
-                        OptionType::Call,
+                        CallPut::Call,
                     ),
                     LegPosition::Short,
                 ),

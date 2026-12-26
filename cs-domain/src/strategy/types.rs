@@ -1,7 +1,7 @@
 //! Strategy configuration types
 
+use crate::value_objects::CallPut;
 use chrono::NaiveDate;
-use finq_core::OptionType;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -13,7 +13,7 @@ use crate::{EarningsTime, FailureReason};
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TradeStructure {
-    CalendarSpread(OptionType),
+    CalendarSpread(CallPut),
     Straddle,
     CalendarStraddle,
     IronButterfly { wing_width: Decimal },

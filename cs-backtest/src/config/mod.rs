@@ -136,7 +136,7 @@ pub struct BacktestConfig {
     /// Calendar spreads: trade calls or puts (None = calls). Other structures
     /// fix their own legs and reject it.
     #[serde(default)]
-    pub option_type: Option<finq_core::OptionType>,
+    pub option_type: Option<cs_domain::CallPut>,
     pub symbols: Option<Vec<String>>,
     pub min_market_cap: Option<u64>,
     pub parallel: bool,
@@ -839,7 +839,7 @@ mod tests {
         config.spread = SpreadType::Straddle;
         config.selection_strategy = SelectionType::Delta;
         config.selection.min_iv_ratio_basis = IvRatioBasis::TradedLegs;
-        config.option_type = Some(finq_core::OptionType::Put);
+        config.option_type = Some(cs_domain::CallPut::Put);
         config.attribution_config = Some(cs_domain::AttributionConfig {
             enabled: true,
             ..Default::default()
@@ -1019,7 +1019,7 @@ mod tests {
     fn option_type_rejected_outside_calendars() {
         let config = BacktestConfig {
             spread: SpreadType::IronButterfly,
-            option_type: Some(finq_core::OptionType::Put),
+            option_type: Some(cs_domain::CallPut::Put),
             ..BacktestConfig::default()
         };
         assert!(matches!(
@@ -1031,7 +1031,7 @@ mod tests {
         ));
 
         let config = BacktestConfig {
-            option_type: Some(finq_core::OptionType::Put),
+            option_type: Some(cs_domain::CallPut::Put),
             ..BacktestConfig::default()
         };
         assert_eq!(config.validate(), Ok(()));

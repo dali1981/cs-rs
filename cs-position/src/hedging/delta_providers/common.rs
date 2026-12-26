@@ -6,7 +6,7 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use cs_analytics::bs_delta;
 use cs_domain::trade::CompositeTrade;
-use finq_core::OptionType;
+use cs_domain::CallPut;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use std::collections::HashMap;
@@ -18,7 +18,7 @@ pub fn leg_key(leg: &cs_domain::entities::OptionLeg) -> LegKey {
     (
         leg.strike.value(),
         leg.expiration,
-        leg.option_type == OptionType::Call,
+        leg.option_type == CallPut::Call,
     )
 }
 
@@ -89,7 +89,7 @@ pub fn compute_position_delta_uniform_vol<T: CompositeTrade>(
                 return 0.0; // expired: past 16:00 ET on expiry day
             }
 
-            let is_call = leg.option_type == OptionType::Call;
+            let is_call = leg.option_type == CallPut::Call;
             let strike = leg.strike.value().to_f64().unwrap_or(0.0);
 
             // Per-share delta from Black-Scholes
@@ -137,7 +137,7 @@ pub fn compute_position_delta_with_vol_lookup<T: CompositeTrade>(
                 return 0.0; // expired: past 16:00 ET on expiry day
             }
 
-            let is_call = leg.option_type == OptionType::Call;
+            let is_call = leg.option_type == CallPut::Call;
             let strike = leg.strike.value().to_f64().unwrap_or(0.0);
 
             // Get volatility specific to this leg
