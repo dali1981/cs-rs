@@ -1,5 +1,7 @@
 #![cfg(feature = "full")]
 
+mod common;
+
 use chrono::{Duration, NaiveDate, TimeZone, Utc};
 use cs_data::{DemoOptionsRepository, FinqOptionsRepository};
 use cs_domain::datetime::TradingDate;
@@ -88,10 +90,13 @@ async fn finq_and_demo_agree_on_get_option_bars_at_time_within() {
     let finq_dir = tempfile::tempdir().unwrap();
 
     let demo_path = demo_dir.path().join("nvda_options.parquet");
-    let finq_path = finq_dir
-        .path()
-        .join("flatfiles/options/minute_aggs/2025/2025-03-03/NVDA.parquet");
-    std::fs::create_dir_all(finq_path.parent().unwrap()).unwrap();
+    let finq_path = common::finq_flatfile_path(
+        finq_dir.path(),
+        "options",
+        "minute_aggs",
+        target.date_naive(),
+        "NVDA",
+    );
 
     ParquetWriter::new(std::fs::File::create(&demo_path).unwrap())
         .finish(&mut df)

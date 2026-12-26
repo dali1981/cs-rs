@@ -1,11 +1,11 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use finq_core::Timeframe;
-use finq_flatfiles::{FlatfileConfig, OptionBarReader, OptionBarRepository};
+use finq_sdk::Finq;
 use polars::prelude::*;
 use rust_decimal::Decimal;
 use std::path::PathBuf;
 
+use super::finq_error::map_finq_error;
 use super::option_bar_conversions::dataframe_to_option_bars;
 use cs_domain::datetime::TradingTimestamp;
 use cs_domain::repositories::{
@@ -44,16 +44,15 @@ fn closed_within(target_nanos: i64, max_age_nanos: i64) -> Expr {
 }
 
 pub struct FinqOptionsRepository {
-    repository: OptionBarRepository,
+    client: Finq,
     max_bar_age: Duration,
 }
 
 impl FinqOptionsRepository {
     /// A repository accepting bars up to `DEFAULT_MAX_OPTION_BAR_AGE_MINUTES` old
     pub fn new(data_dir: PathBuf) -> Self {
-        let config = FlatfileConfig::new(data_dir);
         Self {
-            repository: OptionBarRepository::new(config),
+            client: Finq::from_flatfiles(data_dir),
             max_bar_age: Duration::minutes(DEFAULT_MAX_OPTION_BAR_AGE_MINUTES.into()),
         }
     }
@@ -88,14 +87,15 @@ impl OptionsDataRepository for FinqOptionsRepository {
         date: NaiveDate,
     ) -> Result<Vec<OptionBar>, RepositoryError> {
         let df = self
-            .repository
-            .get_chain_bars(underlying, date)
+            .client
+            .options()
+            .chain_df(underlying, date)
             .await
             .map_err(|e| {
-                RepositoryError::NotFound(format!(
-                    "Failed to load option bars for {} on {}: {}",
-                    underlying, date, e
-                ))
+                map_finq_error(
+                    e,
+                    &format!("Failed to load option bars for {underlying} on {date}"),
+                )
             })?;
         dataframe_to_option_bars(&df)
     }
@@ -106,14 +106,15 @@ impl OptionsDataRepository for FinqOptionsRepository {
         date: NaiveDate,
     ) -> Result<Vec<OptionBar>, RepositoryError> {
         let df = self
-            .repository
-            .get_bars(underlying, Timeframe::MINUTE, date, date)
+            .client
+            .options()
+            .bars_minute(underlying, date, date)
             .await
             .map_err(|e| {
-                RepositoryError::NotFound(format!(
-                    "Failed to load minute option bars for {} on {}: {}",
-                    underlying, date, e
-                ))
+                map_finq_error(
+                    e,
+                    &format!("Failed to load minute option bars for {underlying} on {date}"),
+                )
             })?;
         dataframe_to_option_bars(&df)
     }
@@ -130,14 +131,15 @@ impl OptionsDataRepository for FinqOptionsRepository {
         let date = target_time.date_naive();
 
         let df = self
-            .repository
-            .get_bars(underlying, Timeframe::MINUTE, date, date)
+            .client
+            .options()
+            .bars_minute(underlying, date, date)
             .await
             .map_err(|e| {
-                RepositoryError::NotFound(format!(
-                    "Failed to load minute option bars for {} on {}: {}",
-                    underlying, date, e
-                ))
+                map_finq_error(
+                    e,
+                    &format!("Failed to load minute option bars for {underlying} on {date}"),
+                )
             })?;
 
         if df.is_empty() {
@@ -187,14 +189,15 @@ impl OptionsDataRepository for FinqOptionsRepository {
         let date = target_time.date_naive();
 
         let df = self
-            .repository
-            .get_bars(underlying, Timeframe::MINUTE, date, date)
+            .client
+            .options()
+            .bars_minute(underlying, date, date)
             .await
             .map_err(|e| {
-                RepositoryError::NotFound(format!(
-                    "Failed to load minute option bars for {} on {}: {}",
-                    underlying, date, e
-                ))
+                map_finq_error(
+                    e,
+                    &format!("Failed to load minute option bars for {underlying} on {date}"),
+                )
             })?;
 
         if df.is_empty() {

@@ -32,10 +32,6 @@ cs-studies = { path = "cs-studies" }
 cs-backtest = { path = "cs-backtest" }
 
 # External: finq-rs (path for dev, version for release)
-finq-core = { path = "../finq-rs/crates/finq-core" }
-finq-flatfiles = { path = "../finq-rs/crates/finq-flatfiles" }
-finq-rest = { path = "../finq-rs/crates/finq-rest" }
-finq-websocket = { path = "../finq-rs/crates/finq-websocket" }
 finq-sdk = { path = "../finq-rs/crates/finq-sdk" }
 
 # External: earnings-rs

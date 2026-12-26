@@ -23,6 +23,8 @@
 
 #![cfg(feature = "full")]
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
@@ -51,20 +53,12 @@ fn utc_at(hour: u32, minute: u32) -> DateTime<Utc> {
 
 /// Write a minute-bar flatfile for one contract with three bars at known prices.
 ///
-/// Layout must match `finq_flatfiles::utils::option_bar_path`:
-/// `<data_dir>/flatfiles/options/minute_aggs/<YYYY>/<YYYY-MM-DD>/<SYMBOL>.parquet`,
-/// and the `timestamp` column must be `Datetime(ms, UTC)` — the storage unit whose
-/// mismatch with nanoseconds caused the bug.
+/// Layout is built via `common::finq_flatfile_path` (VEN-07), and the `timestamp`
+/// column must be `Datetime(ms, UTC)` — the storage unit whose mismatch with
+/// nanoseconds caused the bug.
 fn write_fixture(data_dir: &Path) -> PathBuf {
     let session = NaiveDate::from_ymd_opt(SESSION.0, SESSION.1, SESSION.2).expect("valid date");
-    let dir = data_dir
-        .join("flatfiles")
-        .join("options")
-        .join("minute_aggs")
-        .join(session.format("%Y").to_string())
-        .join(session.format("%Y-%m-%d").to_string());
-    std::fs::create_dir_all(&dir).expect("create fixture dir");
-    let path = dir.join(format!("{TEST_SYMBOL}.parquet"));
+    let path = common::finq_flatfile_path(data_dir, "options", "minute_aggs", session, TEST_SYMBOL);
 
     let millis: Vec<i64> = [BAR_0935, BAR_1200, BAR_1555]
         .iter()

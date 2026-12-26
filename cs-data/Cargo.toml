@@ -5,15 +5,14 @@ edition.workspace = true
 
 [features]
 default = ["full"]
-# Full mode: uses finq-rs and earnings-rs for real data
-full = ["dep:finq-flatfiles", "dep:earnings-rs"]
+# Full mode: uses finq-sdk and earnings-rs for real data
+full = ["dep:finq-sdk", "dep:earnings-rs"]
 # Demo mode: uses embedded fixtures, no external data deps required
 demo = []
 
 [dependencies]
 cs-domain = { workspace = true }
-finq-core = { workspace = true }
-finq-flatfiles = { workspace = true, optional = true }
+finq-sdk = { workspace = true, optional = true }
 earnings-rs = { workspace = true, optional = true }
 ib-data-collector = { path = "../../trading_project/ib-data-collector" }
 rust_decimal = { workspace = true }

@@ -41,7 +41,7 @@ The demo uses real NVDA options data around the August 2024 earnings event
 
 ### Configuration & Data
 - Configurable strategy rules via TOML configs or CLI flags (layered: multiple TOML files + CLI overrides)
-- Two data sources: finq-flatfiles and Interactive Brokers
+- Two data sources: finq-sdk and Interactive Brokers
 - Demo mode with embedded fixture data for testing without external dependencies
 
 ### Integrations
@@ -91,7 +91,7 @@ the reasons behind the design and the config choices are in `docs/adr/`.
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `full` | Yes | Enables external data sources (`finq-flatfiles`, `earnings-rs`, `ib-data-collector`) |
+| `full` | Yes | Enables external data sources (`finq-sdk`, `earnings-rs`, `ib-data-collector`) |
 | `demo` | No | Uses embedded NVDA fixture data; no external dependencies required |
 
 ```bash

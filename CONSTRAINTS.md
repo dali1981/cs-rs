@@ -28,7 +28,7 @@ a task is not done while `scripts/check.sh task` fails.
 | Metric | Limit | Command | Why |
 |--------|-------|---------|-----|
 | Dependency direction violations | 0 (56 of 56 rules pass today) | `python3 scripts/check_dependencies.py` | `cs-domain` and library axes must not reach up the stack (ADR-0001, ADR-0012) |
-| Direct vendor dependencies outside adapter crates | 0 (only `cs-data` may depend on `finq-*`, `earnings-rs`, `ib-data-collector`) | `python3 scripts/check_dependencies.py` (tested by `python3 scripts/test_check_dependencies.py`) | Vendor libraries stay at the boundary; includes normal, dev, build, and optional deps (ADR-0013) |
+| Direct vendor dependencies outside adapter crates / non-SDK `finq-*` | 0 (only `cs-data` may depend on `finq-sdk`, `earnings-rs`, `ib-data-collector`) | `python3 scripts/check_dependencies.py` (tested by `python3 scripts/test_check_dependencies.py`) | Vendor libraries stay at the boundary (R1) and `finq` is reached only via `finq-sdk` (R2); includes normal, dev, build, and optional deps (ADR-0013) |
 | Public API purity violations in `cs-domain` | 0 (82 files clean today) | `bash scripts/check_public_api.sh` | No infrastructure types in domain signatures (ADR-0001, ADR-0004) |
 | Compiler warnings per crate | at most `scripts/warning_baseline.json` (allowed and actual today: 0 in all ten crates) | `python3 scripts/check_warning_budget.py` | A budget that only goes down. |
 | Vocabulary and `clap` outside `cs-cli` | 0 | `bash scripts/check_arch.sh` | CLI types are DTOs (ADR-0003); retired names stay retired |

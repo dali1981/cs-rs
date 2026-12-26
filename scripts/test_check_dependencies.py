@@ -71,8 +71,7 @@ class CheckVendorDependenciesTests(unittest.TestCase):
                     "cs-data-id",
                     "cs-data",
                     [
-                        fake_dep("finq-core"),
-                        fake_dep("finq-flatfiles", optional=True),
+                        fake_dep("finq-sdk", optional=True),
                         fake_dep("earnings-rs", optional=True),
                         fake_dep("ib-data-collector"),
                     ],
@@ -81,6 +80,33 @@ class CheckVendorDependenciesTests(unittest.TestCase):
             workspace_members=["cs-data-id"],
         )
         self.assertEqual(check_dependencies.check_vendor_dependencies(metadata), [])
+
+    def test_adapter_crate_non_sdk_finq_dependencies_fail(self) -> None:
+        metadata = fake_metadata(
+            packages=[
+                fake_package(
+                    "cs-data-id",
+                    "cs-data",
+                    [
+                        fake_dep("finq-core"),
+                        fake_dep("finq-flatfiles", optional=True),
+                        fake_dep("finq-rest", kind="dev"),
+                        fake_dep("finq-websocket", kind="build"),
+                    ],
+                ),
+            ],
+            workspace_members=["cs-data-id"],
+        )
+        violations = check_dependencies.check_vendor_dependencies(metadata)
+        self.assertEqual(len(violations), 4)
+        joined = "\n".join(violations)
+        for dep in ("finq-core", "finq-flatfiles", "finq-rest", "finq-websocket"):
+            self.assertIn(dep, joined)
+        self.assertIn("cs-data", joined)
+        self.assertIn("finq-sdk", joined)
+        self.assertIn("optional", joined)
+        self.assertIn("dev", joined)
+        self.assertIn("build", joined)
 
     def test_dev_and_optional_vendor_dependencies_fail(self) -> None:
         metadata = fake_metadata(
@@ -114,6 +140,11 @@ class CheckVendorDependenciesTests(unittest.TestCase):
                     "external-id",
                     "external-crate",
                     [fake_dep("finq-core")],
+                ),
+                fake_package(
+                    "finq-sdk-id",
+                    "finq-sdk",
+                    [fake_dep("finq-core"), fake_dep("finq-flatfiles")],
                 ),
                 fake_package("cs-domain-id", "cs-domain", []),
             ],

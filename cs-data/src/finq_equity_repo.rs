@@ -1,24 +1,23 @@
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
-use finq_core::Timeframe;
-use finq_flatfiles::{FlatfileConfig, FlatfileError, StockBarReader, StockBarRepository};
+use finq_sdk::Finq;
 use rust_decimal::Decimal;
 use std::path::PathBuf;
 
+use super::finq_error::map_finq_error;
 use super::option_bar_conversions::dataframe_to_equity_bars;
 use cs_domain::repositories::{session_spot_bar, EquityDataRepository, RepositoryError};
 use cs_domain::timing::TradingCalendar;
 use cs_domain::value_objects::{EquityBar, SpotPrice};
 
 pub struct FinqEquityRepository {
-    repository: StockBarRepository,
+    client: Finq,
 }
 
 impl FinqEquityRepository {
     pub fn new(data_dir: PathBuf) -> Self {
-        let config = FlatfileConfig::new(data_dir);
         Self {
-            repository: StockBarRepository::new(config),
+            client: Finq::from_flatfiles(data_dir),
         }
     }
 }
@@ -62,18 +61,15 @@ impl EquityDataRepository for FinqEquityRepository {
         date: NaiveDate,
     ) -> Result<Vec<EquityBar>, RepositoryError> {
         let df = self
-            .repository
-            .get_bars_dataframe(symbol, Timeframe::MINUTE, date, date)
+            .client
+            .stocks()
+            .bars_df_minute(symbol, date, date)
             .await
-            .map_err(|e| match e {
-                // Only an absent file is "no data"; a corrupt or unreadable
-                // one must not read as a day without bars (RS-0.10)
-                FlatfileError::NoDataAvailable { .. } | FlatfileError::FileNotFound { .. } => {
-                    RepositoryError::NotFound(format!("No equity bars for {symbol} on {date}: {e}"))
-                }
-                e => RepositoryError::Polars(format!(
-                    "Failed to load equity bars for {symbol} on {date}: {e}"
-                )),
+            .map_err(|e| {
+                map_finq_error(
+                    e,
+                    &format!("Failed to load equity bars for {symbol} on {date}"),
+                )
             })?;
         // Regular session only: extended-hours prints are not spot (RS-6.3)
         Ok(dataframe_to_equity_bars(&df)?

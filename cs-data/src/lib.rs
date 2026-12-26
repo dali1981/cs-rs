@@ -1,6 +1,6 @@
 //! Market data and earnings repository adapters and external-to-domain translation layer (ADR-0001).
 //!
-//! Isolates Polars, `finq-flatfiles`, `ib-data-collector`, and `earnings-rs` away from `cs-domain`
+//! Isolates Polars, `finq-sdk`, `ib-data-collector`, and `earnings-rs` away from `cs-domain`
 //! and `cs-backtest`.
 
 // Translation layer — all external → domain mappings live here (ADR-0001)
@@ -15,9 +15,11 @@ pub mod config {
 }
 pub use config::{DataSourceConfig, EarningsProvider, EarningsSourceConfig};
 
-// Finq-based repositories (requires finq-flatfiles)
+// Finq-based repositories (requires finq-sdk)
 #[cfg(feature = "full")]
 pub mod finq_equity_repo;
+#[cfg(feature = "full")]
+mod finq_error;
 #[cfg(feature = "full")]
 pub mod finq_options_repo;
 pub mod ib_equity_repo;

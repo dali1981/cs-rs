@@ -87,7 +87,9 @@ FORBIDDEN: list[tuple[str, str]] = [
 KNOWN_CONCERNS: list[tuple[str, str]] = []
 
 # Vendor libraries that may only be directly depended on by adapter crates (R1, ADR-0013).
+# Among finq-* crates, only finq-sdk may be depended on directly (R2).
 ADAPTER_CRATES: frozenset[str] = frozenset({"cs-data"})
+ALLOWED_FINQ_CRATE: str = "finq-sdk"
 VENDOR_PREFIXES: tuple[str, ...] = ("finq-",)
 VENDOR_CRATES: frozenset[str] = frozenset({"earnings-rs", "ib-data-collector"})
 
@@ -140,10 +142,23 @@ def is_vendor_crate(name: str) -> bool:
     return name in VENDOR_CRATES or any(name.startswith(p) for p in VENDOR_PREFIXES)
 
 
+def format_dep_label(dep: dict) -> str:
+    parts: list[str] = []
+    kind = dep.get("kind")
+    if kind:
+        parts.append(kind)
+    if dep.get("optional"):
+        parts.append("optional")
+    return f" ({', '.join(parts)})" if parts else ""
+
+
 def check_vendor_dependencies(metadata: dict) -> list[str]:
     """
-    Return violation messages for any non-adapter workspace crate with a direct
-    dependency (normal, dev, build, or optional) on a vendor crate.
+    Return violation messages for:
+    - R1: any non-adapter workspace crate with a direct dependency (normal, dev,
+      build, or optional) on a vendor crate.
+    - R2: any adapter workspace crate with a direct dependency on a finq-* crate
+      other than finq-sdk.
     """
     workspace_ids = set(metadata["workspace_members"])
     violations: list[str] = []
@@ -151,22 +166,19 @@ def check_vendor_dependencies(metadata: dict) -> list[str]:
         if pkg["id"] not in workspace_ids:
             continue
         pkg_name = pkg["name"]
-        if pkg_name in ADAPTER_CRATES:
-            continue
         for dep in pkg.get("dependencies", []):
             dep_name = dep["name"]
             if not is_vendor_crate(dep_name):
                 continue
-            parts: list[str] = []
-            kind = dep.get("kind")
-            if kind:
-                parts.append(kind)
-            if dep.get("optional"):
-                parts.append("optional")
-            label = f" ({', '.join(parts)})" if parts else ""
-            violations.append(
-                f"{pkg_name} must not depend directly on vendor crate {dep_name}{label}"
-            )
+            label = format_dep_label(dep)
+            if pkg_name not in ADAPTER_CRATES:
+                violations.append(
+                    f"{pkg_name} must not depend directly on vendor crate {dep_name}{label}"
+                )
+            elif dep_name.startswith("finq-") and dep_name != ALLOWED_FINQ_CRATE:
+                violations.append(
+                    f"{pkg_name} must depend on finq only through {ALLOWED_FINQ_CRATE}, not {dep_name}{label}"
+                )
     return violations
 
 
@@ -221,7 +233,7 @@ def main() -> int:
         print(f"  FAIL [vendor boundary]: {msg}")
         failures += 1
     if not vendor_violations:
-        print("  OK   [vendor boundary]: no non-adapter crate depends directly on a vendor crate")
+        print("  OK   [vendor boundary]: vendor deps confined to adapter crates and finq-sdk alone")
         passes += 1
 
     print(f"\n=== Results: {passes} passed, {failures} failed ===")
