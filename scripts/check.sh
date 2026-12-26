@@ -39,6 +39,7 @@ demo_golden() {
 
 fast() {
   fmt_check
+  python3 scripts/test_check_dependencies.py
   python3 scripts/check_dependencies.py
   bash scripts/check_public_api.sh
   for c in $(changed_crates); do cargo check -q -p "$c"; done

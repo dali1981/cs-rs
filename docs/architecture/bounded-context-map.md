@@ -43,7 +43,7 @@ Entrypoints (Programs):
 
 ## Automated Enforcement
 
-- **Dependency DAG:** `python3 scripts/check_dependencies.py` (56 forbidden-edge rules)
+- **Dependency DAG & Vendor Boundary:** `python3 scripts/check_dependencies.py` (56 forbidden-edge rules + direct vendor-crate gate allowing `finq-*`, `earnings-rs`, `ib-data-collector` only in adapter crates such as `cs-data`; ADR-0013), tested by `python3 scripts/test_check_dependencies.py`
 - **Domain Purity:** `bash scripts/check_public_api.sh`
 - **Vocabulary, `clap`/`polars` & Leakage:** `bash scripts/check_arch.sh`
 - **Compiler Warnings:** `python3 scripts/check_warning_budget.py` (0 warnings across all 10 crates)

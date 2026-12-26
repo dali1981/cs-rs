@@ -86,6 +86,11 @@ FORBIDDEN: list[tuple[str, str]] = [
 # Known concerns: log but do not fail (to be resolved in future issues).
 KNOWN_CONCERNS: list[tuple[str, str]] = []
 
+# Vendor libraries that may only be directly depended on by adapter crates (R1, ADR-0013).
+ADAPTER_CRATES: frozenset[str] = frozenset({"cs-data"})
+VENDOR_PREFIXES: tuple[str, ...] = ("finq-",)
+VENDOR_CRATES: frozenset[str] = frozenset({"earnings-rs", "ib-data-collector"})
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def cargo_metadata() -> dict:
@@ -128,6 +133,41 @@ def transitive_deps(start_id: str, graph: dict[str, set[str]]) -> set[str]:
                 visited.add(dep)
                 queue.append(dep)
     return visited
+
+
+def is_vendor_crate(name: str) -> bool:
+    """Return True if `name` is a vendor crate restricted to adapter crates."""
+    return name in VENDOR_CRATES or any(name.startswith(p) for p in VENDOR_PREFIXES)
+
+
+def check_vendor_dependencies(metadata: dict) -> list[str]:
+    """
+    Return violation messages for any non-adapter workspace crate with a direct
+    dependency (normal, dev, build, or optional) on a vendor crate.
+    """
+    workspace_ids = set(metadata["workspace_members"])
+    violations: list[str] = []
+    for pkg in metadata["packages"]:
+        if pkg["id"] not in workspace_ids:
+            continue
+        pkg_name = pkg["name"]
+        if pkg_name in ADAPTER_CRATES:
+            continue
+        for dep in pkg.get("dependencies", []):
+            dep_name = dep["name"]
+            if not is_vendor_crate(dep_name):
+                continue
+            parts: list[str] = []
+            kind = dep.get("kind")
+            if kind:
+                parts.append(kind)
+            if dep.get("optional"):
+                parts.append("optional")
+            label = f" ({', '.join(parts)})" if parts else ""
+            violations.append(
+                f"{pkg_name} must not depend directly on vendor crate {dep_name}{label}"
+            )
+    return violations
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
@@ -175,6 +215,14 @@ def main() -> int:
         all_deps = transitive_deps(source_id, graph)
         status = "present" if concern_id in all_deps else "absent"
         print(f"  NOTE [known concern: {source_name} → {concern_name}]: {status}")
+
+    vendor_violations = check_vendor_dependencies(metadata)
+    for msg in vendor_violations:
+        print(f"  FAIL [vendor boundary]: {msg}")
+        failures += 1
+    if not vendor_violations:
+        print("  OK   [vendor boundary]: no non-adapter crate depends directly on a vendor crate")
+        passes += 1
 
     print(f"\n=== Results: {passes} passed, {failures} failed ===")
     return 0 if failures == 0 else 1
