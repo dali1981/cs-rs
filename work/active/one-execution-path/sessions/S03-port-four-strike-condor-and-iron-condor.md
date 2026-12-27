@@ -4,7 +4,7 @@
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-one-execution-path.md`](../audits/AUDIT-one-execution-path.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Depends On:** [`S02`](S02-unify-trade-model-settlement-and-pricer.md)
 - **Owner Decisions:** `D2` (real single-right 4-strike `Condor` + `IronCondor`), `D3` (localized geometry, explicit `body_width` + `wing_width`, `cs matrix` only), `D-S03-1 = A` (mixed `--vehicles` allowed with `--body-*`; reject if none 4-strike), `D-S03-2 = A` (exact piecewise-linear `theoretical_max_loss` for single-right `Condor`; `iron_condor_margin` for `IronCondor`), `D-S03-3 = A` (mixed `(body_width, wing_width)` modes, `LegStrikeSpec::OuterOffset`, `body_width: Option<WingWidthSpec>` directly on `VehicleSpec::parse*` + `requires_body_width`)
-- **Status:** Done (uncommitted, awaiting review)
+- **Status:** Done (`1e21503`)
 
 ## Phase 0 Pre-Flight Check (Read-Only)
 

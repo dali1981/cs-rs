@@ -10,7 +10,7 @@
 |---|---|---|---|---|---|
 | [S01](sessions/S01-delete-campaign-and-dead-execution-paths.md) | Delete `cs campaign`, `TradeSimulator::run`, `execute_trade_lifecycle`, campaign-only `cs-domain` | Done | PASS | `7a308d6` | Done |
 | [S02](sessions/S02-unify-trade-model-settlement-and-pricer.md) | Single trade/result/settlement model + `CompositePricer` directly (no `TradePricer`) | Done | PASS | `c0286c6` | Done |
-| [S03](sessions/S03-port-four-strike-condor-and-iron-condor.md) | Port real 4-strike `Condor` & `IronCondor` onto `StructureKind` / `VehicleBuilder` | Done | PASS | uncommitted | Done (uncommitted, awaiting review) |
+| [S03](sessions/S03-port-four-strike-condor-and-iron-condor.md) | Port real 4-strike `Condor` & `IronCondor` onto `StructureKind` / `VehicleBuilder` | Done | PASS | `1e21503` | Done |
 | [S04](sessions/S04-single-backtest-config-boundary.md) | Delete `RunInput`/`RunOutput`/`RunBacktestCommand`/`command_to_config`; `BacktestConfig` sole boundary | — | — | — | Staged (not started) |
 
 ## Baseline Parity Anchors (Before `S01`)
@@ -67,9 +67,9 @@
   - Unreferenced config VOs (`IronButterflyConfig`, `WingSelectionMode`, `MultiLegStrategyConfig`, `MultiLegStrikeSelection` in `cs-domain/src/value_objects.rs` and `cs-domain/src/strike_selection/mod.rs`) left intentionally for Initiative #6 (`nothing-stale`).
   - Minor non-blocking validator notes: `cs-domain/src/entities/cost_impls.rs:31` pre-existing `if costs.total > Decimal::ZERO` guard skips clearing `cost_summary` if `TradingCost::zero()` is applied after non-zero costs; `scripts/check_arch.sh` omits optional defense-in-depth patterns for `StraddleDirection`/`StraddleTrade`/`IronButterflyDirection`/`IronButterflyTrade`/`PricingSource`, `select_multi_leg`/`select_calendar_spread`, `price_spread*`, `to_failed_result`, and `cs-cli/src/` retired pricers (all 0 hits today); `notebooks/01_pre_earnings_calendar_audit.py` and `notebooks/audit_lib.py` retain legacy `*Result` doc comments; `cs-backtest/src/engine/trade_view.rs:79` doc comment mentions `failure_reason`. (`runner.rs:1` cites live `cs_strategy::OptionsStrategy`, not retired `cs_domain::OptionStrategy`.)
 
-## S03 Notes (uncommitted, awaiting review)
+## S03 Notes (`1e21503`)
 
-- **Branch & Base:** `refactor/one-execution-path` @ `8d7be4b` (`S02` committed at `c0286c6`, docs SHA recorded at `8d7be4b`). All S03 edits remain uncommitted (`HEAD` unchanged at `8d7be4b`).
+- **Branch & Base:** `refactor/one-execution-path` @ `8d7be4b` (`S02` committed at `c0286c6`, docs SHA recorded at `8d7be4b`). S03 edits were committed at `1e21503` (`20` files changed, incl. new provisional note `work/review/2026-12-27/regt-iron-butterfly-multi-contract-qty.md`).
 - **Owner decisions honored (2026-12-27):**
   - `D2` / `D3`: Real single-right 4-strike `Condor` (`K1 < K2 < K3 < K4`, all `Call` or all `Put`) and `IronCondor` (`K1 P < K2 P < K3 C < K4 C`) ported onto `StructureKind`, `StructuredTrade`, `VehicleSpec`/`VehicleBuilder`, `structured_trade_impl.rs`, `RegTOptionEngine`, and `cs-cli` (`cs matrix` only — `cs backtest --spread` untouched). Localized geometry lives in one private `resolve_four_strike_strikes` helper in [`cs-strategy/src/vehicle.rs`](../../../cs-strategy/src/vehicle.rs).
   - `D-S03-1 = A`: `VehicleSpec::parse*` always rejects `Some(body_width)` for non-4-strike vehicles and `None` for 4-strike vehicles. `MatrixArgs::parse_vehicles_for_schedule` rejects `--body-*` loudly when no 4-strike vehicle is requested, and passes `body_width` only to 4-strike vehicles on mixed lists.
