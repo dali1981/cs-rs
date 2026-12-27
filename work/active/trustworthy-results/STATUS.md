@@ -9,7 +9,7 @@
 | S02 | Done | | `task` + `full` pass (894 passed, 0 failed, 16 ignored; 0 warnings in 14 crates; `guard: ok`) | Done |
 | S03 | Done | | `task` + `full` pass (909 passed, 0 failed, 16 ignored; 0 warnings in 14 crates; `guard: ok`) | Done |
 | S04 | Done | | `task` + `full` pass (925 passed, 0 failed, 16 ignored; 0 warnings in 14 crates; `guard: ok`) | Done |
-| S05 | | | | Proposed |
+| S05 | Done | Done | `task` + `full` pass (951 passed, 0 failed, 16 ignored; 0 warnings in 14 crates; `guard: ok`) | Done |
 | S06 | | | | Proposed |
 
 ## S01 notes
@@ -155,3 +155,44 @@
 - **Follow-up / out-of-scope observations:**
   - `LongIronButterfly::to_result` (`cs-position/src/settlement/iron_butterfly_impl.rs:444-449`) computes breakevens as `center ± (wing_width - debit)` instead of `center ± debit` (left untouched, recorded in provisional note).
   - S04 findings (hedging delta providers duplicating raw `bs_delta` with hardcoded `r = 0.05`, attribution `SnapshotValuator` hardcoding `StickyMoneyness` / `r = 0.05` / calling raw `bs_greeks`, and `LongIronButterfly` breakevens) appended to [`pricing-data-calibration-decoupling.md`](../../review/2026-12-27/pricing-data-calibration-decoupling.md).
+
+## S05 notes
+
+- **Commit:** `109b1ca` on `fix/trustworthy-results`.
+- **Logical fix breakdown:**
+  - **`APP-16` (deterministic canonical chain order):** Derived `PartialOrd, Ord` on `CallPut` (`Call < Put`) in `cs-domain/src/value_objects.rs`. Added `sort_option_bars` (`(expiration, strike, option_type, timestamp)` ascending) in `cs-domain/src/repositories.rs` and applied it across `last_prints_within`, `latest_closed_within`, `first_after_within`, `cs-data/src/demo_repos.rs`, `cs-data-finq/src/finq_options_repo.rs`, and `cs-data-ib/src/ib_options_repo.rs`.
+  - **`APP-07` (demo time rules & full-port contract suite):** Added pure `latest_closed_within` and `first_after_within` in `cs-domain/src/repositories.rs` (deduplicating `latest_closed_within`, `first_after_within`, and `last_prints_within` via private `pick_per_contract` keyed on `CallPut`). Added `max_bar_age`/`with_max_bar_age` on `DemoOptionsRepository`, added `from_dir` constructors on `DemoEquityRepository`/`DemoEarningsRepository`, wired `max_bar_age` and non-panicking `.new()?` in `cs-app/src/repository_factory.rs` (`demo` feature), switched `DemoOptionsRepository::{get_option_bars_at_time, get_option_bars_at_or_after_time}` to the shared helpers (propagating non-`NotFound` errors), and switched `DemoEquityRepository::get_bars` to `TradingCalendar::in_regular_session` and `get_spot_price` to `session_spot_bar`. Expanded `cs-data-finq/tests/within_adapter_contract.rs` to cover all 7 `OptionsDataRepository` and 3 `EquityDataRepository` methods between Finq and Demo.
+  - **`APP-08` (loud adapter errors & corrupt-file audit):** Added `RepositoryError::{Storage, Unsupported}` in `cs-domain/src/repositories.rs`. Added `cs-data-ib/src/ib_error.rs::map_ib_error`, updated `ib_options_repo.rs` (`Unsupported` on day/minute bars, propagate non-`NotFound` in forward loop, `NotFound` for empty contracts in expirations/strikes) and `ib_equity_repo.rs`. Added `path.exists()` checks before `scan_parquet`/`LazyCsvReader` in `Demo*Repository::from_dir` (fixing deferred-open `Polars` errors for absent files while keeping corrupt existing files non-`NotFound`). Added `map_earnings_rs_error` in `cs-data-earnings/src/earnings_reader_adapter.rs`. Added `cs-data-ib/tests/ib_error_and_contract.rs` plus corrupt-file tests in `cs-data` and `cs-data-earnings` (respecting ADR-0013 vendor isolation).
+  - **`APP-11` (IV study skip counts & loud read failures):** Added `IvSkipCounts`, `MinuteAlignedSkipCounts`, and `Repository(#[from] RepositoryError)` variants in `cs-studies/src/atm_iv_use_case.rs` and `minute_aligned_iv_use_case.rs` (re-exported in `cs-studies/src/lib.rs`). Filtered both loops with `TradingCalendar::is_trading_day`, checked representative EOD spot before the per-contract loop in `MinuteAlignedIvUseCase`, propagated non-`NotFound` errors (removing `eprintln!` swallowing), printed non-zero skip counts in `cs-cli/src/commands/atm_iv.rs`, and added async corrupt-file test for `pricing_study::run`.
+  - **`APP-12` (HV lookback counts trading days):** Replaced calendar-day `collect_daily_closes(..., max_window + 10)` in `cs-studies/src/minute_aligned_iv_use_case.rs` with `self.equity_repo.get_daily_closes(symbol, after_last, span_trading_days + max_window + 1)` stored in a `BTreeMap` keyed by ET date.
+  - **`APP-13` (degraded enrichments on results & summaries):** Added `EnrichmentDegradation` plus `count_degraded_enrichments` / `count_degraded_trades` (`cs-domain/src/value_objects/enrichment.rs`), `StructuredTradeResult::degraded_enrichments: BTreeSet<EnrichmentDegradation>` + `record_degraded_enrichment` + `has_degraded_enrichments`, `BprTimelineOutput` (logging BPR failures at `warn!`) in `cs-position/src/margin/bpr.rs`, unified post-trade enrichment attachment in `cs-backtest/src/engine/enrichment.rs` (`attach_bpr_timeline`, `attach_position_attribution` for both hedged and unhedged trades, `attach_daily_marks`, `attach_post_trade_enrichments`) with `runner.rs` specialized to `StructuredTradeResult`, shared `StubOptionsRepo` / `StubEquityRepo` / `FaultInjectingOptionsRepo` test doubles in `cs-domain/src/testing.rs`, `degraded_enrichment_counts()` / `degraded_trade_count()` on `BacktestResult` and `MatrixBacktestResult` delegating to `cs_domain`, `degraded_enrichments: Option<String>` in `StructuredMatrixRow` (`cs-cli/src/output/structured_df.rs`), conditional CLI/JSON display in `cs-cli/src/output/backtest.rs` and `cs-cli/src/commands/matrix.rs`, and updated all `StructuredTradeResult` literals.
+- **Red-phase reproductions (before fixes):**
+  - `APP-16`:
+    - `cs_domain::repositories::tests::app16_last_prints_within_returns_sorted_canonical_order` — failed (returned unsorted HashMap order).
+    - `cs_data::demo_repos::tests::app16_demo_options_returns_sorted_canonical_order` — failed (`get_option_bars_at_time must be sorted`).
+    - `cs_data_finq::within_adapter_contract::app16_finq_and_demo_within_raw_order_matches_canonical_sort` — failed (`demo raw order must be sorted`).
+  - `APP-07`:
+    - `app07_finq_and_demo_agree_on_all_equity_port_methods` — failed (`demo get_bars must filter extended hours`, `left: 6, right: 3`).
+    - `app07_finq_and_demo_agree_on_all_options_port_methods` — failed (demo `get_option_bars_at_time` returned stale 110 C bar at `t-30m`).
+  - `APP-08`:
+    - `cs-data-ib/tests/ib_error_and_contract.rs` (all 5 tests failed): `open()` returned `NotFound` on `os error 17`; `get_option_bars` returned `NotFound`; corrupt `metadata.parquet` returned `NotFound`; corrupt bid bars returned `NotFound`; `get_available_expirations("MISS")` returned `Ok([])`.
+    - `cs_data::demo_repos::tests::app08_demo_corrupt_files_are_not_reported_as_not_found` — failed (absent file returned `Polars` instead of `NotFound` due to deferred `LazyFrame::scan_parquet`).
+    - `earnings_repo`, `custom_file_earnings`, and `earnings_reader_adapter` corrupt-file tests already returned non-`NotFound` (passed before fix).
+  - `APP-11`:
+    - `cs_studies::atm_iv_use_case::tests::app11_atm_iv_fails_loudly_on_non_not_found_repo_errors` — failed (`corrupt equity must return Err, not Ok with 0 observations`).
+    - `cs_studies::minute_aligned_iv_use_case::tests::app11_minute_aligned_iv_fails_loudly_on_non_not_found_repo_errors` — failed (`corrupt option bars must return Err, not Ok with 0 observations`).
+    - `cs_studies::pricing_study::tests::app11_pricing_study_fails_loudly_on_corrupt_files` — already passed (corrupt files already propagated `RepositoryError::Storage`).
+  - `APP-12`:
+    - `cs_studies::minute_aligned_iv_use_case::tests::app12_hv_60d_lookback_counts_trading_days_not_calendar_days` — failed (`hv_60d must be populated when 65 prior trading days exist`).
+  - `APP-13`:
+    - `cs_backtest::engine::runner::tests::app13_degraded_bpr_attribution_and_daily_marks_are_recorded_on_result` — failed (`degraded_enrichments must be serialized when non-empty`).
+    - `cs_backtest::engine::matrix::tests::app13_unhedged_matrix_attribution_degradation_is_recorded` — failed (`degraded_enrichments must be serialized when unhedged attribution fails`).
+- **Demo golden & reference run parity:**
+  - `demo_smoke`: 2/2 passed; `fixtures/demo_golden.txt` **unchanged**.
+  - `configs/reference.toml` (`2025-07-21..2025-07-25`, `GOOGL,TSLA,IBM,INTC,TXN,NOW,SAP,KO,GE,GM`, `--no-parallel`): exact match with S01–S04 baseline — 1 session, 9 opportunities, 8 trades entered, 1 dropped (`SELECTION_FAILED`), Win Rate `50.00%`, Option/Total P&L `$-94.96`, Avg P&L `$-11.87`, Mean Return `-13.77%`, Std Dev `91.69%`, Sharpe `-0.15`, Daily-Normalized Sharpe `-1.86`, Mean Daily Return `-5.4642%`, Std Daily Return `46.7267%`.
+- **Verification (`CHECK_BASE=519f84f`):**
+  - `CHECK_BASE=519f84f bash scripts/check.sh task`: exit 0 (`fmt` clean across 14 crates, `test_check_dependencies.py` 9/9 OK, `check_dependencies.py` 128/128, `check_public_api.sh` 93 files clean, `check_arch.sh` 0 warnings in all 14 crates, `cs-domain` clippy `-D warnings` clean, `guard: ok`).
+  - `CHECK_BASE=519f84f bash scripts/check.sh full`: exit 0 (**40 suites, 951 passed, 0 failed, 16 ignored**, incl. `96` `experimental-cli` tests and `2` `demo_smoke` tests; +26 tests vs S04's 925).
+- **Follow-up / out-of-scope observations:**
+  - Logged as provisional note in [`data-adapter-and-study-followups.md`](../../review/2026-12-27/data-adapter-and-study-followups.md) (`TradeSimulator::prepare` collapsing `RepositoryError` into `NO_MARKET_DATA`, unused `compute_atm_ivs` call in `atm_iv_use_case.rs`, deferred `APP-09` and `APP-10`).
+  - Phase 3 architecture review, pre-commit cleanup (removing `HasDegradedEnrichments`, unifying post-trade enrichments, deduplicating `pick_per_contract` and counters, `BTreeSet<EnrichmentDegradation>`, consolidating S05/`cs-studies` test doubles), second validator PASS, and deferred pre-existing debt recorded in [`s05-architecture-review.md`](../../review/2026-12-27/s05-architecture-review.md).
