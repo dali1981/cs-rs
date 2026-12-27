@@ -1,7 +1,7 @@
 # %% [markdown]
 # # 09 — Per-Stock Pattern & Feature Clustering: Pre-Earnings Short Iron Butterfly (7 -> 2 d)
 #
-# Companion study to `04_pre_earnings_iron_butterfly_audit.ipynb`. Two questions:
+# Companion study to `04_pre_earnings_iron_butterfly_audit.py`. Two questions:
 #
 # **Part A — Does the pattern repeat per stock?** Group trades by underlying and test
 # whether each stock's P&L is *persistently* signed over time (t-stat, first-half vs

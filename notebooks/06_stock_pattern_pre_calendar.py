@@ -1,7 +1,7 @@
 # %% [markdown]
 # # 06 — Per-Stock Pattern & Feature Clustering: Pre-Earnings ATM Calendar (7 -> 2 d)
 #
-# Companion study to `01_pre_earnings_calendar_audit_v2.ipynb`. Two questions:
+# Companion study to `01_pre_earnings_calendar_audit_v2.py`. Two questions:
 #
 # **Part A — Does the pattern repeat per stock?** Group trades by underlying and test
 # whether each stock's P&L is *persistently* signed over time (t-stat, first-half vs

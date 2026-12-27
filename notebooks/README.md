@@ -73,23 +73,20 @@ A backtest run is **not** treated as reliable on headline metrics alone. Every s
 
 ## Baseline Coverage (`results/post-refactor-baseline-2026-11-28`)
 
-| Notebook                                                                                                                                    | Strategy                                                                          | Run Artifact                                                             | Status                                 |
-| ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------- |
-| [01_pre_earnings_calendar_audit_v2.ipynb](01_pre_earnings_calendar_audit_v2.ipynb)                                                          | Pre-Earnings ATM Calendar (`7 -> 2` d, `configs/reference.toml`, `--attribution`) | `results/post-refactor-baseline-2026-11-28/runs/pre-calendar.json`       | **Complete (post-fix + before/after)** |
-| [02_cross_earnings_calendar_audit.ipynb](02_cross_earnings_calendar_audit.ipynb)                                                            | Cross-Earnings ATM Calendar (`-1 -> +1` d, `configs/reference.toml`)              | `results/post-refactor-baseline-2026-11-28/runs/cross-calendar.json`     | **Complete**                           |
-| [03_pre_earnings_straddle_audit.ipynb](03_pre_earnings_straddle_audit.ipynb)                                                                | Pre-Earnings ATM Long Straddle (`7 -> 2` d)                                       | `results/post-refactor-baseline-2026-11-28/runs/pre-straddle.json`       | **Complete**                           |
-| [04_pre_earnings_iron_butterfly_audit.ipynb](04_pre_earnings_iron_butterfly_audit.ipynb)                                                    | Pre-Earnings Short Iron Butterfly (`7 -> 2` d, `--wing-width 10`)                 | `results/post-refactor-baseline-2026-11-28/runs/pre-iron-butterfly.json` | **Complete**                           |
-| / Study                                                                                                                                     |
-| _(Legacy pre-fix pilot [01_pre_earnings_calendar_audit.ipynb](01_pre_earnings_calendar_audit.ipynb) is retained for historical reference.)_ |
-| [01_pre_earnings_calendar_audit_v2.ipynb](01_pre_earnings_calendar_audit_v2.ipynb)                                                          | Pre-Earnings ATM Calendar (`7 -> 2` d, `configs/reference.toml`, `--attribution`) | `results/post-refactor-baseline-2026-11-28/runs/pre-calendar.json`       | **Complete (post-fix + before/after)** |
-| [02_cross_earnings_calendar_audit.ipynb](02_cross_earnings_calendar_audit.ipynb)                                                            | Cross-Earnings ATM Calendar (`-1 -> +1` d, `configs/reference.toml`)              | `results/post-refactor-baseline-2026-11-28/runs/cross-calendar.json`     | **Complete**                           |
-| [03_pre_earnings_straddle_audit.ipynb](03_pre_earnings_straddle_audit.ipynb)                                                                | Pre-Earnings ATM Long Straddle (`7 -> 2` d)                                       | `results/post-refactor-baseline-2026-11-28/runs/pre-straddle.json`       | **Complete**                           |
-| [04_pre_earnings_iron_butterfly_audit.ipynb](04_pre_earnings_iron_butterfly_audit.ipynb)                                                    | Pre-Earnings Short Iron Butterfly (`7 -> 2` d, `--wing-width 10`)                 | `results/post-refactor-baseline-2026-11-28/runs/pre-iron-butterfly.json` | **Complete**                           |
-| [05_iron_butterfly_max_loss_study.ipynb](05_iron_butterfly_max_loss_study.ipynb)                                                            | **Focused Study:** Iron Butterfly Wing Selection & Unclamped `max_loss` Anomalies | `results/post-refactor-baseline-2026-11-28/runs/pre-iron-butterfly.json` | **Complete (Dedicated Investigation)** |
+| Notebook                                                                                                                                   | Strategy                                                                          | Run Artifact                                                             | Status                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------- |
+| [01_pre_earnings_calendar_audit_v2.py](01_pre_earnings_calendar_audit_v2.py)                                                               | Pre-Earnings ATM Calendar (`7 -> 2` d, `configs/reference.toml`, `--attribution`) | `results/post-refactor-baseline-2026-11-28/runs/pre-calendar.json`       | **Complete (post-fix + before/after)** |
+| [02_cross_earnings_calendar_audit.py](02_cross_earnings_calendar_audit.py)                                                                 | Cross-Earnings ATM Calendar (`-1 -> +1` d, `configs/reference.toml`)              | `results/post-refactor-baseline-2026-11-28/runs/cross-calendar.json`     | **Complete**                           |
+| [03_pre_earnings_straddle_audit.py](03_pre_earnings_straddle_audit.py)                                                                     | Pre-Earnings ATM Long Straddle (`7 -> 2` d)                                       | `results/post-refactor-baseline-2026-11-28/runs/pre-straddle.json`       | **Complete**                           |
+| [04_pre_earnings_iron_butterfly_audit.py](04_pre_earnings_iron_butterfly_audit.py)                                                         | Pre-Earnings Short Iron Butterfly (`7 -> 2` d, `--wing-width 10`)                 | `results/post-refactor-baseline-2026-11-28/runs/pre-iron-butterfly.json` | **Complete**                           |
+| [05_iron_butterfly_max_loss_study.py](05_iron_butterfly_max_loss_study.py)                                                                 | **Focused Study:** Iron Butterfly Wing Selection & Unclamped `max_loss` Anomalies | `results/post-refactor-baseline-2026-11-28/runs/pre-iron-butterfly.json` | **Complete (Dedicated Investigation)** |
+| [interactive_iv_viewer.py](interactive_iv_viewer.py)                                                                                       | Interactive IV surface viewer (moved from repo root)                              | —                                                                        | Utility script                         |
 
-_(Legacy pre-fix pilot [01_pre_earnings_calendar_audit.ipynb](01_pre_earnings_calendar_audit.ipynb) is retained for historical reference.)_
+_(Legacy pre-fix pilot [01_pre_earnings_calendar_audit.py](01_pre_earnings_calendar_audit.py) is retained for historical reference.)_
 
 ## Running Notebooks
+
+All notebooks are percent-format Python scripts (`# %%` cells); `.ipynb` files are banned by `scripts/check_arch.sh`.
 
 Re-generate the baseline strategy JSON artifacts if needed:
 
@@ -97,17 +94,4 @@ Re-generate the baseline strategy JSON artifacts if needed:
 bash results/post-refactor-baseline-2026-11-28/run.sh
 ```
 
-Execute or open with a Python environment that has `pandas`, `numpy`, `scipy`, `matplotlib`, `pyarrow`, and `nbconvertnbconvert` (e.g., the `rlrl-trading-labtrading-lab` Jupyter kernel):
-
-```bash
-jupyter nbconvert --to notebook --execute --inplace \
-  --ExecutePreprocessor.kernel_name=rlrl-trading-labtrading-lab \
-  notebooks/01_pre_earnings_calendar_audit_v2.ipynb \
-  notebooks/02_cross_earnings_calendar_audit.ipynb \
-  notebooks/03_pre_earnings_straddle_audit.ipynb \
-  notebooks/04_pre_earnings_iron_butterfly_audit01_pre_earnings_calendar_audit_v2.ipynb \
-  notebooks/02_cross_earnings_calendar_audit.ipynb \
-  notebooks/03_pre_earnings_straddle_audit.ipynb \
-  notebooks/04_pre_earnings_iron_butterfly_audit.ipynb \
-  notebooks/05_iron_butterfly_max_loss_study.ipynb
-```
+Open any script in an editor supporting `# %%` cells (e.g. Zed / VS Code) against a Python environment that has `pandas`, `numpy`, `scipy`, `matplotlib`, and `pyarrow`, or run it directly with `python3 notebooks/<script>.py`.

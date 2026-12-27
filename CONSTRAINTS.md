@@ -16,18 +16,19 @@ a task is not done while `scripts/check.sh task` fails.
 | Rule | Command | Why |
 |------|---------|-----|
 | The workspace builds, including `cs-python` | `scripts/check.sh fast` (sets `PYO3_PYTHON` to Python 3.13; PyO3 0.22 rejects 3.14) | A broken build hides every other result |
-| No failing test, and no more ignored tests than the baseline (19) | `cargo test -p <changed crate> --no-fail-fast` (task), `cargo test --workspace --no-fail-fast` (full) | Measured 2026-10-17 (`tasks/baseline.md`): 652 pass, 0 fail, 19 ignored. An ignored test is a test nobody runs |
-| The experimental campaign tests pass when `cs-cli` changes | `cargo test -p cs-cli --features experimental-cli --lib --bin cs` (in `task` and `full`; 81 pass today, all in the lib: the `cs` bin now uses the lib instead of compiling its modules a second time) | The campaign command is behind a feature, so the default run never compiles it. Its two debug bins (`debug_idxx` and one more) do not build and are excluded |
+| No failing test, and no more ignored tests than the baseline (15) | `cargo test -p <changed crate> --no-fail-fast` (task), `cargo test --workspace --no-fail-fast` (full) | Measured 2026-12-27 at `bc2075f`: 39 suites, 882 pass, 0 fail, 15 ignored (8 unit `#[ignore]` + 7 doc-test `ignore`). Lowered from 19 (`tasks/baseline.md`, 2026-10-17). An ignored test is a test nobody runs |
+| The experimental campaign tests pass (unconditional in `full`, when `cs-cli` changes in `task`) | `cargo test -p cs-cli --features experimental-cli` | The campaign command is behind a feature, so the default run never compiles it. All targets compile after removing the 6 dead/ad hoc binaries from `cs-cli/src/bin/` (`PRG-06`) |
 | Formatting is clean | `cargo fmt -p cs-analytics -p cs-domain -p cs-data -p cs-data-finq -p cs-data-ib -p cs-data-earnings -p cs-pricing -p cs-strategy -p cs-position -p cs-studies -p cs-backtest -p cs-app -p cs-cli -p cs-python -- --check` (in `fast`; `--all` fails on the sibling `ib-data` path dependency) | One style, so diffs show only changes. Formatted in one commit, 2026-10-17 |
 | No new `#[ignore]`, `#[allow(..)]`, `todo!()`, `unimplemented!()`; no raised warning baseline | `scripts/check.sh guard` | These are how a bar gets lowered quietly. Skipped or deleted tests are checked by reading the diff at review |
-| `cs-domain` has no clippy warning (lib target) | `cargo clippy -p cs-domain -- -D warnings` (in `task` when `cs-domain` changes) | Brought from 45 to 0 in task F10, 2026-10-17; the test targets still carry 10 |
+| `cs-domain` has no clippy warning (lib target) | `cargo clippy -p cs-domain -- -D warnings` (in `full`, and in `task` when `cs-domain` changes) | Brought from 45 to 0 in task F10, 2026-10-17; the test targets still carry 10 |
+| No `.ipynb` files committed | `bash scripts/check_arch.sh` (section 5) | Notebooks are stored as `# %%` percent-format Python scripts under `notebooks/` (no embedded binary outputs) |
 | No `target/` or `results/` committed | `git ls-files target results` prints nothing | Build output and run output are not source |
 
 ## Enforced numbers
 
 | Metric | Limit | Command | Why |
 |--------|-------|---------|-----|
-| Dependency direction violations | 0 (126 of 126 forbidden-edge rules pass today) | `python3 scripts/check_dependencies.py` | `cs-domain` and library axes must not reach up the stack (ADR-0001, ADR-0012, ADR-0013) |
+| Dependency direction and external ban violations | 0 (14-crate internal allow-list, direct + transitive, zero `SKIP`; `clap` only in `cs-cli`; `polars` forbidden in pure/adapter/FFI crates and normal/build deps of `cs-app`) | `python3 scripts/check_dependencies.py` | `cs-domain` and library axes must not reach up the stack (ADR-0001, ADR-0012, ADR-0013) |
 | Direct vendor dependencies outside owner adapter crate / non-SDK `finq-*` / vendor adapters outside `cs-app` | 0 (`finq-sdk` only in `cs-data-finq`, `ib-data-collector` only in `cs-data-ib`, `earnings-rs` only in `cs-data-earnings`; `cs-data-finq`/`cs-data-ib`/`cs-data-earnings` only in `cs-app`) | `python3 scripts/check_dependencies.py` (tested by `python3 scripts/test_check_dependencies.py`) | Vendor libraries stay isolated per adapter crate (R1, R4), `finq` is reached only via `finq-sdk` (R2), and shared wiring lives solely in `cs-app`; includes normal, dev, build, and optional deps (ADR-0013) |
 | Public API purity violations in `cs-domain` | 0 (82 files clean today) | `bash scripts/check_public_api.sh` | No infrastructure types in domain signatures (ADR-0001, ADR-0004) |
 | Compiler warnings per crate | at most `scripts/warning_baseline.json` (allowed and actual today: 0 in all 14 crates) | `python3 scripts/check_warning_budget.py` | A budget that only goes down. |

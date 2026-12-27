@@ -1,7 +1,7 @@
 # %% [markdown]
 # # 07 — Per-Stock Pattern & Feature Clustering: Cross-Earnings ATM Calendar (-1 -> +1 d)
 #
-# Companion study to `02_cross_earnings_calendar_audit.ipynb`. Two questions:
+# Companion study to `02_cross_earnings_calendar_audit.py`. Two questions:
 #
 # **Part A — Does the pattern repeat per stock?** Group trades by underlying and test
 # whether each stock's P&L is *persistently* signed over time (t-stat, first-half vs

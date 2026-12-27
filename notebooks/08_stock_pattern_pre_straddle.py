@@ -1,7 +1,7 @@
 # %% [markdown]
 # # 08 — Per-Stock Pattern & Feature Clustering: Pre-Earnings ATM Long Straddle
 #
-# Companion study to `03_pre_earnings_straddle_audit.ipynb`. Two questions:
+# Companion study to `03_pre_earnings_straddle_audit.py`. Two questions:
 #
 # **Part A — Does the pattern repeat per stock?** Group trades by underlying and test
 # whether each stock's P&L is *persistently* signed over time (t-stat, first-half vs

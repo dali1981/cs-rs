@@ -75,7 +75,6 @@ The table below classifies all audited executable surfaces (entrypoints, orchest
 | `cs-backtest/src/campaign_use_case.rs` | `experimental` | Campaign orchestration path outside canonical command. |
 | `cs-backtest/src/session_executor.rs` | `experimental` | Session/campaign executor for non-canonical strategy set. |
 | `cs-backtest/src/earnings_analysis_use_case.rs` | `experimental` | Use case retained for analysis surfaces, not canonical backtest path. |
-| `cs-cli/src/bin/{debug_idxx.rs,test_load_idxx.rs,test_earnings.rs,test_ib_chain_schema.rs,view_atm_iv.rs,plot_atm_iv.rs}` | `experimental` | Utility/test binaries, not canonical runtime command path. |
 | `cs-cli/src/commands/{analyze.rs,price.rs,earnings.rs}` | `experimental` | Quarantined behind non-default `experimental-cli` feature due DAL-152 dead classification. |
 | `cs-cli/src/parsing/time_config.rs::parse_delta_range` | `test-support` | Currently exercised only by local unit tests; not part of runtime path. |
 | `cs-backtest/src/lib.rs` legacy exports + files `{straddle_pricer.rs,iron_butterfly_pricer.rs,calendar_straddle_pricer.rs}` | `dead` | Deprecated legacy pricer surface superseded by `CompositePricer` family. |

@@ -136,7 +136,7 @@ RUST_LOG=debug cargo test -- --nocapture
 - **76 inline test modules** (`#[cfg(test)]`) across all crates — heaviest in cs-domain (52) and cs-analytics (17)
 - **Integration tests** in `cs-backtest/tests/` (real data execution paths)
 - **Fixtures** in `fixtures/` — NVDA options/equity parquet files + earnings CSV
-- **Example binaries** in `cs-domain/examples/` and `cs-cli/src/bin/` (data diagnostics, IV visualization)
+- **Example binaries** in `cs-domain/examples/`
 
 ## License
 

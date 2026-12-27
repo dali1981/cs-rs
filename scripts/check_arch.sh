@@ -174,39 +174,32 @@ for crate in cs-domain cs-analytics cs-pricing cs-strategy cs-position cs-backte
 done
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 4. Warning budget — fail if any crate exceeds its baseline
+# 4. Warning budget — fail if any crate fails to build or exceeds its baseline
 # ─────────────────────────────────────────────────────────────────────────────
 section "4. Warning budget"
 
-BASELINE_FILE="scripts/warning_baseline.json"
 if ! command -v python3 &>/dev/null; then
-  echo "  SKIP: python3 not available for warning budget check"
+  fail "python3 not available for warning budget check"
+elif python3 scripts/check_warning_budget.py; then
+  : # output already printed by the script
 else
-  python3 - "$BASELINE_FILE" <<'EOF'
-import json, subprocess, sys, re
+  overall_fail=1
+fi
 
-baseline_file = sys.argv[1]
-with open(baseline_file) as f:
-    baseline = json.load(f)
+# ─────────────────────────────────────────────────────────────────────────────
+# 5. Notebook hygiene — zero .ipynb files allowed (use percent-format .py)
+# ─────────────────────────────────────────────────────────────────────────────
+section "5. Notebook hygiene"
 
-crates = {k: v for k, v in baseline.items() if not k.startswith("_")}
-budget_fail = 0
-
-for crate, limit in crates.items():
-    result = subprocess.run(
-        ["cargo", "check", f"-p{crate}"],
-        capture_output=True, text=True
-    )
-    output = result.stdout + result.stderr
-    count = sum(1 for line in output.splitlines() if line.strip().startswith("warning:"))
-    status = "OK  " if count <= limit else "FAIL"
-    print(f"  {status} {crate}: {count} warning(s) (baseline {limit})")
-    if count > limit:
-        budget_fail = 1
-
-sys.exit(budget_fail)
-EOF
-  if [ $? -ne 0 ]; then overall_fail=1; fi
+ipynb_files=$(
+  { git ls-files '*.ipynb'; git ls-files --others --exclude-standard -- '*.ipynb'; } | sort -u
+)
+if [ -n "$ipynb_files" ]; then
+  echo "  FAIL [.ipynb files banned; convert to # %% .py scripts]:"
+  printf '%s\n' "$ipynb_files" | sed 's/^/    /'
+  overall_fail=1
+else
+  pass "no .ipynb files in repository"
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────

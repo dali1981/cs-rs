@@ -1,19 +1,16 @@
 #!/usr/bin/env python3
 """
-Dependency direction check for cs-rs workspace.
+Dependency direction and structural external-dependency check for cs-rs.
 
-Uses `cargo metadata` to inspect the actual dependency graph and assert that
-no workspace crate depends (directly or transitively) on a crate that is
-"above" it in the architecture.
-
-Architecture layer order (lower → higher, dependencies flow downward only):
-  cs-domain, cs-analytics (pure foundations)
-  → cs-data (shared/demo/file adapters), cs-data-finq, cs-data-ib, cs-data-earnings (per-vendor adapters),
-    cs-pricing, cs-strategy (pure strategy axis)
-  → cs-position (hedging, settlement, BPR, attribution)
-  → cs-backtest (simulation runner), cs-studies (empirical pipelines)
-  → cs-app (shared composition root and vendor wiring)
-  → cs-cli (CLI entrypoint), cs-python (PyO3 FFI)
+Uses `cargo metadata` to inspect the actual workspace dependency graph and enforce:
+  1. Explicit 14-crate internal allow-list (direct AND transitive internal edges,
+     failing closed on any unlisted workspace member or stale allow-list entry — zero SKIP).
+  2. Structural external bans (`clap` allowed only in `cs-cli`; `polars` forbidden
+     in pure/adapter/FFI crates and normal/build deps of `cs-app`).
+  3. ADR-0013 per-vendor ownership (`finq-sdk` → `cs-data-finq`,
+     `ib-data-collector` → `cs-data-ib`, `earnings-rs` → `cs-data-earnings`;
+     no non-SDK `finq-*` direct dependencies).
+  4. `cs-app`-only direct wiring of per-vendor adapter crates.
 
 Exit code: 0 = all assertions passed, 1 = at least one violation found.
 """
@@ -25,138 +22,65 @@ from collections import defaultdict
 
 # ── Configuration ─────────────────────────────────────────────────────────────
 
-# Hard failures: these paths must never exist.
-FORBIDDEN: list[tuple[str, str]] = [
-    ("cs-domain",        "cs-analytics"),  # DAL-92: domain must not depend on analytics
-    ("cs-domain",        "cs-data"),
-    ("cs-domain",        "cs-data-finq"),
-    ("cs-domain",        "cs-data-ib"),
-    ("cs-domain",        "cs-data-earnings"),
-    ("cs-domain",        "cs-pricing"),
-    ("cs-domain",        "cs-strategy"),
-    ("cs-domain",        "cs-position"),
-    ("cs-domain",        "cs-studies"),
-    ("cs-domain",        "cs-backtest"),
-    ("cs-domain",        "cs-app"),
-    ("cs-domain",        "cs-cli"),
-    ("cs-domain",        "cs-python"),
-    ("cs-analytics",     "cs-data"),
-    ("cs-analytics",     "cs-data-finq"),
-    ("cs-analytics",     "cs-data-ib"),
-    ("cs-analytics",     "cs-data-earnings"),
-    ("cs-analytics",     "cs-pricing"),
-    ("cs-analytics",     "cs-strategy"),
-    ("cs-analytics",     "cs-position"),
-    ("cs-analytics",     "cs-studies"),
-    ("cs-analytics",     "cs-backtest"),
-    ("cs-analytics",     "cs-app"),
-    ("cs-analytics",     "cs-cli"),
-    ("cs-analytics",     "cs-python"),
-    ("cs-data",          "cs-analytics"),
-    ("cs-data",          "cs-data-finq"),
-    ("cs-data",          "cs-data-ib"),
-    ("cs-data",          "cs-data-earnings"),
-    ("cs-data",          "cs-pricing"),
-    ("cs-data",          "cs-strategy"),
-    ("cs-data",          "cs-position"),
-    ("cs-data",          "cs-studies"),
-    ("cs-data",          "cs-backtest"),
-    ("cs-data",          "cs-app"),
-    ("cs-data",          "cs-cli"),
-    ("cs-data",          "cs-python"),
-    ("cs-data-finq",     "cs-analytics"),
-    ("cs-data-finq",     "cs-data-ib"),
-    ("cs-data-finq",     "cs-data-earnings"),
-    ("cs-data-finq",     "cs-pricing"),
-    ("cs-data-finq",     "cs-strategy"),
-    ("cs-data-finq",     "cs-position"),
-    ("cs-data-finq",     "cs-studies"),
-    ("cs-data-finq",     "cs-backtest"),
-    ("cs-data-finq",     "cs-app"),
-    ("cs-data-finq",     "cs-cli"),
-    ("cs-data-finq",     "cs-python"),
-    ("cs-data-ib",       "cs-analytics"),
-    ("cs-data-ib",       "cs-data"),
-    ("cs-data-ib",       "cs-data-finq"),
-    ("cs-data-ib",       "cs-data-earnings"),
-    ("cs-data-ib",       "cs-pricing"),
-    ("cs-data-ib",       "cs-strategy"),
-    ("cs-data-ib",       "cs-position"),
-    ("cs-data-ib",       "cs-studies"),
-    ("cs-data-ib",       "cs-backtest"),
-    ("cs-data-ib",       "cs-app"),
-    ("cs-data-ib",       "cs-cli"),
-    ("cs-data-ib",       "cs-python"),
-    ("cs-data-earnings", "cs-analytics"),
-    ("cs-data-earnings", "cs-data"),
-    ("cs-data-earnings", "cs-data-finq"),
-    ("cs-data-earnings", "cs-data-ib"),
-    ("cs-data-earnings", "cs-pricing"),
-    ("cs-data-earnings", "cs-strategy"),
-    ("cs-data-earnings", "cs-position"),
-    ("cs-data-earnings", "cs-studies"),
-    ("cs-data-earnings", "cs-backtest"),
-    ("cs-data-earnings", "cs-app"),
-    ("cs-data-earnings", "cs-cli"),
-    ("cs-data-earnings", "cs-python"),
-    ("cs-pricing",       "cs-data"),
-    ("cs-pricing",       "cs-data-finq"),
-    ("cs-pricing",       "cs-data-ib"),
-    ("cs-pricing",       "cs-data-earnings"),
-    ("cs-pricing",       "cs-strategy"),
-    ("cs-pricing",       "cs-position"),
-    ("cs-pricing",       "cs-studies"),
-    ("cs-pricing",       "cs-backtest"),
-    ("cs-pricing",       "cs-app"),
-    ("cs-pricing",       "cs-cli"),
-    ("cs-pricing",       "cs-python"),
-    ("cs-strategy",      "cs-data"),
-    ("cs-strategy",      "cs-data-finq"),
-    ("cs-strategy",      "cs-data-ib"),
-    ("cs-strategy",      "cs-data-earnings"),
-    ("cs-strategy",      "cs-pricing"),
-    ("cs-strategy",      "cs-position"),
-    ("cs-strategy",      "cs-studies"),
-    ("cs-strategy",      "cs-backtest"),
-    ("cs-strategy",      "cs-app"),
-    ("cs-strategy",      "cs-cli"),
-    ("cs-strategy",      "cs-python"),
-    ("cs-position",      "cs-data"),
-    ("cs-position",      "cs-data-finq"),
-    ("cs-position",      "cs-data-ib"),
-    ("cs-position",      "cs-data-earnings"),
-    ("cs-position",      "cs-strategy"),
-    ("cs-position",      "cs-studies"),
-    ("cs-position",      "cs-backtest"),
-    ("cs-position",      "cs-app"),
-    ("cs-position",      "cs-cli"),
-    ("cs-position",      "cs-python"),
-    ("cs-studies",       "cs-data"),
-    ("cs-studies",       "cs-data-finq"),
-    ("cs-studies",       "cs-data-ib"),
-    ("cs-studies",       "cs-data-earnings"),
-    ("cs-studies",       "cs-strategy"),
-    ("cs-studies",       "cs-position"),
-    ("cs-studies",       "cs-backtest"),
-    ("cs-studies",       "cs-app"),
-    ("cs-studies",       "cs-cli"),
-    ("cs-studies",       "cs-python"),
-    ("cs-backtest",      "cs-data"),
-    ("cs-backtest",      "cs-data-finq"),
-    ("cs-backtest",      "cs-data-ib"),
-    ("cs-backtest",      "cs-data-earnings"),
-    ("cs-backtest",      "cs-studies"),
-    ("cs-backtest",      "cs-app"),
-    ("cs-backtest",      "cs-cli"),
-    ("cs-backtest",      "cs-python"),
-    ("cs-app",           "cs-cli"),
-    ("cs-app",           "cs-python"),
-    ("cs-cli",           "cs-python"),
-    ("cs-python",        "cs-cli"),
-]
+# Explicit direct internal dependency allow-list for the 14 workspace crates.
+# Transitive allowed edges are derived automatically as the closure of this map.
+ALLOWED_INTERNAL_DEPS: dict[str, frozenset[str]] = {
+    "cs-domain": frozenset(),
+    "cs-analytics": frozenset(),
+    "cs-data": frozenset({"cs-domain"}),
+    "cs-data-finq": frozenset({"cs-domain", "cs-data"}),
+    "cs-data-ib": frozenset({"cs-domain"}),
+    "cs-data-earnings": frozenset({"cs-domain"}),
+    "cs-pricing": frozenset({"cs-domain", "cs-analytics"}),
+    "cs-strategy": frozenset({"cs-domain", "cs-analytics"}),
+    "cs-position": frozenset({"cs-domain", "cs-analytics", "cs-pricing"}),
+    "cs-studies": frozenset({"cs-domain", "cs-analytics", "cs-pricing"}),
+    "cs-backtest": frozenset(
+        {"cs-domain", "cs-analytics", "cs-pricing", "cs-strategy", "cs-position"}
+    ),
+    "cs-app": frozenset(
+        {
+            "cs-domain",
+            "cs-backtest",
+            "cs-studies",
+            "cs-data",
+            "cs-data-finq",
+            "cs-data-ib",
+            "cs-data-earnings",
+        }
+    ),
+    "cs-cli": frozenset(
+        {
+            "cs-analytics",
+            "cs-domain",
+            "cs-pricing",
+            "cs-strategy",
+            "cs-position",
+            "cs-studies",
+            "cs-backtest",
+            "cs-app",
+        }
+    ),
+    "cs-python": frozenset({"cs-analytics", "cs-domain", "cs-backtest", "cs-app"}),
+}
 
-# Known concerns: log but do not fail (to be resolved in future issues).
-KNOWN_CONCERNS: list[tuple[str, str]] = []
+# Structural external dependency bans checked on direct manifest dependencies
+# (so transitive vendor dependencies like ib-data-collector->clap or
+# earnings-rs->polars do not trigger false positives).
+# Each entry maps banned package prefix/name rule -> allowed crates (or
+# dev-only crates).
+FORBIDDEN_EXTERNAL_DEPS: dict[str, dict[str, object]] = {
+    "clap": {
+        "match": lambda name: name == "clap" or name.startswith("clap_"),
+        "allowed": frozenset({"cs-cli"}),
+        "dev_only": frozenset(),
+    },
+    "polars": {
+        "match": lambda name: name == "polars" or name.startswith("polars-"),
+        "allowed": frozenset({"cs-data", "cs-data-finq", "cs-cli"}),
+        "dev_only": frozenset({"cs-app"}),
+    },
+}
 
 # Each vendor library may only be directly depended on by its dedicated adapter crate (R1, R4, ADR-0013).
 # Among finq-* crates, only finq-sdk may be depended on directly (R2).
@@ -176,37 +100,39 @@ WIRING_CRATES: frozenset[str] = frozenset({"cs-app"})
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+
 def cargo_metadata() -> dict:
     result = subprocess.run(
         ["cargo", "metadata", "--format-version=1"],
-        capture_output=True, text=True, check=True
+        capture_output=True,
+        text=True,
+        check=True,
     )
     return json.loads(result.stdout)
 
 
 def build_dep_graph(metadata: dict) -> dict[str, set[str]]:
-    """
-    Returns a mapping: package_id → {set of direct dependency package_ids}.
-    """
-    resolve = {n["id"]: n for n in metadata["resolve"]["nodes"]}
+    """Return mapping: package_id -> {set of direct dependency package_ids}."""
+    resolve = {n["id"]: n for n in metadata.get("resolve", {}).get("nodes", [])}
     graph: dict[str, set[str]] = defaultdict(set)
     for node_id, node in resolve.items():
-        for dep in node["deps"]:
+        for dep in node.get("deps", []):
             graph[node_id].add(dep["pkg"])
     return graph
 
 
 def name_to_id(metadata: dict) -> dict[str, str]:
-    """Returns workspace package name → package id."""
+    """Return workspace package name -> package id."""
+    workspace_ids = set(metadata["workspace_members"])
     return {
         p["name"]: p["id"]
         for p in metadata["packages"]
-        if p["id"] in metadata["workspace_members"]
+        if p["id"] in workspace_ids
     }
 
 
 def transitive_deps(start_id: str, graph: dict[str, set[str]]) -> set[str]:
-    """BFS to collect all transitive dependency ids from start_id."""
+    """BFS collecting all transitive dependency ids from start_id."""
     visited: set[str] = set()
     queue = [start_id]
     while queue:
@@ -215,6 +141,21 @@ def transitive_deps(start_id: str, graph: dict[str, set[str]]) -> set[str]:
             if dep not in visited:
                 visited.add(dep)
                 queue.append(dep)
+    return visited
+
+
+def allowed_transitive_deps(
+    crate: str, allowed: dict[str, frozenset[str]]
+) -> set[str]:
+    """Compute transitive closure of allowed internal deps for `crate`."""
+    visited: set[str] = set()
+    stack = list(allowed.get(crate, ()))
+    while stack:
+        current = stack.pop()
+        if current in visited:
+            continue
+        visited.add(current)
+        stack.extend(allowed.get(current, ()))
     return visited
 
 
@@ -231,6 +172,107 @@ def format_dep_label(dep: dict) -> str:
     if dep.get("optional"):
         parts.append("optional")
     return f" ({', '.join(parts)})" if parts else ""
+
+
+# ── Checks ────────────────────────────────────────────────────────────────────
+
+
+def check_internal_dependencies(
+    metadata: dict,
+    allowed: dict[str, frozenset[str]] = ALLOWED_INTERNAL_DEPS,
+) -> list[str]:
+    """
+    Fail closed on:
+    - unlisted workspace crates missing from `allowed`
+    - stale `allowed` entries absent from the workspace (zero SKIP)
+    - disallowed direct internal deps (normal, dev, build, or optional)
+    - disallowed transitive internal deps in `resolve.nodes`
+    """
+    n2id = name_to_id(metadata)
+    id2name = {pkg_id: name for name, pkg_id in n2id.items()}
+    workspace_names = set(n2id.keys())
+    allowed_names = set(allowed.keys())
+    violations: list[str] = []
+
+    for unlisted in sorted(workspace_names - allowed_names):
+        violations.append(
+            f"unlisted workspace crate '{unlisted}' is missing from ALLOWED_INTERNAL_DEPS"
+        )
+    for stale in sorted(allowed_names - workspace_names):
+        violations.append(
+            f"stale ALLOWED_INTERNAL_DEPS entry '{stale}' is not a workspace member"
+        )
+
+    workspace_ids = set(n2id.values())
+    for pkg in metadata["packages"]:
+        if pkg["id"] not in workspace_ids:
+            continue
+        pkg_name = pkg["name"]
+        if pkg_name not in allowed:
+            continue
+        direct_allowed = allowed[pkg_name]
+        for dep in pkg.get("dependencies", []):
+            dep_name = dep["name"]
+            if dep_name not in workspace_names:
+                continue
+            if dep_name not in direct_allowed:
+                label = format_dep_label(dep)
+                violations.append(
+                    f"{pkg_name} has disallowed direct internal dep {dep_name}{label}"
+                )
+
+    graph = build_dep_graph(metadata)
+    for pkg_name in sorted(workspace_names & allowed_names):
+        pkg_id = n2id[pkg_name]
+        trans_allowed = allowed_transitive_deps(pkg_name, allowed)
+        for dep_id in sorted(transitive_deps(pkg_id, graph)):
+            if dep_id not in id2name:
+                continue
+            dep_name = id2name[dep_id]
+            if dep_name not in trans_allowed:
+                violations.append(
+                    f"{pkg_name} has disallowed transitive internal dep {dep_name}"
+                )
+
+    return violations
+
+
+def check_external_dependencies(metadata: dict) -> list[str]:
+    """
+    Enforce structural bans on direct external dependencies (`clap`, `polars`)
+    across workspace crates (normal, dev, build, and optional).
+    """
+    workspace_ids = set(metadata["workspace_members"])
+    violations: list[str] = []
+    for pkg in metadata["packages"]:
+        if pkg["id"] not in workspace_ids:
+            continue
+        pkg_name = pkg["name"]
+        for dep in pkg.get("dependencies", []):
+            dep_name = dep["name"]
+            dep_kind = dep.get("kind")
+            for ban_name, rule in FORBIDDEN_EXTERNAL_DEPS.items():
+                matcher = rule["match"]
+                if not matcher(dep_name):  # type: ignore[operator]
+                    continue
+                allowed_crates: frozenset[str] = rule["allowed"]  # type: ignore[assignment]
+                dev_only_crates: frozenset[str] = rule["dev_only"]  # type: ignore[assignment]
+                if pkg_name in allowed_crates:
+                    continue
+                if pkg_name in dev_only_crates and dep_kind == "dev":
+                    continue
+                label = format_dep_label(dep)
+                if pkg_name in dev_only_crates:
+                    violations.append(
+                        f"{pkg_name} must depend on {ban_name} only in [dev-dependencies], "
+                        f"not {dep_name}{label}"
+                    )
+                else:
+                    violations.append(
+                        f"{pkg_name} must not depend directly on forbidden external crate "
+                        f"{dep_name}{label} (rule: {ban_name})"
+                    )
+    return violations
 
 
 def check_vendor_dependencies(metadata: dict) -> list[str]:
@@ -298,6 +340,7 @@ def check_vendor_adapter_wiring(metadata: dict) -> list[str]:
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
+
 def main() -> int:
     print("=== Dependency direction check ===\n")
 
@@ -307,47 +350,36 @@ def main() -> int:
         print(f"ERROR: cargo metadata failed:\n{e.stderr}")
         return 1
 
-    n2id = name_to_id(metadata)
-    graph = build_dep_graph(metadata)
-
-    # Only check workspace packages that exist.
-    workspace_names = set(n2id.keys())
-
     failures = 0
     passes = 0
 
-    for (source_name, forbidden_name) in FORBIDDEN:
-        if source_name not in workspace_names or forbidden_name not in workspace_names:
-            print(f"  SKIP [{source_name} → {forbidden_name}]: one or both not in workspace")
-            continue
+    internal_violations = check_internal_dependencies(metadata)
+    for msg in internal_violations:
+        print(f"  FAIL [internal allow-list]: {msg}")
+        failures += 1
+    if not internal_violations:
+        print(
+            f"  OK   [internal allow-list]: all {len(ALLOWED_INTERNAL_DEPS)} workspace crates "
+            "match direct and transitive allow-list (zero SKIP)"
+        )
+        passes += 1
 
-        source_id = n2id[source_name]
-        forbidden_id = n2id[forbidden_name]
-        all_deps = transitive_deps(source_id, graph)
-
-        if forbidden_id in all_deps:
-            print(f"  FAIL [{source_name} must not depend on {forbidden_name}]: "
-                  f"dependency path exists")
-            failures += 1
-        else:
-            print(f"  OK   [{source_name} → {forbidden_name}]: no path found")
-            passes += 1
-
-    for (source_name, concern_name) in KNOWN_CONCERNS:
-        if source_name not in workspace_names or concern_name not in workspace_names:
-            continue
-        source_id = n2id[source_name]
-        concern_id = n2id[concern_name]
-        all_deps = transitive_deps(source_id, graph)
-        status = "present" if concern_id in all_deps else "absent"
-        print(f"  NOTE [known concern: {source_name} → {concern_name}]: {status}")
+    external_violations = check_external_dependencies(metadata)
+    for msg in external_violations:
+        print(f"  FAIL [external bans]: {msg}")
+        failures += 1
+    if not external_violations:
+        print("  OK   [external bans]: clap confined to cs-cli; polars confined to allowed crates")
+        passes += 1
 
     vendor_violations = check_vendor_dependencies(metadata)
     for msg in vendor_violations:
         print(f"  FAIL [vendor boundary]: {msg}")
         failures += 1
     if not vendor_violations:
-        print("  OK   [vendor boundary]: each vendor dep confined to its adapter crate (finq-sdk alone)")
+        print(
+            "  OK   [vendor boundary]: each vendor dep confined to its adapter crate (finq-sdk alone)"
+        )
         passes += 1
 
     wiring_violations = check_vendor_adapter_wiring(metadata)
