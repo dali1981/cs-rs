@@ -34,6 +34,16 @@ impl LegAttributionCalculator {
                 output.entry_spot, output.exit_spot
             ));
         }
+        if entry_pricing.legs.is_empty()
+            || entry_pricing
+                .legs
+                .iter()
+                .any(|(leg, _)| leg.greeks.is_none())
+        {
+            return Err(format!(
+                "{symbol}: missing entry leg Greeks for P&L attribution"
+            ));
+        }
         let spot_change = output.exit_spot - output.entry_spot;
         let days_held = (output.exit_time - output.entry_time).num_hours() as f64 / 24.0;
 
@@ -206,5 +216,61 @@ mod tests {
         );
         assert_eq!(d, None);
         assert_eq!(u, None);
+    }
+
+    #[test]
+    fn missing_entry_leg_greeks_returns_error_not_partial_attribution() {
+        use cs_analytics::Greeks;
+        use cs_domain::{LegPosition, PriceSource};
+        use cs_pricing::LegPricing;
+
+        let leg = |greeks: Option<Greeks>| LegPricing {
+            price: Decimal::ONE,
+            iv: Some(0.30),
+            greeks,
+            expiration: chrono::NaiveDate::from_ymd_opt(2025, 2, 21).unwrap(),
+            source: PriceSource::Print,
+            conditions: Vec::new(),
+        };
+        let pricing = CompositePricing::from_legs(vec![
+            (
+                leg(Some(Greeks {
+                    delta: 0.5,
+                    gamma: 0.02,
+                    theta: -0.05,
+                    vega: 0.1,
+                    rho: 0.0,
+                })),
+                LegPosition::Long,
+            ),
+            (leg(None), LegPosition::Short),
+        ]);
+        let entry = chrono::Utc::now();
+        let output = SimulationOutput::new(
+            entry,
+            entry + chrono::Duration::hours(24),
+            100.0,
+            102.0,
+            None,
+            entry,
+        );
+        assert!(LegAttributionCalculator::attribute(
+            "TEST",
+            &pricing,
+            &pricing,
+            &output,
+            Decimal::from(10),
+        )
+        .is_err());
+        assert_eq!(
+            LegAttributionCalculator::attribute_optional(
+                "TEST",
+                &pricing,
+                &pricing,
+                &output,
+                Decimal::from(10),
+            ),
+            (None, None, None, None, None)
+        );
     }
 }

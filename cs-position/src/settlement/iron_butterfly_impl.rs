@@ -114,10 +114,18 @@ impl ExecutableTrade for IronButterfly {
         let max_loss = wing_width - (entry_credit * Decimal::from(CONTRACT_MULTIPLIER));
 
         // Net Greeks from CompositePricing (already computed with signs)
-        let net_delta = Some(entry_pricing.net_delta * CONTRACT_MULTIPLIER as f64);
-        let net_gamma = Some(entry_pricing.net_gamma * CONTRACT_MULTIPLIER as f64);
-        let net_theta = Some(entry_pricing.net_theta * CONTRACT_MULTIPLIER as f64);
-        let net_vega = Some(entry_pricing.net_vega * CONTRACT_MULTIPLIER as f64);
+        let net_delta = entry_pricing
+            .net_delta
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
+        let net_gamma = entry_pricing
+            .net_gamma
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
+        let net_theta = entry_pricing
+            .net_theta
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
+        let net_vega = entry_pricing
+            .net_vega
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
 
         // Average IV
         let iv_entry = if entry_pricing.avg_iv > 0.0 {
@@ -403,10 +411,18 @@ impl ExecutableTrade for LongIronButterfly {
         let max_loss = entry_debit * Decimal::from(CONTRACT_MULTIPLIER);
 
         // Net Greeks from CompositePricing (already computed with signs)
-        let net_delta = Some(entry_pricing.net_delta * CONTRACT_MULTIPLIER as f64);
-        let net_gamma = Some(entry_pricing.net_gamma * CONTRACT_MULTIPLIER as f64);
-        let net_theta = Some(entry_pricing.net_theta * CONTRACT_MULTIPLIER as f64);
-        let net_vega = Some(entry_pricing.net_vega * CONTRACT_MULTIPLIER as f64);
+        let net_delta = entry_pricing
+            .net_delta
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
+        let net_gamma = entry_pricing
+            .net_gamma
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
+        let net_theta = entry_pricing
+            .net_theta
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
+        let net_vega = entry_pricing
+            .net_vega
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
 
         // Average IV
         let iv_entry = if entry_pricing.avg_iv > 0.0 {
@@ -586,5 +602,64 @@ impl ExecutableTrade for LongIronButterfly {
             cost_summary: None,
             bpr_timeline: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{NaiveDate, TimeZone, Utc};
+    use cs_analytics::Greeks;
+    use cs_domain::{CallPut, LegPosition, OptionLeg, PriceSource, Strike};
+    use cs_pricing::LegPricing;
+
+    #[test]
+    fn iron_butterfly_partial_leg_greeks_yield_none_net_greeks() {
+        let entry = Utc.with_ymd_and_hms(2025, 2, 10, 15, 0, 0).unwrap();
+        let exit = Utc.with_ymd_and_hms(2025, 2, 11, 15, 0, 0).unwrap();
+        let exp = NaiveDate::from_ymd_opt(2025, 3, 21).unwrap();
+        let leg_spec = |k: i64, opt| {
+            OptionLeg::new(
+                "TEST".into(),
+                Strike::new(Decimal::from(k)).unwrap(),
+                exp,
+                opt,
+            )
+        };
+        let ib = cs_domain::IronButterfly::new(
+            leg_spec(100, CallPut::Call),
+            leg_spec(100, CallPut::Put),
+            leg_spec(110, CallPut::Call),
+            leg_spec(90, CallPut::Put),
+        )
+        .unwrap();
+
+        let leg = |greeks| LegPricing {
+            price: Decimal::from(2),
+            iv: Some(0.30),
+            greeks,
+            expiration: exp,
+            source: PriceSource::Print,
+            conditions: Vec::new(),
+        };
+        let g = Some(Greeks {
+            delta: 0.5,
+            gamma: 0.02,
+            theta: -0.05,
+            vega: 0.1,
+            rho: 0.0,
+        });
+        let partial = CompositePricing::from_legs(vec![
+            (leg(g), LegPosition::Short),
+            (leg(g), LegPosition::Short),
+            (leg(g), LegPosition::Long),
+            (leg(None), LegPosition::Long),
+        ]);
+        let output = SimulationOutput::new(entry, exit, 100.0, 101.0, None, exit);
+        let result = ib.to_result(partial.clone(), partial, &output, None);
+        assert_eq!(result.net_delta, None);
+        assert_eq!(result.net_gamma, None);
+        assert_eq!(result.net_theta, None);
+        assert_eq!(result.net_vega, None);
     }
 }

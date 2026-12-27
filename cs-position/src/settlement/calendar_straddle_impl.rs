@@ -100,10 +100,18 @@ impl ExecutableTrade for CalendarStraddle {
         };
 
         // Net Greeks from CompositePricing (already computed with signs)
-        let net_delta = Some(entry_pricing.net_delta * CONTRACT_MULTIPLIER as f64);
-        let net_gamma = Some(entry_pricing.net_gamma * CONTRACT_MULTIPLIER as f64);
-        let net_theta = Some(entry_pricing.net_theta * CONTRACT_MULTIPLIER as f64);
-        let net_vega = Some(entry_pricing.net_vega * CONTRACT_MULTIPLIER as f64);
+        let net_delta = entry_pricing
+            .net_delta
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
+        let net_gamma = entry_pricing
+            .net_gamma
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
+        let net_theta = entry_pricing
+            .net_theta
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
+        let net_vega = entry_pricing
+            .net_vega
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
 
         // Average IV for short and long straddles
         let short_iv_entry = match (short_call_entry.iv, short_put_entry.iv) {

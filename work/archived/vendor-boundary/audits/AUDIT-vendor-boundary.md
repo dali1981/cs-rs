@@ -1,7 +1,7 @@
 # Audit: vendor dependencies at `3486ffb`
 
 - **Author (model):** claude-sonnet-5-6 (Anthropic), via Hermes Agent · 2026-12-26
-- **Method:** static search of manifests and `.rs` files. Full discussion: `work/review/08-vendor-boundary.md` (untracked unless committed).
+- **Method:** static search of manifests and `.rs` files. Full discussion: `work/review/2026-12-26/08-vendor-boundary.md` (untracked unless committed).
 
 ## Dependencies
 

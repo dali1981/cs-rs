@@ -173,6 +173,7 @@ fn pricing_condition_tag_str(tag: PricingConditionTag) -> &'static str {
         PricingConditionTag::DeepItmIntrinsic => "deep_itm_intrinsic",
         PricingConditionTag::CalendarStaticArbDetected => "calendar_static_arb_detected",
         PricingConditionTag::CalendarStaticArbClamped => "calendar_static_arb_clamped",
+        PricingConditionTag::PutCallParityPrice => "put_call_parity_price",
     }
 }
 
@@ -1361,7 +1362,10 @@ mod tests {
             exit_pricing_conditions: if with_daily_attr {
                 Vec::new()
             } else {
-                vec![PricingConditionTag::DeepItmIntrinsic]
+                vec![
+                    PricingConditionTag::DeepItmIntrinsic,
+                    PricingConditionTag::PutCallParityPrice,
+                ]
             },
             entry_surface_time: None,
             exit_surface_time: None,
@@ -1507,7 +1511,7 @@ mod tests {
                 .str()
                 .unwrap()
                 .get(1),
-            Some("deep_itm_intrinsic")
+            Some("deep_itm_intrinsic,put_call_parity_price")
         );
         assert_eq!(
             df.column("all_print").unwrap().bool().unwrap().get(0),

@@ -991,6 +991,7 @@ mod tests {
             pricing_model: PricingModel::default(),
             fill_policy,
             condition_pricing: ConditionPricingConfig::default(),
+            max_option_bar_age_minutes: cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
             trading_range: TradingRange::new(ymd(2025, 1, 1), ymd(2025, 2, 28)),
             timing_spec,
             filter_criteria: FilterCriteria::default(),
@@ -1323,7 +1324,8 @@ mod tests {
         };
         let deps = compose_backtest_dependencies(&config, "test").unwrap();
         let composite = CompositePricer::with_pricing_model(deps.pricing_model)
-            .with_fill_policy(deps.fill_policy);
+            .with_fill_policy(deps.fill_policy)
+            .with_max_bar_age_minutes(deps.max_option_bar_age_minutes);
         assert_eq!(composite.inner().pricing_model(), PricingModel::StickyDelta);
 
         let calendar = CalendarSpreadPricer(
@@ -1437,5 +1439,112 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn partial_entry_greeks_drop_gamma_hedged_trade_with_reason() {
+        use cs_analytics::Greeks;
+        use cs_domain::CallPut;
+        use cs_pricing::spread_pricer::LegPricing;
+
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let exit = ymd(2025, 1, 28).and_hms_opt(15, 0, 0).unwrap().and_utc();
+        let short_exp = ymd(2025, 1, 31);
+        let long_exp = ymd(2025, 2, 14);
+        let leg = |expiration| {
+            OptionLeg::new(
+                "TEST".into(),
+                Strike::new(Decimal::new(100, 0)).unwrap(),
+                expiration,
+                CallPut::Call,
+            )
+        };
+        let trade = StructuredTrade::new(
+            "calendar-call",
+            StructureKind::Calendar,
+            TradeDirection::Long,
+            CallPut::Call,
+            vec![
+                (leg(short_exp), LegPosition::Short),
+                (leg(long_exp), LegPosition::Long),
+            ],
+            None,
+            false,
+        )
+        .unwrap();
+        let entry_pricing = CompositePricing::from_legs(vec![
+            (
+                LegPricing {
+                    price: Decimal::new(200, 2),
+                    iv: Some(0.30),
+                    greeks: Some(Greeks {
+                        delta: 0.5,
+                        gamma: 0.02,
+                        theta: -0.05,
+                        vega: 0.1,
+                        rho: 0.0,
+                    }),
+                    expiration: short_exp,
+                    source: PriceSource::Print,
+                    conditions: Vec::new(),
+                },
+                LegPosition::Short,
+            ),
+            (
+                LegPricing {
+                    price: Decimal::new(300, 2),
+                    iv: None,
+                    greeks: None,
+                    expiration: long_exp,
+                    source: PriceSource::Print,
+                    conditions: Vec::new(),
+                },
+                LegPosition::Long,
+            ),
+        ]);
+        let market = Arc::new(FixedMarket {
+            chain: chain(entry, &[(short_exp, 2.00), (long_exp, 3.00)]),
+            spot: Some(Decimal::new(100, 0)),
+            serves_exit: true,
+            within_missing: false,
+        });
+        let data = PreparedData {
+            spot: SpotPrice::new(Decimal::new(100, 0), entry),
+            surface: cs_analytics::IVSurface::new(
+                Vec::new(),
+                "TEST".into(),
+                entry,
+                Decimal::new(100, 0),
+            ),
+            entry_chain: chain(entry, &[(short_exp, 2.00), (long_exp, 3.00)]),
+        };
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 1, 28),
+            EarningsTime::BeforeMarketOpen,
+        );
+        let exec_config = ExecutionConfig::for_calendar_spread(None)
+            .with_hedging(hedge_with(DeltaComputation::GammaApproximation));
+
+        let outcome = tokio_test::block_on(simulate_and_finalize_trade(
+            trade,
+            &cs_pricing::composite_pricer::StructuredTradePricer(CompositePricer::default()),
+            entry_pricing,
+            Some(entry),
+            &data,
+            market.clone(),
+            market,
+            &exec_config,
+            &event,
+            entry,
+            exit,
+            TradeType::CalendarSpread,
+        ));
+        let (reason, details) = dropped_reason(outcome);
+        assert_eq!(reason, "HEDGE_FAILED");
+        assert!(
+            details.contains("Greeks") || details.contains("delta"),
+            "{details}"
+        );
     }
 }

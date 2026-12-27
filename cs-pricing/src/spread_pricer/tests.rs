@@ -339,6 +339,10 @@ fn density_policy_uses_parity_when_the_contract_never_printed() {
     });
     let priced = leg(&chain, 100.0, false).unwrap();
     assert_eq!(priced.source, PriceSource::Parity);
+    assert_eq!(
+        priced.conditions,
+        vec![PricingConditionTag::PutCallParityPrice]
+    );
     let call = bs_price(100.0, 100.0, ttm, 0.40, true, 0.05);
     let price: f64 = priced.price.try_into().unwrap();
     assert!((price - call).abs() < 0.10, "{price} vs {call}");
@@ -410,4 +414,204 @@ fn density_count_ignores_nan_and_non_positive_closes() {
         chain.push(bad);
     }
     assert_eq!(leg(&chain, 100.0, true).unwrap().source, PriceSource::Print);
+}
+
+#[test]
+fn print_with_unsolvable_iv_returns_no_greeks() {
+    let exp = NaiveDate::from_ymd_opt(2025, 4, 18).unwrap();
+    let closed = pricing_time() - chrono::Duration::minutes(2);
+    // Deep-ITM call (spot 100, strike 80) trading at 0.50 (far below intrinsic ~20): IV solve fails.
+    let bar = OptionBar {
+        strike: 80.0,
+        expiration: exp,
+        option_type: CallPut::Call,
+        close: Some(0.50),
+        timestamp: Some(closed - chrono::Duration::minutes(1)),
+    };
+    let chain = [bar];
+    let provider = PricingModel::StickyStrike.to_provider();
+    let strike = Strike::new(rust_decimal::Decimal::from(80)).unwrap();
+
+    for (label, pricer) in [
+        ("fixed_window", SpreadPricer::new()),
+        ("density", SpreadPricer::new().with_fill_policy(fill())),
+    ] {
+        let priced = pricer
+            .price_leg(
+                "T",
+                &strike,
+                exp,
+                CallPut::Call,
+                &chain,
+                100.0,
+                pricing_time(),
+                None,
+                provider.as_ref(),
+            )
+            .unwrap();
+        assert_eq!(priced.price, Decimal::new(50, 2), "{label}");
+        assert_eq!(priced.source, PriceSource::Print, "{label}");
+        assert!(priced.iv.is_none(), "{label}: expected None iv");
+        assert!(priced.greeks.is_none(), "{label}: expected None greeks");
+    }
+}
+
+fn put_bar(strike: f64, minutes_before_close: i64, price_override: Option<f64>) -> OptionBar {
+    let exp = NaiveDate::from_ymd_opt(2025, 4, 18).unwrap();
+    let closed = pricing_time() - chrono::Duration::minutes(minutes_before_close);
+    let ttm = crate::iv_surface_builder::calculate_ttm(closed, exp, &MarketTime::new(16, 0));
+    OptionBar {
+        strike,
+        expiration: exp,
+        option_type: CallPut::Put,
+        close: price_override.or_else(|| Some(bs_price(100.0, strike, ttm, 0.40, false, 0.05))),
+        timestamp: Some(closed - chrono::Duration::minutes(1)),
+    }
+}
+
+#[test]
+fn parity_rejects_stale_opposite_type_print_in_density_and_fixed_window() {
+    let exp = NaiveDate::from_ymd_opt(2025, 4, 18).unwrap();
+    let strike = Strike::new(Decimal::from(100)).unwrap();
+    let provider = PricingModel::StickyStrike.to_provider();
+
+    // Density (mid chain, max print age = 20m, no surface): 40m old put bar must be rejected.
+    let mut density_chain = fresh_chain();
+    density_chain.push(put_bar(100.0, 40, None));
+    assert!(leg(&density_chain, 100.0, false).is_err());
+
+    // FixedWindow (default max_bar_age_minutes = 15): 40m old put bar rejected; 5m accepted and tagged.
+    let fw = SpreadPricer::new();
+    let stale_fw = fw.price_leg(
+        "T",
+        &strike,
+        exp,
+        CallPut::Call,
+        &[put_bar(100.0, 40, None)],
+        100.0,
+        pricing_time(),
+        None,
+        provider.as_ref(),
+    );
+    assert!(stale_fw.is_err());
+
+    let fresh_fw = fw
+        .price_leg(
+            "T",
+            &strike,
+            exp,
+            CallPut::Call,
+            &[put_bar(100.0, 5, None)],
+            100.0,
+            pricing_time(),
+            None,
+            provider.as_ref(),
+        )
+        .unwrap();
+    assert_eq!(fresh_fw.source, PriceSource::Parity);
+    assert_eq!(
+        fresh_fw.conditions,
+        vec![PricingConditionTag::PutCallParityPrice]
+    );
+
+    let custom_fw = SpreadPricer::new().with_max_bar_age_minutes(30);
+    let ok_25m = custom_fw
+        .price_leg(
+            "T",
+            &strike,
+            exp,
+            CallPut::Call,
+            &[put_bar(100.0, 25, None)],
+            100.0,
+            pricing_time(),
+            None,
+            provider.as_ref(),
+        )
+        .unwrap();
+    assert_eq!(ok_25m.source, PriceSource::Parity);
+    assert_eq!(
+        ok_25m.conditions,
+        vec![PricingConditionTag::PutCallParityPrice]
+    );
+    assert!(custom_fw
+        .price_leg(
+            "T",
+            &strike,
+            exp,
+            CallPut::Call,
+            &[put_bar(100.0, 35, None)],
+            100.0,
+            pricing_time(),
+            None,
+            provider.as_ref(),
+        )
+        .is_err());
+}
+
+#[test]
+fn parity_rejects_untimed_and_future_opposite_type_bars() {
+    let exp = NaiveDate::from_ymd_opt(2025, 4, 18).unwrap();
+    let strike = Strike::new(Decimal::from(100)).unwrap();
+    let provider = PricingModel::StickyStrike.to_provider();
+
+    let mut untimed = put_bar(100.0, 2, None);
+    untimed.timestamp = None;
+
+    let mut future = put_bar(100.0, 2, None);
+    // Bar stamped at pricing_time closes 1 minute AFTER pricing_time.
+    future.timestamp = Some(pricing_time());
+
+    for bad_bar in [untimed, future] {
+        let fw = SpreadPricer::new();
+        assert!(fw
+            .price_leg(
+                "T",
+                &strike,
+                exp,
+                CallPut::Call,
+                std::slice::from_ref(&bad_bar),
+                100.0,
+                pricing_time(),
+                None,
+                provider.as_ref(),
+            )
+            .is_err());
+
+        let mut density_chain = fresh_chain();
+        density_chain.push(bad_bar);
+        assert!(leg(&density_chain, 100.0, false).is_err());
+    }
+}
+
+#[test]
+fn parity_selects_latest_valid_opposite_type_bar() {
+    let exp = NaiveDate::from_ymd_opt(2025, 4, 18).unwrap();
+    let strike = Strike::new(Decimal::from(100)).unwrap();
+    let provider = PricingModel::StickyStrike.to_provider();
+
+    let stale_wrong = put_bar(100.0, 40, Some(9.0));
+    let nan_bar = put_bar(100.0, 1, Some(f64::NAN));
+    let fresh_valid = put_bar(100.0, 2, Some(6.0));
+    let chain = [stale_wrong, nan_bar, fresh_valid];
+
+    let priced = SpreadPricer::new()
+        .price_leg(
+            "T",
+            &strike,
+            exp,
+            CallPut::Call,
+            &chain,
+            100.0,
+            pricing_time(),
+            None,
+            provider.as_ref(),
+        )
+        .unwrap();
+    assert_eq!(priced.source, PriceSource::Parity);
+
+    let ttm =
+        crate::iv_surface_builder::calculate_ttm(pricing_time(), exp, &MarketTime::new(16, 0));
+    let expected = 6.0 + 100.0 - 100.0 * (-0.05 * ttm).exp();
+    let actual: f64 = priced.price.try_into().unwrap();
+    assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
 }

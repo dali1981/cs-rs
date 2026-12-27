@@ -122,9 +122,32 @@ fn price_to_decimal(price: f64, what: &str) -> Result<Decimal, PricingError> {
     Decimal::try_from(price).map_err(|_| PricingError::InvalidPrice(format!("{what}: {price}")))
 }
 
+const NANOS_PER_MINUTE: i64 = 60 * 1_000_000_000;
+
 fn closed_ns(bar: &OptionBar) -> Option<i64> {
     bar.timestamp
         .map(|t| TradingTimestamp::from_datetime_utc(t + Duration::minutes(1)).to_nanos())
+}
+
+fn latest_valid_print(
+    chain: &[OptionBar],
+    strike: f64,
+    expiration: NaiveDate,
+    option_type: CallPut,
+    now_ns: i64,
+) -> Option<(f64, i64)> {
+    chain
+        .iter()
+        .filter(|b| {
+            b.strike == strike && b.expiration == expiration && b.option_type == option_type
+        })
+        .filter_map(|b| {
+            let close = b.close.filter(|c| c.is_finite() && *c > 0.0)?;
+            let closed = closed_ns(b)?;
+            (closed <= now_ns).then_some((closed, close))
+        })
+        .max_by_key(|(t, _)| *t)
+        .map(|(t, c)| (c, now_ns - t))
 }
 
 /// The contract and moment a leg is priced at
@@ -165,6 +188,7 @@ pub struct SpreadPricer {
     pricing_model: PricingModel,
     fill_policy: FillPolicy,
     condition_pricing: ConditionPricingConfig,
+    max_bar_age_minutes: u32,
 }
 
 impl SpreadPricer {
@@ -175,6 +199,7 @@ impl SpreadPricer {
             pricing_model: PricingModel::default(), // Sticky moneyness
             fill_policy: FillPolicy::default(),
             condition_pricing: ConditionPricingConfig::default(),
+            max_bar_age_minutes: cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
         }
     }
 
@@ -211,6 +236,16 @@ impl SpreadPricer {
 
     pub fn condition_pricing(&self) -> ConditionPricingConfig {
         self.condition_pricing
+    }
+
+    /// Maximum bar age (in minutes) accepted for `FixedWindow` put-call parity pricing.
+    pub fn with_max_bar_age_minutes(mut self, max_bar_age_minutes: u32) -> Self {
+        self.max_bar_age_minutes = max_bar_age_minutes;
+        self
+    }
+
+    pub fn max_bar_age_minutes(&self) -> u32 {
+        self.max_bar_age_minutes
     }
 
     /// Get the current pricing model
@@ -405,15 +440,9 @@ impl SpreadPricer {
 
         let Some(matched_bar) = first_match else {
             // No market data for this option type
-            // First try put-call parity if the opposite type has market data
-            if let Some(parity_result) = self.try_put_call_parity(
-                strike_f64,
-                expiration,
-                option_type,
-                chain,
-                spot_price,
-                ttm,
-            ) {
+            // First try put-call parity if the opposite type has a fresh valid print
+            let max_age_ns = i64::from(self.max_bar_age_minutes) * NANOS_PER_MINUTE;
+            if let Some(parity_result) = self.try_put_call_parity(&point, chain, max_age_ns) {
                 return Ok(parity_result);
             }
 
@@ -583,7 +612,6 @@ impl SpreadPricer {
         same_day_surface: Option<&IVSurface>,
         provider: &dyn PricingIVProvider,
     ) -> Result<LegPricing, PricingError> {
-        const NANOS_PER_MINUTE: i64 = 60 * 1_000_000_000;
         let now = TradingTimestamp::from_datetime_utc(p.time).to_nanos();
 
         // Chain density: contracts with a valid positive finite print in the last `density_window` minutes
@@ -600,16 +628,7 @@ impl SpreadPricer {
 
         // The contract's latest print and its age
         let is_call = p.option_type == CallPut::Call;
-        let print = chain
-            .iter()
-            .filter(|b| {
-                b.strike == p.strike
-                    && b.expiration == p.expiration
-                    && b.option_type == p.option_type
-            })
-            .filter_map(|b| Some((closed_ns(b)?, b.close.filter(|c| *c > 0.0)?)))
-            .max_by_key(|(t, _)| *t)
-            .map(|(t, c)| (c, now - t));
+        let print = latest_valid_print(chain, p.strike, p.expiration, p.option_type, now);
 
         let max_age = i64::from(fill.max_print_age_minutes(density)) * NANOS_PER_MINUTE;
         if let Some((price, age)) = print {
@@ -642,9 +661,7 @@ impl SpreadPricer {
         if let Some((price, _)) = print {
             return self.leg_from_print(p, price, PriceSource::StalePrint);
         }
-        if let Some(parity) =
-            self.try_put_call_parity(p.strike, p.expiration, p.option_type, chain, p.spot, p.ttm)
-        {
+        if let Some(parity) = self.try_put_call_parity(p, chain, max_age) {
             return Ok(parity);
         }
         if let Some(leg) =
@@ -699,16 +716,7 @@ impl SpreadPricer {
             &self.bs_config,
         );
 
-        // Always compute Greeks - use actual IV if available, otherwise estimate
-        let vol_for_greeks = iv.unwrap_or_else(|| {
-            // Fallback: estimate IV from ATM approximation
-            // For ATM options: IV ≈ price / (0.4 × spot × √ttm)
-            // Or use a reasonable default of 30% annualized
-            let atm_estimate = if ttm > 0.0 && spot_price > 0.0 {
-                (market_price / (0.4 * spot_price * ttm.sqrt())).clamp(0.10, 2.0)
-            } else {
-                0.30 // Default 30% IV
-            };
+        if iv.is_none() {
             debug!(
                 symbol = p.symbol,
                 strike = strike_f64,
@@ -718,25 +726,25 @@ impl SpreadPricer {
                 spot = spot_price,
                 pricing_time = %p.time,
                 ttm = ttm,
-                iv_estimate = atm_estimate,
-                "Using estimated IV for Greeks (market IV computation failed)"
+                "Market IV computation failed; leaving Greeks as None"
             );
-            atm_estimate
-        });
+        }
 
-        let greeks = bs_greeks(
-            spot_price,
-            strike_f64,
-            ttm,
-            vol_for_greeks,
-            is_call,
-            self.bs_config.risk_free_rate,
-        );
+        let greeks = iv.map(|vol| {
+            bs_greeks(
+                spot_price,
+                strike_f64,
+                ttm,
+                vol,
+                is_call,
+                self.bs_config.risk_free_rate,
+            )
+        });
 
         Ok(LegPricing {
             price: price_to_decimal(market_price, "market price")?,
-            iv,                   // Keep original IV (may be None)
-            greeks: Some(greeks), // Always provide Greeks
+            iv,
+            greeks,
             expiration,
             source,
             conditions: Vec::new(),
@@ -750,80 +758,70 @@ impl SpreadPricer {
     /// - If we need put price but have call: P = C - S + K × e^(-rT)
     fn try_put_call_parity(
         &self,
-        strike: f64,
-        expiration: NaiveDate,
-        needed_type: CallPut,
+        p: &PricingPoint,
         chain: &[OptionBar],
-        spot_price: f64,
-        ttm: f64,
+        max_age_ns: i64,
     ) -> Option<LegPricing> {
-        // Look for the opposite option type at the same strike/expiration
-        let opposite_type = match needed_type {
+        let opposite_type = match p.option_type {
             CallPut::Call => CallPut::Put,
             CallPut::Put => CallPut::Call,
         };
 
-        let matched = chain.iter().find(|b| {
-            b.strike == strike && b.expiration == expiration && b.option_type == opposite_type
-        })?;
-
-        // Get the opposite option's market price
-        let opposite_price = matched.close?;
-
-        if opposite_price <= 0.0 {
+        let now_ns = TradingTimestamp::from_datetime_utc(p.time).to_nanos();
+        let (opposite_price, age_ns) =
+            latest_valid_print(chain, p.strike, p.expiration, opposite_type, now_ns)?;
+        if age_ns > max_age_ns {
             return None;
         }
 
         // Calculate discount factor
-        let discount = (-self.bs_config.risk_free_rate * ttm).exp();
-        let pv_strike = strike * discount;
+        let discount = (-self.bs_config.risk_free_rate * p.ttm).exp();
+        let pv_strike = p.strike * discount;
 
         // Apply put-call parity
-        let derived_price = match needed_type {
+        let derived_price = match p.option_type {
             CallPut::Call => {
                 // C = P + S - K × e^(-rT)
-                opposite_price + spot_price - pv_strike
+                opposite_price + p.spot - pv_strike
             }
             CallPut::Put => {
                 // P = C - S + K × e^(-rT)
-                opposite_price - spot_price + pv_strike
+                opposite_price - p.spot + pv_strike
             }
         };
 
-        // Price must be non-negative
-        if derived_price <= 0.0 {
+        if !derived_price.is_finite() || derived_price <= 0.0 {
             return None;
         }
 
-        // Compute IV from the derived price
+        let is_call = p.option_type == CallPut::Call;
         let iv = bs_implied_volatility(
             derived_price,
-            spot_price,
-            strike,
-            ttm,
-            needed_type == CallPut::Call,
+            p.spot,
+            p.strike,
+            p.ttm,
+            is_call,
             &self.bs_config,
         );
 
-        // Compute greeks if we have valid IV
         let greeks = iv.map(|vol| {
             bs_greeks(
-                spot_price,
-                strike,
-                ttm,
+                p.spot,
+                p.strike,
+                p.ttm,
                 vol,
-                needed_type == CallPut::Call,
+                is_call,
                 self.bs_config.risk_free_rate,
             )
         });
 
         Some(LegPricing {
-            price: price_to_decimal(derived_price, "parity price").ok()?, // None: no parity price
+            price: price_to_decimal(derived_price, "parity price").ok()?,
             iv,
             greeks,
-            expiration,
+            expiration: p.expiration,
             source: PriceSource::Parity,
-            conditions: Vec::new(),
+            conditions: vec![PricingConditionTag::PutCallParityPrice],
         })
     }
 

@@ -1,7 +1,7 @@
 # PROGRAM: remediation of the 2026-12-26 codebase review
 
 - **Status:** Proposed (awaiting owner validation)
-- **Source:** [`work/review/`](../review/00-INDEX.md), reports 01–07, at `3486ffb`. Report 08 became [vendor-boundary](../archived/vendor-boundary/README.md).
+- **Source:** [`work/review/2026-12-26/`](../review/2026-12-26/00-INDEX.md), reports 01–07, at `3486ffb`. Report 08 became [vendor-boundary](../archived/vendor-boundary/README.md).
 - **Author (model):** claude-sonnet-5-6 (Anthropic), via Hermes Agent · 2026-12-27
 
 One initiative per property that must hold afterwards. Every finding in reports 01–06 has one home. The grouping was made mainly from finding titles; each initiative's audit confirms or moves its findings.

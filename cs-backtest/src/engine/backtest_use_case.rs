@@ -541,6 +541,7 @@ impl BacktestUseCase {
         cs_pricing::composite_pricer::CompositePricer::with_pricing_model(self.deps.pricing_model)
             .with_fill_policy(self.deps.fill_policy)
             .with_condition_pricing(self.deps.condition_pricing)
+            .with_max_bar_age_minutes(self.deps.max_option_bar_age_minutes)
     }
 
     /// Execute backtest using the injected `ComposedStrategy` through the single

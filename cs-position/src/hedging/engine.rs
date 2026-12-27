@@ -62,8 +62,8 @@ pub struct HedgePathInput<'a> {
     pub exit_time: DateTime<Utc>,
     pub entry_spot: f64,
     pub exit_spot: Option<f64>,
-    pub entry_delta: f64,
-    pub entry_gamma: f64,
+    pub entry_delta: Option<f64>,
+    pub entry_gamma: Option<f64>,
     pub entry_iv: Option<f64>,
     pub exit_iv: Option<f64>,
     pub attribution_enabled: bool,
@@ -89,8 +89,8 @@ impl HedgingEngine {
 
         tracing::debug!(
             symbol = %input.symbol,
-            entry_delta = input.entry_delta,
-            entry_gamma = input.entry_gamma,
+            entry_delta = ?input.entry_delta,
+            entry_gamma = ?input.entry_gamma,
             entry_iv = ?input.entry_iv,
             delta_mode = ?hedge_config.delta_computation,
             "Initializing hedge state"
@@ -98,11 +98,14 @@ impl HedgingEngine {
 
         match &hedge_config.delta_computation {
             DeltaComputation::GammaApproximation => {
-                let provider = GammaApproximationProvider::new(
-                    input.entry_delta,
-                    input.entry_gamma,
-                    input.entry_spot,
-                );
+                let entry_delta = input.entry_delta.filter(|v| v.is_finite()).ok_or_else(|| {
+                    "entry delta unavailable (missing or partial leg Greeks)".to_string()
+                })?;
+                let entry_gamma = input.entry_gamma.filter(|v| v.is_finite()).ok_or_else(|| {
+                    "entry gamma unavailable (missing or partial leg Greeks)".to_string()
+                })?;
+                let provider =
+                    GammaApproximationProvider::new(entry_delta, entry_gamma, input.entry_spot);
                 run_hedge_loop_with_options(hedge_config, provider, equity_repo, input, None).await
             }
             DeltaComputation::EntryIV { .. } => match input.entry_iv {
@@ -344,9 +347,9 @@ where
                 exit_time,
                 entry_spot: entry_spot_f64,
                 exit_spot: None,
-                entry_delta: get_pricing_delta(&entry_pricing),
-                entry_gamma: get_pricing_gamma(&entry_pricing),
-                entry_iv: get_pricing_iv(&entry_pricing),
+                entry_delta: entry_pricing.net_delta(),
+                entry_gamma: entry_pricing.net_gamma(),
+                entry_iv: entry_pricing.primary_iv(),
                 exit_iv: None,
                 attribution_enabled: false,
             };
@@ -532,8 +535,8 @@ async fn run_hedge_loop<P: cs_domain::DeltaProvider>(
         exit_time,
         entry_spot: 0.0,
         exit_spot: None,
-        entry_delta: 0.0,
-        entry_gamma: 0.0,
+        entry_delta: None,
+        entry_gamma: None,
         entry_iv,
         exit_iv: None,
         attribution_enabled: false,
@@ -545,38 +548,14 @@ async fn run_hedge_loop<P: cs_domain::DeltaProvider>(
 // Helper functions to extract Greeks from pricing
 // =============================================================================
 
-/// Extract delta from pricing (works with any pricing type that has Greeks)
-fn get_pricing_delta<P>(pricing: &P) -> f64
-where
-    P: HasDelta,
-{
-    pricing.net_delta()
-}
-
-/// Extract gamma from pricing
-fn get_pricing_gamma<P>(pricing: &P) -> f64
-where
-    P: HasGamma,
-{
-    pricing.net_gamma()
-}
-
-/// Extract IV from pricing
-fn get_pricing_iv<P>(pricing: &P) -> Option<f64>
-where
-    P: HasIV,
-{
-    pricing.primary_iv()
-}
-
 /// Trait for types that have delta
 pub trait HasDelta {
-    fn net_delta(&self) -> f64;
+    fn net_delta(&self) -> Option<f64>;
 }
 
 /// Trait for types that have gamma
 pub trait HasGamma {
-    fn net_gamma(&self) -> f64;
+    fn net_gamma(&self) -> Option<f64>;
 }
 
 /// Trait for types that have IV
@@ -588,34 +567,14 @@ pub trait HasIV {
 use cs_pricing::composite_pricer::CompositePricing;
 
 impl HasDelta for CompositePricing {
-    fn net_delta(&self) -> f64 {
-        // CompositePricing.legs is Vec<(LegPricing, LegPosition)>
-        // leg.0 = LegPricing, leg.1 = LegPosition
-        self.legs
-            .iter()
-            .map(|(pricing, position)| {
-                let delta = pricing.greeks.as_ref().map(|g| g.delta).unwrap_or(0.0);
-                match position {
-                    cs_domain::LegPosition::Long => delta,
-                    cs_domain::LegPosition::Short => -delta,
-                }
-            })
-            .sum()
+    fn net_delta(&self) -> Option<f64> {
+        self.net_delta
     }
 }
 
 impl HasGamma for CompositePricing {
-    fn net_gamma(&self) -> f64 {
-        self.legs
-            .iter()
-            .map(|(pricing, position)| {
-                let gamma = pricing.greeks.as_ref().map(|g| g.gamma).unwrap_or(0.0);
-                match position {
-                    cs_domain::LegPosition::Long => gamma,
-                    cs_domain::LegPosition::Short => -gamma,
-                }
-            })
-            .sum()
+    fn net_gamma(&self) -> Option<f64> {
+        self.net_gamma
     }
 }
 
@@ -728,5 +687,147 @@ mod tests {
         let at = eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(15, 45, 0).unwrap());
         let err = hedge_with_spot_failing_at(at).await.unwrap_err();
         assert!(err.contains("exit spot"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn gamma_approximation_hedging_fails_on_partial_greeks() {
+        use cs_analytics::Greeks;
+        use cs_domain::{
+            CalendarSpread, CallPut, DeltaComputation, LegPosition, OptionBar, OptionLeg, Strike,
+        };
+        use cs_pricing::{CalendarSpreadPricer, LegPricing};
+
+        struct DummyOptions;
+        #[async_trait]
+        impl OptionsDataRepository for DummyOptions {
+            async fn get_option_bars(
+                &self,
+                _: &str,
+                _: NaiveDate,
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
+                Ok(vec![])
+            }
+            async fn get_option_minute_bars(
+                &self,
+                _: &str,
+                _: NaiveDate,
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
+                Ok(vec![])
+            }
+            async fn get_option_bars_at_time(
+                &self,
+                _: &str,
+                _: DateTime<Utc>,
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
+                Ok(vec![])
+            }
+            async fn get_option_bars_at_time_within(
+                &self,
+                _: &str,
+                _: DateTime<Utc>,
+                _: Duration,
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
+                Ok(vec![])
+            }
+            async fn get_option_bars_at_or_after_time(
+                &self,
+                _: &str,
+                at: DateTime<Utc>,
+                _: u32,
+            ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
+                Ok((vec![], at))
+            }
+            async fn get_available_expirations(
+                &self,
+                _: &str,
+                _: NaiveDate,
+            ) -> Result<Vec<NaiveDate>, RepositoryError> {
+                Ok(vec![])
+            }
+            async fn get_available_strikes(
+                &self,
+                _: &str,
+                _: NaiveDate,
+                _: NaiveDate,
+            ) -> Result<Vec<Strike>, RepositoryError> {
+                Ok(vec![])
+            }
+        }
+
+        let day = NaiveDate::from_ymd_opt(2025, 1, 27).unwrap();
+        let at = eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(10, 0, 0).unwrap());
+        let leg = |expiration| {
+            OptionLeg::new(
+                "TEST".into(),
+                Strike::new(Decimal::new(100, 0)).unwrap(),
+                expiration,
+                CallPut::Call,
+            )
+        };
+        let short_exp = NaiveDate::from_ymd_opt(2025, 1, 31).unwrap();
+        let long_exp = NaiveDate::from_ymd_opt(2025, 2, 14).unwrap();
+        let trade = CalendarSpread::new(leg(short_exp), leg(long_exp)).unwrap();
+        let pricing = CompositePricing::from_legs(vec![
+            (
+                LegPricing {
+                    price: Decimal::new(200, 2),
+                    iv: Some(0.30),
+                    greeks: Some(Greeks {
+                        delta: 0.5,
+                        gamma: 0.02,
+                        theta: -0.05,
+                        vega: 0.1,
+                        rho: 0.0,
+                    }),
+                    expiration: short_exp,
+                    source: cs_domain::PriceSource::Print,
+                    conditions: Vec::new(),
+                },
+                LegPosition::Short,
+            ),
+            (
+                LegPricing {
+                    price: Decimal::new(300, 2),
+                    iv: None,
+                    greeks: None,
+                    expiration: long_exp,
+                    source: cs_domain::PriceSource::Print,
+                    conditions: Vec::new(),
+                },
+                LegPosition::Long,
+            ),
+        ]);
+        let config = HedgeConfig {
+            strategy: HedgeStrategy::DeltaThreshold { threshold: 0.10 },
+            delta_computation: DeltaComputation::GammaApproximation,
+            ..HedgeConfig::default()
+        };
+        let equity: Arc<dyn EquityDataRepository> = Arc::new(Spot {
+            fail_at: at + Duration::days(365),
+        });
+        let options: Arc<dyn OptionsDataRepository> = Arc::new(DummyOptions);
+
+        let sim = simulate_with_hedging_prepriced(
+            &trade,
+            &CalendarSpreadPricer::new(),
+            options,
+            equity,
+            at,
+            at,
+            Some(&config),
+            EntryPricingContext {
+                pricing,
+                spot: 100.0,
+                surface_time: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(sim.hedge_position.is_none());
+        let err = sim
+            .hedge_error
+            .expect("expected hedge_error on partial Greeks");
+        assert!(err.contains("Greeks") || err.contains("delta"), "{err}");
     }
 }

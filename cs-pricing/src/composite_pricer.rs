@@ -18,11 +18,11 @@ pub struct CompositePricing {
     pub legs: Vec<(LegPricing, LegPosition)>,
     /// Net cost (positive = debit, negative = credit)
     pub net_cost: Decimal,
-    /// Net Greeks
-    pub net_delta: f64,
-    pub net_gamma: f64,
-    pub net_theta: f64,
-    pub net_vega: f64,
+    /// Net Greeks (`None` when `legs` is empty or any leg lacks finite Greeks)
+    pub net_delta: Option<f64>,
+    pub net_gamma: Option<f64>,
+    pub net_theta: Option<f64>,
+    pub net_vega: Option<f64>,
     /// Average IV (simple average across legs)
     pub avg_iv: f64,
     /// Non-standard pricing conditions triggered across legs or spread-level checks
@@ -54,6 +54,7 @@ impl CompositePricing {
         let mut net_gamma = 0.0;
         let mut net_theta = 0.0;
         let mut net_vega = 0.0;
+        let mut all_greeks_valid = !legs.is_empty();
         let mut iv_sum = 0.0;
         let mut iv_count = 0;
 
@@ -64,11 +65,21 @@ impl CompositePricing {
             // Long = pay (positive), Short = receive (negative)
             net_cost += pricing.price * sign;
 
-            if let Some(greeks) = &pricing.greeks {
-                net_delta += greeks.delta * sign_f64;
-                net_gamma += greeks.gamma * sign_f64;
-                net_theta += greeks.theta * sign_f64;
-                net_vega += greeks.vega * sign_f64;
+            match &pricing.greeks {
+                Some(greeks)
+                    if greeks.delta.is_finite()
+                        && greeks.gamma.is_finite()
+                        && greeks.theta.is_finite()
+                        && greeks.vega.is_finite() =>
+                {
+                    net_delta += greeks.delta * sign_f64;
+                    net_gamma += greeks.gamma * sign_f64;
+                    net_theta += greeks.theta * sign_f64;
+                    net_vega += greeks.vega * sign_f64;
+                }
+                _ => {
+                    all_greeks_valid = false;
+                }
             }
 
             if let Some(iv) = pricing.iv.filter(|v| v.is_finite()) {
@@ -80,6 +91,22 @@ impl CompositePricing {
         }
 
         normalize_conditions(&mut extra_conditions);
+
+        let (net_delta, net_gamma, net_theta, net_vega) = if all_greeks_valid
+            && net_delta.is_finite()
+            && net_gamma.is_finite()
+            && net_theta.is_finite()
+            && net_vega.is_finite()
+        {
+            (
+                Some(net_delta),
+                Some(net_gamma),
+                Some(net_theta),
+                Some(net_vega),
+            )
+        } else {
+            (None, None, None, None)
+        };
 
         Self {
             legs,
@@ -234,6 +261,12 @@ impl CompositePricer {
     /// Opt-in condition pricing policies (default: Error / Off / Allow).
     pub fn with_condition_pricing(mut self, condition_pricing: ConditionPricingConfig) -> Self {
         self.inner = self.inner.with_condition_pricing(condition_pricing);
+        self
+    }
+
+    /// Maximum bar age (in minutes) accepted for `FixedWindow` put-call parity pricing.
+    pub fn with_max_bar_age_minutes(mut self, max_bar_age_minutes: u32) -> Self {
+        self.inner = self.inner.with_max_bar_age_minutes(max_bar_age_minutes);
         self
     }
 
@@ -744,13 +777,84 @@ mod tests {
         assert_eq!(pricing.net_cost, Decimal::from(50));
 
         // Verify net delta: 0.5 * 1 + 0.3 * (-1) = 0.2
-        assert_eq!(pricing.net_delta, 0.2);
+        assert_eq!(pricing.net_delta, Some(0.2));
 
         // Verify net gamma: 0.01 * 1 + 0.02 * (-1) = -0.01
-        assert_eq!(pricing.net_gamma, -0.01);
+        assert_eq!(pricing.net_gamma, Some(-0.01));
 
         // Verify average IV: (0.25 + 0.30) / 2 = 0.275
         assert_eq!(pricing.avg_iv, 0.275);
+    }
+
+    #[test]
+    fn composite_pricing_net_greeks_none_when_any_leg_missing_or_non_finite() {
+        use chrono::NaiveDate;
+        use cs_analytics::Greeks;
+
+        let exp = NaiveDate::from_ymd_opt(2025, 3, 21).unwrap();
+        let make_leg = |greeks| LegPricing {
+            price: Decimal::from(10),
+            iv: Some(0.25),
+            greeks,
+            expiration: exp,
+            source: cs_domain::PriceSource::Print,
+            conditions: Vec::new(),
+        };
+        let valid = Some(Greeks {
+            delta: 0.5,
+            gamma: 0.01,
+            theta: -0.05,
+            vega: 0.2,
+            rho: 0.1,
+        });
+
+        let empty = CompositePricing::from_legs(vec![]);
+        assert_eq!(
+            (
+                empty.net_delta,
+                empty.net_gamma,
+                empty.net_theta,
+                empty.net_vega
+            ),
+            (None, None, None, None)
+        );
+
+        let partial = CompositePricing::from_legs(vec![
+            (make_leg(valid), LegPosition::Long),
+            (make_leg(None), LegPosition::Short),
+        ]);
+        assert_eq!(
+            (
+                partial.net_delta,
+                partial.net_gamma,
+                partial.net_theta,
+                partial.net_vega
+            ),
+            (None, None, None, None)
+        );
+
+        let non_finite = CompositePricing::from_legs(vec![
+            (make_leg(valid), LegPosition::Long),
+            (
+                make_leg(Some(Greeks {
+                    delta: f64::NAN,
+                    gamma: 0.01,
+                    theta: -0.05,
+                    vega: 0.2,
+                    rho: 0.1,
+                })),
+                LegPosition::Short,
+            ),
+        ]);
+        assert_eq!(
+            (
+                non_finite.net_delta,
+                non_finite.net_gamma,
+                non_finite.net_theta,
+                non_finite.net_vega
+            ),
+            (None, None, None, None)
+        );
     }
 
     #[test]
@@ -881,29 +985,32 @@ mod tests {
         );
 
         // Delta, gamma, and vega match identically under put-call parity.
+        let (bfly_d, ib_d) = (bfly_px.net_delta.unwrap(), ib_px.net_delta.unwrap());
         assert!(
-            (bfly_px.net_delta - ib_px.net_delta).abs() < 1e-5,
+            (bfly_d - ib_d).abs() < 1e-5,
             "delta diff: {} vs {}",
-            bfly_px.net_delta,
-            ib_px.net_delta
+            bfly_d,
+            ib_d
         );
+        let (bfly_g, ib_g) = (bfly_px.net_gamma.unwrap(), ib_px.net_gamma.unwrap());
         assert!(
-            (bfly_px.net_gamma - ib_px.net_gamma).abs() < 1e-5,
+            (bfly_g - ib_g).abs() < 1e-5,
             "gamma diff: {} vs {}",
-            bfly_px.net_gamma,
-            ib_px.net_gamma
+            bfly_g,
+            ib_g
         );
+        let (bfly_v, ib_v) = (bfly_px.net_vega.unwrap(), ib_px.net_vega.unwrap());
         assert!(
-            (bfly_px.net_vega - ib_px.net_vega).abs() < 1e-5,
+            (bfly_v - ib_v).abs() < 1e-5,
             "vega diff: {} vs {}",
-            bfly_px.net_vega,
-            ib_px.net_vega
+            bfly_v,
+            ib_v
         );
 
         // Theta differs strictly by the risk-free carry of the synthetic zero-coupon bond
         // pv_wing = (K_hi - K_mid) * exp(-rT): d/dt = +r * pv_wing / YEAR_DAYS.
         let expected_theta_carry = r * pv_wing / cs_domain::YEAR_DAYS;
-        let theta_diff = bfly_px.net_theta - ib_px.net_theta;
+        let theta_diff = bfly_px.net_theta.unwrap() - ib_px.net_theta.unwrap();
         assert!(
             (theta_diff - expected_theta_carry).abs() < 1e-5,
             "theta_diff={theta_diff}, expected_carry={expected_theta_carry}"

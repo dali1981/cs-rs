@@ -87,51 +87,21 @@ impl IVSurface {
         strikes.into_iter().collect()
     }
 
-    /// Interpolate IV for given strike/expiration
+    /// Interpolate IV for given strike/expiration using points of the requested option type only.
     pub fn get_iv(&self, strike: Decimal, expiration: NaiveDate, is_call: bool) -> Option<f64> {
-        // Try to find IV for the requested option type
         let matching: Vec<_> = self
             .points
             .iter()
             .filter(|p| p.is_call == is_call)
             .collect();
 
-        if !matching.is_empty() {
-            // Group by expiration
-            let mut by_expiry: BTreeMap<NaiveDate, Vec<&IVPoint>> = BTreeMap::new();
-            for p in &matching {
-                by_expiry.entry(p.expiration).or_default().push(p);
-            }
-
-            // Try exact expiration first
-            if let Some(points) = by_expiry.get(&expiration) {
-                if let Some(iv) = self.interpolate_strike(points, strike) {
-                    return Some(iv);
-                }
-            }
-
-            // Interpolate across expirations
-            if let Some(iv) = self.interpolate_expiration(&by_expiry, strike, expiration) {
-                return Some(iv);
-            }
-        }
-
-        // Fallback: Use put-call parity approximation
-        // For European options at the same strike, put IV ≈ call IV
-        // Try using the opposite type's IV if the requested type isn't available
-        let opposite_matching: Vec<_> = self
-            .points
-            .iter()
-            .filter(|p| p.is_call != is_call)
-            .collect();
-
-        if opposite_matching.is_empty() {
+        if matching.is_empty() {
             return None;
         }
 
         // Group by expiration
         let mut by_expiry: BTreeMap<NaiveDate, Vec<&IVPoint>> = BTreeMap::new();
-        for p in &opposite_matching {
+        for p in &matching {
             by_expiry.entry(p.expiration).or_default().push(p);
         }
 
@@ -487,5 +457,30 @@ mod tests {
 
         assert!(iv.is_some());
         assert_eq!(iv.unwrap(), 0.28); // Should use 105 strike value
+    }
+
+    #[test]
+    fn test_iv_surface_get_iv_is_same_type_only() {
+        let surface = create_test_surface(); // calls only
+        let base_date = surface.as_of_time().date_naive();
+        let exp = base_date + chrono::Duration::days(30);
+
+        assert!(surface.get_iv(Decimal::new(100, 0), exp, false).is_none());
+
+        let put_only = IVSurface::new(
+            vec![IVPoint {
+                strike: Decimal::new(100, 0),
+                expiration: exp,
+                iv: 0.30,
+                timestamp: surface.as_of_time(),
+                underlying_price: Decimal::new(100, 0),
+                is_call: false,
+                contract_ticker: "TEST250130P100".to_string(),
+            }],
+            "TEST".to_string(),
+            surface.as_of_time(),
+            Decimal::new(100, 0),
+        );
+        assert!(put_only.get_iv(Decimal::new(100, 0), exp, true).is_none());
     }
 }

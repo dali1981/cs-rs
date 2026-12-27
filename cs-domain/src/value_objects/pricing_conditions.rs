@@ -26,6 +26,8 @@ pub enum PricingConditionTag {
     CalendarStaticArbDetected,
     /// Calendar spread short-leg total variance clamped to σ₂²T₂ under `CalendarArbPolicy::Clamp`.
     CalendarStaticArbClamped,
+    /// Option leg price derived from the opposite option type via European put-call parity.
+    PutCallParityPrice,
 }
 
 /// Policy when same-type surface interpolation fails (no matching-type quotes in window).
@@ -170,6 +172,7 @@ mod tests {
     #[test]
     fn condition_tags_serialize_snake_case_and_sort_deterministically() {
         let mut tags = vec![
+            PricingConditionTag::PutCallParityPrice,
             PricingConditionTag::CalendarStaticArbClamped,
             PricingConditionTag::OppositeTypeIvFallback,
             PricingConditionTag::DeepItmIntrinsic,
@@ -180,7 +183,7 @@ mod tests {
         let json = serde_json::to_string(&tags).unwrap();
         assert_eq!(
             json,
-            r#"["opposite_type_iv_fallback","deep_itm_intrinsic","calendar_static_arb_clamped"]"#
+            r#"["opposite_type_iv_fallback","deep_itm_intrinsic","calendar_static_arb_clamped","put_call_parity_price"]"#
         );
     }
 

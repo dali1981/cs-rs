@@ -51,7 +51,12 @@ Every initiative inside `input/`, `active/`, `blocked/`, or `archived/` follows 
 
 ### Programs
 
-- [PROGRAM-review-remediation.md](specs/PROGRAM-review-remediation.md): the six initiatives covering the findings of [`review/`](review/00-INDEX.md). Start here to pick the next one.
+- [PROGRAM-review-remediation.md](specs/PROGRAM-review-remediation.md): the six initiatives covering the findings of [`review/2026-12-26/`](review/2026-12-26/00-INDEX.md). Start here to pick the next one.
+
+### Reviews (`work/review/`)
+
+- [`2026-12-26/00-INDEX.md`](review/2026-12-26/00-INDEX.md): full codebase review (reports `01`–`08`, commit `3486ffb`).
+- [`2026-12-27/pricing-data-calibration-decoupling.md`](review/2026-12-27/pricing-data-calibration-decoupling.md): **Provisional** findings & recommendations on decoupling quote/fill resolution, calibration/IV state, and model pricing (deferred until after `trustworthy-results`).
 
 ### Unimplemented Specs (`work/specs/`)
 

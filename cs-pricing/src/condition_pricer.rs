@@ -805,4 +805,66 @@ mod tests {
             "short IV should be clamped below 131.54%"
         );
     }
+
+    #[test]
+    fn sticky_strike_respects_missing_quote_policy_and_tags_opposite_type_fallback() {
+        let ts = Utc.with_ymd_and_hms(2025, 7, 23, 19, 55, 0).unwrap();
+        let exp = ymd(2025, 8, 15);
+        let spot = 355.0;
+        let surface = IVSurface::new(
+            vec![iv_point(335.0, exp, 0.40, spot, false, ts)],
+            "HCA".to_string(),
+            ts,
+            Decimal::try_from(spot).unwrap(),
+        );
+        let strike = Strike::try_from(360.0).unwrap();
+
+        let default_pricer =
+            SpreadPricer::new().with_pricing_model(cs_analytics::PricingModel::StickyStrike);
+        let default_provider = default_pricer
+            .pricing_model()
+            .to_provider_with_rate(default_pricer.risk_free_rate());
+        let err = default_pricer
+            .price_leg(
+                "HCA",
+                &strike,
+                exp,
+                CallPut::Call,
+                &[],
+                spot,
+                ts,
+                Some(&surface),
+                default_provider.as_ref(),
+            )
+            .unwrap_err();
+        assert!(matches!(err, PricingError::InvalidIV(_)));
+
+        let opt_in_pricer = SpreadPricer::new()
+            .with_pricing_model(cs_analytics::PricingModel::StickyStrike)
+            .with_condition_pricing(ConditionPricingConfig {
+                missing_quote_policy: MissingQuotePolicy::OppositeTypeParity,
+                ..ConditionPricingConfig::default()
+            });
+        let opt_in_provider = opt_in_pricer
+            .pricing_model()
+            .to_provider_with_rate(opt_in_pricer.risk_free_rate());
+        let leg = opt_in_pricer
+            .price_leg(
+                "HCA",
+                &strike,
+                exp,
+                CallPut::Call,
+                &[],
+                spot,
+                ts,
+                Some(&surface),
+                opt_in_provider.as_ref(),
+            )
+            .unwrap();
+        assert_eq!(leg.source, PriceSource::Surface);
+        assert_eq!(
+            leg.conditions,
+            vec![PricingConditionTag::OppositeTypeIvFallback]
+        );
+    }
 }

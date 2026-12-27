@@ -279,10 +279,6 @@ fn vega_breakdown(
     (front_vega, back_vega, weighted_vega)
 }
 
-fn finite_opt(v: f64) -> Option<f64> {
-    v.is_finite().then_some(v)
-}
-
 impl ExecutableTrade for StructuredTrade {
     type Pricer = StructuredTradePricer;
     type Pricing = CompositePricing;
@@ -379,25 +375,12 @@ impl ExecutableTrade for StructuredTrade {
         let back_expiry = self.back_expiry();
         let is_0dte_exit = front_expiry.is_some_and(|exp| exp == output.exit_time.date_naive());
 
-        let all_have_finite_greeks = !entry_pricing.legs.is_empty()
-            && entry_pricing.legs.iter().all(|(l, _)| {
-                l.greeks.as_ref().is_some_and(|g| {
-                    g.delta.is_finite()
-                        && g.gamma.is_finite()
-                        && g.theta.is_finite()
-                        && g.vega.is_finite()
-                })
-            });
-        let (net_delta, net_gamma, net_theta, net_vega) = if all_have_finite_greeks {
-            (
-                finite_opt(entry_pricing.net_delta),
-                finite_opt(entry_pricing.net_gamma),
-                finite_opt(entry_pricing.net_theta),
-                finite_opt(entry_pricing.net_vega),
-            )
-        } else {
-            (None, None, None, None)
-        };
+        let (net_delta, net_gamma, net_theta, net_vega) = (
+            entry_pricing.net_delta,
+            entry_pricing.net_gamma,
+            entry_pricing.net_theta,
+            entry_pricing.net_vega,
+        );
         let spot_valid = output.entry_spot.is_finite() && output.entry_spot > 0.0;
         let gamma_1pct_delta_drift = if spot_valid {
             net_gamma.map(|g| g.abs() * output.entry_spot * 0.01)

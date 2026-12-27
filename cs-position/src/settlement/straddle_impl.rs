@@ -75,10 +75,18 @@ impl ExecutableTrade for LongStraddle {
         };
 
         // Net Greeks from CompositePricing (already computed)
-        let net_delta = Some(entry_pricing.net_delta * CONTRACT_MULTIPLIER as f64);
-        let net_gamma = Some(entry_pricing.net_gamma * CONTRACT_MULTIPLIER as f64);
-        let net_theta = Some(entry_pricing.net_theta * CONTRACT_MULTIPLIER as f64);
-        let net_vega = Some(entry_pricing.net_vega * CONTRACT_MULTIPLIER as f64);
+        let net_delta = entry_pricing
+            .net_delta
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
+        let net_gamma = entry_pricing
+            .net_gamma
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
+        let net_theta = entry_pricing
+            .net_theta
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
+        let net_vega = entry_pricing
+            .net_vega
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
 
         // IV
         let iv_entry = if entry_pricing.avg_iv > 0.0 {
@@ -299,10 +307,18 @@ impl ExecutableTrade for ShortStraddle {
         };
 
         // Net Greeks from CompositePricing (already computed with short position signs)
-        let net_delta = Some(entry_pricing.net_delta * CONTRACT_MULTIPLIER as f64);
-        let net_gamma = Some(entry_pricing.net_gamma * CONTRACT_MULTIPLIER as f64);
-        let net_theta = Some(entry_pricing.net_theta * CONTRACT_MULTIPLIER as f64);
-        let net_vega = Some(entry_pricing.net_vega * CONTRACT_MULTIPLIER as f64);
+        let net_delta = entry_pricing
+            .net_delta
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
+        let net_gamma = entry_pricing
+            .net_gamma
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
+        let net_theta = entry_pricing
+            .net_theta
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
+        let net_vega = entry_pricing
+            .net_vega
+            .map(|v| v * CONTRACT_MULTIPLIER as f64);
 
         // IV
         let iv_entry = if entry_pricing.avg_iv > 0.0 {
@@ -455,5 +471,55 @@ impl ExecutableTrade for ShortStraddle {
             bpr_timeline: None,
             direction: Some(StraddleDirection::Short),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{NaiveDate, TimeZone, Utc};
+    use cs_analytics::Greeks;
+    use cs_domain::{CallPut, LegPosition, OptionLeg, PriceSource, Strike};
+    use cs_pricing::LegPricing;
+
+    #[test]
+    fn straddle_partial_leg_greeks_yield_none_net_greeks() {
+        let entry = Utc.with_ymd_and_hms(2025, 2, 10, 15, 0, 0).unwrap();
+        let exit = Utc.with_ymd_and_hms(2025, 2, 11, 15, 0, 0).unwrap();
+        let exp = NaiveDate::from_ymd_opt(2025, 3, 21).unwrap();
+        let strike = Strike::new(Decimal::from(100)).unwrap();
+        let straddle = LongStraddle::new(
+            OptionLeg::new("TEST".into(), strike, exp, CallPut::Call),
+            OptionLeg::new("TEST".into(), strike, exp, CallPut::Put),
+        )
+        .unwrap();
+
+        let leg = |greeks| LegPricing {
+            price: Decimal::from(5),
+            iv: Some(0.30),
+            greeks,
+            expiration: exp,
+            source: PriceSource::Print,
+            conditions: Vec::new(),
+        };
+        let partial = CompositePricing::from_legs(vec![
+            (
+                leg(Some(Greeks {
+                    delta: 0.5,
+                    gamma: 0.02,
+                    theta: -0.05,
+                    vega: 0.1,
+                    rho: 0.0,
+                })),
+                LegPosition::Long,
+            ),
+            (leg(None), LegPosition::Long),
+        ]);
+        let output = SimulationOutput::new(entry, exit, 100.0, 101.0, None, exit);
+        let result = straddle.to_result(partial.clone(), partial, &output, None);
+        assert_eq!(result.net_delta, None);
+        assert_eq!(result.net_gamma, None);
+        assert_eq!(result.net_theta, None);
+        assert_eq!(result.net_vega, None);
     }
 }
