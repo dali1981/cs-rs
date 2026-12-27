@@ -72,10 +72,13 @@ Every initiative inside `input/`, `active/`, `blocked/`, or `archived/` follows 
 | [SPEC-hypothesis-mechanism-first-validation.md](specs/SPEC-hypothesis-mechanism-first-validation.md) | — | Active in `work/active/` (`S01`–`S02`) | Plain-English hypothesis-first validation (H1–H6) via `cs_rust` PyO3 FFI: test each underlying market mechanism distribution (`ΔIV`, `\|move\|/implied`, signed drift) side-by-side with instrument win/loss return distributions (`mean_win`, `mean_loss`, `payoff_ratio`) and conditional Greek attribution |
 | [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) | — | Implemented; R6 gap active (S01) | No silent substitute IV/Greeks/prices, explicit `None`/errors, one expiry rule per event, accepted options take effect or reject, uniform adapter time rules, loud read failures, consistent return on capital |
 | [SPEC-believable-gates.md](specs/SPEC-believable-gates.md) | — | Active in `work/active/` (`S01`–`S03`) | Fail-closed local gates, 14-crate dependency allow-list, directory `.gitignore`, zero `.ipynb`, additive features, hermetic demo, pinned sibling repos with committed lockfiles, single-entrypoint CI |
+| [SPEC-one-execution-path.md](specs/SPEC-one-execution-path.md) | — | Staged in `work/input/` (`S01`–`S04`) | Single trade engine (`StructuredTrade` + `CompositePricer` + main runner), campaign and legacy stack retirement, 4-strike `Condor`/`IronCondor` on `StructureKind` with localized geometry, single `BacktestConfig` boundary |
 
 ### Staged Input (`work/input/`)
 
-_(none)_
+| Initiative | Spec | Plan | Sessions | Status |
+|---|---|---|---|---|
+| [one-execution-path](input/one-execution-path/README.md) | [SPEC-one-execution-path.md](specs/SPEC-one-execution-path.md) | [PLAN.md](input/one-execution-path/PLAN.md) | `S01`–`S04` | Staged (awaiting owner approval) |
 
 Review of the last closed initiative: [2026-12-27, trustworthy-results](input/REVIEW-2026-12-27-trustworthy-results.md).
 
