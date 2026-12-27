@@ -1,7 +1,5 @@
 # Rust build artifacts
 target/
-# Temporarily ignored until S03 pins sibling git repos and commits both lockfiles
-Cargo.lock
 *.pdb
 
 # Python environments and bytecode
@@ -35,6 +33,7 @@ Thumbs.db
 
 # Outputs, datasets, and local archives (global output/ covers notebooks/**/output/)
 output/
+!cs-cli/src/output/
 results/
 data/
 mlruns/

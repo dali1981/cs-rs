@@ -13,6 +13,10 @@ ALL_CRATES=(
   cs-pricing cs-strategy cs-position cs-studies cs-backtest cs-app cs-cli cs-python
 )
 IGNORED_TEST_CEILING=15
+LOCKED_ARGS=()
+if [ "${CARGO_LOCKED:-0}" = "1" ]; then
+  LOCKED_ARGS=(--locked)
+fi
 
 is_python_lt_314() {
   local py="$1"
@@ -93,13 +97,12 @@ changed_crates() {
     sort -u || true
 }
 
-# cargo fmt --all also walks the sibling ib-data path dependency until S03 pins it
 fmt_check() {
-  cargo fmt -p cs-analytics -p cs-domain -p cs-data -p cs-data-finq -p cs-data-ib -p cs-data-earnings -p cs-pricing -p cs-strategy -p cs-position -p cs-studies -p cs-backtest -p cs-app -p cs-cli -p cs-python -- --check
+  cargo fmt --all -- --check
 }
 
 experimental_cli_tests_unconditional() {
-  cargo test -q -p cs-cli --features experimental-cli
+  cargo test "${LOCKED_ARGS[@]}" -q -p cs-cli --features experimental-cli
 }
 
 experimental_cli_tests() {
@@ -109,7 +112,7 @@ experimental_cli_tests() {
 }
 
 clippy_domain_unconditional() {
-  cargo clippy -q -p cs-domain -- -D warnings
+  cargo clippy "${LOCKED_ARGS[@]}" -q -p cs-domain -- -D warnings
 }
 
 # cs-domain was brought to zero clippy warnings (task F10); a new one fails the check
@@ -121,7 +124,7 @@ clippy_domain() {
 
 # G4: demo backtest must match fixtures/demo_golden.txt
 demo_golden() {
-  cargo test -q --no-default-features -p cs-cli --test demo_smoke
+  cargo test "${LOCKED_ARGS[@]}" -q --no-default-features -p cs-cli --test demo_smoke
 }
 
 workspace_tests_with_ignored_ceiling() {
@@ -129,7 +132,7 @@ workspace_tests_with_ignored_ceiling() {
   log_file="$(mktemp)"
 
   set +e
-  cargo test --workspace --no-fail-fast 2>&1 | tee "$log_file"
+  cargo test "${LOCKED_ARGS[@]}" --workspace --no-fail-fast 2>&1 | tee "$log_file"
   status=${PIPESTATUS[0]}
   set -e
   if [ "$status" -ne 0 ]; then
@@ -176,14 +179,14 @@ fast() {
   python3 scripts/test_check_dependencies.py
   python3 scripts/check_dependencies.py
   bash scripts/check_public_api.sh
-  for c in $(changed_crates); do cargo check -q -p "$c"; done
+  for c in $(changed_crates); do cargo check "${LOCKED_ARGS[@]}" -q -p "$c"; done
 }
 
 task() {
   fast
   bash scripts/check_arch.sh # dependency direction, public API, vocabulary, warning budget, no .ipynb
   for c in $(changed_crates); do
-    [ "$c" = cs-python ] || cargo test -q -p "$c" --no-fail-fast
+    [ "$c" = cs-python ] || cargo test "${LOCKED_ARGS[@]}" -q -p "$c" --no-fail-fast
   done
   experimental_cli_tests
   demo_golden
@@ -194,7 +197,7 @@ task() {
 full() {
   fmt_check
   python3 scripts/test_check_dependencies.py
-  cargo test --manifest-path tools/api-purity/Cargo.toml
+  cargo test "${LOCKED_ARGS[@]}" --manifest-path tools/api-purity/Cargo.toml
   bash scripts/check_arch.sh
   workspace_tests_with_ignored_ceiling
   experimental_cli_tests_unconditional

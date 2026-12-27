@@ -38,14 +38,14 @@ cs-studies = { path = "cs-studies" }
 cs-backtest = { path = "cs-backtest" }
 cs-app = { path = "cs-app", default-features = false }
 
-# External: finq-rs (path for dev, version for release)
-finq-sdk = { path = "../finq-rs/crates/finq-sdk" }
+# External: finq-rs (pinned HTTPS git dep; override locally via .cargo/config.toml [patch])
+finq-sdk = { git = "https://github.com/dali1981/finq-rs.git", rev = "96c55d27409b708e1fb21bacef64b108ea2f74c9" }
 
 # External: earnings-rs
-earnings-rs = { path = "../trading_project/earnings-rs" }
+earnings-rs = { git = "https://github.com/dali1981/earnings-rs.git", rev = "9b48c9f7e0799f6d2fcd92a5380a7185fd673488" }
 
-# External: ib-data-collector
-ib-data-collector = { path = "../trading_project/ib-data-collector" }
+# External: ib-data-collector (pins ib-data @ 225911188e2c504134da8fc00d638c8c7ed658c0)
+ib-data-collector = { git = "https://github.com/dali1981/ib-data-collector.git", rev = "cb7acfcf479abd95e6e25c9e944ce977af733923" }
 
 # Async runtime
 tokio = { version = "1.35", features = ["rt-multi-thread", "macros", "sync", "time"] }

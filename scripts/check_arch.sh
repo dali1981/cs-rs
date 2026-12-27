@@ -5,7 +5,8 @@
 #   1. Dependency direction (cargo metadata — structural, not grep)
 #   2. Public API purity (no infra types in domain public signatures)
 #   3. Vocabulary protection (deprecated aliases have not reappeared)
-#   4. Warning budget (current counts must not exceed baseline)
+#   4. Warning budget (current counts must not exceed baseline; fails closed)
+#   5. Notebook hygiene (zero .ipynb files)
 #
 # Usage:  bash scripts/check_arch.sh
 # Exit:   0 = all checks passed, 1 = at least one failed.

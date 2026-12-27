@@ -108,15 +108,39 @@ cargo build --release --no-default-features -p cs-cli
 
 ## Build
 
+External private sibling crates (`finq-sdk`, `earnings-rs`, `ib-data-collector`, and transitive `ib-data`) are pinned by exact commit `rev` in `Cargo.toml` and locked in `Cargo.lock`. Enable git CLI authentication for Cargo when fetching private repos:
+
 ```bash
-# Build all crates
-cargo build --release
+export CARGO_NET_GIT_FETCH_WITH_CLI=true
+# If your machine authenticates to GitHub over SSH rather than HTTPS:
+# git config --global url."git@github.com:dali1981/".insteadOf "https://github.com/dali1981/"
+
+# Build all crates (locked)
+cargo build --locked --release
 
 # Build specific crate
-cargo build --release -p cs-backtest
+cargo build --locked --release -p cs-backtest
 
 # Build Python bindings (requires maturin)
 cd cs-python && maturin develop --release
+```
+
+### Local sibling-repo overrides (optional)
+
+When developing `cs-rs` alongside a local checkout of a sibling repo, create a local `.cargo/config.toml` (gitignored so local paths never leak):
+
+```toml
+[patch."https://github.com/dali1981/finq-rs.git"]
+finq-sdk = { path = "../finq-rs/crates/finq-sdk" }
+
+[patch."https://github.com/dali1981/earnings-rs.git"]
+earnings-rs = { path = "../trading_project/earnings-rs" }
+
+[patch."https://github.com/dali1981/ib-data-collector.git"]
+ib-data-collector = { path = "../trading_project/ib-data-collector" }
+
+[patch."https://github.com/dali1981/ib-data.git"]
+ib-data = { path = "../trading_project/ib-data" }
 ```
 
 ## Testing
