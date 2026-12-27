@@ -14,7 +14,7 @@
 
 | Repository | Branch | Exact Pinned `rev` | Note |
 |---|---|---|---|
-| `dali1981/finq-rs` | `origin/main` | `96c55d27409b708e1fb21bacef64b108ea2f74c9` | Clean at `vendor-boundary-2026-12-27` |
+| `dali1981/finq-rs` | `origin/main` | `1c126aa816ec661b0e8f93527dfede81653ce890` | Moved from `96c55d2`: an unreadable folder now errors with the reason |
 | `dali1981/ib-data` | `origin/main` | `225911188e2c504134da8fc00d638c8c7ed658c0` | Reverted 13 pure-`rustfmt` files; pinned inside `ib-data-collector` |
 | `dali1981/ib-data-collector` | `origin/master` | `cb7acfcf479abd95e6e25c9e944ce977af733923` | Reverted 26 pure-`rustfmt` files; clean warning fixes (`5ff3499`) + pinned `ib-data` (`cb7acfc`) |
 | `dali1981/earnings-rs` | `origin/master` | `9b48c9f7e0799f6d2fcd92a5380a7185fd673488` | Initial commit (`.gitignore` excludes `/target`, `.claude/`, `specs`; `ethnum` updated to `1.5.3`; `15` unit + `2` doc tests pass) |

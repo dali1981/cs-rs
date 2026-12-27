@@ -39,7 +39,7 @@ cs-backtest = { path = "cs-backtest" }
 cs-app = { path = "cs-app", default-features = false }
 
 # External: finq-rs (pinned HTTPS git dep; override locally via .cargo/config.toml [patch])
-finq-sdk = { git = "https://github.com/dali1981/finq-rs.git", rev = "96c55d27409b708e1fb21bacef64b108ea2f74c9" }
+finq-sdk = { git = "https://github.com/dali1981/finq-rs.git", rev = "1c126aa816ec661b0e8f93527dfede81653ce890" }
 
 # External: earnings-rs
 earnings-rs = { git = "https://github.com/dali1981/earnings-rs.git", rev = "9b48c9f7e0799f6d2fcd92a5380a7185fd673488" }

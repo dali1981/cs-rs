@@ -3,6 +3,7 @@
 //! with a non-zero exit code, naming symbol, time, and cause.
 //! An absent file (`NotFound`) drops the event and exits 0.
 
+use assert_cmd::assert::OutputAssertExt;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use std::path::{Path, PathBuf};
@@ -169,4 +170,49 @@ fn absent_entry_chain_exits_zero_for_cs_backtest_and_cs_matrix() {
         .stdout(predicate::str::contains(
             "Opportunities: 2 | Executed: 0 | Dropped: 2",
         ));
+}
+
+/// A data folder we are not allowed to open must stop the run and say why,
+/// not be reported as missing market data.
+#[cfg(unix)]
+#[test]
+fn unreadable_options_folder_stops_cs_backtest_and_says_why() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = TempDir::new("cs-r6-unreadable");
+    let earnings = write_earnings_fixture(tmp.path(), "AAPL", "2025-02-11");
+    write_corrupt_option_minute_file(tmp.path(), "2025-02-10", "AAPL");
+    let options = tmp.path().join("flatfiles").join("options");
+    std::fs::set_permissions(&options, std::fs::Permissions::from_mode(0o000))
+        .expect("lock folder");
+
+    let output = Command::cargo_bin("cs")
+        .expect("cs binary")
+        .env("NO_COLOR", "1")
+        .args([
+            "--data-dir",
+            tmp.path().to_str().unwrap(),
+            "backtest",
+            "--earnings-file",
+            earnings.to_str().unwrap(),
+            "--start",
+            "2025-02-01",
+            "--end",
+            "2025-02-28",
+            "--symbols",
+            "AAPL",
+            "--no-parallel",
+        ])
+        .output();
+
+    // Restore before asserting so TempDir can clean up.
+    std::fs::set_permissions(&options, std::fs::Permissions::from_mode(0o755))
+        .expect("unlock folder");
+
+    output
+        .expect("run cs")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("cannot open"))
+        .stderr(predicate::str::contains("Permission denied"));
 }

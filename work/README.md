@@ -87,8 +87,8 @@ Review of the last closed initiative: [2026-12-27, trustworthy-results](input/RE
 | [signal-structure-decoupling](active/signal-structure-decoupling/README.md) | [SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md](specs/SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md) | [PLAN.md](active/signal-structure-decoupling/PLAN.md) | Rounds 1–3 (`S01`–`S03`) | Done (`b48e653`) |
 | [pure-signal-risk-allocation](active/pure-signal-risk-allocation/README.md) | [SPEC-pure-signal-risk-targeting-and-capital-allocation.md](specs/SPEC-pure-signal-risk-targeting-and-capital-allocation.md) | [PLAN.md](active/pure-signal-risk-allocation/PLAN.md) | Rounds 1–4 (`S01`–`S04` Done) + `S05` Planned | S01–S04 Done (`S05` Planned) |
 | [hypothesis-mechanism-first-validation](active/hypothesis-mechanism-first-validation/README.md) | [SPEC-hypothesis-mechanism-first-validation.md](specs/SPEC-hypothesis-mechanism-first-validation.md) | [PLAN.md](active/hypothesis-mechanism-first-validation/PLAN.md) | Rounds 1–2 (`S01`–`S02` Done) | Done |
-| [read-failures-stay-loud](active/read-failures-stay-loud/README.md) | [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) (R6) | [PLAN.md](active/read-failures-stay-loud/PLAN.md) | `S01` | S01 Done (uncommitted) |
-| [believable-gates](active/believable-gates/README.md) | [SPEC-believable-gates.md](specs/SPEC-believable-gates.md) | [PLAN.md](active/believable-gates/PLAN.md) | `S01`–`S03` | Ready for Dev |
+| [read-failures-stay-loud](active/read-failures-stay-loud/README.md) | [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) (R6) | [PLAN.md](active/read-failures-stay-loud/PLAN.md) | `S01` | Validated by owner 2026-12-27 |
+| [believable-gates](active/believable-gates/README.md) | [SPEC-believable-gates.md](specs/SPEC-believable-gates.md) | [PLAN.md](active/believable-gates/PLAN.md) | `S01`–`S03` | Validated by owner 2026-12-27; [known gaps](review/2026-12-27/believable-gates-and-read-failures-known-gaps.md) |
 
 ### Blocked (`work/blocked/`)
 
