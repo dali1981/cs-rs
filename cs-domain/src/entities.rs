@@ -28,10 +28,6 @@ impl CostSummary {
     }
 }
 
-// Submodule for rolling results
-pub mod rolling_result;
-pub use rolling_result::{RollPeriod, RollReason, RollingResult};
-
 // RollableTrade trait implementations
 pub mod rollable_impls;
 

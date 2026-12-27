@@ -268,24 +268,30 @@ use `Greeks::spread()` factory method or sum via `Add`.
 
 ```rust
 pub struct TradeAccounting {
-    pub capital_required: CapitalRequirement,
+    pub capital_required: Option<CapitalRequirement>,
     pub entry_cash_flow: Decimal,
     pub exit_cash_flow: Decimal,
-    pub transaction_costs: Decimal,
+    pub option_pnl: Decimal,
     pub hedge_pnl: Option<Decimal>,
+    pub hedge_costs: Decimal,
+    pub transaction_costs: Decimal,
     pub realized_pnl: Decimal,
-    pub return_on_capital: f64,
+    pub return_on_capital: Option<f64>,
     pub max_loss: Option<Decimal>,
+    pub bpr_peak: Option<Decimal>,
+    pub bpr_avg: Option<Decimal>,
 }
 ```
 
 **Rules:**
 - `TradeAccounting` is computed, not mutated. All factory methods return a fully-constructed
-  value: `for_debit_trade()`, `for_credit_trade()`, `from_pnl()`, `from_cashflows()`.
+  value: `for_debit_trade()`, `for_credit_trade()`, `from_cashflows()`.
 - Do not add mutable setters. If a field changes post-construction (e.g., hedge PnL is
   updated), compute a new `TradeAccounting` value.
 - `hedge_pnl: Option<Decimal>` is `None` for unhedged trades. Do not use `Decimal::ZERO`
   as a sentinel — use `None`.
+- `capital_required: Option<CapitalRequirement>` is `None` when capital cannot be computed,
+  so trades are never dropped from `Premium`, `MaxLoss`, or BPR statistics.
 
 **Deprecated synonyms:** None. `TradeStatistics` is a different type (aggregate stats over
 many trades, not accounting for one trade).

@@ -19,7 +19,7 @@
 //! Protected invariants (do not weaken without a deliberate decision):
 //!   1. Process exits successfully (exit code 0).
 //!   2. Stdout contains "Results:" — the output section header is always printed.
-//!   3. Stdout contains "Sessions Processed" — at least one session ran.
+//!   3. Stdout contains "Trades Entered" — execution summary table is printed.
 //!   4. Stdout contains "NVDA" — the demo symbol produced at least one trade line.
 
 use assert_cmd::Command;
@@ -100,7 +100,7 @@ fn demo_backtest_exits_successfully_and_produces_results() {
         .assert()
         .success()
         .stdout(predicate::str::contains("Results:"))
-        .stdout(predicate::str::contains("Sessions Processed"))
+        .stdout(predicate::str::contains("Trades Entered"))
         .stdout(predicate::str::contains("NVDA"))
         .get_output()
         .stdout

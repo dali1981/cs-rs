@@ -89,15 +89,15 @@ result = backtest.execute(
 )
 
 # Analyze results
-print(f"Sessions processed: {result.sessions_processed}")
-print(f"Total trades: {result.total_entries}")
+print(f"Total opportunities: {result.total_opportunities}")
+print(f"Total trades: {len(result.results)}")
 print(f"Win rate: {result.win_rate():.2%}")
 print(f"Total P&L: ${result.total_pnl():.2f}")
 print(f"Average P&L: ${result.avg_pnl():.2f}")
 
-# Access individual trades
+# Access individual trades and raw per-leg records
 for trade in result.results[:5]:
-    print(f"{trade.symbol} @ {trade.strike}: P&L ${trade.pnl:.2f} ({trade.pnl_pct:.2f}%)")
+    print(f"{trade.symbol} ({trade.vehicle_id}): P&L ${trade.pnl:.2f} ({trade.pnl_pct:.2f}%), {len(trade.legs)} legs")
 ```
 
 ### Converting to Pandas
@@ -109,17 +109,28 @@ import pandas as pd
 trades_data = [
     {
         'symbol': t.symbol,
+        'vehicle_id': t.vehicle_id,
         'earnings_date': t.earnings_date,
-        'strike': t.strike,
-        'entry_cost': t.entry_cost,
-        'exit_value': t.exit_value,
+        'center_strike': t.center_strike,
+        'entry_net_cost': t.entry_net_cost,
+        'exit_net_cost': t.exit_net_cost,
         'pnl': t.pnl,
         'pnl_pct': t.pnl_pct,
-        'short_delta': t.short_delta,
-        'long_delta': t.long_delta,
-        'iv_ratio': t.iv_ratio(),
+        'net_delta': t.net_delta,
+        'entry_iv_ratio': t.entry_iv_ratio,
         'spot_at_entry': t.spot_at_entry,
         'spot_at_exit': t.spot_at_exit,
+        'legs': [
+            {
+                'position': leg.position,
+                'option_type': leg.option_type,
+                'strike': leg.strike,
+                'expiration': leg.expiration,
+                'entry_delta': leg.entry_delta,
+                'entry_vega': leg.entry_vega,
+            }
+            for leg in t.legs
+        ],
     }
     for t in result.results
 ]
@@ -145,13 +156,18 @@ print(df.describe())
 
 - **`PyGreeks`**: Greeks container with `delta`, `gamma`, `theta`, `vega`, `rho` attributes
 
-- **`PyCalendarSpreadResult`**: Individual trade result with:
-  - Trade details: `symbol`, `strike`, `option_type`, expirations
-  - Pricing: entry/exit prices, costs, P&L
-  - Greeks: entry Greeks for both legs
-  - IV data: entry/exit IV for both legs
-  - P&L attribution: `delta_pnl`, `gamma_pnl`, `theta_pnl`, `vega_pnl`
-  - Methods: `is_winner()`, `iv_ratio()`
+- **`PyLegResult`**: Raw per-leg execution record with:
+  - Contract details: `symbol`, `strike`, `expiration`, `option_type`, `position` (`"long"`/`"short"`)
+  - Prices & IVs: `entry_price`, `exit_price`, `entry_iv`, `exit_iv`, `entry_source`, `exit_source`
+  - Raw unsigned per-share entry Greeks (`None` when IV solve failed): `entry_delta`, `entry_gamma`, `entry_theta`, `entry_vega`
+
+- **`PyTradeResult`**: Strategy-agnostic executed trade result with:
+  - Identity & structure: `signal_name`, `vehicle_id`, `structure_kind`, `direction`, `option_type`, `symbol`, `earnings_date`, `earnings_time`, `center_strike`, `lower_strike`, `upper_strike`, `front_expiry`, `back_expiry`
+  - Pricing & P&L: `entry_net_cost`, `exit_net_cost`, `capital_required`, `pnl`, `pnl_pct`
+  - Net Greeks & IV: `net_delta`, `net_gamma`, `net_theta`, `net_vega`, `iv_entry`, `iv_exit`, `iv_change`, `entry_iv_ratio` (`front / back`)
+  - P&L attribution: `delta_pnl`, `gamma_pnl`, `theta_pnl`, `vega_pnl`, `unexplained_pnl`
+  - Raw legs: `legs` (`list[PyLegResult]`)
+  - Methods: `is_winner()`
 
 ### Backtest Module
 
@@ -172,9 +188,7 @@ print(df.describe())
   - `execute(start_date, end_date, option_type)`: Run backtest
 
 - **`PyBacktestResult`**: Backtest results with:
-  - `results`: List of `PyCalendarSpreadResult` objects
-  - `sessions_processed`: Number of trading days processed
-  - `total_entries`: Number of trades entered
+  - `results`: List of `PyTradeResult` objects
   - `total_opportunities`: Total opportunities before filtering
   - Methods: `win_rate()`, `total_pnl()`, `avg_pnl()`
 
@@ -197,11 +211,11 @@ The Rust implementation provides significant performance improvements over pure 
 ## Development
 
 ```bash
-# Run tests
-cargo test --package cs-python
+# Run library conversion tests (cs-python itself sets test = false for extension-module linking)
+cargo test -p cs-backtest --lib -- trade_view
 
 # Check compilation
-cargo check --package cs-python
+PYO3_PYTHON=/opt/homebrew/bin/python3.13 cargo check --package cs-python
 
 # Format code
 cargo fmt --package cs-python

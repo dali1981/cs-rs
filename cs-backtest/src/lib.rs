@@ -6,11 +6,9 @@ pub mod engine;
 pub mod investment;
 
 // Preserve flat module paths for internal and external callers
-pub use campaign::{
-    campaign_config, campaign_use_case, session_executor, trade_executor, trade_executor_factory,
-};
+pub use campaign::{campaign_config, campaign_use_case, session_executor, trade_executor};
 pub use engine::{
-    backtest_use_case, batch, commands, matrix, run_contract, runner, trade_simulator,
+    backtest_use_case, batch, commands, matrix, run_contract, runner, trade_simulator, trade_view,
 };
 
 // Application commands (clean boundary between CLI/config and use cases)
@@ -28,11 +26,11 @@ pub use config::{
 // Use cases
 pub use backtest_use_case::{
     BacktestError, BacktestResult, BacktestUseCase, TradeGenerationError, TradeResultMethods,
-    UnifiedBacktestResult,
 };
 pub use campaign_use_case::{CampaignError, CampaignResult, CampaignUseCase};
 pub use matrix::MatrixBacktestResult;
 pub use run_contract::{RunSummary, StrategyFamily};
+pub use trade_view::{LegExecutionView, TradeResultView};
 
 // Execution framework
 pub use batch::BatchRunner;
@@ -43,7 +41,6 @@ pub use cs_position::{
 };
 pub use runner::{execute_priced_trade, execute_trade_lifecycle, TradeExecutionOutcome};
 pub use trade_executor::TradeExecutor;
-pub use trade_executor_factory::TradeExecutorFactory;
 pub use trade_simulator::{PrepareError, RawSimulationOutput, TradeSimulator};
 
 // Session-based execution

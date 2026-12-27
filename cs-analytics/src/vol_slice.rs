@@ -98,15 +98,6 @@ pub enum InterpolationMode {
     SVI,
 }
 
-impl InterpolationMode {
-    pub fn from_string(s: &str) -> Self {
-        match s.to_lowercase().as_str() {
-            "svi" => Self::SVI,
-            _ => Self::Linear,
-        }
-    }
-}
-
 /// A single expiry's volatility smile, parameterized by delta.
 ///
 /// This structure represents the IV smile for a single expiration date,

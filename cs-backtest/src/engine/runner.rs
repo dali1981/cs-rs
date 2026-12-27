@@ -273,7 +273,7 @@ where
         pricer,
         trade,
         cs_pricing::SameDayPricingInput {
-            symbol: ExecutableTrade::symbol(trade),
+            symbol: ExecutableTrade::symbol(trade).unwrap_or(&event.symbol),
             chain: pricing_chain,
             spot: data.spot.to_f64(),
             timestamp: entry_time,
@@ -436,7 +436,7 @@ where
     Pr: TradePricer<Trade = T, Pricing = CompositePricing> + Send + Sync,
 {
     let density_window = match prepare_density_entry_window(
-        ExecutableTrade::symbol(&trade),
+        ExecutableTrade::symbol(&trade).unwrap_or(&event.symbol),
         pricer.fill_policy(),
         options_repo.as_ref(),
         equity_repo.as_ref(),
@@ -500,7 +500,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backtest_use_case::{BacktestUseCase, UnifiedBacktestResult};
+    use crate::backtest_use_case::BacktestUseCase;
     use crate::config::{
         build_composed_strategy, compose_backtest_dependencies, BacktestConfig,
         BacktestDependencies, SpreadType,
@@ -836,8 +836,7 @@ mod tests {
             earnings_source_label: "fixed".to_string(),
         };
         let uc = BacktestUseCase::new(Box::new(SingleEvent(event)), market.clone(), market, deps);
-        let UnifiedBacktestResult::Structured(res) =
-            tokio_test::block_on(uc.execute()).expect("execute succeeds");
+        let res = tokio_test::block_on(uc.execute()).expect("execute succeeds");
         if let Some(trade) = res.results.into_iter().next() {
             TradeExecutionOutcome::Executed(trade)
         } else {

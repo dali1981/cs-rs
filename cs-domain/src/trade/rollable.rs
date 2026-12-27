@@ -68,13 +68,19 @@ pub trait TradeResult: Send + Sync {
     /// Symbol being traded
     fn symbol(&self) -> &str;
 
-    /// Net P&L from the trade
+    /// Net P&L from the trade (per contract; net of option trading costs once `ApplyCosts` runs)
     fn pnl(&self) -> Decimal;
 
-    /// Entry cost (debit paid)
+    /// Signed per-contract entry cost (`> 0` debit paid, `< 0` credit received).
+    ///
+    /// Together with [`Self::exit_value`], satisfies the **gross** identity
+    /// `exit_value() - entry_cost() == pnl()` before `ApplyCosts` deducts option trading costs.
     fn entry_cost(&self) -> Decimal;
 
-    /// Exit value (credit received)
+    /// Signed per-contract exit value (`> 0` credit received, `< 0` debit paid to close).
+    ///
+    /// Satisfies the **gross** identity `exit_value() - entry_cost() == pnl()` before
+    /// `ApplyCosts` deducts option trading costs.
     fn exit_value(&self) -> Decimal;
 
     /// Whether the trade executed successfully

@@ -55,7 +55,11 @@ pub async fn compute_position_attribution<T: CompositeTrade + Clone>(
     equity_repo: Arc<dyn EquityDataRepository>,
     contract_multiplier: i32,
 ) -> Result<PositionAttribution, String> {
-    let symbol = CompositeTrade::symbol(&trade).to_string();
+    let symbol = CompositeTrade::symbol(&trade)
+        .ok_or_else(|| {
+            "Cannot compute attribution for trade with no legs (missing symbol)".to_string()
+        })?
+        .to_string();
     attribution_config
         .validate()
         .map_err(|err| format!("{symbol}: {err}"))?;

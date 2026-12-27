@@ -12,8 +12,7 @@ use cs_domain::hedging::DeltaProvider;
 
 /// Incremental delta using gamma approximation
 ///
-/// This provider matches the current HedgeState behavior - it maintains
-/// delta and gamma state and updates delta incrementally as spot moves.
+/// Maintains delta and gamma state and updates delta incrementally as spot moves.
 ///
 /// # Delta Convention
 /// Returns per-share delta (e.g., 0.5 for ATM call, NOT 50)

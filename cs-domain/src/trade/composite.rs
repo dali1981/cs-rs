@@ -39,12 +39,9 @@ pub trait CompositeTrade: Sized + Send + Sync {
     /// Returns all legs with their position (long/short)
     fn legs(&self) -> Vec<(&OptionLeg, LegPosition)>;
 
-    /// Symbol (derived from first leg by default)
-    fn symbol(&self) -> &str {
-        self.legs()
-            .first()
-            .map(|(leg, _)| leg.symbol.as_str())
-            .unwrap_or("")
+    /// Symbol (derived from first leg by default); `None` when the trade has no legs.
+    fn symbol(&self) -> Option<&str> {
+        self.legs().first().map(|(leg, _)| leg.symbol.as_str())
     }
 
     /// Number of legs

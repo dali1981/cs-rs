@@ -432,7 +432,6 @@ impl SessionExecutor {
             self.options_repo.clone(),
             self.equity_repo.clone(),
             pricer,
-            self.trade_factory.clone(),
             self.config.clone(),
         );
 
@@ -530,7 +529,6 @@ impl SessionExecutor {
             self.options_repo.clone(),
             self.equity_repo.clone(),
             pricer,
-            self.trade_factory.clone(),
             self.config.clone(),
         );
 
@@ -653,7 +651,6 @@ impl SessionExecutor {
             self.options_repo.clone(),
             self.equity_repo.clone(),
             pricer,
-            self.trade_factory.clone(),
             self.config.clone(),
         );
 
@@ -765,7 +762,6 @@ impl SessionExecutor {
             self.options_repo.clone(),
             self.equity_repo.clone(),
             pricer,
-            self.trade_factory.clone(),
             self.config.clone(),
         );
 
@@ -874,7 +870,6 @@ impl SessionExecutor {
             self.options_repo.clone(),
             self.equity_repo.clone(),
             pricer,
-            self.trade_factory.clone(),
             self.config.clone(),
         );
 
@@ -983,7 +978,6 @@ impl SessionExecutor {
             self.options_repo.clone(),
             self.equity_repo.clone(),
             pricer,
-            self.trade_factory.clone(),
             self.config.clone(),
         );
 
@@ -1092,7 +1086,6 @@ impl SessionExecutor {
             self.options_repo.clone(),
             self.equity_repo.clone(),
             pricer,
-            self.trade_factory.clone(),
             self.config.clone(),
         );
 

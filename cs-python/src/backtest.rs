@@ -3,10 +3,10 @@ use pyo3::prelude::*;
 use std::path::PathBuf;
 
 use cs_app::{DataSourceConfig, EarningsProvider, EarningsSourceConfig, UseCaseFactory};
-use cs_backtest::{BacktestConfig, SelectionType, SpreadType, UnifiedBacktestResult};
+use cs_backtest::{BacktestConfig, SelectionType, SpreadType};
 use cs_domain::{IvRatioBasis, TimingConfig, TradeSelectionCriteria};
 
-use crate::domain::PyCalendarSpreadResult;
+use crate::domain::PyTradeResult;
 
 /// Backtest configuration
 #[pyclass]
@@ -151,15 +151,9 @@ impl PyBacktestConfig {
 #[pyclass]
 #[derive(Clone)]
 pub struct PyBacktestResult {
-    /// All trade results
+    /// All executed trade results
     #[pyo3(get)]
-    pub results: Vec<PyCalendarSpreadResult>,
-    /// Number of sessions processed
-    #[pyo3(get)]
-    pub sessions_processed: usize,
-    /// Total number of entries
-    #[pyo3(get)]
-    pub total_entries: usize,
+    pub results: Vec<PyTradeResult>,
     /// Total opportunities (before filtering)
     #[pyo3(get)]
     pub total_opportunities: usize,
@@ -192,7 +186,7 @@ impl PyBacktestResult {
     fn __repr__(&self) -> String {
         format!(
             "PyBacktestResult(trades={}, win_rate={:.2}%, total_pnl=${:.2})",
-            self.total_entries,
+            self.results.len(),
             self.win_rate() * 100.0,
             self.total_pnl()
         )
@@ -328,17 +322,14 @@ impl PyBacktestUseCase {
             PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!("Backtest failed: {}", e))
         })?;
 
-        let UnifiedBacktestResult::Structured(result) = result;
         let results = result
             .results
             .iter()
-            .map(PyCalendarSpreadResult::try_from_structured)
+            .map(PyTradeResult::try_from_structured)
             .collect::<PyResult<Vec<_>>>()?;
 
         Ok(PyBacktestResult {
             results,
-            sessions_processed: result.sessions_processed,
-            total_entries: result.total_entries,
             total_opportunities: result.total_opportunities,
         })
     }

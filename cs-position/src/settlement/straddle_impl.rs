@@ -17,8 +17,8 @@ impl ExecutableTrade for LongStraddle {
     type Pricing = CompositePricing;
     type Result = StraddleResult;
 
-    fn symbol(&self) -> &str {
-        self.symbol()
+    fn symbol(&self) -> Option<&str> {
+        Some(self.symbol())
     }
 
     fn trade_type() -> cs_domain::TradeType {
@@ -241,8 +241,8 @@ impl ExecutableTrade for ShortStraddle {
     type Pricing = CompositePricing;
     type Result = StraddleResult;
 
-    fn symbol(&self) -> &str {
-        self.symbol()
+    fn symbol(&self) -> Option<&str> {
+        Some(self.symbol())
     }
 
     fn trade_type() -> cs_domain::TradeType {

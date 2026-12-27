@@ -1452,7 +1452,6 @@ mod tests {
                 },
             )],
             total_opportunities: 4,
-            sessions_processed: 1,
             return_basis: ReturnBasis::CapitalRequired,
             margin_config: MarginConfig::default(),
             hedge_capital_basis: HedgeCapitalBasis::PeakMargin,

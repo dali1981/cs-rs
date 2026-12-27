@@ -296,26 +296,6 @@ pub enum SpreadType {
     PostEarningsStraddle,
 }
 
-impl SpreadType {
-    pub fn from_string(s: &str) -> Self {
-        match s.to_lowercase().replace('-', "_").as_str() {
-            "iron_butterfly" | "ironbutterfly" | "butterfly" | "short_iron_butterfly" => {
-                SpreadType::IronButterfly
-            }
-            "long_iron_butterfly" | "longironbutterfly" | "reverse_butterfly" => {
-                SpreadType::LongIronButterfly
-            }
-            "straddle" | "long_straddle" => SpreadType::Straddle,
-            "short_straddle" | "shortstraddle" => SpreadType::ShortStraddle,
-            "calendar_straddle" | "calendarstraddle" => SpreadType::CalendarStraddle,
-            "post_earnings_straddle" | "postearningstraddle" | "post_straddle" => {
-                SpreadType::PostEarningsStraddle
-            }
-            _ => SpreadType::Calendar,
-        }
-    }
-}
-
 /// Selection method - HOW to select strikes/expirations
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -328,16 +308,6 @@ pub enum SelectionType {
     /// Scanning delta strategy (scans delta_range for best opportunity)
     #[serde(rename = "delta-scan")]
     DeltaScan,
-}
-
-impl SelectionType {
-    pub fn from_string(s: &str) -> Self {
-        match s.to_lowercase().replace('-', "_").as_str() {
-            "delta" => SelectionType::Delta,
-            "delta_scan" | "deltascan" => SelectionType::DeltaScan,
-            _ => SelectionType::ATM,
-        }
-    }
 }
 
 impl Default for BacktestConfig {
@@ -1435,5 +1405,29 @@ mod tests {
                 "validate_for_matrix accepted unsupported attribution vol_source {vol_source:?}"
             );
         }
+    }
+
+    #[test]
+    fn spread_selection_and_model_serde_reject_unknown() {
+        assert_eq!(
+            serde_json::from_str::<SpreadType>("\"calendar\"").unwrap(),
+            SpreadType::Calendar
+        );
+        assert_eq!(
+            serde_json::from_str::<SelectionType>("\"delta-scan\"").unwrap(),
+            SelectionType::DeltaScan
+        );
+        assert_eq!(
+            serde_json::from_str::<PricingModel>("\"sticky_strike\"").unwrap(),
+            PricingModel::StickyStrike
+        );
+        assert_eq!(
+            serde_json::from_str::<InterpolationMode>("\"svi\"").unwrap(),
+            InterpolationMode::SVI
+        );
+        assert!(serde_json::from_str::<SpreadType>("\"typo\"").is_err());
+        assert!(serde_json::from_str::<SelectionType>("\"typo\"").is_err());
+        assert!(serde_json::from_str::<PricingModel>("\"unknown\"").is_err());
+        assert!(serde_json::from_str::<InterpolationMode>("\"typo\"").is_err());
     }
 }

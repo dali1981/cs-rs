@@ -472,18 +472,6 @@ impl HedgeConfig {
         !matches!(self.strategy, HedgeStrategy::None)
     }
 
-    /// Determine if rehedge is needed based on strategy
-    pub fn should_rehedge(&self, position_delta: f64, spot: f64, gamma: f64) -> bool {
-        RehedgePolicy::from_strategy(self.strategy.clone())
-            .should_rehedge(position_delta, spot, Some(gamma))
-            .unwrap_or(false)
-    }
-
-    /// Calculate shares needed to delta-neutralize
-    pub fn shares_to_hedge(&self, position_delta: f64) -> i32 {
-        self.try_shares_to_hedge(position_delta).unwrap_or(0)
-    }
-
     /// Calculate shares needed to delta-neutralize, rejecting non-finite delta.
     pub fn try_shares_to_hedge(&self, position_delta: f64) -> Result<i32, String> {
         if !position_delta.is_finite() {
@@ -515,7 +503,7 @@ impl HedgeConfig {
 ///
 /// # Delta Convention
 /// All implementations MUST return per-share delta (e.g., 0.5 for ATM call, NOT 50).
-/// The contract multiplier (typically 100) is applied separately in HedgeState.
+/// The contract multiplier (typically 100) is applied separately in `GenericHedgeState`.
 #[async_trait]
 pub trait DeltaProvider: Send + Sync {
     /// Compute the current per-share position delta
@@ -540,152 +528,13 @@ pub trait DeltaProvider: Send + Sync {
     fn name(&self) -> &'static str;
 }
 
-/// Stateful delta hedge manager
-///
-/// Tracks both option greeks and stock position to compute net exposure.
-/// Call `update()` with each new spot observation; it returns a HedgeAction
-/// if rebalancing is needed.
-///
-/// # Key Features
-/// - Incremental delta updates using gamma approximation
-/// - Tracks net position delta (options + stock)
-/// - Only hedges incremental changes, not full position
-/// - Same interface works for real-time and historical backtesting
-#[derive(Debug, Clone)]
-pub struct HedgeState {
-    // Configuration (immutable after creation)
-    config: HedgeConfig,
-
-    // Option position greeks (per-share, updated incrementally)
-    option_delta: f64,
-    option_gamma: f64,
-
-    // Stock hedge position
-    stock_shares: i32,
-
-    // Reference point for incremental delta updates
-    last_spot: f64,
-
-    // Transaction history
-    position: HedgePosition,
-}
-
-impl HedgeState {
-    /// Create new hedge state from initial option position
-    pub fn new(
-        config: HedgeConfig,
-        initial_delta: f64, // Option delta at entry (per-share)
-        initial_gamma: f64, // Option gamma at entry (per-share)
-        initial_spot: f64,  // Spot price at entry
-    ) -> Self {
-        Self {
-            config,
-            option_delta: initial_delta,
-            option_gamma: initial_gamma,
-            stock_shares: 0,
-            last_spot: initial_spot,
-            position: HedgePosition::new(),
-        }
-    }
-
-    /// Net position delta (options + stock)
-    pub fn net_delta(&self) -> f64 {
-        let stock_delta = self.stock_shares as f64 / self.config.contract_multiplier as f64;
-        self.option_delta + stock_delta
-    }
-
-    /// Current stock position
-    pub fn stock_shares(&self) -> i32 {
-        self.stock_shares
-    }
-
-    /// Number of rehedges executed
-    pub fn rehedge_count(&self) -> usize {
-        self.position.rehedge_count()
-    }
-
-    /// Check if max rehedges reached
-    pub fn at_max_rehedges(&self) -> bool {
-        if let Some(max) = self.config.max_rehedges {
-            self.rehedge_count() >= max
-        } else {
-            false
-        }
-    }
-
-    /// Process a new spot price observation
-    ///
-    /// Returns Some(HedgeAction) if a rebalance was executed, None otherwise.
-    ///
-    /// # State Transitions
-    /// 1. Update option_delta using gamma approximation
-    /// 2. Check if net_delta exceeds threshold
-    /// 3. If yes, compute shares to trade and execute
-    /// 4. Update stock_shares and record transaction
-    pub fn update(&mut self, timestamp: DateTime<Utc>, new_spot: f64) -> Option<HedgeAction> {
-        // 1. Update option delta using gamma approximation
-        let spot_change = new_spot - self.last_spot;
-        self.option_delta += self.option_gamma * spot_change;
-        self.last_spot = new_spot;
-
-        // 2. Check if rehedge needed based on NET delta
-        let net_delta = self.net_delta();
-        if !self
-            .config
-            .should_rehedge(net_delta, new_spot, self.option_gamma)
-        {
-            return None;
-        }
-
-        // 3. Calculate INCREMENTAL shares needed (to neutralize net_delta)
-        let shares = self.config.shares_to_hedge(net_delta);
-        if shares == 0 {
-            return None;
-        }
-
-        // 4. Execute hedge and update state
-        let delta_before = net_delta;
-        self.stock_shares += shares;
-        let delta_after = self.net_delta();
-
-        let action = HedgeAction {
-            timestamp,
-            shares,
-            spot_price: new_spot,
-            delta_before,
-            delta_after,
-            cost: self.config.transaction_cost_per_share * Decimal::from(shares.abs()),
-        };
-
-        self.position.add_hedge(action.clone());
-
-        Some(action)
-    }
-
-    /// Finalize position and compute P&L at exit
-    pub fn finalize(mut self, exit_spot: f64) -> Result<HedgePosition, String> {
-        // Calculate unrealized P&L
-        self.position.unrealized_pnl = self.position.try_calculate_pnl(exit_spot)?;
-
-        // Compute unwind cost for closing the hedge at exit (Issue A fix)
-        let unwind_shares = self.position.cumulative_shares.abs();
-        let unwind_cost = self.config.transaction_cost_per_share * Decimal::from(unwind_shares);
-        self.position.unwind_cost = unwind_cost;
-        self.position.total_cost += unwind_cost;
-
-        Ok(self.position)
-    }
-}
-
 // =============================================================================
 // Generic HedgeState with Pluggable Delta Provider
 // =============================================================================
 
 /// Generic stateful delta hedge manager with pluggable delta computation
 ///
-/// This is the new version that supports multiple delta computation strategies
-/// via the DeltaProvider trait. It replaces the old HedgeState which used
-/// gamma approximation exclusively.
+/// Supports multiple delta computation strategies via the `DeltaProvider` trait.
 ///
 /// # Key Features
 /// - Pluggable delta computation via DeltaProvider trait
@@ -1242,11 +1091,9 @@ mod tests {
     use super::*;
 
     fn trigger(strategy: HedgeStrategy, spot: f64, gamma: f64) -> bool {
-        HedgeConfig {
-            strategy,
-            ..HedgeConfig::default()
-        }
-        .should_rehedge(0.0, spot, gamma)
+        RehedgePolicy::from_strategy(strategy)
+            .should_rehedge(0.0, spot, Some(gamma))
+            .unwrap_or(false)
     }
 
     /// ADR-0006: `GammaDrift` fires when the delta moves by more than the threshold over a 1%
@@ -1513,5 +1360,16 @@ mod tests {
                 .expect_err("gamma trigger must error when provider returns None gamma");
             assert!(err.to_lowercase().contains("gamma"), "{strategy:?}: {err}");
         }
+    }
+
+    #[test]
+    fn empty_composite_trade_symbol_is_none() {
+        struct EmptyTrade;
+        impl crate::trade::CompositeTrade for EmptyTrade {
+            fn legs(&self) -> Vec<(&crate::entities::OptionLeg, crate::trade::LegPosition)> {
+                Vec::new()
+            }
+        }
+        assert_eq!(crate::trade::CompositeTrade::symbol(&EmptyTrade), None);
     }
 }

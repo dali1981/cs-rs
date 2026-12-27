@@ -24,7 +24,7 @@ CLI -> config -> use_case -> services -> domain -> adapters
 4. `cs-app/src/use_case_factory.rs::UseCaseFactory::create_backtest` wires repositories via `cs_app::RepositoryFactory` (`cs-data-finq`, `cs-data-ib`, `cs-data-earnings`, or `cs-data` in `demo`) and constructs `BacktestUseCase`.
 5. `cs-backtest/src/backtest_use_case.rs::BacktestUseCase::execute` selects strategy and calls `execute_with_strategy`.
 6. `cs-backtest/src/trade_strategy.rs` + `cs-backtest/src/execution/*` + `cs-backtest/src/rules/evaluator.rs` execute pricing, filtering, and result assembly.
-7. `cs-cli/src/output/backtest.rs::{display_unified,save_unified}` emits terminal summary and optional JSON output.
+7. `cs-cli/src/output/backtest.rs::{display_with_accounting,save}` emits terminal summary and optional JSON output.
 
 No other command path is part of canonical production execution for `cs backtest`.
 
@@ -60,7 +60,7 @@ The table below classifies all audited executable surfaces (entrypoints, orchest
 | `cs-backtest/src/rules/evaluator.rs` | `production` | Entry-rule gating in canonical backtest execution flow. |
 | `cs-backtest/src/trade_executor_factory.rs` | `production` | Production executor/pricer factory used by strategies. |
 | `cs-app/src/run_contract.rs::{RunInput,RunOutput,RecordedRunConfig}` + `cs-backtest/src/engine/run_contract.rs::RunSummary` | `production` | Canonical run input/output and summary contracts emitted from canonical results. |
-| `cs-cli/src/output/backtest.rs::{display_unified,save_unified}` | `production` | Canonical output path. |
+| `cs-cli/src/output/backtest.rs::{display_with_accounting,save}` | `production` | Canonical output path. |
 | `cs-domain/src/repositories.rs` + `cs-data/src/{custom_file_earnings.rs,earnings_repo.rs,demo_repos.rs}` + `cs-data-finq/src/*` + `cs-data-ib/src/*` + `cs-data-earnings/src/*` | `production` | Domain ports and per-vendor adapter crates wired by `cs-app`. |
 | `cs-cli/tests/command_mapper.rs` | `test-support` | Verifies command mapping invariants only in tests. |
 | `cs-cli/tests/demo_smoke.rs` | `test-support` | Demo smoke contract test, not runtime production code. |

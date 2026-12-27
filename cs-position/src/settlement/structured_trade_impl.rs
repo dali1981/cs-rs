@@ -25,6 +25,12 @@ pub fn validate_structured_entry(
     pricing: &CompositePricing,
     config: &ExecutionConfig,
 ) -> Result<(), ExecutionError> {
+    if trade.legs.is_empty() {
+        return Err(ExecutionError::InvalidSpread(format!(
+            "Structured trade {} has no legs",
+            trade.vehicle_id
+        )));
+    }
     if pricing.legs.len() != trade.legs.len() {
         return Err(ExecutionError::InvalidSpread(format!(
             "Structured trade leg count mismatch for {}: priced {} vs trade {}",
@@ -284,7 +290,7 @@ impl ExecutableTrade for StructuredTrade {
     type Pricing = CompositePricing;
     type Result = StructuredTradeResult;
 
-    fn symbol(&self) -> &str {
+    fn symbol(&self) -> Option<&str> {
         CompositeTrade::symbol(self)
     }
 
@@ -428,9 +434,13 @@ impl ExecutableTrade for StructuredTrade {
             _ => None,
         };
 
+        let resolved_symbol = CompositeTrade::symbol(self)
+            .or_else(|| event.map(|e| e.symbol.as_str()))
+            .unwrap_or_default();
+
         let (delta_pnl, gamma_pnl, theta_pnl, vega_pnl, unexplained_pnl) =
             LegAttributionCalculator::attribute_optional(
-                CompositeTrade::symbol(self),
+                resolved_symbol,
                 &entry_pricing,
                 &exit_pricing,
                 output,
@@ -452,6 +462,10 @@ impl ExecutableTrade for StructuredTrade {
                 exit_price: xp.price,
                 entry_iv: ep.iv,
                 exit_iv: xp.iv,
+                entry_delta: ep.greeks.map(|g| g.delta).filter(|v| v.is_finite()),
+                entry_gamma: ep.greeks.map(|g| g.gamma).filter(|v| v.is_finite()),
+                entry_theta: ep.greeks.map(|g| g.theta).filter(|v| v.is_finite()),
+                entry_vega: ep.greeks.map(|g| g.vega).filter(|v| v.is_finite()),
                 entry_source: Some(ep.source),
                 exit_source: Some(xp.source),
             })
@@ -463,7 +477,7 @@ impl ExecutableTrade for StructuredTrade {
             structure_kind: self.structure_kind,
             direction: self.direction,
             option_type: self.option_type,
-            symbol: CompositeTrade::symbol(self).to_string(),
+            symbol: resolved_symbol.to_string(),
             earnings_date: event.map(|e| e.earnings_date),
             earnings_time: event.map(|e| e.earnings_time),
             entry_time: output.entry_time,
@@ -542,7 +556,10 @@ impl ExecutableTrade for StructuredTrade {
             structure_kind: self.structure_kind,
             direction: self.direction,
             option_type: self.option_type,
-            symbol: CompositeTrade::symbol(self).to_string(),
+            symbol: CompositeTrade::symbol(self)
+                .or_else(|| event.map(|e| e.symbol.as_str()))
+                .unwrap_or_default()
+                .to_string(),
             earnings_date: event.map(|e| e.earnings_date),
             earnings_time: event.map(|e| e.earnings_time),
             entry_time: output.entry_time,
@@ -1218,5 +1235,137 @@ mod tests {
         assert_eq!(scs_res.theoretical_max_loss, None);
         assert_eq!(scs_res.capital_required_val, Some(dec(2900)));
         assert!(!scs_res.has_static_arb_violation);
+    }
+
+    #[test]
+    fn dom02_short_straddle_capital_and_roc_match_across_structured_and_legacy() {
+        use chrono::Utc;
+        use cs_domain::{HasAccounting, ReturnBasis, ShortStraddle};
+
+        let entry = Utc.with_ymd_and_hms(2025, 2, 10, 15, 0, 0).unwrap();
+        let exit = Utc.with_ymd_and_hms(2025, 2, 12, 15, 0, 0).unwrap();
+        let exp = ymd(2025, 2, 21);
+        let call = leg(dec(100), exp, CallPut::Call);
+        let put = leg(dec(100), exp, CallPut::Put);
+        let out = SimulationOutput::new(entry, exit, 99.46, 100.0, None, exit);
+
+        let call_entry = lp(
+            dec2(478),
+            Some(0.45),
+            exp,
+            Some(greeks(0.51, 0.03, -0.10, 0.12)),
+        );
+        let put_entry = lp(
+            dec2(437),
+            Some(0.44),
+            exp,
+            Some(greeks(-0.49, 0.03, -0.09, 0.12)),
+        );
+        let entry_pricing = CompositePricing::from_legs(vec![
+            (call_entry, LegPosition::Short),
+            (put_entry, LegPosition::Short),
+        ]);
+        let exit_pricing = CompositePricing::from_legs(vec![
+            (lp(dec2(378), Some(0.30), exp, None), LegPosition::Short),
+            (lp(dec2(337), Some(0.30), exp, None), LegPosition::Short),
+        ]);
+
+        let structured = StructuredTrade::new(
+            "straddle-short",
+            StructureKind::Straddle,
+            TradeDirection::Short,
+            CallPut::Call,
+            vec![
+                (call.clone(), LegPosition::Short),
+                (put.clone(), LegPosition::Short),
+            ],
+            None,
+            false,
+        )
+        .unwrap();
+        let legacy = ShortStraddle::new(call, put).unwrap();
+
+        let s_res = structured.to_result(entry_pricing.clone(), exit_pricing.clone(), &out, None);
+        let l_res = legacy.to_result(entry_pricing, exit_pricing, &out, None);
+
+        assert_eq!(s_res.pnl, Decimal::from(200));
+        assert_eq!(l_res.pnl, Decimal::from(200));
+        assert_eq!(
+            s_res.try_capital_required().unwrap().initial_requirement,
+            Decimal::new(290420, 2)
+        );
+        assert_eq!(
+            s_res.try_capital_required().unwrap().initial_requirement,
+            l_res.try_capital_required().unwrap().initial_requirement
+        );
+        assert_eq!(
+            s_res.return_on_basis(ReturnBasis::CapitalRequired),
+            l_res.return_on_basis(ReturnBasis::CapitalRequired)
+        );
+        assert_eq!(
+            s_res.return_on_basis(ReturnBasis::Premium),
+            l_res.return_on_basis(ReturnBasis::Premium)
+        );
+        assert!(
+            (s_res.return_on_basis(ReturnBasis::CapitalRequired).unwrap() - (200.0 / 2904.20))
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (s_res.return_on_basis(ReturnBasis::Premium).unwrap() - (200.0 / 915.0)).abs() < 1e-12
+        );
+    }
+
+    #[test]
+    fn prg04_leg_execution_record_populates_raw_unsigned_entry_greeks_or_none() {
+        use chrono::Utc;
+        let entry = Utc.with_ymd_and_hms(2025, 2, 10, 15, 0, 0).unwrap();
+        let exit = Utc.with_ymd_and_hms(2025, 2, 12, 15, 0, 0).unwrap();
+        let front = ymd(2025, 2, 21);
+        let back = ymd(2025, 3, 21);
+        let trade = StructuredTrade::new(
+            "calendar-call",
+            StructureKind::Calendar,
+            TradeDirection::Long,
+            CallPut::Call,
+            vec![
+                (leg(dec(100), front, CallPut::Call), LegPosition::Short),
+                (leg(dec(100), back, CallPut::Call), LegPosition::Long),
+            ],
+            None,
+            false,
+        )
+        .unwrap();
+        let entry_pricing = CompositePricing::from_legs(vec![
+            (
+                lp(
+                    dec2(300),
+                    Some(0.50),
+                    front,
+                    Some(greeks(0.52, 0.04, -0.15, 0.08)),
+                ),
+                LegPosition::Short,
+            ),
+            (lp(dec2(500), None, back, None), LegPosition::Long),
+        ]);
+        let exit_pricing = CompositePricing::from_legs(vec![
+            (lp(dec2(150), Some(0.30), front, None), LegPosition::Short),
+            (lp(dec2(400), Some(0.32), back, None), LegPosition::Long),
+        ]);
+        let out = SimulationOutput::new(entry, exit, 100.0, 101.0, None, exit);
+        let res = trade.to_result(entry_pricing, exit_pricing, &out, None);
+
+        // Short leg keeps raw unsigned per-share option Greeks.
+        assert_eq!(res.legs[0].entry_delta, Some(0.52));
+        assert_eq!(res.legs[0].entry_gamma, Some(0.04));
+        assert_eq!(res.legs[0].entry_theta, Some(-0.15));
+        assert_eq!(res.legs[0].entry_vega, Some(0.08));
+        // Leg with unsolved IV keeps None (R2).
+        assert_eq!(res.legs[1].entry_delta, None);
+        assert_eq!(res.legs[1].entry_gamma, None);
+        assert_eq!(res.legs[1].entry_theta, None);
+        assert_eq!(res.legs[1].entry_vega, None);
+        // Net Greeks stay None when any leg is missing Greeks (S02).
+        assert_eq!(res.net_delta, None);
     }
 }

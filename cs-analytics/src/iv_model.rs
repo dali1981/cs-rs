@@ -484,15 +484,6 @@ pub enum PricingModel {
 }
 
 impl PricingModel {
-    pub fn from_string(s: &str) -> Self {
-        match s.to_lowercase().replace('-', "_").as_str() {
-            "sticky_strike" | "strike" => PricingModel::StickyStrike,
-            "sticky_moneyness" | "moneyness" => PricingModel::StickyMoneyness,
-            "sticky_delta" | "delta" => PricingModel::StickyDelta,
-            _ => PricingModel::default(), // Use code default for unrecognized strings
-        }
-    }
-
     /// Create the corresponding pricing provider
     pub fn to_provider(&self) -> Box<dyn PricingIVProvider> {
         match self {
@@ -723,50 +714,8 @@ mod tests {
     }
 
     #[test]
-    fn test_pricing_model_from_string() {
-        assert_eq!(
-            PricingModel::from_string("sticky_strike"),
-            PricingModel::StickyStrike
-        );
-        assert_eq!(
-            PricingModel::from_string("sticky-strike"),
-            PricingModel::StickyStrike
-        );
-        assert_eq!(
-            PricingModel::from_string("sticky_moneyness"),
-            PricingModel::StickyMoneyness
-        );
-        assert_eq!(
-            PricingModel::from_string("moneyness"),
-            PricingModel::StickyMoneyness
-        );
-        assert_eq!(
-            PricingModel::from_string("sticky_delta"),
-            PricingModel::StickyDelta
-        );
-        assert_eq!(
-            PricingModel::from_string("delta"),
-            PricingModel::StickyDelta
-        );
-        // An unrecognised string falls back to the enum's own default rather than to a
-        // hardcoded variant. Asserted against `PricingModel::default()` so that changing
-        // the default cannot silently invalidate this case -- which is what happened: the
-        // default moved to StickyMoneyness and this assertion still read StickyStrike,
-        // and nobody saw it because the workspace test target had not compiled since.
-        assert_eq!(
-            PricingModel::from_string("unknown"),
-            PricingModel::default()
-        );
-
-        // And pin the default itself, so a deliberate change to it trips one clear
-        // assertion here instead of a confusing one above.
+    fn test_pricing_model_default() {
         assert_eq!(PricingModel::default(), PricingModel::StickyMoneyness);
-
-        // NOTE: the fallback itself is worth revisiting. `from_string` maps any
-        // unrecognised input to the default, so `--pricing-model stikcy_strike` silently
-        // prices the whole backtest with a different model instead of failing. That is the
-        // silent-fallback anti-pattern; the fix is a `FromStr`/`ValueEnum` that errors, and
-        // it changes the CLI surface, so it is flagged rather than done here.
     }
 
     #[test]

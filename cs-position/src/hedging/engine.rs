@@ -276,7 +276,9 @@ where
     Pr: TradePricer<Trade = T>,
     Pr::Pricing: HasDelta + HasGamma + HasIV + Clone,
 {
-    let symbol = ExecutableTrade::symbol(trade);
+    let symbol = ExecutableTrade::symbol(trade).ok_or_else(|| {
+        ExecutionError::InvalidSpread("trade has no legs (missing symbol)".into())
+    })?;
     let options_repo = options.as_ref();
     let equity_repo = equity.as_ref();
 
@@ -330,7 +332,9 @@ where
     Pr: TradePricer<Trade = T>,
     Pr::Pricing: HasDelta + HasGamma + HasIV + Clone,
 {
-    let symbol = ExecutableTrade::symbol(trade);
+    let symbol = ExecutableTrade::symbol(trade).ok_or_else(|| {
+        ExecutionError::InvalidSpread("trade has no legs (missing symbol)".into())
+    })?;
     let options_repo = options.as_ref();
     let equity_repo = equity.as_ref();
     let EntryPricingContext {

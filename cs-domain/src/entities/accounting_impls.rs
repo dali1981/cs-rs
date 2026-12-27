@@ -12,7 +12,7 @@ use crate::entities::{
 };
 use crate::hedging::HedgePosition;
 use crate::value_objects::{StructureKind, TradeDirection};
-use crate::CONTRACT_MULTIPLIER;
+use crate::{BprTimeline, CONTRACT_MULTIPLIER};
 
 fn short_straddle_capital(result: &StraddleResult, spot: Decimal) -> CapitalRequirement {
     let mult = Decimal::from(CONTRACT_MULTIPLIER);
@@ -28,20 +28,6 @@ fn short_straddle_capital(result: &StraddleResult, spot: Decimal) -> CapitalRequ
 }
 
 impl HasAccounting for StraddleResult {
-    fn capital_required(&self) -> CapitalRequirement {
-        let is_short = matches!(self.direction, Some(StraddleDirection::Short))
-            || self.entry_debit < Decimal::ZERO;
-        if !is_short {
-            return CapitalRequirement::for_debit(self.entry_debit.abs());
-        }
-        let spot = if self.spot_at_entry.is_finite() && self.spot_at_entry > 0.0 {
-            Decimal::try_from(self.spot_at_entry).unwrap_or_else(|_| self.strike.value())
-        } else {
-            self.strike.value()
-        };
-        short_straddle_capital(self, spot)
-    }
-
     fn try_capital_required(&self) -> Option<CapitalRequirement> {
         let is_short = matches!(self.direction, Some(StraddleDirection::Short))
             || self.entry_debit < Decimal::ZERO;
@@ -64,6 +50,17 @@ impl HasAccounting for StraddleResult {
         self.exit_credit
     }
 
+    fn option_pnl(&self) -> Decimal {
+        self.pnl
+    }
+
+    fn option_trading_costs(&self) -> Decimal {
+        self.cost_summary
+            .as_ref()
+            .map(|c| c.costs.total)
+            .unwrap_or(Decimal::ZERO)
+    }
+
     fn realized_pnl(&self) -> Decimal {
         // pnl is ALREADY per-contract (multiplied by 100 in execution)
         // Use total P&L with hedge if available, otherwise just option P&L
@@ -78,11 +75,15 @@ impl HasAccounting for StraddleResult {
     fn hedge_position(&self) -> Option<&HedgePosition> {
         self.hedge_position.as_ref()
     }
+
+    fn bpr_timeline(&self) -> Option<&BprTimeline> {
+        self.bpr_timeline.as_ref()
+    }
 }
 
 impl HasAccounting for CalendarSpreadResult {
-    fn capital_required(&self) -> CapitalRequirement {
-        CapitalRequirement::for_debit(self.entry_cost.abs())
+    fn try_capital_required(&self) -> Option<CapitalRequirement> {
+        Some(CapitalRequirement::for_debit(self.entry_cost.abs()))
     }
 
     fn entry_cash_flow(&self) -> Decimal {
@@ -91,6 +92,17 @@ impl HasAccounting for CalendarSpreadResult {
 
     fn exit_cash_flow(&self) -> Decimal {
         self.exit_value
+    }
+
+    fn option_pnl(&self) -> Decimal {
+        self.pnl
+    }
+
+    fn option_trading_costs(&self) -> Decimal {
+        self.cost_summary
+            .as_ref()
+            .map(|c| c.costs.total)
+            .unwrap_or(Decimal::ZERO)
     }
 
     fn realized_pnl(&self) -> Decimal {
@@ -106,10 +118,14 @@ impl HasAccounting for CalendarSpreadResult {
     fn hedge_position(&self) -> Option<&HedgePosition> {
         self.hedge_position.as_ref()
     }
+
+    fn bpr_timeline(&self) -> Option<&BprTimeline> {
+        self.bpr_timeline.as_ref()
+    }
 }
 
 impl HasAccounting for IronButterflyResult {
-    fn capital_required(&self) -> CapitalRequirement {
+    fn try_capital_required(&self) -> Option<CapitalRequirement> {
         match self.direction {
             IronButterflyDirection::Short => {
                 let credit = self.entry_credit.abs();
@@ -121,9 +137,11 @@ impl HasAccounting for IronButterflyResult {
                 } else {
                     self.max_loss.abs()
                 };
-                CapitalRequirement::for_credit_margin(credit, margin)
+                Some(CapitalRequirement::for_credit_margin(credit, margin))
             }
-            IronButterflyDirection::Long => CapitalRequirement::for_debit(self.entry_credit.abs()),
+            IronButterflyDirection::Long => {
+                Some(CapitalRequirement::for_debit(self.entry_credit.abs()))
+            }
         }
     }
 
@@ -133,11 +151,22 @@ impl HasAccounting for IronButterflyResult {
     }
 
     fn exit_cash_flow(&self) -> Decimal {
-        let magnitude = self.exit_cost.abs();
+        // Preserve sign (do not call .abs()) so negative close costs keep gross cash-flow identity.
         match self.direction {
-            IronButterflyDirection::Short => -magnitude,
-            IronButterflyDirection::Long => magnitude,
+            IronButterflyDirection::Short => -self.exit_cost,
+            IronButterflyDirection::Long => self.exit_cost,
         }
+    }
+
+    fn option_pnl(&self) -> Decimal {
+        self.pnl
+    }
+
+    fn option_trading_costs(&self) -> Decimal {
+        self.cost_summary
+            .as_ref()
+            .map(|c| c.costs.total)
+            .unwrap_or(Decimal::ZERO)
     }
 
     fn realized_pnl(&self) -> Decimal {
@@ -157,11 +186,15 @@ impl HasAccounting for IronButterflyResult {
     fn hedge_position(&self) -> Option<&HedgePosition> {
         self.hedge_position.as_ref()
     }
+
+    fn bpr_timeline(&self) -> Option<&BprTimeline> {
+        self.bpr_timeline.as_ref()
+    }
 }
 
 impl HasAccounting for CalendarStraddleResult {
-    fn capital_required(&self) -> CapitalRequirement {
-        CapitalRequirement::for_debit(self.entry_cost.abs())
+    fn try_capital_required(&self) -> Option<CapitalRequirement> {
+        Some(CapitalRequirement::for_debit(self.entry_cost.abs()))
     }
 
     fn entry_cash_flow(&self) -> Decimal {
@@ -170,6 +203,17 @@ impl HasAccounting for CalendarStraddleResult {
 
     fn exit_cash_flow(&self) -> Decimal {
         self.exit_value
+    }
+
+    fn option_pnl(&self) -> Decimal {
+        self.pnl
+    }
+
+    fn option_trading_costs(&self) -> Decimal {
+        self.cost_summary
+            .as_ref()
+            .map(|c| c.costs.total)
+            .unwrap_or(Decimal::ZERO)
     }
 
     fn realized_pnl(&self) -> Decimal {
@@ -185,20 +229,13 @@ impl HasAccounting for CalendarStraddleResult {
     fn hedge_position(&self) -> Option<&HedgePosition> {
         self.hedge_position.as_ref()
     }
+
+    fn bpr_timeline(&self) -> Option<&BprTimeline> {
+        self.bpr_timeline.as_ref()
+    }
 }
 
 impl HasAccounting for StructuredTradeResult {
-    /// Trait-required non-Option capital requirement.
-    ///
-    /// Returns `CapitalRequirement::for_debit(Decimal::ZERO)` when
-    /// [`Self::try_capital_required`] is `None`; all basis metrics call
-    /// `try_capital_required()` directly so missing capital never falls back
-    /// silently to credit received.
-    fn capital_required(&self) -> CapitalRequirement {
-        self.try_capital_required()
-            .unwrap_or_else(|| CapitalRequirement::for_debit(Decimal::ZERO))
-    }
-
     fn try_capital_required(&self) -> Option<CapitalRequirement> {
         let capital = self.capital_required_val?;
         let is_short_unbounded = self.direction == TradeDirection::Short
@@ -233,6 +270,14 @@ impl HasAccounting for StructuredTradeResult {
         self.exit_net_cost
     }
 
+    fn option_pnl(&self) -> Decimal {
+        self.pnl
+    }
+
+    fn option_trading_costs(&self) -> Decimal {
+        self.trading_costs
+    }
+
     fn realized_pnl(&self) -> Decimal {
         self.total_pnl_with_hedge.unwrap_or(self.pnl)
     }
@@ -247,6 +292,10 @@ impl HasAccounting for StructuredTradeResult {
 
     fn hedge_position(&self) -> Option<&HedgePosition> {
         self.hedge_position.as_ref()
+    }
+
+    fn bpr_timeline(&self) -> Option<&BprTimeline> {
+        self.bpr_timeline.as_ref()
     }
 }
 
@@ -315,32 +364,49 @@ mod tests {
 
     #[test]
     fn test_straddle_capital_required() {
-        // entry_debit is ALREADY per-contract (e.g., $250 for a $2.50 per-share debit)
         let result = make_straddle_result(dec!(250), dec!(50));
-
-        // Capital is the entry_debit directly (already per-contract)
-        assert_eq!(result.capital_required().initial_requirement, dec!(250));
+        assert_eq!(
+            result.try_capital_required().unwrap().initial_requirement,
+            dec!(250)
+        );
     }
 
     #[test]
     fn test_straddle_return_on_capital() {
-        // Values are already per-contract
         let result = make_straddle_result(dec!(250), dec!(50));
-
-        // Return = $50 / $250 = 20%
-        let roc = result.return_on_capital();
+        let roc = result.return_on_capital().unwrap();
         assert!((roc - 0.20).abs() < 0.01);
     }
 
     #[test]
     fn test_straddle_to_accounting() {
-        // Values are already per-contract
         let result = make_straddle_result(dec!(250), dec!(50));
         let accounting = result.to_accounting();
 
-        assert_eq!(accounting.capital_required.initial_requirement, dec!(250));
+        assert_eq!(accounting.capital_deployed(), Some(dec!(250)));
         assert_eq!(accounting.realized_pnl, dec!(50));
-        assert!((accounting.return_on_capital - 0.20).abs() < 0.01);
+        assert!((accounting.return_on_capital.unwrap() - 0.20).abs() < 0.01);
+    }
+
+    #[test]
+    fn short_straddle_missing_spot_returns_none_capital_and_return() {
+        let mut result = make_straddle_result(dec!(-915), dec!(200));
+        result.direction = Some(StraddleDirection::Short);
+        result.spot_at_entry = f64::NAN;
+
+        assert!(result.try_capital_required().is_none());
+        assert_eq!(result.return_on_capital(), None);
+        let acct = result.to_accounting();
+        assert!(acct.capital_required.is_none());
+        assert_eq!(acct.return_on_capital, None);
+        assert!(
+            (acct
+                .return_on_basis(crate::accounting::ReturnBasis::Premium)
+                .unwrap()
+                - (200.0 / 915.0))
+                .abs()
+                < 1e-12
+        );
     }
 
     #[test]
@@ -356,7 +422,10 @@ mod tests {
         result.put_entry_price = dec!(437);
         result.spot_at_entry = 99.46;
 
-        assert_eq!(result.capital_required().initial_requirement, dec!(2904.20));
+        assert_eq!(
+            result.try_capital_required().unwrap().initial_requirement,
+            dec!(2904.20)
+        );
         let roc_margin = result
             .return_on_basis(ReturnBasis::CapitalRequired)
             .unwrap();
@@ -443,7 +512,10 @@ mod tests {
 
         // Short IB: $10 wing ($1000/contract), $400 credit -> margin = $600 (not $200, not $400)
         let short_ib = make_ib(IronButterflyDirection::Short, dec!(400), dec!(600));
-        assert_eq!(short_ib.capital_required().initial_requirement, dec!(600));
+        assert_eq!(
+            short_ib.try_capital_required().unwrap().initial_requirement,
+            dec!(600)
+        );
         assert!(
             (short_ib
                 .return_on_basis(ReturnBasis::CapitalRequired)
@@ -456,7 +528,10 @@ mod tests {
 
         // Long IB: debit $400 -> capital = $400
         let long_ib = make_ib(IronButterflyDirection::Long, dec!(-400), dec!(400));
-        assert_eq!(long_ib.capital_required().initial_requirement, dec!(400));
+        assert_eq!(
+            long_ib.try_capital_required().unwrap().initial_requirement,
+            dec!(400)
+        );
         let _ = PricingSource::Market;
     }
 }

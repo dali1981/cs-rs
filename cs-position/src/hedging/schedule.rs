@@ -16,7 +16,7 @@ impl RehedgeSchedule {
     /// Compute rehedge timestamps between entry and exit.
     ///
     /// Returns a vector of timestamps when delta hedge should be checked/executed.
-    /// The actual decision to rehedge is made by `HedgeConfig::should_rehedge()`.
+    /// The actual decision to rehedge is made by `RehedgePolicy::should_rehedge()`.
     pub fn times(
         entry_time: DateTime<Utc>,
         exit_time: DateTime<Utc>,

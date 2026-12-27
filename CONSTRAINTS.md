@@ -43,11 +43,12 @@ a task is not done while `scripts/check.sh task` fails.
 
 The demo backtest is the fixed backtest: `scripts/demo_command.sh`, deterministic, no market data.
 Frozen golden (`fixtures/demo_golden.txt`, enforced in `scripts/check.sh task` and `full` via `demo_smoke`):
-`Sessions Processed 1`, `Trades Entered 1`, `Total P&L $-99.00`, `Mean Return (simple) -6.45%`, `Std Dev n/a`, `Sharpe (per trade) n/a`, exit code 0.
+`Total Opportunities 1`, `Trades Entered 1`, `Total P&L $-99.00`, `Mean Return (simple) -6.45%`, `Std Dev n/a`, `Sharpe (per trade) n/a`, exit code 0.
 
 The demo output (`Results:` section) must equal `fixtures/demo_golden.txt`, and any change that moves it must say so and update `fixtures/demo_golden.txt` in the same commit.
 Known upcoming moves: (none).
 Historical moves:
+- 2026-12-27 (`fix/trustworthy-results`, S06 — `APP-06` & `DOM-05` / R2): removed constant `Sessions Processed | 1` row (`sessions_processed` deleted from `BacktestResult`, `MatrixBacktestResult`, `RunSummary`, and `PyBacktestResult`), and wired `TradeStatistics` (`Option<Decimal>` `total_capital_deployed`) into `display_capital_weighted`, turning `0/1` `bpr-peak`/`bpr-avg` `total_basis` from `$0.00` to `n/a`. All P&L and return metrics are unchanged (`Total P&L $-99.00`, `Mean Return -6.45%`, `premium`/`capital-required`/`max-loss` `$1536.00`).
 - 2026-12-23 (`refactor/signal-structure-decoupling`, Step 3b): unified `BacktestUseCase::execute` onto `ComposedStrategy` + `StructuredTradeResult` and removed legacy `StrategyCatalog` / `cs-strategy/src/strategies/`. Only the `max-loss` row in `Basis Metrics` moved (`n/a | $0.00 | 0/1` → `-6.45% | -6.45% | -6.45% | n/a | n/a | $1536.00 | 1/1`) because `StructuredTradeResult` reports exact piecewise-linear `max_loss` for long straddles (debit paid = `$1536.00`); `Total P&L` (`$-99.00`), `Mean Return` (`-6.45%`), `premium`/`capital-required` (`$1536.00`), `Mean Daily Return` (`-1.1043%`), and `Sample Trades` (`1. NVDA | P&L: $-99.00 (-6.44%)`) are unchanged.
 
 ## Exceptions

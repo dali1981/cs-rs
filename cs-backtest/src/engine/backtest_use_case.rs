@@ -11,20 +11,12 @@ use cs_domain::*;
 #[derive(Debug)]
 pub struct BacktestResult<R> {
     pub results: Vec<R>,
-    pub sessions_processed: usize,
-    pub total_entries: usize,
     pub total_opportunities: usize,
     pub dropped_events: Vec<TradeGenerationError>,
     pub return_basis: ReturnBasis,
     pub margin_config: MarginConfig,
     pub hedge_capital_basis: HedgeCapitalBasis,
     pub hedge_margin_rate: f64,
-}
-
-/// Unified backtest result holding `StructuredTradeResult` records.
-#[derive(Debug)]
-pub enum UnifiedBacktestResult {
-    Structured(BacktestResult<StructuredTradeResult>),
 }
 
 // Trait to unify result types for BacktestResult
@@ -364,24 +356,33 @@ impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
         }
     }
 
-    /// Get comprehensive statistics using the accounting module
-    pub fn accounting_statistics(&self) -> cs_domain::TradeStatistics {
+    /// Get comprehensive statistics using the accounting module for an explicit return basis.
+    ///
+    /// Includes every executed trade (trades whose `try_capital_required()` is `None` are kept
+    /// with `capital_required = None` so they still contribute to `Premium`, `MaxLoss`, `BprPeak`,
+    /// `BprAvg`, P&L, and accurate `basis_coverage` denominators).
+    pub fn accounting_statistics_for_basis(
+        &self,
+        basis: ReturnBasis,
+    ) -> cs_domain::TradeStatistics {
         let accountings: Vec<_> = self
             .results
             .iter()
-            .filter_map(|r| {
-                let acct = r.try_to_accounting_with(
+            .map(|r| {
+                r.to_accounting_with(
                     self.hedge_capital_basis,
                     self.hedge_margin_rate,
-                );
-                if acct.is_none() {
-                    warn!("Skipping trade with missing capital requirement from accounting statistics");
-                }
-                acct
+                    self.margin_config.use_maintenance,
+                )
             })
             .collect();
 
-        cs_domain::TradeStatistics::from_trades_with_basis(&accountings, self.return_basis)
+        cs_domain::TradeStatistics::from_trades_with_basis(&accountings, basis)
+    }
+
+    /// Get comprehensive statistics using the accounting module on the configured return basis.
+    pub fn accounting_statistics(&self) -> cs_domain::TradeStatistics {
+        self.accounting_statistics_for_basis(self.return_basis)
     }
 
     /// Number of trades that provide the configured return basis.
@@ -567,7 +568,7 @@ impl BacktestUseCase {
 
     /// Execute backtest using the injected `ComposedStrategy` through the single
     /// unified structured-trade execution pipeline.
-    pub async fn execute(&self) -> Result<UnifiedBacktestResult, BacktestError> {
+    pub async fn execute(&self) -> Result<BacktestResult<StructuredTradeResult>, BacktestError> {
         let matrix = self
             .execute_structured_vehicles(
                 self.deps.strategy.signal(),
@@ -575,24 +576,21 @@ impl BacktestUseCase {
                 Some(&self.deps.strategy),
             )
             .await?;
-        let total_entries = matrix.results.len();
         let dropped_events = matrix
             .dropped_events
             .into_iter()
             .map(|(_, err)| err)
             .collect();
 
-        Ok(UnifiedBacktestResult::Structured(BacktestResult {
+        Ok(BacktestResult {
             results: matrix.results,
-            sessions_processed: matrix.sessions_processed,
-            total_entries,
             total_opportunities: matrix.total_opportunities,
             dropped_events,
             return_basis: matrix.return_basis,
             margin_config: matrix.margin_config,
             hedge_capital_basis: matrix.hedge_capital_basis,
             hedge_margin_rate: matrix.hedge_margin_rate,
-        }))
+        })
     }
 
     pub(crate) async fn load_and_filter_events(
@@ -782,8 +780,6 @@ mod statistics_tests {
     fn backtest(pcts: &[Decimal]) -> BacktestResult<PctResult> {
         BacktestResult {
             results: pcts.iter().copied().map(PctResult).collect(),
-            sessions_processed: 1,
-            total_entries: pcts.len(),
             total_opportunities: pcts.len(),
             dropped_events: Vec::new(),
             return_basis: ReturnBasis::Premium,
@@ -831,8 +827,6 @@ mod statistics_tests {
         };
         let result = BacktestResult {
             results: vec![saia, unhedged_loser],
-            sessions_processed: 1,
-            total_entries: 2,
             total_opportunities: 2,
             dropped_events: Vec::new(),
             return_basis: ReturnBasis::Premium,
@@ -881,6 +875,190 @@ mod statistics_tests {
         let flat = backtest(&[Decimal::from(5), Decimal::from(5)]);
         assert_eq!(flat.std_return(), Some(0.0));
         assert_eq!(flat.per_trade_sharpe(), None);
+    }
+
+    #[test]
+    fn dom05_accounting_statistics_keeps_trades_separates_costs_and_supports_bpr() {
+        use chrono::{NaiveDate, TimeZone, Utc};
+        use cs_domain::entities::CostSummary;
+        use cs_domain::trading_costs::{TradeSide, TradingCost};
+
+        let d = Decimal::from;
+        let make_trade = |cap: Option<Decimal>, bpr: Option<BprTimeline>, hedge: bool| {
+            let gross_pnl = d(100);
+            let trading_costs = d(10);
+            let option_pnl = d(90);
+            let (hedge_position, hedge_pnl, total_pnl_with_hedge) = if hedge {
+                (
+                    Some(HedgePosition {
+                        total_cost: d(15),
+                        peak_long_shares: 10,
+                        peak_long_spot: 100.0,
+                        ..HedgePosition::default()
+                    }),
+                    Some(d(40)),
+                    Some(d(115)),
+                )
+            } else {
+                (None, None, None)
+            };
+            StructuredTradeResult {
+                signal_name: "s".into(),
+                vehicle_id: "straddle-long".into(),
+                structure_kind: StructureKind::Straddle,
+                direction: TradeDirection::Long,
+                option_type: CallPut::Call,
+                symbol: "TEST".into(),
+                earnings_date: None,
+                earnings_time: None,
+                entry_time: Utc.with_ymd_and_hms(2025, 1, 10, 15, 0, 0).unwrap(),
+                exit_time: Utc.with_ymd_and_hms(2025, 1, 15, 15, 0, 0).unwrap(),
+                n_legs: 2,
+                center_strike: Some(Strike::new(d(100)).unwrap()),
+                lower_strike: None,
+                upper_strike: None,
+                front_expiry: Some(NaiveDate::from_ymd_opt(2025, 1, 17).unwrap()),
+                back_expiry: None,
+                wing_width_abs: None,
+                wing_width_pct_spot: None,
+                is_asymmetric_wings: false,
+                surface_features: SurfaceFeatureSnapshot::default(),
+                iv_entry: None,
+                iv_exit: None,
+                iv_change: None,
+                spot_at_entry: 100.0,
+                spot_at_exit: 101.0,
+                spot_ret_pct: Some(1.0),
+                is_0dte_exit: false,
+                entry_net_cost: d(500),
+                exit_net_cost: d(600),
+                capital_required_val: cap,
+                theoretical_max_loss: Some(d(500)),
+                has_static_arb_violation: false,
+                entry_leg_sources: LegSources::default(),
+                exit_leg_sources: LegSources::default(),
+                entry_pricing_conditions: Vec::new(),
+                exit_pricing_conditions: Vec::new(),
+                entry_surface_time: None,
+                exit_surface_time: None,
+                legs: Vec::new(),
+                net_delta: None,
+                net_gamma: None,
+                net_theta: None,
+                net_vega: None,
+                front_vega: None,
+                back_vega: None,
+                weighted_vega: None,
+                gamma_1pct_delta_drift: None,
+                vega_pct_spot: None,
+                theta_pct_spot: None,
+                gross_pnl,
+                trading_costs,
+                pnl: option_pnl,
+                pnl_pct: d(18),
+                ret_on_max_loss_pct: Some(d(18)),
+                hedge_position,
+                hedge_pnl,
+                total_pnl_with_hedge,
+                cost_summary: Some(CostSummary::new(
+                    TradingCost::slippage(trading_costs, TradeSide::RoundTrip),
+                    gross_pnl,
+                )),
+                position_attribution: None,
+                bpr_timeline: bpr,
+                daily_marks: None,
+                delta_pnl: None,
+                gamma_pnl: None,
+                theta_pnl: None,
+                vega_pnl: None,
+                unexplained_pnl: None,
+                degraded_enrichments: std::collections::BTreeSet::new(),
+                success: true,
+                failure_reason: None,
+            }
+        };
+
+        let tl = BprTimeline::new(vec![BprSnapshot {
+            ts: Utc.with_ymd_and_hms(2025, 1, 10, 15, 0, 0).unwrap(),
+            option_initial: d(1000),
+            option_maint: d(800),
+            hedge_initial: d(500),
+            hedge_maint: d(400),
+        }]);
+
+        let bt = BacktestResult {
+            results: vec![
+                make_trade(Some(d(500)), Some(tl), true),
+                make_trade(None, None, false),
+            ],
+            total_opportunities: 2,
+            dropped_events: Vec::new(),
+            return_basis: ReturnBasis::Premium,
+            margin_config: MarginConfig::default(),
+            hedge_capital_basis: HedgeCapitalBasis::PeakMargin,
+            hedge_margin_rate: DEFAULT_HEDGE_MARGIN_RATE,
+        };
+        let stats = bt.accounting_statistics();
+        assert_eq!(stats.total_trades, 2, "missing capital must not drop trade");
+        assert_eq!(stats.basis_coverage, (2, 2));
+        assert_eq!(
+            stats.total_option_pnl,
+            d(180),
+            "option pnl must not absorb hedge costs"
+        );
+        assert_eq!(
+            stats.total_transaction_costs,
+            d(35),
+            "option + hedge costs missing"
+        );
+        let cap_stats = bt.accounting_statistics_for_basis(ReturnBasis::CapitalRequired);
+        assert_eq!(cap_stats.total_trades, 2);
+        assert_eq!(cap_stats.basis_coverage, (1, 2));
+
+        let bpr_stats = bt.accounting_statistics_for_basis(ReturnBasis::BprPeak);
+        // MarginConfig::default().use_maintenance is true -> 800 + 400 = 1200.
+        assert_eq!(bpr_stats.total_capital_deployed, Some(d(1200)));
+        assert_eq!(bpr_stats.basis_coverage, (1, 2));
+
+        let initial_bt = BacktestResult {
+            margin_config: MarginConfig {
+                use_maintenance: false,
+                ..MarginConfig::default()
+            },
+            ..bt
+        };
+        // use_maintenance == false -> 1000 + 500 = 1500.
+        assert_eq!(
+            initial_bt
+                .accounting_statistics_for_basis(ReturnBasis::BprPeak)
+                .total_capital_deployed,
+            Some(d(1500))
+        );
+
+        // Non-finite hedge capital clears capital_required rather than falling back to option-only.
+        let mut nan_hedge = make_trade(Some(d(500)), None, true);
+        nan_hedge.hedge_position.as_mut().unwrap().peak_long_spot = f64::NAN;
+        let nan_acct = nan_hedge.to_accounting_with(
+            HedgeCapitalBasis::PeakMargin,
+            DEFAULT_HEDGE_MARGIN_RATE,
+            false,
+        );
+        assert!(nan_acct.capital_required.is_none());
+        let nan_bt = BacktestResult {
+            results: vec![nan_hedge],
+            total_opportunities: 1,
+            dropped_events: Vec::new(),
+            return_basis: ReturnBasis::CapitalRequired,
+            margin_config: MarginConfig::default(),
+            hedge_capital_basis: HedgeCapitalBasis::PeakMargin,
+            hedge_margin_rate: DEFAULT_HEDGE_MARGIN_RATE,
+        };
+        let nan_cap_stats = nan_bt.accounting_statistics_for_basis(ReturnBasis::CapitalRequired);
+        assert_eq!(nan_cap_stats.total_trades, 1);
+        assert_eq!(nan_cap_stats.basis_coverage, (0, 1));
+        assert_eq!(nan_cap_stats.total_capital_deployed, None);
+        let nan_prem_stats = nan_bt.accounting_statistics_for_basis(ReturnBasis::Premium);
+        assert_eq!(nan_prem_stats.basis_coverage, (1, 1));
     }
 }
 

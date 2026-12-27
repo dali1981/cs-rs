@@ -13,8 +13,8 @@ impl ExecutableTrade for CalendarSpread {
     type Pricing = CompositePricing;
     type Result = CalendarSpreadResult;
 
-    fn symbol(&self) -> &str {
-        self.symbol()
+    fn symbol(&self) -> Option<&str> {
+        Some(self.symbol())
     }
 
     fn trade_type() -> cs_domain::TradeType {

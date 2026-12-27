@@ -34,7 +34,6 @@ pub struct MatrixBacktestResult {
     pub results: Vec<StructuredTradeResult>,
     pub dropped_events: Vec<(String, TradeGenerationError)>,
     pub total_opportunities: usize,
-    pub sessions_processed: usize,
     pub return_basis: ReturnBasis,
     pub margin_config: MarginConfig,
     pub hedge_capital_basis: HedgeCapitalBasis,
@@ -418,11 +417,9 @@ impl BacktestUseCase {
             }
         }
 
-        let sessions_processed = 1usize;
         info!(
             signal = %signal.name,
             vehicles = vehicles.len(),
-            sessions_processed,
             total_opportunities,
             results_count = results.len(),
             dropped_count = dropped_events.len(),
@@ -435,7 +432,6 @@ impl BacktestUseCase {
             results,
             dropped_events,
             total_opportunities,
-            sessions_processed,
             return_basis: self.deps.return_basis,
             margin_config: exec_config.margin_config.clone(),
             hedge_capital_basis: self.deps.hedge_capital_basis,
@@ -466,8 +462,8 @@ mod tests {
 
     use super::*;
     use crate::config::BacktestDependencies;
+    use crate::engine::backtest_use_case::BacktestResult;
     use crate::engine::backtest_use_case::TradeResultMethods;
-    use crate::engine::backtest_use_case::UnifiedBacktestResult;
 
     fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
@@ -802,15 +798,13 @@ mod tests {
         assert!(cal.surface_features.iv_term_ratio.is_some());
         assert!(cal.weighted_vega.is_some());
 
-        // Ensure UnifiedBacktestResult::Structured variant constructs cleanly and
-        // accounting_statistics skips trades with missing capital_required_val.
+        // accounting_statistics retains trades with missing capital_required_val so
+        // Premium and overall trade counts stay accurate while CapitalRequired reports (1, 2).
         let mut missing_cap = matrix.results[0].clone();
         missing_cap.capital_required_val = None;
         missing_cap.pnl = Decimal::from(99999);
-        let with_missing_bt = crate::BacktestResult {
+        let with_missing_bt = BacktestResult {
             results: vec![matrix.results[0].clone(), missing_cap],
-            sessions_processed: matrix.sessions_processed,
-            total_entries: 2,
             total_opportunities: 2,
             dropped_events: Vec::new(),
             return_basis: matrix.return_basis,
@@ -818,20 +812,13 @@ mod tests {
             hedge_capital_basis: matrix.hedge_capital_basis,
             hedge_margin_rate: matrix.hedge_margin_rate,
         };
-        assert_eq!(with_missing_bt.accounting_statistics().total_trades, 1);
-
-        let unified = UnifiedBacktestResult::Structured(crate::BacktestResult {
-            results: matrix.results,
-            sessions_processed: matrix.sessions_processed,
-            total_entries: 5,
-            total_opportunities: matrix.total_opportunities,
-            dropped_events: Vec::new(),
-            return_basis: matrix.return_basis,
-            margin_config: matrix.margin_config,
-            hedge_capital_basis: matrix.hedge_capital_basis,
-            hedge_margin_rate: matrix.hedge_margin_rate,
-        });
-        assert!(matches!(unified, UnifiedBacktestResult::Structured(_)));
+        let cap_stats =
+            with_missing_bt.accounting_statistics_for_basis(ReturnBasis::CapitalRequired);
+        assert_eq!(cap_stats.total_trades, 2);
+        assert_eq!(cap_stats.basis_coverage, (1, 2));
+        let prem_stats = with_missing_bt.accounting_statistics_for_basis(ReturnBasis::Premium);
+        assert_eq!(prem_stats.total_trades, 2);
+        assert_eq!(prem_stats.basis_coverage, (2, 2));
     }
 
     #[test]

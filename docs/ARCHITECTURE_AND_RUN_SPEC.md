@@ -39,7 +39,6 @@ Running backtest...
   Period: 2025-01-01 to 2025-03-31
 
 Results:
-Sessions Processed: ...
 Total Opportunities: ...
 Trades Entered: ...
 Win Rate: ...
@@ -73,11 +72,11 @@ The run lifecycle is intentionally split into four phases.
   - event-level filtering (symbols, market cap, configured rules)
   - trade execution batch (parallel/sequential)
   - post-execution filter checks and dropped-event accounting
-- Results are collected in `BacktestResult<R>` and unified into `UnifiedBacktestResult`.
+- Results are collected in `BacktestResult<StructuredTradeResult>`.
 
 ### 4) Emit
-- Terminal summary and metrics are emitted via `BacktestOutputHandler::display_unified` (`cs-cli/src/output/backtest.rs`).
-- Optional persisted output is emitted with `BacktestOutputHandler::save_unified` (`--output`).
+- Terminal summary and metrics are emitted via `BacktestOutputHandler::display_with_accounting` (`cs-cli/src/output/backtest.rs`).
+- Optional persisted output is emitted with `BacktestOutputHandler::save` (`--output`).
 - Canonical summary contract is represented by `RunSummary` in `cs-backtest/src/engine/run_contract.rs`; `RunInput`, `RunOutput`, and `RecordedRunConfig` live in `cs-app/src/run_contract.rs`.
 
 ## Config Contract

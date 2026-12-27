@@ -37,8 +37,6 @@ pub struct RunSummary {
     pub selection_strategy: SelectionType,
     pub start_date: NaiveDate,
     pub end_date: NaiveDate,
-    pub sessions_processed: usize,
-    pub total_entries: usize,
     pub total_opportunities: usize,
     pub trade_count: usize,
     pub dropped_event_count: usize,
@@ -54,7 +52,7 @@ pub struct RunSummary {
 Required summary guarantees:
 - always includes strategy identity (`strategy_family`, `strategy`, `selection_strategy`)
 - always includes run window (`start_date`, `end_date`)
-- always includes participation counts (`total_entries`, `total_opportunities`, `trade_count`, `dropped_event_count`)
+- always includes participation counts (`total_opportunities`, `trade_count`, `dropped_event_count`)
 - always includes performance basis (`return_basis`) and PnL summary (`total_pnl`)
 - hedging metrics are populated only when hedging was used
 
@@ -96,8 +94,8 @@ Mapping from `SpreadType`:
 ### Build summary directly from backtest result
 - `RunSummary::from_backtest_result(...)`
 
-### Build output from unified result
-- `RunOutput::from_result(input, &unified_result)`
+### Build output from backtest result
+- `RunOutput::from_result(input, &result)`
 
 ## Validation Notes
 

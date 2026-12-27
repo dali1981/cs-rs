@@ -12,8 +12,8 @@ impl ExecutableTrade for Strangle {
     type Pricing = StranglePricing;
     type Result = StrangleResult;
 
-    fn symbol(&self) -> &str {
-        self.symbol()
+    fn symbol(&self) -> Option<&str> {
+        Some(self.symbol())
     }
 
     fn trade_type() -> cs_domain::TradeType {

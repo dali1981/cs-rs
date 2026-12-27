@@ -16,7 +16,7 @@ use crate::value_objects::{
 };
 use crate::BprTimeline;
 
-/// Per-leg execution prices, IVs, and price-source provenance.
+/// Per-leg execution prices, IVs, raw unsigned per-share entry Greeks, and price-source provenance.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LegExecutionRecord {
     pub symbol: String,
@@ -28,6 +28,18 @@ pub struct LegExecutionRecord {
     pub exit_price: Decimal,
     pub entry_iv: Option<f64>,
     pub exit_iv: Option<f64>,
+    /// Raw unsigned per-share option delta at entry (`None` when IV solve failed or non-finite).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_delta: Option<f64>,
+    /// Raw unsigned per-share option gamma at entry (`None` when IV solve failed or non-finite).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_gamma: Option<f64>,
+    /// Raw unsigned per-share option theta at entry (`None` when IV solve failed or non-finite).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_theta: Option<f64>,
+    /// Raw unsigned per-share option vega at entry (`None` when IV solve failed or non-finite).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_vega: Option<f64>,
     pub entry_source: Option<PriceSource>,
     pub exit_source: Option<PriceSource>,
 }
@@ -413,7 +425,10 @@ mod tests {
         );
         assert_eq!(res.entry_cash_flow(), dec!(800));
         assert_eq!(res.exit_cash_flow(), dec!(-500));
-        assert_eq!(res.capital_required().initial_requirement, dec!(200));
+        assert_eq!(
+            res.try_capital_required().unwrap().initial_requirement,
+            dec!(200)
+        );
         assert_eq!(res.max_loss(), Some(dec!(200)));
         assert_eq!(
             res.return_on_basis(ReturnBasis::MaxLoss),
@@ -454,6 +469,10 @@ mod tests {
             exit_price: dec!(2.5),
             entry_iv,
             exit_iv,
+            entry_delta: None,
+            entry_gamma: None,
+            entry_theta: None,
+            entry_vega: None,
             entry_source: None,
             exit_source: None,
         }
@@ -491,7 +510,10 @@ mod tests {
 
         assert_eq!(res.entry_cash_flow(), dec!(-400));
         assert_eq!(res.exit_cash_flow(), dec!(550));
-        assert_eq!(res.capital_required().initial_requirement, dec!(400));
+        assert_eq!(
+            res.try_capital_required().unwrap().initial_requirement,
+            dec!(400)
+        );
         assert_eq!(res.max_loss(), None);
         let entry_iv = res.entry_iv().unwrap();
         let exit_iv = res.exit_iv().unwrap();
@@ -640,13 +662,14 @@ mod tests {
         defined.spot_at_entry = 0.0;
         assert!(defined.try_capital_required().is_some());
 
-        // Missing capital_required_val returns None from try_capital_required() and try_to_accounting_with() (no credit fallback).
+        // Missing capital_required_val returns None from try_capital_required() and return_on_capital(),
+        // while to_accounting() keeps the trade with capital_required = None (no credit fallback, no dropped trade).
         defined.capital_required_val = None;
         assert!(defined.try_capital_required().is_none());
-        assert!(defined
-            .try_to_accounting_with(HedgeCapitalBasis::PeakMargin, DEFAULT_HEDGE_MARGIN_RATE)
-            .is_none());
-        assert_eq!(defined.return_on_capital(), 0.0);
-        assert_eq!(defined.capital_required().initial_requirement, dec!(0));
+        assert_eq!(defined.return_on_capital(), None);
+        let acct = defined.to_accounting();
+        assert!(acct.capital_required.is_none());
+        assert_eq!(acct.return_on_capital, None);
+        assert_eq!(acct.return_on_basis(ReturnBasis::Premium), Some(0.375));
     }
 }

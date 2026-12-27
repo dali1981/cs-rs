@@ -38,7 +38,8 @@ fn cs_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
     // Domain types
     m.add_class::<PyGreeks>()?;
-    m.add_class::<PyCalendarSpreadResult>()?;
+    m.add_class::<PyLegResult>()?;
+    m.add_class::<PyTradeResult>()?;
 
     // Investment evaluation & hypothesis kernels
     m.add_class::<PyQuantileSummary>()?;

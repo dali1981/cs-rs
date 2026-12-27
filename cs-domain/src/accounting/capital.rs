@@ -25,9 +25,6 @@ pub enum CapitalCalculationMethod {
 
     /// Portfolio margin (risk-based, typically lower)
     PortfolioMargin,
-
-    /// Credit received (for credit spreads, net credit acts as partial offset)
-    CreditReceived,
 }
 
 /// Breakdown of capital requirements by component
@@ -137,33 +134,6 @@ impl CapitalRequirement {
             Self::for_debit(net_premium.abs())
         } else {
             Self::for_credit(net_premium.abs(), max_loss)
-        }
-    }
-
-    /// Create a requirement using premium magnitude as the capital basis.
-    ///
-    /// This is a placeholder for strategies without a proper margin model.
-    pub fn for_premium_basis(net_premium: Decimal) -> Self {
-        let premium = net_premium.abs();
-        let is_credit = net_premium < Decimal::ZERO;
-        let (calculation_method, breakdown) = if is_credit {
-            // Use premium magnitude as a conservative proxy for capital.
-            (
-                CapitalCalculationMethod::CreditReceived,
-                CapitalBreakdown::credit(premium, premium),
-            )
-        } else {
-            (
-                CapitalCalculationMethod::LongOptionDebit,
-                CapitalBreakdown::debit(premium),
-            )
-        };
-
-        Self {
-            initial_requirement: premium,
-            maintenance_requirement: premium,
-            calculation_method,
-            breakdown,
         }
     }
 

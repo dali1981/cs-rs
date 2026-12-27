@@ -7,19 +7,16 @@ use rust_decimal::Decimal;
 
 use super::{CapitalRequirement, ReturnBasis, TradeAccounting};
 use crate::hedging::{HedgeCapitalBasis, HedgePosition, DEFAULT_HEDGE_MARGIN_RATE};
+use crate::BprTimeline;
 
 /// Trait for types that can provide accounting data
 ///
 /// Implement this for trade result types to enable capital-weighted returns
 /// and other proper accounting metrics.
 pub trait HasAccounting {
-    /// Capital requirement (non-negative) derived from a capital basis.
-    fn capital_required(&self) -> CapitalRequirement;
-
-    /// Fallible capital requirement; returns `None` when a required input (e.g. spot) is non-finite.
-    fn try_capital_required(&self) -> Option<CapitalRequirement> {
-        Some(self.capital_required())
-    }
+    /// Fallible capital requirement (non-negative option capital before hedge);
+    /// returns `None` when a required input (e.g. spot or margin) is unavailable or non-finite.
+    fn try_capital_required(&self) -> Option<CapitalRequirement>;
 
     /// Entry cash flow (negative = paid debit, positive = received credit).
     fn entry_cash_flow(&self) -> Decimal;
@@ -27,7 +24,15 @@ pub trait HasAccounting {
     /// Exit cash flow (negative = paid to close, positive = received).
     fn exit_cash_flow(&self) -> Decimal;
 
-    /// Get the realized P&L
+    /// Net option P&L (after option trading costs, before stock hedge P&L and hedge costs).
+    fn option_pnl(&self) -> Decimal;
+
+    /// Option-leg trading costs (non-negative magnitude; defaults to zero when unrecorded).
+    fn option_trading_costs(&self) -> Decimal {
+        Decimal::ZERO
+    }
+
+    /// Realized total P&L (option P&L net of option costs, plus hedge P&L net of hedge costs).
     fn realized_pnl(&self) -> Decimal;
 
     /// Premium magnitude (absolute entry cash flow).
@@ -50,6 +55,11 @@ pub trait HasAccounting {
         None
     }
 
+    /// Buying power requirement timeline (if captured).
+    fn bpr_timeline(&self) -> Option<&BprTimeline> {
+        None
+    }
+
     /// Hedge capital required under an explicit basis and margin rate (ADR-0008).
     fn hedge_capital_with(&self, basis: HedgeCapitalBasis, margin_rate: f64) -> Option<Decimal> {
         self.hedge_position()?.capital_required(basis, margin_rate)
@@ -60,16 +70,19 @@ pub trait HasAccounting {
         self.hedge_capital_with(HedgeCapitalBasis::default(), DEFAULT_HEDGE_MARGIN_RATE)
     }
 
-    /// Get return on capital (computed from realized P&L and fallible capital requirement)
-    fn return_on_capital(&self) -> f64 {
-        let Some(capital) = self.try_capital_required().map(|c| c.initial_requirement) else {
-            return 0.0;
-        };
-        if capital.is_zero() {
-            return 0.0;
+    /// Get return on capital (computed from realized P&L and fallible capital requirement).
+    ///
+    /// Returns `None` when capital is missing, non-positive, or the ratio is non-finite.
+    fn return_on_capital(&self) -> Option<f64> {
+        let capital = self.try_capital_required()?.initial_requirement;
+        if capital <= Decimal::ZERO {
+            return None;
         }
         let pnl = self.realized_pnl();
-        (pnl / capital).try_into().unwrap_or(0.0)
+        (pnl / capital)
+            .try_into()
+            .ok()
+            .filter(|v: &f64| v.is_finite())
     }
 
     /// Return denominator based on a chosen basis and hedge capital basis.
@@ -112,11 +125,14 @@ pub trait HasAccounting {
         margin_rate: f64,
     ) -> Option<f64> {
         let denom = self.return_basis_value_with(basis, hedge_basis, margin_rate)?;
-        if denom.is_zero() {
+        if denom <= Decimal::ZERO {
             return None;
         }
         let pnl = self.realized_pnl();
-        (pnl / denom).try_into().ok()
+        (pnl / denom)
+            .try_into()
+            .ok()
+            .filter(|v: &f64| v.is_finite())
     }
 
     /// Return on a selected basis (pnl / basis).
@@ -128,74 +144,78 @@ pub trait HasAccounting {
         )
     }
 
-    /// Convert to full TradeAccounting record with explicit hedge capital basis,
-    /// returning `None` when [`Self::try_capital_required`] is `None`.
-    fn try_to_accounting_with(
-        &self,
-        hedge_basis: HedgeCapitalBasis,
-        margin_rate: f64,
-    ) -> Option<TradeAccounting> {
-        let capital_required = self.try_capital_required()?;
-        let pnl = self.realized_pnl();
-
-        let mut accounting = TradeAccounting::from_cashflows(
-            capital_required,
-            self.entry_cash_flow(),
-            self.exit_cash_flow(),
-            pnl,
-        );
-
-        accounting.hedge_pnl = self.hedge_pnl();
-
-        if let Some(max_loss) = self.max_loss() {
-            accounting = accounting.with_max_loss(max_loss);
-        }
-
-        if let Some(hc) = self.hedge_capital_with(hedge_basis, margin_rate) {
-            accounting = accounting.with_hedge_capital(hc);
-        }
-
-        Some(accounting)
-    }
-
-    /// Convert to full TradeAccounting record with explicit hedge capital basis.
+    /// Convert to full `TradeAccounting` record without dropping trades whose
+    /// capital requirement cannot be computed.
+    ///
+    /// When `hedge_position()` is present and hedge capital cannot be computed
+    /// (non-finite inputs), `capital_required` is set to `None` rather than
+    /// falling back silently to option-only capital.
     fn to_accounting_with(
         &self,
         hedge_basis: HedgeCapitalBasis,
         margin_rate: f64,
+        use_maintenance: bool,
     ) -> TradeAccounting {
-        let capital_required = self.capital_required();
-        let pnl = self.realized_pnl();
+        let capital_required = self.try_capital_required().and_then(|req| {
+            if let Some(pos) = self.hedge_position() {
+                let hc = pos.capital_required(hedge_basis, margin_rate)?;
+                Some(req.with_hedge(hc))
+            } else {
+                Some(req)
+            }
+        });
+        let (bpr_peak, bpr_avg) = match self.bpr_timeline() {
+            Some(timeline) if use_maintenance => (
+                Some(timeline.summary.max_total_maint),
+                Some(timeline.summary.avg_total_maint),
+            ),
+            Some(timeline) => (
+                Some(timeline.summary.max_total_initial),
+                Some(timeline.summary.avg_total_initial),
+            ),
+            None => (None, None),
+        };
+        let hedge_costs = self
+            .hedge_position()
+            .map(|p| p.total_cost.abs())
+            .unwrap_or(Decimal::ZERO);
+        let option_costs = self.option_trading_costs().abs();
+        let total_costs = option_costs + hedge_costs;
 
-        let mut accounting = TradeAccounting::from_cashflows(
+        let realized_pnl = self.realized_pnl();
+        let return_on_capital = capital_required
+            .as_ref()
+            .filter(|c| c.initial_requirement > Decimal::ZERO)
+            .and_then(|c| {
+                (realized_pnl / c.initial_requirement)
+                    .try_into()
+                    .ok()
+                    .filter(|v: &f64| v.is_finite())
+            });
+
+        TradeAccounting {
             capital_required,
-            self.entry_cash_flow(),
-            self.exit_cash_flow(),
-            pnl,
-        );
-
-        accounting.hedge_pnl = self.hedge_pnl();
-
-        if let Some(max_loss) = self.max_loss() {
-            accounting = accounting.with_max_loss(max_loss);
+            entry_cash_flow: self.entry_cash_flow(),
+            exit_cash_flow: self.exit_cash_flow(),
+            option_pnl: self.option_pnl(),
+            hedge_pnl: self.hedge_pnl(),
+            hedge_costs,
+            transaction_costs: -total_costs,
+            realized_pnl,
+            return_on_capital,
+            max_loss: self.max_loss().map(|v| v.abs()),
+            bpr_peak,
+            bpr_avg,
         }
-
-        if let Some(hc) = self.hedge_capital_with(hedge_basis, margin_rate) {
-            accounting = accounting.with_hedge_capital(hc);
-        }
-
-        accounting
     }
 
-    /// Convert to full TradeAccounting record
+    /// Convert to full `TradeAccounting` record using default hedge capital basis
+    /// and initial BPR snapshots.
     fn to_accounting(&self) -> TradeAccounting {
-        self.to_accounting_with(HedgeCapitalBasis::default(), DEFAULT_HEDGE_MARGIN_RATE)
+        self.to_accounting_with(
+            HedgeCapitalBasis::default(),
+            DEFAULT_HEDGE_MARGIN_RATE,
+            false,
+        )
     }
-}
-
-/// Helper to compute capital requirement from entry debit
-#[allow(dead_code)]
-pub fn capital_from_debit(entry_debit: Decimal, multiplier: u32) -> CapitalRequirement {
-    let capital = entry_debit * Decimal::from(multiplier);
-    CapitalRequirement::for_debit(capital)
 }

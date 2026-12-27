@@ -22,7 +22,7 @@ fn pnl_components_are_deterministic() {
     let net = accounting.with_transaction_costs(Decimal::new(1000, 2));
     assert_eq!(net.transaction_costs, Decimal::new(-10, 0));
     assert_eq!(net.realized_pnl, Decimal::new(65, 0));
-    assert!((net.return_on_capital - 0.325).abs() < 1e-6);
+    assert!((net.return_on_capital.unwrap() - 0.325).abs() < 1e-6);
 }
 
 #[test]

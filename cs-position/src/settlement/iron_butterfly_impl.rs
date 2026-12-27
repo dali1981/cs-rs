@@ -14,8 +14,8 @@ impl ExecutableTrade for IronButterfly {
     type Pricing = CompositePricing;
     type Result = IronButterflyResult;
 
-    fn symbol(&self) -> &str {
-        self.symbol()
+    fn symbol(&self) -> Option<&str> {
+        Some(self.symbol())
     }
 
     fn trade_type() -> cs_domain::TradeType {
@@ -307,8 +307,8 @@ impl ExecutableTrade for LongIronButterfly {
     type Pricing = CompositePricing;
     type Result = IronButterflyResult;
 
-    fn symbol(&self) -> &str {
-        IronButterflyTrade::symbol(self)
+    fn symbol(&self) -> Option<&str> {
+        Some(IronButterflyTrade::symbol(self))
     }
 
     fn trade_type() -> cs_domain::TradeType {
@@ -699,7 +699,7 @@ mod tests {
         assert_eq!(result.wing_width, Decimal::from(10));
         assert_eq!(result.max_loss, Decimal::from(700));
         assert_eq!(
-            result.capital_required().initial_requirement,
+            result.try_capital_required().unwrap().initial_requirement,
             Decimal::from(700)
         );
 

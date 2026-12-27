@@ -1,8 +1,7 @@
 //! Canonical run input/output and serialized run-config contracts.
 
-use cs_backtest::{
-    BacktestConfig, RunBacktestCommand, RunSummary, StrategyFamily, UnifiedBacktestResult,
-};
+use cs_backtest::{BacktestConfig, BacktestResult, RunBacktestCommand, RunSummary, StrategyFamily};
+use cs_domain::StructuredTradeResult;
 use serde::{Deserialize, Serialize};
 
 use crate::{DataSourceConfig, EarningsSourceConfig};
@@ -23,21 +22,20 @@ pub struct RunOutput {
 }
 
 impl RunOutput {
-    pub fn from_result(input: RunInput, result: &UnifiedBacktestResult) -> Self {
+    pub fn from_result(input: RunInput, result: &BacktestResult<StructuredTradeResult>) -> Self {
         let strategy = input.command.strategy.spread;
         let strategy_family = StrategyFamily::from_spread(strategy);
         let selection_strategy = input.command.strategy.selection_strategy;
         let period = &input.command.period;
         let return_basis = input.command.risk.return_basis;
 
-        let UnifiedBacktestResult::Structured(r) = result;
         let summary = RunSummary::from_backtest_result(
             strategy_family,
             strategy,
             selection_strategy,
             period,
             return_basis,
-            r,
+            result,
         );
 
         Self { input, summary }

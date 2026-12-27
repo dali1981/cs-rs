@@ -92,11 +92,11 @@ impl CommandHandler for BacktestCommand {
             .context("Backtest execution failed")?;
 
         // 4. Display results
-        BacktestOutputHandler::display_unified(&result);
+        BacktestOutputHandler::display_with_accounting(&result);
 
         // 5. Save if requested
         if let Some(ref output) = self.args.output {
-            BacktestOutputHandler::save_unified(&result, output, &run_config)?;
+            BacktestOutputHandler::save(&result, output, &run_config)?;
         }
 
         Ok(())

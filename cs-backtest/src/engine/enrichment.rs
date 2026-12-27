@@ -52,7 +52,7 @@ pub(crate) async fn attach_bpr_timeline<T, Pr>(
                 result.bpr_timeline = Some(timeline);
                 if !out.failed_timestamps.is_empty() {
                     tracing::warn!(
-                        symbol = ExecutableTrade::symbol(trade),
+                        symbol = %result.symbol,
                         failed_timestamps = out.failed_timestamps.len(),
                         "BPR timeline skipped one or more timestamps"
                     );
@@ -60,7 +60,7 @@ pub(crate) async fn attach_bpr_timeline<T, Pr>(
                 }
             } else {
                 tracing::warn!(
-                    symbol = ExecutableTrade::symbol(trade),
+                    symbol = %result.symbol,
                     failed_timestamps = out.failed_timestamps.len(),
                     "BPR timeline produced no snapshots"
                 );

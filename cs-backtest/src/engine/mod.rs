@@ -8,3 +8,4 @@ pub mod matrix;
 pub mod run_contract;
 pub mod runner;
 pub mod trade_simulator;
+pub mod trade_view;

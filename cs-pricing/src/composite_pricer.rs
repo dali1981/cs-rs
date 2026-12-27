@@ -305,6 +305,9 @@ impl CompositePricer {
         same_day_surface: Option<&IVSurface>,
     ) -> Result<CompositePricing, PricingError> {
         let trade_legs = trade.legs();
+        let symbol = trade.symbol().ok_or_else(|| {
+            PricingError::NoPriceFound("trade has no legs (missing symbol)".into())
+        })?;
         let mut leg_pricings = Vec::with_capacity(trade_legs.len());
 
         // Create pricing provider based on configured pricing model
@@ -315,7 +318,7 @@ impl CompositePricer {
 
         for &(leg, position) in &trade_legs {
             let pricing = self.inner.price_leg_with_same_day(
-                trade.symbol(),
+                symbol,
                 &leg.strike,
                 leg.expiration,
                 leg.option_type,
@@ -333,7 +336,7 @@ impl CompositePricer {
         let mut extra_conditions = Vec::new();
         apply_calendar_arb_to_composite(
             self.inner.condition_pricing().calendar_arb_policy,
-            trade.symbol(),
+            symbol,
             &trade_legs,
             &mut leg_pricings,
             spot,

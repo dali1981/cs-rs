@@ -129,33 +129,37 @@ impl<'a> TradeSimulator<'a> {
     where
         T: ExecutableTrade,
     {
+        let symbol = trade.symbol().ok_or_else(|| {
+            ExecutionError::InvalidSpread("trade has no legs (missing symbol)".into())
+        })?;
+
         // 1. Get spot prices
         let entry_spot = self
             .equity_repo
-            .get_spot_price(trade.symbol(), self.entry_time)
+            .get_spot_price(symbol, self.entry_time)
             .await?;
         let exit_spot = self
             .equity_repo
-            .get_spot_price(trade.symbol(), self.exit_time)
+            .get_spot_price(symbol, self.exit_time)
             .await?;
 
         // 2. Get option chains
         let entry_chain = self
             .options_repo
-            .get_option_bars_at_time(trade.symbol(), self.entry_time)
+            .get_option_bars_at_time(symbol, self.entry_time)
             .await?;
         let (exit_chain, exit_surface_time) = self
             .options_repo
-            .get_option_bars_at_or_after_time(trade.symbol(), self.exit_time, 30)
+            .get_option_bars_at_or_after_time(symbol, self.exit_time, 30)
             .await?;
 
         // 3. Build IV surfaces with per-option spot prices (minute-aligned)
         let entry_surface =
-            build_iv_surface_minute_aligned(&entry_chain, self.equity_repo, trade.symbol()).await;
+            build_iv_surface_minute_aligned(&entry_chain, self.equity_repo, symbol).await;
         let entry_surface_time = entry_surface.as_ref().map(|s| s.as_of_time());
 
         let exit_surface =
-            build_iv_surface_minute_aligned(&exit_chain, self.equity_repo, trade.symbol()).await;
+            build_iv_surface_minute_aligned(&exit_chain, self.equity_repo, symbol).await;
 
         // 4. Price at entry
         tracing::debug!(

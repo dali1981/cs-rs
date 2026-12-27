@@ -21,8 +21,8 @@ pub trait ExecutableTrade: Sized + Send + Sync {
     /// ApplyCosts is needed for post-processing cost application
     type Result: TradeResult + ApplyCosts;
 
-    /// Get symbol (for data fetching)
-    fn symbol(&self) -> &str;
+    /// Get symbol (for data fetching); `None` when a composite trade has no legs.
+    fn symbol(&self) -> Option<&str>;
 
     /// Get the trade type (for cost calculations)
     fn trade_type() -> TradeType;

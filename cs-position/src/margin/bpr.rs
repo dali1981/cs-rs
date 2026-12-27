@@ -132,7 +132,12 @@ where
 
     let mut snapshots = Vec::new();
     let mut failed_timestamps = Vec::new();
-    let symbol = ExecutableTrade::symbol(trade).to_string();
+    let Some(symbol) = ExecutableTrade::symbol(trade).map(str::to_string) else {
+        return Ok(BprTimelineOutput {
+            timeline: None,
+            failed_timestamps: vec![(entry_time, "trade has no legs (missing symbol)".into())],
+        });
+    };
     let build_snapshot = |ts: DateTime<Utc>, spot: Decimal, pricing: &CompositePricing| {
         let trade_legs = trade.legs();
         if trade_legs.len() != pricing.legs.len() {

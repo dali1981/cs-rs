@@ -586,10 +586,10 @@ impl crate::trade::TradeResult for StrangleResult {
         self.pnl
     }
     fn entry_cost(&self) -> Decimal {
-        self.entry_debit
+        self.entry_debit * Decimal::from(crate::CONTRACT_MULTIPLIER)
     }
     fn exit_value(&self) -> Decimal {
-        self.exit_credit
+        self.exit_credit * Decimal::from(crate::CONTRACT_MULTIPLIER)
     }
     fn success(&self) -> bool {
         self.success
@@ -701,10 +701,10 @@ impl crate::trade::TradeResult for ButterflyResult {
         self.pnl
     }
     fn entry_cost(&self) -> Decimal {
-        self.entry_debit
+        self.entry_debit * Decimal::from(crate::CONTRACT_MULTIPLIER)
     }
     fn exit_value(&self) -> Decimal {
-        self.exit_credit
+        self.exit_credit * Decimal::from(crate::CONTRACT_MULTIPLIER)
     }
     fn success(&self) -> bool {
         self.success
@@ -817,10 +817,10 @@ impl crate::trade::TradeResult for CondorResult {
         self.pnl
     }
     fn entry_cost(&self) -> Decimal {
-        self.entry_debit
+        self.entry_debit * Decimal::from(crate::CONTRACT_MULTIPLIER)
     }
     fn exit_value(&self) -> Decimal {
-        self.exit_credit
+        self.exit_credit * Decimal::from(crate::CONTRACT_MULTIPLIER)
     }
     fn success(&self) -> bool {
         self.success
@@ -933,10 +933,10 @@ impl crate::trade::TradeResult for IronCondorResult {
         self.pnl
     }
     fn entry_cost(&self) -> Decimal {
-        self.entry_credit
+        -self.entry_credit * Decimal::from(crate::CONTRACT_MULTIPLIER)
     }
     fn exit_value(&self) -> Decimal {
-        self.exit_cost
+        -self.exit_cost * Decimal::from(crate::CONTRACT_MULTIPLIER)
     }
     fn success(&self) -> bool {
         self.success

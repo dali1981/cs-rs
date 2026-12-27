@@ -43,8 +43,6 @@ fn sample_result() -> BacktestResult<DummyTrade> {
                 pnl_pct: Decimal::new(-100, 2),
             },
         ],
-        sessions_processed: 1,
-        total_entries: 2,
         total_opportunities: 3,
         dropped_events: vec![],
         return_basis: ReturnBasis::Premium,
@@ -107,7 +105,6 @@ fn run_summary_captures_required_fields() {
     assert_eq!(summary.end_date, period.end_date);
     assert_eq!(summary.strategy, SpreadType::Calendar);
     assert_eq!(summary.selection_strategy, SelectionType::ATM);
-    assert_eq!(summary.total_entries, 2);
     assert_eq!(summary.total_opportunities, 3);
     assert_eq!(summary.trade_count, 2);
     assert_eq!(summary.total_pnl, Decimal::new(950, 2));
