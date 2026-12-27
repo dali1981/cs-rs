@@ -1,6 +1,6 @@
 # SPEC — Backtest Pricing Provenance, Contract Selection Horizon, Condition-Tagged Pricing & Mechanical P&L Attribution
 
-- **Status:** Staged for Groups A–D in [`work/input/backtest-pricing-selection-and-pnl-attribution/`](../input/backtest-pricing-selection-and-pnl-attribution/README.md) (Group E deferred to its own spec; §7 policy decisions deferred)
+- **Status:** Staged for Groups A–D in [`work/input/backtest-pricing-selection-and-pnl-attribution/`](../active/backtest-pricing-selection-and-pnl-attribution/README.md) (Group E deferred to its own spec; §7 policy decisions deferred)
 - **Interactive HTML Companion:** [SPEC-backtest-pricing-selection-and-attribution.html](SPEC-backtest-pricing-selection-and-attribution.html)
 - **Related Diagnostic Notebooks:**
   - [01_pre_earnings_calendar_audit_v2.ipynb](../../notebooks/01_pre_earnings_calendar_audit_v2.ipynb)

@@ -1,6 +1,6 @@
 # S01: backtest read failures
 
-- **Implements Spec:** [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R6)
+- **Implements Spec:** [`SPEC-trustworthy-results.md`](../../../specs/SPEC-trustworthy-results.md) (R6)
 
 1. Failing tests first, using `FaultInjectingOptionsRepo` (`cs-domain/src/testing.rs`): a `Storage` error on the entry chain, and on a spot read during surface building, for both runner and matrix.
 2. Keep `RepositoryError` typed through `prepare` and the surface builder; `NotFound` keeps today's behaviour.
