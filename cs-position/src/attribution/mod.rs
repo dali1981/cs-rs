@@ -7,11 +7,13 @@ mod daily_marks;
 mod greeks_computer;
 mod leg_attribution;
 mod snapshot_collector;
+mod valuation;
 
 pub use daily_marks::{collect_daily_marks, DailyMarksInput, DailyMarksOutput, HasDailyMarks};
-pub use greeks_computer::GreeksComputer;
+pub use greeks_computer::{GreeksComputer, SnapshotGreeks};
 pub use leg_attribution::LegAttributionCalculator;
 pub use snapshot_collector::SnapshotCollector;
+pub use valuation::SnapshotValuator;
 
 use chrono::{DateTime, Utc};
 use cs_domain::{
@@ -34,8 +36,9 @@ use std::sync::Arc;
 /// * `exit_time` - Trade exit time
 /// * `actual_pnl` - Actual P&L for unexplained calculation
 /// * `attribution_config` - Configuration for snapshot collection
+/// * `entry_iv` - Optional entry implied volatility (required for `EntryIV`)
 /// * `options_repo` - Options data repository for IV surfaces
-/// * `equity_repo` - Equity data repository for spot prices
+/// * `equity_repo` - Equity data repository for spot prices and HV history
 /// * `contract_multiplier` - Contract multiplier (default: 100)
 ///
 /// # Returns
@@ -47,28 +50,38 @@ pub async fn compute_position_attribution<T: CompositeTrade + Clone>(
     exit_time: DateTime<Utc>,
     actual_pnl: Decimal,
     attribution_config: &AttributionConfig,
+    entry_iv: Option<f64>,
     options_repo: Arc<dyn OptionsDataRepository>,
     equity_repo: Arc<dyn EquityDataRepository>,
     contract_multiplier: i32,
 ) -> Result<PositionAttribution, String> {
     let symbol = CompositeTrade::symbol(&trade).to_string();
+    attribution_config
+        .validate()
+        .map_err(|err| format!("{symbol}: {err}"))?;
 
-    // Create snapshot collector
+    let valuator = SnapshotValuator::resolve(
+        &attribution_config.vol_source,
+        entry_iv,
+        entry_time,
+        options_repo,
+        Arc::clone(&equity_repo),
+        symbol.clone(),
+    )
+    .await?;
+
     let mut collector = SnapshotCollector::new(
         trade,
-        options_repo,
         equity_repo,
         symbol.clone(),
-        attribution_config.clone(),
+        attribution_config.snapshot_times.clone(),
+        valuator,
         contract_multiplier,
         0.05, // risk_free_rate
     );
 
     // Set hedge timeline from completed hedging
     collector.set_hedge_timeline(&hedge_position.hedges);
-
-    // TODO: Set entry vol for EntryIV/EntryHV modes
-    // This would require passing entry IV/HV from the hedging phase
 
     // Collect daily snapshots
     collector.collect(entry_time, exit_time).await?;

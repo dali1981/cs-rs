@@ -874,7 +874,10 @@ fn wing_crossed_error(
 fn wing_geometry(lower: Strike, center: Strike, upper: Strike) -> (Decimal, bool) {
     let upper_dist = upper.value() - center.value();
     let lower_dist = center.value() - lower.value();
-    (upper_dist.max(lower_dist), upper_dist != lower_dist)
+    (
+        cs_domain::payoff::wider_wing_width(lower, center, upper),
+        upper_dist != lower_dist,
+    )
 }
 
 #[cfg(test)]

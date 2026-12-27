@@ -339,9 +339,13 @@ pub trait IronButterflyTrade: crate::trade::CompositeTrade + Send + Sync {
     fn dte(&self, from: NaiveDate) -> i32 {
         (self.expiration() - from).num_days() as i32
     }
-    /// Get the wing width
+    /// Get the wider wing width (`max(upper - center, center - lower)`).
     fn wing_width(&self) -> Decimal {
-        self.upper_strike().value() - self.center_strike().value()
+        crate::payoff::wider_wing_width(
+            self.lower_strike(),
+            self.center_strike(),
+            self.upper_strike(),
+        )
     }
     /// Get the direction of this iron butterfly
     fn direction(&self) -> IronButterflyDirection;
@@ -463,9 +467,13 @@ impl IronButterfly {
         (self.expiration() - from).num_days() as i32
     }
 
-    /// Wing width (upper wing)
+    /// Wider wing width (`max(upper - center, center - lower)`).
     pub fn wing_width(&self) -> Decimal {
-        self.upper_strike().value() - self.center_strike().value()
+        crate::payoff::wider_wing_width(
+            self.lower_strike(),
+            self.center_strike(),
+            self.upper_strike(),
+        )
     }
 }
 
@@ -1758,5 +1766,33 @@ mod tests {
 
         assert!(result.is_winner());
         assert_eq!(result.iv_ratio(), Some(0.45 / 0.35));
+    }
+
+    #[test]
+    fn asymmetric_iron_butterfly_wing_width_uses_wider_wing() {
+        use rust_decimal_macros::dec;
+
+        let exp = NaiveDate::from_ymd_opt(2025, 3, 21).unwrap();
+        let leg =
+            |k: Decimal, opt| OptionLeg::new("TEST".into(), Strike::new(k).unwrap(), exp, opt);
+        // Put wing = 100 - 90 = 10, call wing = 105 - 100 = 5 => wider wing is 10.
+        let short_ib = IronButterfly::new(
+            leg(dec!(100), CallPut::Call),
+            leg(dec!(100), CallPut::Put),
+            leg(dec!(105), CallPut::Call),
+            leg(dec!(90), CallPut::Put),
+        )
+        .unwrap();
+        assert_eq!(short_ib.wing_width(), dec!(10));
+        assert_eq!(IronButterflyTrade::wing_width(&short_ib), dec!(10));
+
+        let long_ib = LongIronButterfly::new(
+            leg(dec!(100), CallPut::Call),
+            leg(dec!(100), CallPut::Put),
+            leg(dec!(105), CallPut::Call),
+            leg(dec!(90), CallPut::Put),
+        )
+        .unwrap();
+        assert_eq!(IronButterflyTrade::wing_width(&long_ib), dec!(10));
     }
 }

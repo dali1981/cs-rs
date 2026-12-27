@@ -543,6 +543,7 @@ where
                     exit_time,
                     total_pnl,
                     attr_config,
+                    sim.entry_pricing.avg_iv,
                     options_repo.clone(),
                     equity_repo.clone(),
                     CONTRACT_MULTIPLIER,
@@ -1546,5 +1547,47 @@ mod tests {
             details.contains("Greeks") || details.contains("delta"),
             "{details}"
         );
+    }
+
+    #[test]
+    fn entry_iv_attribution_runs_for_hedged_trade() {
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let market = FixedMarket {
+            chain: chain(entry, &[(ymd(2025, 1, 31), 2.00), (ymd(2025, 2, 14), 3.00)]),
+            spot: Some(Decimal::new(100, 0)),
+            serves_exit: true,
+            within_missing: false,
+        };
+        let hedge_cfg = HedgeConfig {
+            strategy: HedgeStrategy::DeltaThreshold { threshold: 100.0 },
+            delta_computation: DeltaComputation::GammaApproximation,
+            ..HedgeConfig::default()
+        };
+        let attr_cfg = AttributionConfig {
+            enabled: true,
+            vol_source: cs_domain::VolatilitySource::EntryIV,
+            snapshot_times: cs_domain::SnapshotTimes::OpenClose,
+        };
+        let exec_config = ExecutionConfig::for_calendar_spread(None)
+            .with_hedging(hedge_cfg)
+            .with_attribution(attr_cfg);
+
+        match execute_calendar_with(market, exec_config) {
+            TradeExecutionOutcome::Executed(result) => {
+                assert!(result.success);
+                let attr = result
+                    .position_attribution
+                    .as_ref()
+                    .expect("EntryIV attribution should run for hedged trade");
+                assert!(!attr.daily.is_empty());
+                assert_eq!(attr.daily[0].vega_pnl, 0.0);
+            }
+            TradeExecutionOutcome::Dropped(error) => {
+                panic!(
+                    "expected executed trade with EntryIV attribution, got dropped: {} {:?}",
+                    error.reason, error.details
+                );
+            }
+        }
     }
 }

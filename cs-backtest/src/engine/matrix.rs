@@ -394,6 +394,7 @@ impl BacktestUseCase {
                                                 exit_time,
                                                 result.pnl,
                                                 attr_config,
+                                                result.iv_entry,
                                                 Arc::clone(&options_repo),
                                                 Arc::clone(&equity_repo),
                                                 CONTRACT_MULTIPLIER,
@@ -1784,5 +1785,67 @@ mod tests {
             ))
             .expect("calendar-only delta matrix should succeed");
         assert_eq!(ok.results.len(), 4, "drops: {:?}", ok.dropped_events);
+    }
+
+    #[test]
+    fn entry_iv_attribution_runs_for_unhedged_matrix_vehicle() {
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 2, 11),
+            EarningsTime::AfterMarketClose,
+        );
+        let timing = TimingConfig::default();
+        let timing_spec = test_timing_spec(timing);
+        let tradable = TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28))
+            .discover_tradable_events(&[event.clone()], &timing_spec)
+            .pop()
+            .unwrap();
+        let entry_time = tradable.entry_datetime();
+        let market = SyntheticMarket {
+            spot: Decimal::from(100),
+            exit_spot: Decimal::from(100),
+            front_exp: ymd(2025, 2, 25),
+            back_exp: ymd(2025, 3, 25),
+            front_vol: 0.40,
+            back_vol: 0.30,
+            extra_expiry: None,
+            entry_time,
+            entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_within_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
+        };
+        let exec_config = ExecutionConfig::for_iron_butterfly(Some(2.0))
+            .with_min_entry_cost(Decimal::new(5, 2))
+            .with_margin_config(MarginConfig {
+                mode: MarginMode::Off,
+                ..MarginConfig::default()
+            })
+            .with_attribution(AttributionConfig {
+                enabled: true,
+                vol_source: cs_domain::VolatilitySource::EntryIV,
+                ..AttributionConfig::default()
+            });
+        let use_case = make_use_case(market, event, exec_config);
+        let signal = SignalSpec::new(
+            "entry_iv_attr",
+            TimingStrategy::for_earnings(timing),
+            RuleEvaluator::new(RulesConfig::default()),
+        );
+        let vehicle =
+            VehicleSpec::parse("straddle-long", WingWidthSpec::pct_of_spot(0.05).unwrap()).unwrap();
+        let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &[vehicle]))
+            .expect("matrix run succeeds");
+        assert_eq!(
+            matrix.results.len(),
+            1,
+            "drops: {:?}",
+            matrix.dropped_events
+        );
+        let attr = matrix.results[0]
+            .position_attribution
+            .as_ref()
+            .expect("EntryIV attribution should populate for unhedged matrix vehicle");
+        assert!(!attr.daily.is_empty());
+        assert_eq!(attr.daily[0].vega_pnl, 0.0);
     }
 }

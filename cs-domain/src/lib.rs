@@ -13,6 +13,7 @@ pub mod entities;
 pub mod expiration;
 pub mod hedging;
 pub mod investment;
+pub mod payoff;
 pub mod pnl;
 pub mod ports;
 pub mod position;
@@ -50,6 +51,10 @@ pub use campaign::{
 pub use config::FilterCriteria;
 pub use expiration::{ExpirationCycle, ExpirationPolicy};
 pub use hedging::*;
+pub use payoff::{
+    theoretical_max_loss_per_share, unclamped_max_terminal_pnl_per_share,
+    unclamped_min_terminal_pnl_per_share, wider_wing_width,
+};
 pub use pnl::{per_trade_sharpe, sample_std, PnlStatistics, ToPnlRecord, TradePnlRecord};
 pub use ports::{TradeFactory, TradeFactoryError};
 pub use position::{

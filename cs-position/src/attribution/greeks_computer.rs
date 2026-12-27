@@ -9,11 +9,18 @@ use rust_decimal::prelude::ToPrimitive;
 use cs_analytics::{bs_greeks, Greeks, IVSurface, PricingIVProvider};
 use cs_domain::{CallPut, CompositeTrade, PositionGreeks};
 
+/// Single-pass position IV and Greeks evaluated for an attribution snapshot.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SnapshotGreeks {
+    pub iv: f64,
+    pub greeks: PositionGreeks,
+}
+
 /// Computes position-level Greeks for attribution
 ///
 /// Provides two computation modes:
 /// 1. Flat volatility - uses single vol for all legs (fast)
-/// 2. IV surface - uses per-leg IV from surface (accurate)
+/// 2. IV surface - single-pass per-leg IV lookup from surface with no fallback
 pub struct GreeksComputer<'a, T: CompositeTrade> {
     trade: &'a T,
     contract_multiplier: i32,
@@ -46,6 +53,9 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
         volatility: f64,
         at_time: DateTime<Utc>,
     ) -> Option<PositionGreeks> {
+        if !volatility.is_finite() || volatility <= 0.0 {
+            return None;
+        }
         let mut total = Greeks::default();
 
         for (leg, position) in self.trade.legs() {
@@ -79,27 +89,22 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
         ))
     }
 
-    /// Compute position Greeks from IV surface (per-leg IV)
+    /// Evaluate average IV and position Greeks from an IV surface in a single pass.
     ///
-    /// Used for CurrentMarketIV mode where each leg can have different IV.
-    ///
-    /// # Arguments
-    /// * `spot` - Current spot price
-    /// * `surface` - IV surface with per-strike IVs
-    /// * `provider` - IV interpolation provider
-    /// * `at_time` - Current time (for DTE calculation)
-    ///
-    /// # Returns
-    /// Position-level Greeks (scaled by multiplier), or `None` if Black-Scholes
-    /// inputs are invalid for any unexpired leg.
-    pub fn compute_with_surface(
+    /// Queries each live leg (`tte > 0.0`) once. Returns `None` if no live legs
+    /// exist, if any live leg lacks a finite strictly positive surface IV, or if
+    /// Black-Scholes inputs are invalid for any live leg. Never substitutes a
+    /// default volatility or averages a partial subset of legs.
+    pub fn evaluate_with_surface(
         &self,
         spot: f64,
         surface: &IVSurface,
         provider: &dyn PricingIVProvider,
         at_time: DateTime<Utc>,
-    ) -> Option<PositionGreeks> {
+    ) -> Option<SnapshotGreeks> {
         let mut total = Greeks::default();
+        let mut iv_sum = 0.0;
+        let mut live_count = 0usize;
 
         for (leg, position) in self.trade.legs() {
             let tte =
@@ -112,10 +117,9 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
             let strike = leg.strike.value();
             let strike_f64 = strike.to_f64()?;
 
-            // Get IV from surface for this specific leg
             let iv = provider
                 .get_iv(surface, strike, leg.expiration, is_call)
-                .unwrap_or(0.30); // Fallback
+                .filter(|v| v.is_finite() && *v > 0.0)?;
 
             let leg_greeks = bs_greeks(spot, strike_f64, tte, iv, is_call, self.risk_free_rate)?;
 
@@ -124,49 +128,24 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
             total.gamma += leg_greeks.gamma * sign;
             total.theta += leg_greeks.theta * sign;
             total.vega += leg_greeks.vega * sign;
+            iv_sum += iv;
+            live_count += 1;
         }
 
-        Some(PositionGreeks::from_per_share(
-            total.delta,
-            total.gamma,
-            total.theta,
-            total.vega,
-            self.contract_multiplier,
-        ))
-    }
-
-    /// Compute average IV across position legs from surface
-    ///
-    /// Used for vega attribution when we need a single IV value.
-    ///
-    /// # Arguments
-    /// * `surface` - IV surface
-    /// * `provider` - IV interpolation provider
-    /// * `timestamp` - Current time
-    ///
-    /// # Returns
-    /// Average IV across all legs, or 0.30 if no valid IVs found
-    pub fn compute_position_avg_iv(
-        &self,
-        surface: &IVSurface,
-        provider: &dyn PricingIVProvider,
-        _timestamp: DateTime<Utc>,
-    ) -> f64 {
-        let ivs: Vec<f64> = self
-            .trade
-            .legs()
-            .iter()
-            .filter_map(|(leg, _)| {
-                let is_call = leg.option_type == CallPut::Call;
-                provider.get_iv(surface, leg.strike.value(), leg.expiration, is_call)
-            })
-            .collect();
-
-        if ivs.is_empty() {
-            0.30 // Fallback
-        } else {
-            ivs.iter().sum::<f64>() / ivs.len() as f64
+        if live_count == 0 {
+            return None;
         }
+
+        Some(SnapshotGreeks {
+            iv: iv_sum / live_count as f64,
+            greeks: PositionGreeks::from_per_share(
+                total.delta,
+                total.gamma,
+                total.theta,
+                total.vega,
+                self.contract_multiplier,
+            ),
+        })
     }
 }
 
@@ -306,5 +285,58 @@ mod tests {
         assert!(computer
             .compute_with_flat_vol(-100.0, 0.25, Utc::now())
             .is_none());
+    }
+
+    #[test]
+    fn surface_greeks_do_not_fall_back_to_30_pct_when_leg_iv_missing() {
+        use cs_analytics::{IVPoint, IVSurface, StickyStrikePricing};
+
+        let at = Utc.with_ymd_and_hms(2025, 6, 2, 14, 0, 0).unwrap();
+        let expiration = at.date_naive() + chrono::Duration::days(30);
+        let call = OptionLeg {
+            symbol: "SPY".to_string(),
+            expiration,
+            strike: Strike::new(Decimal::new(500, 0)).unwrap(),
+            option_type: CallPut::Call,
+        };
+        let put = OptionLeg {
+            symbol: "SPY".to_string(),
+            expiration,
+            strike: Strike::new(Decimal::new(500, 0)).unwrap(),
+            option_type: CallPut::Put,
+        };
+        let trade = MockTrade {
+            legs: vec![(call, LegPosition::Long), (put, LegPosition::Long)],
+        };
+        // Surface contains only the call IV; put IV is absent.
+        let partial_surface = IVSurface::new(
+            vec![IVPoint {
+                strike: Decimal::new(500, 0),
+                expiration,
+                iv: 0.45,
+                timestamp: at,
+                underlying_price: Decimal::new(500, 0),
+                is_call: true,
+                contract_ticker: "SPY_C500".to_string(),
+            }],
+            "SPY".to_string(),
+            at,
+            Decimal::new(500, 0),
+        );
+        let provider = StickyStrikePricing;
+        let computer = GreeksComputer::new(&trade, 100, 0.05);
+        assert!(
+            computer
+                .evaluate_with_surface(500.0, &partial_surface, &provider, at)
+                .is_none(),
+            "missing leg IV must not fall back to 0.30"
+        );
+        let empty_surface = IVSurface::new(Vec::new(), "SPY".to_string(), at, Decimal::new(500, 0));
+        assert!(
+            computer
+                .evaluate_with_surface(500.0, &empty_surface, &provider, at)
+                .is_none(),
+            "empty surface must return None"
+        );
     }
 }

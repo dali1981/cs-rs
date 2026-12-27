@@ -108,10 +108,14 @@ impl ExecutableTrade for IronButterfly {
             Decimal::ZERO
         };
 
-        // Calculate max loss (wing width - entry credit)
-        let wing_width = (self.long_call.strike.value() - self.short_call.strike.value())
+        // Calculate wider wing width and exact terminal max loss via shared payoff module
+        let wing_width = IronButterflyTrade::wing_width(self);
+        let max_loss = cs_domain::payoff::theoretical_max_loss_per_share(
+            &cs_domain::CompositeTrade::legs(self),
+            entry_pricing.net_cost,
+        )
+        .unwrap_or_else(|| (wing_width - entry_credit).max(Decimal::ZERO))
             * Decimal::from(CONTRACT_MULTIPLIER);
-        let max_loss = wing_width - (entry_credit * Decimal::from(CONTRACT_MULTIPLIER));
 
         // Net Greeks from CompositePricing (already computed with signs)
         let net_delta = entry_pricing
@@ -169,7 +173,7 @@ impl ExecutableTrade for IronButterfly {
             upper_strike: self.upper_strike(),
             lower_strike: self.lower_strike(),
             expiration: self.expiration(),
-            wing_width: self.long_call.strike.value() - self.short_call.strike.value(),
+            wing_width,
             entry_time: output.entry_time,
             short_call_entry: short_call_entry.price * Decimal::from(CONTRACT_MULTIPLIER),
             short_put_entry: short_put_entry.price * Decimal::from(CONTRACT_MULTIPLIER),
@@ -238,7 +242,7 @@ impl ExecutableTrade for IronButterfly {
             upper_strike: self.upper_strike(),
             lower_strike: self.lower_strike(),
             expiration: self.expiration(),
-            wing_width: self.long_call.strike.value() - self.short_call.strike.value(),
+            wing_width: IronButterflyTrade::wing_width(self),
             entry_time: output.entry_time,
             short_call_entry: Decimal::ZERO,
             short_put_entry: Decimal::ZERO,
@@ -396,11 +400,14 @@ impl ExecutableTrade for LongIronButterfly {
             Decimal::ZERO
         };
 
-        // Max profit is theoretically limited by wing width minus debit paid
-        // For a long iron butterfly: max profit = wing_width - entry_debit
-        let wing_width = (self.upper_call.strike.value() - self.center_call.strike.value())
+        // Wider wing width and exact terminal max loss via shared payoff module
+        let wing_width = IronButterflyTrade::wing_width(self);
+        let max_loss = cs_domain::payoff::theoretical_max_loss_per_share(
+            &cs_domain::CompositeTrade::legs(self),
+            entry_pricing.net_cost,
+        )
+        .unwrap_or_else(|| entry_debit.max(Decimal::ZERO))
             * Decimal::from(CONTRACT_MULTIPLIER);
-        let max_loss = entry_debit * Decimal::from(CONTRACT_MULTIPLIER);
 
         // Net Greeks from CompositePricing (already computed with signs)
         let net_delta = entry_pricing
@@ -466,7 +473,7 @@ impl ExecutableTrade for LongIronButterfly {
             upper_strike: IronButterflyTrade::upper_strike(self),
             lower_strike: IronButterflyTrade::lower_strike(self),
             expiration: IronButterflyTrade::expiration(self),
-            wing_width: wing_width / Decimal::from(CONTRACT_MULTIPLIER),
+            wing_width,
             entry_time: output.entry_time,
             // Map leg names to result fields (keeping field names for compatibility)
             short_call_entry: center_call_entry.price * Decimal::from(CONTRACT_MULTIPLIER),
@@ -536,7 +543,7 @@ impl ExecutableTrade for LongIronButterfly {
             upper_strike: IronButterflyTrade::upper_strike(self),
             lower_strike: IronButterflyTrade::lower_strike(self),
             expiration: IronButterflyTrade::expiration(self),
-            wing_width: self.upper_call.strike.value() - self.center_call.strike.value(),
+            wing_width: IronButterflyTrade::wing_width(self),
             entry_time: output.entry_time,
             short_call_entry: Decimal::ZERO,
             short_put_entry: Decimal::ZERO,
@@ -645,5 +652,85 @@ mod tests {
         assert_eq!(result.net_gamma, None);
         assert_eq!(result.net_theta, None);
         assert_eq!(result.net_vega, None);
+    }
+
+    #[test]
+    fn asymmetric_short_iron_butterfly_max_loss_and_margin_use_wider_wing() {
+        use cs_domain::{CallPut, HasAccounting, LegPosition, OptionLeg, PriceSource, Strike};
+        use cs_pricing::LegPricing;
+
+        let entry = Utc.with_ymd_and_hms(2025, 2, 10, 15, 0, 0).unwrap();
+        let exit = Utc.with_ymd_and_hms(2025, 2, 11, 15, 0, 0).unwrap();
+        let exp = NaiveDate::from_ymd_opt(2025, 3, 21).unwrap();
+        let leg_spec = |k: i64, opt| {
+            OptionLeg::new(
+                "TEST".into(),
+                Strike::new(Decimal::from(k)).unwrap(),
+                exp,
+                opt,
+            )
+        };
+        // Put wing = 100 - 90 = 10, call wing = 105 - 100 = 5 => wider wing = 10.
+        let ib = cs_domain::IronButterfly::new(
+            leg_spec(100, CallPut::Call),
+            leg_spec(100, CallPut::Put),
+            leg_spec(105, CallPut::Call),
+            leg_spec(90, CallPut::Put),
+        )
+        .unwrap();
+        let leg = |price: Decimal| LegPricing {
+            price,
+            iv: Some(0.30),
+            greeks: None,
+            expiration: exp,
+            source: PriceSource::Print,
+            conditions: Vec::new(),
+        };
+        // Net credit = (2.50 + 2.50) - (1.00 + 1.00) = 3.00 per share ($300/contract).
+        let pricing = CompositePricing::from_legs(vec![
+            (leg(Decimal::new(250, 2)), LegPosition::Short),
+            (leg(Decimal::new(250, 2)), LegPosition::Short),
+            (leg(Decimal::new(100, 2)), LegPosition::Long),
+            (leg(Decimal::new(100, 2)), LegPosition::Long),
+        ]);
+        let output = SimulationOutput::new(entry, exit, 100.0, 100.0, None, exit);
+        let result = ib.to_result(pricing.clone(), pricing.clone(), &output, None);
+
+        assert_eq!(result.wing_width, Decimal::from(10));
+        assert_eq!(result.max_loss, Decimal::from(700));
+        assert_eq!(
+            result.capital_required().initial_requirement,
+            Decimal::from(700)
+        );
+
+        // Parity with StructuredTrade on the exact same asymmetric legs.
+        let structured = cs_domain::StructuredTrade::new(
+            "iron-butterfly-short",
+            cs_domain::StructureKind::IronButterfly,
+            cs_domain::TradeDirection::Short,
+            CallPut::Call,
+            cs_domain::CompositeTrade::legs(&ib)
+                .into_iter()
+                .map(|(l, p)| (l.clone(), p))
+                .collect(),
+            Some(result.wing_width),
+            true,
+        )
+        .unwrap();
+        let structured_max_loss = structured
+            .theoretical_max_loss_per_share(pricing.net_cost)
+            .unwrap()
+            * Decimal::from(cs_domain::CONTRACT_MULTIPLIER);
+        assert_eq!(result.max_loss, structured_max_loss);
+
+        // Credit >= wider wing clamps max_loss to 0 (no negative loss).
+        let huge_credit = CompositePricing::from_legs(vec![
+            (leg(Decimal::from(7)), LegPosition::Short),
+            (leg(Decimal::from(7)), LegPosition::Short),
+            (leg(Decimal::from(1)), LegPosition::Long),
+            (leg(Decimal::from(1)), LegPosition::Long),
+        ]);
+        let zero_loss_res = ib.to_result(huge_credit.clone(), huge_credit, &output, None);
+        assert_eq!(zero_loss_res.max_loss, Decimal::ZERO);
     }
 }

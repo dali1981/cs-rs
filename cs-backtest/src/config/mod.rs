@@ -81,6 +81,12 @@ pub enum ConfigError {
     /// Invalid expiry schedule configuration
     #[error("invalid expiry schedule: {0}")]
     InvalidExpiries(String),
+    /// Invalid hedging configuration
+    #[error("invalid hedging config: {0}")]
+    InvalidHedging(String),
+    /// Invalid attribution configuration
+    #[error("invalid attribution config: {0}")]
+    InvalidAttribution(String),
     /// Invalid timing configuration
     #[error("timing config error: {0}")]
     Timing(String),
@@ -478,6 +484,9 @@ impl BacktestConfig {
             return Err(ConfigError::InvalidExpiries(reason));
         }
 
+        cs_domain::RehedgePolicy::for_config(&self.hedge_config)
+            .map_err(|e| ConfigError::InvalidHedging(e.to_string()))?;
+
         if self.max_option_bar_age_minutes == 0 {
             return Err(ConfigError::InvalidValue {
                 field: "max_option_bar_age_minutes",
@@ -555,6 +564,7 @@ impl BacktestConfig {
                     reason: "invalid Eastern Time hour/minute for attribution snapshot clock",
                 });
             }
+            attr.validate().map_err(ConfigError::InvalidAttribution)?;
         }
 
         // Only the delta selectors read a vol slice between quotes (RS-2.1)
@@ -1355,5 +1365,75 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn gamma_trigger_rejected_with_non_gamma_delta_modes() {
+        use cs_domain::{DeltaComputation, HedgeStrategy};
+
+        let non_gamma_modes = [
+            DeltaComputation::EntryIV { _marker: () },
+            DeltaComputation::EntryHV { window: 20 },
+            DeltaComputation::CurrentHV { window: 20 },
+            DeltaComputation::CurrentMarketIV { _marker: () },
+            DeltaComputation::HistoricalAverageIV {
+                lookback_days: 20,
+                _marker: (),
+            },
+        ];
+
+        for strategy in [
+            HedgeStrategy::GammaDrift { threshold: 0.10 },
+            HedgeStrategy::GammaDollar { threshold: 10.0 },
+        ] {
+            let mut ok_cfg = BacktestConfig::default();
+            ok_cfg.hedge_config.strategy = strategy.clone();
+            ok_cfg.hedge_config.delta_computation = DeltaComputation::GammaApproximation;
+            assert_eq!(ok_cfg.validate(), Ok(()));
+            assert_eq!(ok_cfg.validate_for_matrix(), Ok(()));
+
+            for mode in &non_gamma_modes {
+                let mut bad_cfg = BacktestConfig::default();
+                bad_cfg.hedge_config.strategy = strategy.clone();
+                bad_cfg.hedge_config.delta_computation = mode.clone();
+                assert!(
+                    bad_cfg.validate().is_err(),
+                    "validate accepted {strategy:?} + {mode:?}"
+                );
+                assert!(
+                    bad_cfg.validate_for_matrix().is_err(),
+                    "validate_for_matrix accepted {strategy:?} + {mode:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn unsupported_or_invalid_attribution_vol_sources_are_rejected() {
+        use cs_domain::{HedgeStrategy, VolatilitySource};
+
+        for vol_source in [
+            VolatilitySource::HistoricalAverageIV { lookback_days: 30 },
+            VolatilitySource::EntryHV { window: 1 },
+            VolatilitySource::CurrentHV { window: 0 },
+        ] {
+            let mut cfg = BacktestConfig {
+                attribution_config: Some(AttributionConfig {
+                    enabled: true,
+                    vol_source: vol_source.clone(),
+                    ..AttributionConfig::default()
+                }),
+                ..BacktestConfig::default()
+            };
+            cfg.hedge_config.strategy = HedgeStrategy::DeltaThreshold { threshold: 0.10 };
+            assert!(
+                cfg.validate().is_err(),
+                "validate accepted unsupported attribution vol_source {vol_source:?}"
+            );
+            assert!(
+                cfg.validate_for_matrix().is_err(),
+                "validate_for_matrix accepted unsupported attribution vol_source {vol_source:?}"
+            );
+        }
     }
 }

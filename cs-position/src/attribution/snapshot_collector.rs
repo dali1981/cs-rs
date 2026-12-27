@@ -6,31 +6,27 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use std::sync::Arc;
 
-use cs_analytics::PricingModel;
 use cs_domain::{
-    AttributionConfig, CompositeTrade, EquityDataRepository, HedgeAction, OptionsDataRepository,
-    PositionAttribution, PositionGreeks, PositionSnapshot, SnapshotTimes, TradingCalendar,
-    VolatilitySource,
+    CompositeTrade, EquityDataRepository, HedgeAction, PositionAttribution, PositionSnapshot,
+    SnapshotTimes, TradingCalendar,
 };
 use rust_decimal::Decimal;
 
-use super::greeks_computer::GreeksComputer;
-use cs_pricing::historical_volatility::historical_volatility;
-use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
+use super::valuation::SnapshotValuator;
 
 /// Collects position snapshots for P&L attribution
 ///
 /// Workflow:
-/// 1. Created with trade, repos, and config
+/// 1. Created with trade, equity repo, snapshot clock, and pre-resolved [`SnapshotValuator`]
 /// 2. set_hedge_timeline() called after hedging completes
 /// 3. collect() builds daily snapshots
 /// 4. build_attribution() creates final PositionAttribution
 pub struct SnapshotCollector<T: CompositeTrade + Clone> {
     trade: T,
-    options_repo: Arc<dyn OptionsDataRepository>,
     equity_repo: Arc<dyn EquityDataRepository>,
     symbol: String,
-    config: AttributionConfig,
+    snapshot_times: SnapshotTimes,
+    valuator: SnapshotValuator,
     contract_multiplier: i32,
     risk_free_rate: f64,
 
@@ -43,39 +39,30 @@ pub struct SnapshotCollector<T: CompositeTrade + Clone> {
     /// Hedge shares timeline from HedgePosition
     /// Populated after hedging completes
     hedge_timeline: Vec<(DateTime<Utc>, i32)>,
-
-    /// Entry volatility (for EntryIV/EntryHV modes)
-    entry_vol: Option<f64>,
 }
 
 impl<T: CompositeTrade + Clone> SnapshotCollector<T> {
     pub fn new(
         trade: T,
-        options_repo: Arc<dyn OptionsDataRepository>,
         equity_repo: Arc<dyn EquityDataRepository>,
         symbol: String,
-        config: AttributionConfig,
+        snapshot_times: SnapshotTimes,
+        valuator: SnapshotValuator,
         contract_multiplier: i32,
         risk_free_rate: f64,
     ) -> Self {
         Self {
             trade,
-            options_repo,
             equity_repo,
             symbol,
-            config,
+            snapshot_times,
+            valuator,
             contract_multiplier,
             risk_free_rate,
             snapshots: Vec::new(),
             missing_snapshots: Vec::new(),
             hedge_timeline: Vec::new(),
-            entry_vol: None,
         }
-    }
-
-    /// Set entry volatility (for EntryIV/EntryHV modes)
-    pub fn set_entry_vol(&mut self, vol: f64) {
-        self.entry_vol = Some(vol);
     }
 
     /// Set hedge timeline after hedging phase completes
@@ -114,7 +101,7 @@ impl<T: CompositeTrade + Clone> SnapshotCollector<T> {
         entry_time: DateTime<Utc>,
         exit_time: DateTime<Utc>,
     ) -> Result<(), String> {
-        let _ = self.config.snapshot_times.eastern_times()?;
+        let _ = self.snapshot_times.eastern_times()?;
 
         let start_date = entry_time.date_naive();
         let end_date = exit_time.date_naive();
@@ -150,7 +137,7 @@ impl<T: CompositeTrade + Clone> SnapshotCollector<T> {
         let (open_time, close_time) = self.snapshot_times(date)?;
 
         // For CloseOnly mode, don't duplicate work
-        if matches!(self.config.snapshot_times, SnapshotTimes::CloseOnly) {
+        if matches!(self.snapshot_times, SnapshotTimes::CloseOnly) {
             let close_snapshot = self
                 .create_snapshot(close_time)
                 .await
@@ -182,34 +169,17 @@ impl<T: CompositeTrade + Clone> SnapshotCollector<T> {
             .map_err(|e| e.to_string())?
             .to_f64();
 
-        // 2. Get volatility and compute Greeks based on configured source
-        let (iv, greeks) = match &self.config.vol_source {
-            VolatilitySource::EntryIV => {
-                let vol = self
-                    .entry_vol
-                    .ok_or("EntryIV mode requires set_entry_vol() to be called")?;
-                self.compute_with_entry_vol(spot, vol, timestamp)?
-            }
-            VolatilitySource::EntryHV { window: _ } => {
-                let vol = self
-                    .entry_vol
-                    .ok_or("EntryHV mode requires set_entry_vol() to be called")?;
-                self.compute_with_entry_vol(spot, vol, timestamp)?
-            }
-            VolatilitySource::CurrentMarketIV => {
-                self.compute_with_current_market_iv(spot, timestamp).await?
-            }
-            VolatilitySource::CurrentHV { window } => {
-                self.compute_with_current_hv(spot, timestamp, *window)
-                    .await?
-            }
-            VolatilitySource::HistoricalAverageIV { lookback_days } => {
-                return Err(format!(
-                    "HistoricalAverageIV not yet supported for attribution (lookback: {})",
-                    lookback_days
-                ));
-            }
-        };
+        // 2. Evaluate volatility and Greeks via the pre-resolved valuator (single pass, no fallback)
+        let eval = self
+            .valuator
+            .evaluate(
+                &self.trade,
+                spot,
+                timestamp,
+                self.contract_multiplier,
+                self.risk_free_rate,
+            )
+            .await?;
 
         // 3. Get hedge shares at this time
         let hedge_shares = self.hedge_shares_at(timestamp);
@@ -217,88 +187,17 @@ impl<T: CompositeTrade + Clone> SnapshotCollector<T> {
         Ok(PositionSnapshot::new(
             timestamp,
             spot,
-            iv,
-            greeks,
+            eval.iv,
+            eval.greeks,
             hedge_shares,
         ))
-    }
-
-    /// Compute Greeks using entry volatility (EntryIV or EntryHV modes)
-    fn compute_with_entry_vol(
-        &self,
-        spot: f64,
-        volatility: f64,
-        timestamp: DateTime<Utc>,
-    ) -> Result<(f64, PositionGreeks), String> {
-        let computer =
-            GreeksComputer::new(&self.trade, self.contract_multiplier, self.risk_free_rate);
-        let greeks = computer
-            .compute_with_flat_vol(spot, volatility, timestamp)
-            .ok_or_else(|| "Failed to compute Black-Scholes Greeks".to_string())?;
-        Ok((volatility, greeks))
-    }
-
-    /// Compute Greeks using current market IV surface
-    async fn compute_with_current_market_iv(
-        &self,
-        spot: f64,
-        timestamp: DateTime<Utc>,
-    ) -> Result<(f64, PositionGreeks), String> {
-        // Build IV surface
-        let chain = self
-            .options_repo
-            .get_option_bars_at_time(&self.symbol, timestamp)
-            .await
-            .map_err(|e| e.to_string())?;
-
-        let surface =
-            build_iv_surface_minute_aligned(&chain, self.equity_repo.as_ref(), &self.symbol)
-                .await
-                .ok_or("Failed to build IV surface")?;
-
-        // Get pricing model provider
-        let pricing_model = PricingModel::StickyMoneyness; // Could be configurable
-        let provider = pricing_model.to_provider();
-
-        // Compute average IV for the position (for vega attribution)
-        let computer =
-            GreeksComputer::new(&self.trade, self.contract_multiplier, self.risk_free_rate);
-        let iv = computer.compute_position_avg_iv(&surface, provider.as_ref(), timestamp);
-
-        // Compute Greeks from surface
-        let greeks = computer
-            .compute_with_surface(spot, &surface, provider.as_ref(), timestamp)
-            .ok_or_else(|| "Failed to compute Black-Scholes Greeks from surface".to_string())?;
-
-        Ok((iv, greeks))
-    }
-
-    /// Compute Greeks using current HV
-    async fn compute_with_current_hv(
-        &self,
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        window: u32,
-    ) -> Result<(f64, PositionGreeks), String> {
-        // HV from the daily closes before the snapshot's date
-        let hv = historical_volatility(self.equity_repo.as_ref(), &self.symbol, timestamp, window)
-            .await?;
-
-        // Compute Greeks with flat HV
-        let computer =
-            GreeksComputer::new(&self.trade, self.contract_multiplier, self.risk_free_rate);
-        let greeks = computer
-            .compute_with_flat_vol(spot, hv, timestamp)
-            .ok_or_else(|| "Failed to compute Black-Scholes Greeks from HV".to_string())?;
-
-        Ok((hv, greeks))
     }
 
     /// Convert configured snapshot times to exact UTC timestamps for `date`.
     fn snapshot_times(&self, date: NaiveDate) -> Result<(DateTime<Utc>, DateTime<Utc>), String> {
         use cs_domain::datetime::eastern_to_utc;
 
-        let (open_et, close_et) = self.config.snapshot_times.eastern_times()?;
+        let (open_et, close_et) = self.snapshot_times.eastern_times()?;
         Ok((
             eastern_to_utc(date, open_et),
             eastern_to_utc(date, close_et),
@@ -342,7 +241,8 @@ mod tests {
     use async_trait::async_trait;
     use chrono::{TimeZone, Timelike};
     use cs_domain::{
-        EquityBar, LegPosition, OptionBar, OptionLeg, RepositoryError, SpotPrice, Strike,
+        AttributionConfig, EquityBar, LegPosition, OptionBar, OptionLeg, OptionsDataRepository,
+        RepositoryError, SpotPrice, Strike, VolatilitySource,
     };
 
     /// Trade with no legs: these tests exercise timing and hedge bookkeeping only.
@@ -439,9 +339,14 @@ mod tests {
         SnapshotCollector::new(
             MockTrade { legs: vec![] },
             Arc::new(NoData),
-            Arc::new(NoData),
             "SPY".to_string(),
-            config,
+            config.snapshot_times,
+            SnapshotValuator::CurrentMarketIV {
+                options_repo: Arc::new(NoData),
+                equity_repo: Arc::new(NoData),
+                symbol: "SPY".to_string(),
+                pricing_model: cs_analytics::PricingModel::StickyMoneyness,
+            },
             100,
             0.05,
         )
@@ -707,6 +612,7 @@ mod tests {
                 vol_source: VolatilitySource::CurrentMarketIV,
                 snapshot_times: SnapshotTimes::OpenClose,
             },
+            None,
             repo.clone(),
             repo,
             100,
@@ -743,22 +649,29 @@ mod tests {
 
         // 1. Default OpenClose (09:35/15:55 ET) over two days where day2 has no bars:
         //    day1 succeeds at 09:35/15:55 ET; day2 is recorded as missing (missing_days == 1).
-        let mut collector = SnapshotCollector::new(
-            trade.clone(),
+        let entry_t = eastern_to_utc(day1, NaiveTime::from_hms_opt(9, 35, 0).unwrap());
+        let valuator = SnapshotValuator::resolve(
+            &VolatilitySource::CurrentMarketIV,
+            None,
+            entry_t,
             repo.clone(),
             repo.clone(),
             "SPY".to_string(),
-            AttributionConfig {
-                enabled: true,
-                vol_source: VolatilitySource::CurrentMarketIV,
-                snapshot_times: SnapshotTimes::OpenClose,
-            },
+        )
+        .await
+        .unwrap();
+        let mut collector = SnapshotCollector::new(
+            trade.clone(),
+            repo.clone(),
+            "SPY".to_string(),
+            SnapshotTimes::OpenClose,
+            valuator,
             100,
             0.05,
         );
         collector
             .collect(
-                eastern_to_utc(day1, NaiveTime::from_hms_opt(9, 35, 0).unwrap()),
+                entry_t,
                 eastern_to_utc(day2, NaiveTime::from_hms_opt(15, 55, 0).unwrap()),
             )
             .await
@@ -794,6 +707,7 @@ mod tests {
             eastern_to_utc(day1, NaiveTime::from_hms_opt(15, 55, 0).unwrap()),
             Decimal::new(120, 0),
             &cfg_0930,
+            None,
             repo.clone(),
             repo,
             100,
@@ -804,5 +718,76 @@ mod tests {
         );
         assert!(err.contains("1 day(s) failed"), "{err}");
         assert!(err.contains("14:30:00 UTC"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn entry_iv_and_entry_hv_attribution_resolve_entry_vol() {
+        use chrono::NaiveTime;
+        use cs_domain::datetime::eastern_to_utc;
+        use cs_domain::HedgePosition;
+
+        let day = NaiveDate::from_ymd_opt(2025, 1, 15).unwrap();
+        let exp = NaiveDate::from_ymd_opt(2025, 2, 21).unwrap();
+        let (trade, base_repo) = bar_close_fixture(day, exp);
+
+        let mut equity_bars = base_repo.equity_bars.clone();
+        let mut d = day;
+        let closes = [98.0, 99.2, 98.5, 100.1, 99.4, 100.0];
+        for close in closes {
+            d = TradingCalendar::previous_trading_day(d);
+            equity_bars.push(EquityBar {
+                timestamp: eastern_to_utc(d, NaiveTime::from_hms_opt(15, 59, 0).unwrap()),
+                close,
+            });
+        }
+        let repo = Arc::new(BarCloseMockRepo {
+            equity_bars,
+            option_bars: base_repo.option_bars.clone(),
+        });
+
+        let entry_time = eastern_to_utc(day, NaiveTime::from_hms_opt(9, 35, 0).unwrap());
+        let exit_time = eastern_to_utc(day, NaiveTime::from_hms_opt(15, 55, 0).unwrap());
+
+        let attr_iv = crate::compute_position_attribution(
+            trade.clone(),
+            &HedgePosition::new(),
+            entry_time,
+            exit_time,
+            Decimal::new(120, 0),
+            &AttributionConfig {
+                enabled: true,
+                vol_source: VolatilitySource::EntryIV,
+                snapshot_times: SnapshotTimes::OpenClose,
+            },
+            Some(0.30),
+            repo.clone(),
+            repo.clone(),
+            100,
+        )
+        .await
+        .expect("EntryIV attribution should resolve entry vol");
+        assert_eq!(attr_iv.daily.len(), 1);
+        assert_eq!(attr_iv.daily[0].vega_pnl, 0.0);
+
+        let attr_hv = crate::compute_position_attribution(
+            trade,
+            &HedgePosition::new(),
+            entry_time,
+            exit_time,
+            Decimal::new(120, 0),
+            &AttributionConfig {
+                enabled: true,
+                vol_source: VolatilitySource::EntryHV { window: 5 },
+                snapshot_times: SnapshotTimes::OpenClose,
+            },
+            None,
+            repo.clone(),
+            repo,
+            100,
+        )
+        .await
+        .expect("EntryHV attribution should resolve entry HV");
+        assert_eq!(attr_hv.daily.len(), 1);
+        assert_eq!(attr_hv.daily[0].vega_pnl, 0.0);
     }
 }

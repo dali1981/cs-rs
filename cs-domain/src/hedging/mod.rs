@@ -1,3 +1,7 @@
+pub mod policy;
+
+pub use policy::{HedgePolicyError, RehedgePolicy};
+
 use crate::datetime::EASTERN;
 use crate::CONTRACT_MULTIPLIER;
 use async_trait::async_trait;
@@ -470,17 +474,9 @@ impl HedgeConfig {
 
     /// Determine if rehedge is needed based on strategy
     pub fn should_rehedge(&self, position_delta: f64, spot: f64, gamma: f64) -> bool {
-        match &self.strategy {
-            HedgeStrategy::None => false,
-            HedgeStrategy::TimeBased { .. } => true, // Always rehedge at scheduled times
-            HedgeStrategy::DeltaThreshold { threshold } => position_delta.abs() > *threshold,
-            HedgeStrategy::GammaDrift { threshold } => gamma.abs() * spot * 0.01 > *threshold,
-            HedgeStrategy::GammaDollar { threshold } => {
-                // Dollar gamma = gamma × spot² × 0.01 (for 1% move)
-                let dollar_gamma = gamma.abs() * spot * spot * 0.01;
-                dollar_gamma > *threshold
-            }
-        }
+        RehedgePolicy::from_strategy(self.strategy.clone())
+            .should_rehedge(position_delta, spot, Some(gamma))
+            .unwrap_or(false)
     }
 
     /// Calculate shares needed to delta-neutralize
@@ -702,6 +698,7 @@ impl HedgeState {
 pub struct GenericHedgeState<P: DeltaProvider> {
     // Configuration (immutable after creation)
     config: HedgeConfig,
+    policy: RehedgePolicy,
     delta_provider: P,
 
     // Stock hedge position
@@ -734,8 +731,10 @@ impl<P: DeltaProvider> GenericHedgeState<P> {
     /// * `attribution_enabled` - Whether to enable P&L attribution
     pub fn new(config: HedgeConfig, delta_provider: P, attribution_enabled: bool) -> Self {
         let track_rv = config.track_realized_vol;
+        let policy = RehedgePolicy::from_strategy(config.strategy.clone());
         Self {
             config,
+            policy,
             delta_provider,
             stock_shares: 0,
             last_delta: 0.0,
@@ -837,9 +836,12 @@ impl<P: DeltaProvider> GenericHedgeState<P> {
         // 2. Compute net delta (options + stock hedge)
         let net_delta = self.net_delta();
 
-        // 3. Check if rehedge needed
-        let gamma = self.last_gamma.unwrap_or(0.0);
-        if !self.config.should_rehedge(net_delta, spot, gamma) {
+        // 3. Check if rehedge needed (no silent 0.0 fallback for missing gamma)
+        if !self
+            .policy
+            .should_rehedge(net_delta, spot, self.last_gamma)
+            .map_err(|e| e.to_string())?
+        {
             return Ok(None);
         }
 
@@ -1206,6 +1208,35 @@ impl Default for AttributionConfig {
     }
 }
 
+impl AttributionConfig {
+    /// Validate attribution settings before a run begins.
+    ///
+    /// Rejects invalid snapshot times, unimplemented volatility sources, and
+    /// historical-volatility lookback windows shorter than 2 days.
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.enabled {
+            return Ok(());
+        }
+        self.snapshot_times.eastern_times()?;
+        match &self.vol_source {
+            VolatilitySource::EntryIV | VolatilitySource::CurrentMarketIV => Ok(()),
+            VolatilitySource::EntryHV { window } | VolatilitySource::CurrentHV { window } => {
+                if *window < 2 {
+                    Err(format!(
+                        "attribution hv_window must be at least 2 days (got {window})"
+                    ))
+                } else {
+                    Ok(())
+                }
+            }
+            VolatilitySource::HistoricalAverageIV { lookback_days } => Err(format!(
+                "HistoricalAverageIV is not supported for attribution (lookback: {lookback_days}); \
+                 use entry_iv, entry_hv, current_market_iv, or current_hv"
+            )),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1459,5 +1490,28 @@ mod tests {
             close_minute: 55,
         };
         assert!(invalid.eastern_times().is_err());
+    }
+
+    #[tokio::test]
+    async fn gamma_trigger_errors_when_provider_returns_no_gamma() {
+        let entry = eastern_to_utc(
+            NaiveDate::from_ymd_opt(2025, 7, 15).unwrap(),
+            NaiveTime::from_hms_opt(10, 0, 0).unwrap(),
+        );
+        for strategy in [
+            HedgeStrategy::GammaDrift { threshold: 0.10 },
+            HedgeStrategy::GammaDollar { threshold: 10.0 },
+        ] {
+            let config = HedgeConfig {
+                strategy: strategy.clone(),
+                ..HedgeConfig::default()
+            };
+            let mut state = GenericHedgeState::new(config, FlatDelta, false);
+            let err = state
+                .update(entry, 100.0)
+                .await
+                .expect_err("gamma trigger must error when provider returns None gamma");
+            assert!(err.to_lowercase().contains("gamma"), "{strategy:?}: {err}");
+        }
     }
 }

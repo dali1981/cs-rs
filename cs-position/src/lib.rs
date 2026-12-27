@@ -12,7 +12,8 @@ pub mod sizing;
 
 pub use attribution::{
     collect_daily_marks, compute_position_attribution, DailyMarksInput, DailyMarksOutput,
-    GreeksComputer, HasDailyMarks, LegAttributionCalculator, SnapshotCollector,
+    GreeksComputer, HasDailyMarks, LegAttributionCalculator, SnapshotCollector, SnapshotGreeks,
+    SnapshotValuator,
 };
 pub use hedging::{
     simulate_with_hedging, simulate_with_hedging_prepriced, EntryPricingContext, HasDelta,

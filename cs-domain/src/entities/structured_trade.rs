@@ -174,9 +174,11 @@ impl StandardButterfly {
 
     /// Wider wing distance in dollars.
     pub fn wing_width(&self) -> Decimal {
-        let upper_dist = self.upper_wing.strike.value() - self.center_leg.strike.value();
-        let lower_dist = self.center_leg.strike.value() - self.lower_wing.strike.value();
-        upper_dist.max(lower_dist)
+        crate::payoff::wider_wing_width(
+            self.lower_wing.strike,
+            self.center_leg.strike,
+            self.upper_wing.strike,
+        )
     }
 
     pub fn is_asymmetric(&self) -> bool {
@@ -316,49 +318,6 @@ impl StructuredTrade {
         }
     }
 
-    fn terminal_pnl_breakpoints(
-        &self,
-        entry_net_cost_per_share: Decimal,
-    ) -> Option<(Decimal, Vec<Decimal>)> {
-        if self.legs.is_empty() || self.is_multi_expiry() {
-            return None;
-        }
-
-        let slope_inf: Decimal = self
-            .legs
-            .iter()
-            .filter(|(leg, _)| leg.option_type == CallPut::Call)
-            .map(|(_, pos)| pos.sign_decimal())
-            .sum();
-
-        let mut breakpoints = BTreeSet::new();
-        breakpoints.insert(Decimal::ZERO);
-        for (leg, _) in &self.legs {
-            breakpoints.insert(leg.strike.value());
-        }
-
-        let pnls = breakpoints
-            .into_iter()
-            .map(|s| {
-                let terminal_value: Decimal = self
-                    .legs
-                    .iter()
-                    .map(|(leg, pos)| {
-                        let k = leg.strike.value();
-                        let intrinsic = match leg.option_type {
-                            CallPut::Call => (s - k).max(Decimal::ZERO),
-                            CallPut::Put => (k - s).max(Decimal::ZERO),
-                        };
-                        pos.sign_decimal() * intrinsic
-                    })
-                    .sum();
-                terminal_value - entry_net_cost_per_share
-            })
-            .collect();
-
-        Some((slope_inf, pnls))
-    }
-
     /// Exact minimum terminal P&L per share over `S in [0, +infinity)` for single-expiry trades.
     ///
     /// Uses `entry_net_cost_per_share > 0` for debit paid and `< 0` for credit received.
@@ -368,11 +327,7 @@ impl StructuredTrade {
         &self,
         entry_net_cost_per_share: Decimal,
     ) -> Option<Decimal> {
-        let (slope_inf, pnls) = self.terminal_pnl_breakpoints(entry_net_cost_per_share)?;
-        if slope_inf < Decimal::ZERO {
-            return None;
-        }
-        pnls.into_iter().min()
+        crate::payoff::unclamped_min_terminal_pnl_per_share(&self.legs(), entry_net_cost_per_share)
     }
 
     /// Exact maximum terminal P&L per share over `S in [0, +infinity)` for single-expiry trades.
@@ -384,11 +339,7 @@ impl StructuredTrade {
         &self,
         entry_net_cost_per_share: Decimal,
     ) -> Option<Decimal> {
-        let (slope_inf, pnls) = self.terminal_pnl_breakpoints(entry_net_cost_per_share)?;
-        if slope_inf > Decimal::ZERO {
-            return None;
-        }
-        pnls.into_iter().max()
+        crate::payoff::unclamped_max_terminal_pnl_per_share(&self.legs(), entry_net_cost_per_share)
     }
 
     /// Exact theoretical maximum loss per share (`>= 0`) for bounded single-expiry trades.
@@ -398,8 +349,7 @@ impl StructuredTrade {
         &self,
         entry_net_cost_per_share: Decimal,
     ) -> Option<Decimal> {
-        self.unclamped_min_terminal_pnl_per_share(entry_net_cost_per_share)
-            .map(|min_pnl| (-min_pnl).max(Decimal::ZERO))
+        crate::payoff::theoretical_max_loss_per_share(&self.legs(), entry_net_cost_per_share)
     }
 }
 

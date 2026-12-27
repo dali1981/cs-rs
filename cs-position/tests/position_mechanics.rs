@@ -25,8 +25,8 @@ impl EquityDataRepository for MockEquityRepo {
         _symbol: &str,
         at: DateTime<Utc>,
     ) -> Result<SpotPrice, RepositoryError> {
-        // Spot moves from 100 at entry to 104 at exit
-        let price = if at.hour() >= 14 {
+        // Spot moves from 100 at entry (14:35 UTC) to 104 at exit (20:55 UTC)
+        let price = if at.hour() >= 15 {
             Decimal::new(104, 0)
         } else {
             Decimal::new(100, 0)
@@ -61,19 +61,24 @@ impl OptionsDataRepository for MockOptionsRepo {
         as_of: DateTime<Utc>,
     ) -> Result<Vec<OptionBar>, RepositoryError> {
         let exp = NaiveDate::from_ymd_opt(2025, 2, 21).unwrap();
+        let (call_close, put_close) = if as_of.hour() >= 15 {
+            (5.65, 1.31)
+        } else {
+            (3.30, 2.96)
+        };
         Ok(vec![
             OptionBar {
                 strike: 100.0,
                 expiration: exp,
                 option_type: cs_domain::CallPut::Call,
-                close: Some(2.50),
+                close: Some(call_close),
                 timestamp: Some(as_of),
             },
             OptionBar {
                 strike: 100.0,
                 expiration: exp,
                 option_type: cs_domain::CallPut::Put,
-                close: Some(2.50),
+                close: Some(put_close),
                 timestamp: Some(as_of),
             },
         ])
@@ -236,6 +241,7 @@ async fn position_settlement_hedging_and_attribution_run_without_backtest() {
         exit_time,
         total_pnl,
         &attr_cfg,
+        Some(0.30),
         options_repo,
         equity_repo,
         100,

@@ -302,7 +302,14 @@ where
         // (both hedged trades with rehedge_count > 0 and unhedged trades with rehedge_count == 0)
         let attribution = if attribution_enabled {
             match self
-                .compute_attribution(trade, &hedge_position, entry_time, exit_time, total_pnl)
+                .compute_attribution(
+                    trade,
+                    &hedge_position,
+                    entry_time,
+                    exit_time,
+                    total_pnl,
+                    result.entry_iv().map(|iv| iv.primary),
+                )
                 .await
             {
                 Ok(attr) => Some(attr),
@@ -352,6 +359,7 @@ where
         entry_time: DateTime<Utc>,
         exit_time: DateTime<Utc>,
         actual_pnl: Decimal,
+        entry_iv: Option<f64>,
     ) -> Result<cs_domain::PositionAttribution, String> {
         let attr_config = self
             .attribution_config
@@ -371,6 +379,7 @@ where
             exit_time,
             actual_pnl,
             attr_config,
+            entry_iv,
             self.options_repo.clone(),
             self.equity_repo.clone(),
             contract_multiplier,

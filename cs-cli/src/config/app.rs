@@ -459,11 +459,12 @@ fn parse_volatility_source(s: &str, hv_window: u32) -> Result<VolatilitySource> 
         "current_hv" | "current-hv" => Ok(VolatilitySource::CurrentHV {
             window: check_hv_window(hv_window)?,
         }),
-        "historical_average_iv" | "historical-average-iv" => {
-            Ok(VolatilitySource::HistoricalAverageIV { lookback_days: 30 })
-        }
+        "historical_average_iv" | "historical-average-iv" => Err(anyhow::anyhow!(
+            "HistoricalAverageIV is not supported for attribution; \
+             expected one of: entry_iv, entry_hv, current_market_iv, current_hv"
+        )),
         _ => Err(anyhow::anyhow!(
-            "Invalid volatility source: '{}'. Expected one of: entry_iv, entry_hv, current_market_iv, current_hv, historical_average_iv",
+            "Invalid volatility source: '{}'. Expected one of: entry_iv, entry_hv, current_market_iv, current_hv",
             s
         )),
     }
@@ -658,7 +659,7 @@ impl AppConfig {
             });
         }
 
-        Ok(HedgeConfig {
+        let hedge_config = HedgeConfig {
             strategy,
             max_rehedges: self.hedging.max_rehedges,
             min_hedge_size: 1,
@@ -673,7 +674,9 @@ impl AppConfig {
                 .margin_rate
                 .unwrap_or(cs_domain::DEFAULT_HEDGE_MARGIN_RATE),
             capital_basis: self.hedging.capital_basis,
-        })
+        };
+        cs_domain::RehedgePolicy::for_config(&hedge_config).map_err(anyhow::Error::msg)?;
+        Ok(hedge_config)
     }
 }
 
@@ -1063,5 +1066,45 @@ mod tests {
             let err = cfg.to_backtest_config().unwrap_err().to_string();
             assert!(err.contains("spread_pct"), "{bad}: {err}");
         }
+    }
+
+    #[test]
+    fn gamma_strategy_rejects_non_gamma_delta_mode() {
+        for mode in ["entry-iv", "current-hv"] {
+            let mut cfg = AppConfig::default();
+            cfg.hedging.enabled = true;
+            cfg.hedging.strategy = "gamma".into();
+            cfg.hedging.delta_mode = mode.into();
+            let err = cfg
+                .to_backtest_config()
+                .expect_err("gamma strategy must reject non-gamma delta_mode")
+                .to_string();
+            assert!(err.to_lowercase().contains("gamma"), "{mode}: {err}");
+        }
+
+        let mut ok = AppConfig::default();
+        ok.hedging.enabled = true;
+        ok.hedging.strategy = "gamma".into();
+        ok.hedging.delta_mode = "gamma".into();
+        ok.to_backtest_config().unwrap();
+
+        let mut disabled = AppConfig::default();
+        disabled.hedging.enabled = false;
+        disabled.hedging.strategy = "gamma".into();
+        disabled.hedging.delta_mode = "entry-iv".into();
+        disabled.to_backtest_config().unwrap();
+    }
+
+    #[test]
+    fn historical_average_iv_attribution_source_is_rejected() {
+        let err = parse_volatility_source("historical_average_iv", 20)
+            .expect_err("HistoricalAverageIV is unsupported for attribution")
+            .to_string();
+        assert!(
+            err.to_lowercase().contains("historicalaverageiv")
+                || err.to_lowercase().contains("unsupported")
+                || err.to_lowercase().contains("not supported"),
+            "{err}"
+        );
     }
 }

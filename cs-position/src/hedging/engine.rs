@@ -85,6 +85,7 @@ impl HedgingEngine {
     where
         T: CompositeTrade + Clone + Send + Sync,
     {
+        cs_domain::RehedgePolicy::for_config(hedge_config).map_err(|e| e.to_string())?;
         let equity_repo = equity.as_ref();
 
         tracing::debug!(
@@ -829,5 +830,131 @@ mod tests {
             .hedge_error
             .expect("expected hedge_error on partial Greeks");
         assert!(err.contains("Greeks") || err.contains("delta"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn gamma_trigger_rejects_delta_modes_without_gamma() {
+        use cs_domain::{CallPut, DeltaComputation, LegPosition, OptionBar, OptionLeg, Strike};
+
+        struct EmptyOptions;
+        #[async_trait]
+        impl OptionsDataRepository for EmptyOptions {
+            async fn get_option_bars(
+                &self,
+                _: &str,
+                _: NaiveDate,
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
+                Ok(vec![])
+            }
+            async fn get_option_minute_bars(
+                &self,
+                _: &str,
+                _: NaiveDate,
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
+                Ok(vec![])
+            }
+            async fn get_option_bars_at_time(
+                &self,
+                _: &str,
+                _: DateTime<Utc>,
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
+                Ok(vec![])
+            }
+            async fn get_option_bars_at_time_within(
+                &self,
+                _: &str,
+                _: DateTime<Utc>,
+                _: Duration,
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
+                Ok(vec![])
+            }
+            async fn get_option_bars_at_or_after_time(
+                &self,
+                _: &str,
+                at: DateTime<Utc>,
+                _: u32,
+            ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
+                Ok((vec![], at))
+            }
+            async fn get_available_expirations(
+                &self,
+                _: &str,
+                _: NaiveDate,
+            ) -> Result<Vec<NaiveDate>, RepositoryError> {
+                Ok(vec![])
+            }
+            async fn get_available_strikes(
+                &self,
+                _: &str,
+                _: NaiveDate,
+                _: NaiveDate,
+            ) -> Result<Vec<Strike>, RepositoryError> {
+                Ok(vec![])
+            }
+        }
+
+        #[derive(Clone)]
+        struct OneLegTrade(OptionLeg);
+        impl CompositeTrade for OneLegTrade {
+            fn legs(&self) -> Vec<(&OptionLeg, LegPosition)> {
+                vec![(&self.0, LegPosition::Long)]
+            }
+        }
+
+        let day = NaiveDate::from_ymd_opt(2025, 1, 27).unwrap();
+        let entry = eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(10, 0, 0).unwrap());
+        let exit = eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(11, 0, 0).unwrap());
+        let trade = OneLegTrade(OptionLeg::new(
+            "TEST".into(),
+            Strike::new(Decimal::new(100, 0)).unwrap(),
+            NaiveDate::from_ymd_opt(2025, 2, 21).unwrap(),
+            CallPut::Call,
+        ));
+        let input = HedgePathInput {
+            symbol: "TEST",
+            entry_time: entry,
+            exit_time: exit,
+            entry_spot: 100.0,
+            exit_spot: Some(100.0),
+            entry_delta: Some(0.5),
+            entry_gamma: Some(0.02),
+            entry_iv: Some(0.30),
+            exit_iv: Some(0.30),
+            attribution_enabled: false,
+        };
+        let equity: Arc<dyn EquityDataRepository> = Arc::new(Spot {
+            fail_at: entry + Duration::days(365),
+        });
+        let options: Arc<dyn OptionsDataRepository> = Arc::new(EmptyOptions);
+
+        for (strategy, delta_computation) in [
+            (
+                HedgeStrategy::GammaDrift { threshold: 0.10 },
+                DeltaComputation::EntryIV { _marker: () },
+            ),
+            (
+                HedgeStrategy::GammaDollar { threshold: 10.0 },
+                DeltaComputation::CurrentHV { window: 20 },
+            ),
+        ] {
+            let config = HedgeConfig {
+                strategy: strategy.clone(),
+                delta_computation: delta_computation.clone(),
+                ..HedgeConfig::default()
+            };
+            let err = HedgingEngine::simulate_hedge_path(
+                &trade,
+                &input,
+                &config,
+                Arc::clone(&options),
+                Arc::clone(&equity),
+            )
+            .await
+            .expect_err("gamma trigger must reject delta mode without gamma");
+            assert!(
+                err.to_lowercase().contains("gamma"),
+                "{strategy:?} / {delta_computation:?}: {err}"
+            );
+        }
     }
 }
