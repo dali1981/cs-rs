@@ -2,7 +2,7 @@
 
 - **Implements Spec:** [`SPEC-one-execution-path.md`](../../../specs/SPEC-one-execution-path.md) (R1, R6)
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-one-execution-path.md`](../audits/AUDIT-one-execution-path.md) · **Status:** [`../STATUS.md`](../STATUS.md)
-- **Status:** Done (uncommitted, awaiting review)
+- **Status:** Done (`7a308d6`)
 - **Findings:** `APP-01`, `APP-02`, `APP-03`, `DOM-01`, `DOM-10`, `DOM-15`, `PRC-05`, `STR-03`, campaign R6 follow-up, S05/S06 campaign follow-ups
 
 ## Phase 0 Pre-Flight Check (Read-Only)

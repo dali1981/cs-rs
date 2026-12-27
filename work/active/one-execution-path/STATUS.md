@@ -8,7 +8,7 @@
 
 | Session | Scope | Dev | Pro Validator | Commit | Status |
 |---|---|---|---|---|---|
-| [S01](sessions/S01-delete-campaign-and-dead-execution-paths.md) | Delete `cs campaign`, `TradeSimulator::run`, `execute_trade_lifecycle`, campaign-only `cs-domain` | Done | PASS | *(uncommitted)* | Done (uncommitted, awaiting review) |
+| [S01](sessions/S01-delete-campaign-and-dead-execution-paths.md) | Delete `cs campaign`, `TradeSimulator::run`, `execute_trade_lifecycle`, campaign-only `cs-domain` | Done | PASS | `7a308d6` | Done |
 | [S02](sessions/S02-unify-trade-model-settlement-and-pricer.md) | Single trade/result/settlement model + `CompositePricer` sole `TradePricer` | — | — | — | Staged (not started) |
 | [S03](sessions/S03-port-four-strike-condor-and-iron-condor.md) | Port real 4-strike `Condor` & `IronCondor` onto `StructureKind` / `VehicleBuilder` | — | — | — | Staged (not started) |
 | [S04](sessions/S04-single-backtest-config-boundary.md) | Delete `RunInput`/`RunOutput`/`RunBacktestCommand`/`command_to_config`; `BacktestConfig` sole boundary | — | — | — | Staged (not started) |
@@ -19,9 +19,9 @@
 - **`configs/reference.toml` (`2025-07-21..2025-07-25`, `GOOGL,TSLA,IBM,INTC,TXN,NOW,SAP,KO,GE,GM`, `--no-parallel`):** Last recorded baseline from `trustworthy-results` S06 ([`STATUS.md`](../../archived/trustworthy-results/STATUS.md)): `9` opportunities, `8` trades entered, `1` dropped (`SELECTION_FAILED`), Win Rate `50.00%`, Option/Total P&L `$-94.96`, Avg P&L `$-11.87`, Mean Return `-13.77%`, Std Dev `91.69%`, Sharpe (per trade) `-0.15`, Daily-Normalized Sharpe `-1.86`, Mean Daily Return `-5.4642%`, Std Daily Return `46.7267%`, Profit Factor `0.85`, `premium`/`capital-required` `$2131.37` (`8/8`), `max-loss`/`bpr-peak`/`bpr-avg` `0/8` `n/a`.
 - **Gate baseline (`believable-gates` S03 @ `8ee867c`):** `40` suites, `888` passed, `0` failed, `15` ignored (ceiling `15`), `experimental-cli` `110` passed, `demo_smoke` `3` passed, `0` warnings across all `14` crates. *(Re-confirm exact counts at `S01` Phase 0 before editing.)*
 
-## S01 Notes (Uncommitted, Awaiting Review)
+## S01 Notes (`7a308d6`)
 
-- **Branch & Base:** `refactor/one-execution-path` cut from `chore/believable-gates` @ `6e93e12` (staging commit). All activation and S01 edits remain uncommitted (`62` tracked files changed, `+1081/-7624`, plus untracked `cs-domain/src/trade/result.rs` and `work/active/one-execution-path/`).
+- **Branch & Base:** `refactor/one-execution-path` cut from `chore/believable-gates` @ `6e93e12` (staging commit). Activation and S01 edits were committed at `7a308d6` (`62` tracked files changed plus `cs-domain/src/trade/result.rs` and `work/active/one-execution-path/`).
 - **Owner decisions honored (2026-12-27):**
   1. Committed staged docs (`6e93e12`) on `chore/believable-gates`, then branched `refactor/one-execution-path`.
   2. Moved 4 legacy `impl TradeResult` blocks + `dom14_tests` from `rollable_impls.rs` → `cs-domain/src/entities/results.rs`; moved `TradeResult` from `trade/rollable.rs` → `cs-domain/src/trade/result.rs`; deleted `rollable_impls.rs` and `rollable.rs`. Expanded rolling-in-backtest quant preservation notes in [`AUDIT-one-execution-path.md`](audits/AUDIT-one-execution-path.md) covering all 6 `RollPolicy` modes and `ExpirationCycle`/`ExpirationPolicy`.
