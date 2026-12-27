@@ -129,6 +129,17 @@ impl BacktestConfigBuilder {
                      add --attribution or set [attribution] enabled = true"
                 );
             }
+            let legacy_dte_flag_given = args.selection.min_short_dte.is_some()
+                || args.selection.max_short_dte.is_some()
+                || args.selection.min_long_dte.is_some()
+                || args.selection.max_long_dte.is_some()
+                || args.selection.min_exit_dte.is_some();
+            anyhow::ensure!(
+                app_config.expiries.is_empty() || !legacy_dte_flag_given,
+                "cannot combine [expiries] with legacy CLI DTE flags \
+                 (--min-short-dte/--max-short-dte/--min-long-dte/--max-long-dte/--min-exit-dte); \
+                 edit [expiries.<slot>] instead"
+            );
         }
 
         // Convert AppConfig to BacktestConfig
@@ -302,11 +313,6 @@ impl BacktestConfigBuilder {
 
             if let Some(straddle_exit_days) = args.strategy.straddle_exit_days {
                 strategy.straddle_exit_days = Some(straddle_exit_days);
-                has_strategy_override = true;
-            }
-
-            if let Some(min_straddle_dte) = args.strategy.min_straddle_dte {
-                strategy.min_straddle_dte = Some(min_straddle_dte);
                 has_strategy_override = true;
             }
 

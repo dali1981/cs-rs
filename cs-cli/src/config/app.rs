@@ -13,6 +13,7 @@ use figment::{
     Figment,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::cli_args::CliOverrides;
@@ -29,6 +30,9 @@ pub struct AppConfig {
     pub paths: PathsConfig,
     pub timing: TimingConfig,
     pub selection: SelectionConfig,
+    /// Structure-agnostic named expiry rules (replaces legacy `[selection]` DTE bounds when set).
+    #[serde(default)]
+    pub expiries: BTreeMap<String, cs_domain::ExpiryRule>,
     pub strategy: StrategyConfig,
     pub pricing: PricingConfig,
     pub metrics: MetricsConfig,
@@ -117,7 +121,6 @@ pub struct StrategyConfig {
     pub wing_width: f64,
     pub straddle_entry_days: usize,
     pub straddle_exit_days: usize,
-    pub min_straddle_dte: i32,
     pub min_entry_price: Option<f64>,
     pub max_entry_price: Option<f64>,
     pub post_earnings_holding_days: usize,
@@ -184,6 +187,7 @@ impl Default for AppConfig {
             paths: PathsConfig::default(),
             timing: TimingConfig::default(),
             selection: SelectionConfig::default(),
+            expiries: BTreeMap::new(),
             strategy: StrategyConfig::default(),
             pricing: PricingConfig::default(),
             metrics: MetricsConfig::default(),
@@ -262,7 +266,6 @@ impl Default for StrategyConfig {
             wing_width: 10.0,
             straddle_entry_days: 5,
             straddle_exit_days: 1,
-            min_straddle_dte: 7,
             min_entry_price: None,
             max_entry_price: None,
             post_earnings_holding_days: 5,
@@ -608,7 +611,8 @@ impl AppConfig {
             straddle_exit_days: self.strategy.straddle_exit_days,
             min_notional: self.min_notional,
             max_option_bar_age_minutes: self.max_option_bar_age_minutes,
-            min_straddle_dte: self.strategy.min_straddle_dte,
+            expiries: (!self.expiries.is_empty())
+                .then(|| cs_domain::ExpirySchedule::new(self.expiries.clone())),
             min_entry_price: self.strategy.min_entry_price,
             entry_checks: self.entry_checks.clone(),
             max_entry_price: self.strategy.max_entry_price,

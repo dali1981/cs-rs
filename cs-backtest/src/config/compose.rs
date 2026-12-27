@@ -2,8 +2,8 @@ use crate::config::{BacktestConfig, ConfigError, MinEntryCostExt, SelectionType,
 use cs_analytics::PricingModel;
 use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::{
-    CallPut, ConditionPricingConfig, FillPolicy, FilterCriteria, HedgeCapitalBasis, IvRatioBasis,
-    ReturnBasis, TradingPeriodSpec, TradingRange, WingWidthSpec,
+    CallPut, ConditionPricingConfig, ExpirySchedule, FillPolicy, FilterCriteria, HedgeCapitalBasis,
+    IvRatioBasis, ReturnBasis, TradingPeriodSpec, TradingRange, WingWidthSpec,
 };
 use cs_position::ExecutionConfig;
 use cs_strategy::selection::{ATMStrategy, DeltaStrategy, StrikeSelector};
@@ -22,6 +22,7 @@ pub struct BacktestDependencies {
     pub timing_spec: TradingPeriodSpec,
     pub filter_criteria: FilterCriteria,
     pub criteria: ExpirationCriteria,
+    pub expiries: ExpirySchedule,
     pub parallel: bool,
     pub return_basis: ReturnBasis,
     pub hedge_capital_basis: HedgeCapitalBasis,
@@ -65,6 +66,7 @@ fn compose_dependencies_inner(
     let selector = build_strike_selector(config);
     let exec_config = build_execution_config(config);
     let criteria = ExpirationCriteria::from(&config.selection);
+    let expiries = config.expiry_schedule();
 
     Ok(BacktestDependencies {
         strategy,
@@ -77,6 +79,7 @@ fn compose_dependencies_inner(
         timing_spec,
         filter_criteria: config.filter_criteria(),
         criteria,
+        expiries,
         parallel: config.parallel,
         return_basis: config.return_basis,
         hedge_capital_basis: config.hedge_config.capital_basis,
@@ -175,8 +178,9 @@ pub fn build_composed_strategy(config: &BacktestConfig) -> Result<ComposedStrate
         ),
     };
 
+    let expiries = config.expiry_schedule();
     let vehicle =
-        VehicleSpec::parse(vehicle_id, wing_width, config.min_straddle_dte).map_err(|reason| {
+        VehicleSpec::parse_for_schedule(vehicle_id, wing_width, &expiries).map_err(|reason| {
             ConfigError::InvalidVehicle {
                 vehicle: vehicle_id.to_string(),
                 reason,

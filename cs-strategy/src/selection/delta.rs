@@ -113,20 +113,11 @@ impl DeltaStrategy {
 impl StrikeSelector for DeltaStrategy {
     fn select_calendar_spread(
         &self,
-        _spot: &SpotPrice,
+        spot: &SpotPrice,
         surface: &IVSurface,
         option_type: CallPut,
         criteria: &ExpirationCriteria,
     ) -> Result<CalendarSpread, SelectionError> {
-        tracing::debug!(
-            symbol = surface.underlying(),
-            surface_points = surface.points().len(),
-            option_type = ?option_type,
-            target_delta = self.target_delta,
-            "Delta selection: starting calendar spread selection"
-        );
-
-        let mut delta_surface = DeltaVolSurface::from_iv_surface(surface, self.risk_free_rate);
         let expirations = surface.expirations();
 
         let (short_exp, long_exp) = select_expirations(
@@ -142,12 +133,28 @@ impl StrikeSelector for DeltaStrategy {
             e
         })?;
 
+        self.select_calendar_spread_for_expiries(spot, surface, option_type, short_exp, long_exp)
+    }
+
+    fn select_calendar_spread_for_expiries(
+        &self,
+        _spot: &SpotPrice,
+        surface: &IVSurface,
+        option_type: CallPut,
+        short_exp: NaiveDate,
+        long_exp: NaiveDate,
+    ) -> Result<CalendarSpread, SelectionError> {
         tracing::debug!(
             symbol = surface.underlying(),
+            surface_points = surface.points().len(),
+            option_type = ?option_type,
+            target_delta = self.target_delta,
             short_exp = %short_exp,
             long_exp = %long_exp,
-            "Delta selection: selected expirations"
+            "Delta selection: starting calendar spread selection"
         );
+
+        let mut delta_surface = DeltaVolSurface::from_iv_surface(surface, self.risk_free_rate);
 
         // --vol-model svi fits the two traded slices. It used to be parsed and
         // never read (RS-2.1); a slice that cannot be fitted fails the

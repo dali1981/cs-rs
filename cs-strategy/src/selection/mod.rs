@@ -33,6 +33,20 @@ pub trait StrikeSelector: Send + Sync {
         criteria: &ExpirationCriteria,
     ) -> Result<CalendarSpread, SelectionError>;
 
+    /// Select a calendar spread on already-resolved near/far expirations.
+    fn select_calendar_spread_for_expiries(
+        &self,
+        _spot: &SpotPrice,
+        _surface: &IVSurface,
+        _option_type: CallPut,
+        _short_exp: NaiveDate,
+        _long_exp: NaiveDate,
+    ) -> Result<CalendarSpread, SelectionError> {
+        Err(SelectionError::UnsupportedStrategy(
+            "Explicit-expiry calendar selection not supported by this selector".to_string(),
+        ))
+    }
+
     /// Select a long straddle (always ATM)
     fn select_long_straddle(
         &self,

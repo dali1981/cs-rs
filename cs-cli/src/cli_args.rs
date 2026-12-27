@@ -116,8 +116,6 @@ pub struct CliStrategy {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub straddle_exit_days: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub min_straddle_dte: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub min_entry_price: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_entry_price: Option<f64>,

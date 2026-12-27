@@ -35,7 +35,7 @@ pub fn map_config_to_command(cfg: &BacktestConfig) -> RunBacktestCommand {
             wing_width: cfg.wing_width,
             straddle_entry_days: cfg.straddle_entry_days,
             straddle_exit_days: cfg.straddle_exit_days,
-            min_straddle_dte: cfg.min_straddle_dte,
+            expiries: cfg.expiries.clone(),
             post_earnings_holding_days: cfg.post_earnings_holding_days,
         },
         execution: ExecutionSpec {

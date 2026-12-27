@@ -22,5 +22,6 @@ pub use strategy::{EntryMetrics, OptionsStrategy, StrategyContext, StrategyRejec
 pub use surface_features::{extract_surface_features, DEFAULT_RISK_FREE_RATE};
 pub use timing::TimingStrategy;
 pub use vehicle::{
-    straddle_min_expiration, ComposedStrategy, VehicleBuilder, VehicleSpec, CANONICAL_VEHICLE_IDS,
+    ComposedStrategy, ResolvedExpiries, ResolvedSlot, VehicleBuilder, VehicleSpec,
+    CANONICAL_VEHICLE_IDS,
 };

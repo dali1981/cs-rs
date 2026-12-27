@@ -1,4 +1,7 @@
-use crate::datetime::TradingTimestamp;
+pub mod expiry_schedule;
+
+pub use expiry_schedule::{ExpiryRule, ExpirySchedule};
+
 use crate::value_objects::*;
 use chrono::{DateTime, NaiveDate, Utc};
 use thiserror::Error;
@@ -179,15 +182,7 @@ impl ExpirationCriteria {
     /// (`ttm > 0` before 16:00 ET close) and satisfies
     /// `expiry - exit_date >= min_exit_dte`.
     pub fn min_expiration_for_exit(&self, exit_time: DateTime<Utc>) -> NaiveDate {
-        let exit_date = exit_time.date_naive();
-        let earliest_alive =
-            if TradingTimestamp::years_to_market_close_expiry(exit_time, exit_date) > 0.0 {
-                exit_date
-            } else {
-                exit_date + chrono::Duration::days(1)
-            };
-        let horizon_date = exit_date + chrono::Duration::days(self.min_exit_dte.max(0));
-        earliest_alive.max(horizon_date)
+        expiry_schedule::min_expiration_for_exit_dte(exit_time, self.min_exit_dte)
     }
 
     /// Return criteria tightened against `exit_time` (relative to `reference_date`)

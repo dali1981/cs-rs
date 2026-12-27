@@ -159,12 +159,6 @@ fn validate_strategy(command: &RunBacktestCommand) -> Result<(), ValidationError
                 reason: "must be greater than 0".to_string(),
             });
         }
-        if command.strategy.min_straddle_dte <= 0 {
-            return Err(ValidationError::InvalidStrategyParameter {
-                field: "min_straddle_dte",
-                reason: "must be greater than 0".to_string(),
-            });
-        }
     }
 
     if command.strategy.spread == SpreadType::PostEarningsStraddle
@@ -631,7 +625,6 @@ mod tests {
         command.strategy.wing_width = 0.0;
         command.strategy.straddle_entry_days = 0;
         command.strategy.straddle_exit_days = 0;
-        command.strategy.min_straddle_dte = 0;
         command.execution.delta_range = (0.9, 0.1);
         command.strategy.selection_strategy = SelectionType::ATM;
 

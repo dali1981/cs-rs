@@ -68,7 +68,6 @@ fn minimal_backtest_args(conf: Vec<PathBuf>) -> BacktestArgs {
             wing_width: None,
             straddle_entry_days: None,
             straddle_exit_days: None,
-            min_straddle_dte: None,
             min_entry_price: None,
             max_entry_price: None,
             post_earnings_holding_days: None,
@@ -246,6 +245,57 @@ calendar = 0.10
     let min = &config.entry_checks.min_entry_cost;
     assert_eq!(min.calendar, rust_decimal::Decimal::new(10, 2));
     assert_eq!(min.straddle, rust_decimal::Decimal::new(50, 2));
+}
+
+#[test]
+fn expiries_table_loads_from_toml_and_rejects_legacy_cli_dte_flags() {
+    let conf_path = unique_test_path("expiries.toml");
+    fs::write(
+        &conf_path,
+        r#"
+[expiries.main]
+min_entry_dte = 7
+max_entry_dte = 45
+min_exit_dte = 1
+
+[expiries.far]
+min_entry_dte = 14
+max_entry_dte = 90
+min_exit_dte = 1
+after = "main"
+"#,
+    )
+    .unwrap();
+    let global = GlobalArgs {
+        data_dir: None,
+        verbose: false,
+    };
+
+    let args = minimal_backtest_args(vec![conf_path.clone()]);
+    let config = BacktestConfigBuilder::from_args(&args)
+        .without_system_config()
+        .with_global(&global)
+        .with_config_files(&args.conf)
+        .unwrap()
+        .build_raw_config()
+        .unwrap()
+        .0;
+    let sched = config.expiry_schedule();
+    assert_eq!(sched.ordered_chain().unwrap(), vec!["main", "far"]);
+    assert_eq!(sched.get("main").unwrap().min_entry_dte, 7);
+    assert_eq!(sched.get("far").unwrap().after.as_deref(), Some("main"));
+
+    let mut conflict = minimal_backtest_args(vec![conf_path.clone()]);
+    conflict.selection.min_short_dte = Some(3);
+    assert!(BacktestConfigBuilder::from_args(&conflict)
+        .without_system_config()
+        .with_global(&global)
+        .with_config_files(&conflict.conf)
+        .unwrap()
+        .build_raw_config()
+        .is_err());
+
+    let _ = fs::remove_file(conf_path);
 }
 
 /// --max-option-bar-age and the TOML key both reach the config; the

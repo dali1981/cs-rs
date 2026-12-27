@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use cs_analytics::IVSurface;
-use cs_domain::strike_selection::{ExpirationCriteria, SelectionError};
+use cs_domain::strike_selection::{ExpirationCriteria, ExpirySchedule, SelectionError};
 use cs_domain::{CompositeTrade, EarningsEvent, SpotPrice};
 
 use crate::rules::RuleEvaluator;
@@ -12,10 +12,9 @@ use crate::timing::TimingStrategy;
 /// Contains ONLY market facts and event metadata — no pricing model,
 /// no fill policy, no hedge config, no backtest config, no repositories.
 ///
-/// Construction via [`StrategyContext::new`] is the single shared boundary that
-/// tightens `criteria` against `exit_time` and `criteria.min_exit_dte`, so
-/// individual strategies simply read `ctx.criteria` and cannot select contracts
-/// expiring before the required exit horizon.
+/// Construction via [`StrategyContext::new`] or [`StrategyContext::with_expiries`]
+/// is the single shared boundary that pairs exit-horizon tightening with named
+/// per-slot [`ExpirySchedule`] rules.
 pub struct StrategyContext<'a> {
     pub event: &'a EarningsEvent,
     pub entry_time: DateTime<Utc>,
@@ -26,13 +25,15 @@ pub struct StrategyContext<'a> {
     /// leg satisfies `expiry - exit_date >= min_exit_dte` and remains unexpired
     /// at `exit_time`.
     pub criteria: ExpirationCriteria,
+    /// Structure-agnostic named expiry rules (each carrying its own entry/exit bounds).
+    pub expiries: ExpirySchedule,
     // Prevents struct-literal construction that would bypass exit-horizon tightening.
     _sealed: (),
 }
 
 impl<'a> StrategyContext<'a> {
-    /// Construct a `StrategyContext`, tightening `criteria` once against
-    /// `exit_time` and `criteria.min_exit_dte`.
+    /// Construct a `StrategyContext`, deriving a two-slot `ExpirySchedule` from
+    /// legacy `criteria` and tightening `criteria` against `exit_time`.
     pub fn new(
         event: &'a EarningsEvent,
         entry_time: DateTime<Utc>,
@@ -40,6 +41,27 @@ impl<'a> StrategyContext<'a> {
         spot: &'a SpotPrice,
         surface: &'a IVSurface,
         criteria: &ExpirationCriteria,
+    ) -> Self {
+        Self::with_expiries(
+            event,
+            entry_time,
+            exit_time,
+            spot,
+            surface,
+            criteria,
+            ExpirySchedule::from_legacy_criteria(criteria),
+        )
+    }
+
+    /// Construct a `StrategyContext` with an explicit structure-agnostic `ExpirySchedule`.
+    pub fn with_expiries(
+        event: &'a EarningsEvent,
+        entry_time: DateTime<Utc>,
+        exit_time: DateTime<Utc>,
+        spot: &'a SpotPrice,
+        surface: &'a IVSurface,
+        criteria: &ExpirationCriteria,
+        expiries: ExpirySchedule,
     ) -> Self {
         let ref_date = surface
             .as_of_time()
@@ -53,6 +75,7 @@ impl<'a> StrategyContext<'a> {
             spot,
             surface,
             criteria,
+            expiries,
             _sealed: (),
         }
     }

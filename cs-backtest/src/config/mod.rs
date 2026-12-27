@@ -1,9 +1,10 @@
 use chrono::NaiveDate;
 use cs_analytics::{InterpolationMode, PricingModel};
+use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::{
-    AttributionConfig, FileRulesConfig, FilterCriteria, HedgeConfig, IvRatioBasis, MarginConfig,
-    ReturnBasis, StrikeMatchMode, TimingConfig, TradeSelectionCriteria, TradingCostConfig,
-    TradingPeriodSpec, TradingRange,
+    AttributionConfig, ExpirySchedule, FileRulesConfig, FilterCriteria, HedgeConfig, IvRatioBasis,
+    MarginConfig, ReturnBasis, StrikeMatchMode, TimingConfig, TradeSelectionCriteria,
+    TradingCostConfig, TradingPeriodSpec, TradingRange,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -69,6 +70,9 @@ pub enum ConfigError {
     /// Invalid vehicle specification for the selected spread
     #[error("invalid vehicle `{vehicle}`: {reason}")]
     InvalidVehicle { vehicle: String, reason: String },
+    /// Invalid expiry schedule configuration
+    #[error("invalid expiry schedule: {0}")]
+    InvalidExpiries(String),
     /// Invalid timing configuration
     #[error("timing config error: {0}")]
     Timing(String),
@@ -183,9 +187,10 @@ pub struct BacktestConfig {
     /// minutes from the bar's close to the entry or exit time (RS-6.2)
     #[serde(default = "default_max_option_bar_age_minutes")]
     pub max_option_bar_age_minutes: u32,
-    /// Straddle: Minimum days from entry to expiration (default: 7)
-    #[serde(default = "default_min_straddle_dte")]
-    pub min_straddle_dte: i32,
+    /// Structure-agnostic named expiry rules (decoupled from leg side).
+    /// When absent, derived from legacy `[selection]` DTE fields.
+    #[serde(default)]
+    pub expiries: Option<ExpirySchedule>,
     /// Straddle: Minimum entry price (total debit paid for call + put)
     #[serde(default)]
     pub min_entry_price: Option<f64>,
@@ -251,10 +256,6 @@ fn default_delta_range() -> (f64, f64) {
 
 fn default_delta_scan_steps() -> usize {
     5
-}
-
-fn default_min_straddle_dte() -> i32 {
-    7 // At least 7 days from entry to expiration
 }
 
 /// Trade structure - WHAT to trade
@@ -362,7 +363,7 @@ impl Default for BacktestConfig {
             straddle_exit_days: default_straddle_exit_days(),
             min_notional: None, // No filtering by default
             max_option_bar_age_minutes: default_max_option_bar_age_minutes(),
-            min_straddle_dte: default_min_straddle_dte(),
+            expiries: None,
             min_entry_price: None, // No filtering by default
             entry_checks: EntryChecks::default(),
             max_entry_price: None, // No filtering by default
@@ -420,6 +421,14 @@ impl BacktestConfig {
         self.validate_inner(false)
     }
 
+    /// Resolved expiry schedule: explicit `[expiries]` when set, otherwise a
+    /// neutral two-slot chain (`e0` → `e1`) mapped from legacy `[selection]`.
+    pub fn expiry_schedule(&self) -> ExpirySchedule {
+        self.expiries
+            .clone()
+            .unwrap_or_else(|| ExpirySchedule::from_legacy_criteria(&ExpirationCriteria::from(&self.selection)))
+    }
+
     fn validate_inner(&self, enforce_single_spread_rules: bool) -> Result<(), ConfigError> {
         self.build_rules_config()?;
 
@@ -429,6 +438,10 @@ impl BacktestConfig {
                 value: self.selection.min_exit_dte.to_string(),
                 reason: "remaining maturity at exit cannot be negative",
             });
+        }
+
+        if let Err(reason) = self.expiry_schedule().validate() {
+            return Err(ConfigError::InvalidExpiries(reason));
         }
 
         if self.max_option_bar_age_minutes == 0 {

@@ -193,7 +193,6 @@ impl CommandHandler for MatrixCommand {
             output::structured_df::validate_output_extension(marks_path, "--daily-marks-output")?;
         }
 
-        let vehicles = self.args.parse_vehicles()?;
         let bt_args = self.args.to_backtest_args();
         let (mut config, data_source, earnings_source) = BacktestConfigBuilder::from_args(&bt_args)
             .with_global(&self.global)
@@ -204,6 +203,9 @@ impl CommandHandler for MatrixCommand {
         if self.args.daily_marks_output.is_some() {
             config.capture_daily_marks = true;
         }
+        let vehicles = self
+            .args
+            .parse_vehicles_for_schedule(&config.expiry_schedule())?;
 
         let timing_spec = config
             .timing_spec()

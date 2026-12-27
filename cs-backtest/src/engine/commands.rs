@@ -19,8 +19,8 @@
 use chrono::NaiveDate;
 use cs_analytics::{InterpolationMode, PricingModel};
 use cs_domain::{
-    AttributionConfig, FileRulesConfig, HedgeConfig, MarginConfig, ReturnBasis, StrikeMatchMode,
-    TimingConfig, TradeSelectionCriteria, TradingCostConfig,
+    AttributionConfig, ExpirySchedule, FileRulesConfig, HedgeConfig, MarginConfig, ReturnBasis,
+    StrikeMatchMode, TimingConfig, TradeSelectionCriteria, TradingCostConfig,
 };
 
 use crate::config::{EntryChecks, SelectionType, SpreadType};
@@ -58,7 +58,8 @@ pub struct StrategySpec {
     pub wing_width: f64,
     pub straddle_entry_days: usize,
     pub straddle_exit_days: usize,
-    pub min_straddle_dte: i32,
+    /// Optional explicit structure-agnostic expiry rules (overrides legacy `[selection]` DTEs).
+    pub expiries: Option<ExpirySchedule>,
     pub post_earnings_holding_days: usize,
 }
 

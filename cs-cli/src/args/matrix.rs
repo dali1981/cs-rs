@@ -121,10 +121,6 @@ pub struct MatrixArgs {
     #[arg(long, conflicts_with_all = ["wing_pct", "wing_delta"])]
     pub wing_width: Option<f64>,
 
-    /// Minimum entry-to-expiry DTE for single-expiry straddle/strangle vehicles
-    #[arg(long, default_value_t = 7)]
-    pub min_straddle_dte: i32,
-
     /// Optional signal label recorded on every row (inferred from timing if omitted)
     #[arg(long)]
     pub signal_name: Option<String>,
@@ -168,13 +164,11 @@ impl MatrixArgs {
         }
     }
 
-    /// Parse comma-separated canonical vehicle IDs into unique [`VehicleSpec`] entries.
-    pub fn parse_vehicles(&self) -> Result<Vec<VehicleSpec>> {
-        ensure!(
-            self.min_straddle_dte >= 0,
-            "--min-straddle-dte must be >= 0, got {}",
-            self.min_straddle_dte
-        );
+    /// Parse comma-separated canonical vehicle IDs bound to the ordered expiry chain of `schedule`.
+    pub fn parse_vehicles_for_schedule(
+        &self,
+        schedule: &cs_domain::ExpirySchedule,
+    ) -> Result<Vec<VehicleSpec>> {
         let wing_width = self.parse_wing_width()?;
         let mut seen = HashSet::new();
         let mut vehicles = Vec::new();
@@ -183,7 +177,7 @@ impl MatrixArgs {
             if token.is_empty() {
                 continue;
             }
-            let spec = VehicleSpec::parse(token, wing_width, self.min_straddle_dte)
+            let spec = VehicleSpec::parse_for_schedule(token, wing_width, schedule)
                 .map_err(anyhow::Error::msg)?;
             if !seen.insert(spec.id.clone()) {
                 bail!("duplicate vehicle ID '{}' in --vehicles", spec.id);
@@ -233,7 +227,6 @@ impl MatrixArgs {
                 wing_width: None,
                 straddle_entry_days: None,
                 straddle_exit_days: None,
-                min_straddle_dte: None,
                 min_entry_price: None,
                 max_entry_price: None,
                 post_earnings_holding_days: None,
@@ -266,7 +259,9 @@ mod tests {
         let Commands::Matrix(args) = cli.command else {
             panic!("expected Matrix command");
         };
-        let vehicles = args.parse_vehicles().expect("default vehicles valid");
+        let vehicles = args
+            .parse_vehicles_for_schedule(&cs_domain::ExpirySchedule::default_two_slot())
+            .expect("default vehicles valid");
         assert_eq!(vehicles.len(), 11);
         assert_eq!(vehicles[0].id, "straddle-long");
         assert_eq!(vehicles[2].id, "strangle-long");
@@ -362,37 +357,26 @@ mod tests {
     }
 
     #[test]
-    fn matrix_args_validates_min_straddle_dte_non_negative() {
-        let cli_zero = Cli::try_parse_from([
+    fn matrix_args_rejects_single_slot_schedule_for_calendar_vehicles() {
+        let cli = Cli::try_parse_from([
             "cs",
             "matrix",
             "--start",
             "2025-07-01",
             "--end",
             "2025-09-30",
-            "--min-straddle-dte",
-            "0",
+            "--vehicles",
+            "straddle-short,calendar-call",
         ])
         .unwrap();
-        let Commands::Matrix(args_zero) = cli_zero.command else {
+        let Commands::Matrix(args) = cli.command else {
             panic!("expected Matrix");
         };
-        assert!(args_zero.parse_vehicles().is_ok());
-
-        let cli_neg = Cli::try_parse_from([
-            "cs",
-            "matrix",
-            "--start",
-            "2025-07-01",
-            "--end",
-            "2025-09-30",
-            "--min-straddle-dte=-1",
-        ])
-        .unwrap();
-        let Commands::Matrix(args_neg) = cli_neg.command else {
-            panic!("expected Matrix");
-        };
-        assert!(args_neg.parse_vehicles().is_err());
+        let one_slot = cs_domain::ExpirySchedule::single(
+            "main",
+            cs_domain::ExpiryRule::new(7, 45, 1),
+        );
+        assert!(args.parse_vehicles_for_schedule(&one_slot).is_err());
     }
 
     #[test]
@@ -486,7 +470,9 @@ mod tests {
         let Commands::Matrix(args_dup) = cli_dup.command else {
             panic!("expected Matrix");
         };
-        assert!(args_dup.parse_vehicles().is_err());
+        assert!(args_dup
+            .parse_vehicles_for_schedule(&cs_domain::ExpirySchedule::default_two_slot())
+            .is_err());
 
         let cli_bad_pct = Cli::try_parse_from([
             "cs",
@@ -518,6 +504,8 @@ mod tests {
         let Commands::Matrix(args_unknown) = cli_unknown.command else {
             panic!("expected Matrix");
         };
-        assert!(args_unknown.parse_vehicles().is_err());
+        assert!(args_unknown
+            .parse_vehicles_for_schedule(&cs_domain::ExpirySchedule::default_two_slot())
+            .is_err());
     }
 }

@@ -127,21 +127,7 @@ impl StrikeSelector for ATMStrategy {
         option_type: CallPut,
         criteria: &ExpirationCriteria,
     ) -> Result<CalendarSpread, SelectionError> {
-        let strikes: Vec<Strike> = surface
-            .strikes()
-            .iter()
-            .filter_map(|&s| Strike::new(s).ok())
-            .collect();
-
-        if strikes.is_empty() {
-            return Err(SelectionError::NoStrikes);
-        }
-
         let expirations = surface.expirations();
-
-        let spot_f64: f64 = spot.value.try_into().unwrap_or(0.0);
-        let short_atm_strike = find_closest_strike(&strikes, spot_f64)?;
-
         let (short_exp, long_exp) = select_expirations(
             &expirations,
             surface.as_of_time().date_naive(),
@@ -157,6 +143,29 @@ impl StrikeSelector for ATMStrategy {
             StrategyError::NoExpirations => SelectionError::NoExpirations,
             _ => SelectionError::NoExpirations,
         })?;
+        self.select_calendar_spread_for_expiries(spot, surface, option_type, short_exp, long_exp)
+    }
+
+    fn select_calendar_spread_for_expiries(
+        &self,
+        spot: &SpotPrice,
+        surface: &IVSurface,
+        option_type: CallPut,
+        short_exp: NaiveDate,
+        long_exp: NaiveDate,
+    ) -> Result<CalendarSpread, SelectionError> {
+        let strikes: Vec<Strike> = surface
+            .strikes()
+            .iter()
+            .filter_map(|&s| Strike::new(s).ok())
+            .collect();
+
+        if strikes.is_empty() {
+            return Err(SelectionError::NoStrikes);
+        }
+
+        let spot_f64: f64 = spot.value.try_into().unwrap_or(0.0);
+        let short_atm_strike = find_closest_strike(&strikes, spot_f64)?;
 
         let long_strike = match self.strike_match_mode {
             StrikeMatchMode::SameStrike => short_atm_strike,

@@ -1,16 +1,16 @@
-//! Payoff vehicle specifications, strike/wing builder, and composed strategy adapter.
+//! Payoff vehicle specifications, declarative leg specs, expiry slot resolution,
+//! and composed strategy adapter.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
 use cs_analytics::{delta_to_strike_with_iv, DeltaVolSurface, IVSurface};
-use cs_domain::entities::{
-    IronButterfly, LongIronButterfly, OptionLeg, StandardButterfly, StructuredTrade, VerticalSpread,
-};
-use cs_domain::strike_selection::{find_closest_strike, ExpirationCriteria, SelectionError};
+use cs_domain::entities::{OptionLeg, StructuredTrade};
+use cs_domain::strike_selection::{find_closest_strike, ExpirySchedule, SelectionError};
 use cs_domain::trade::{CompositeTrade, LegPosition};
 use cs_domain::value_objects::{
-    CallPut, SpotPrice, Strike, StructureKind, TradeDirection, ValidationError, WingWidthSpec,
+    CallPut, LegSpec, LegStrikeSpec, SpotPrice, Strike, StructureKind, TradeDirection,
+    ValidationError, WingSide, WingWidthSpec,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -21,17 +21,6 @@ use crate::signal::SignalSpec;
 use crate::strategy::{EntryMetrics, OptionsStrategy, StrategyContext, StrategyRejection};
 use crate::surface_features::{slice_covers_delta, DEFAULT_RISK_FREE_RATE};
 use crate::timing::TimingStrategy;
-
-/// First expiration a straddle may use. `min_straddle_dte` (default 7) is a
-/// floor on top of `min_short_dte`.
-pub fn straddle_min_expiration(
-    entry_date: NaiveDate,
-    min_short_dte: i32,
-    min_straddle_dte: i32,
-) -> NaiveDate {
-    let min_dte = min_short_dte.max(min_straddle_dte).max(0);
-    entry_date + chrono::Duration::days(min_dte as i64)
-}
 
 /// Canonical payoff vehicle identifiers accepted by [`VehicleSpec::parse`].
 pub const CANONICAL_VEHICLE_IDS: &[&str] = &[
@@ -57,6 +46,61 @@ pub const CANONICAL_VEHICLE_IDS: &[&str] = &[
     "calendar-straddle-short",
 ];
 
+const DEFAULT_SLOTS: &[&str] = &["e0", "e1"];
+
+/// One resolved expiry slot: the chosen date, its valid strikes, and its ATM center strike.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedSlot {
+    pub expiration: NaiveDate,
+    pub strikes: Vec<Strike>,
+    pub center: Strike,
+}
+
+#[derive(Debug, Clone)]
+enum SlotResolutionError {
+    NoStrikes,
+    NoExpirations,
+    UnknownSlot(String),
+    DependencyFailed { slot: String, dependency: String },
+}
+
+impl From<&SlotResolutionError> for SelectionError {
+    fn from(err: &SlotResolutionError) -> Self {
+        match err {
+            SlotResolutionError::NoStrikes => SelectionError::NoStrikes,
+            SlotResolutionError::NoExpirations => SelectionError::NoExpirations,
+            SlotResolutionError::UnknownSlot(slot) => {
+                SelectionError::UnsupportedStrategy(format!("unknown expiry slot '{slot}'"))
+            }
+            SlotResolutionError::DependencyFailed { slot, dependency } => {
+                SelectionError::UnsupportedStrategy(format!(
+                    "expiry slot '{slot}' could not resolve because dependency '{dependency}' failed"
+                ))
+            }
+        }
+    }
+}
+
+/// Per-event table of resolved expiry slots. Errors are stored per slot so an
+/// unavailable later slot never drops vehicles that only use earlier slots.
+#[derive(Debug, Clone)]
+pub struct ResolvedExpiries {
+    slots: BTreeMap<String, Result<ResolvedSlot, SlotResolutionError>>,
+}
+
+impl ResolvedExpiries {
+    /// Look up a resolved slot, returning a `SelectionError` if absent or unresolved.
+    pub fn get(&self, slot: &str) -> Result<&ResolvedSlot, SelectionError> {
+        match self.slots.get(slot) {
+            Some(Ok(resolved)) => Ok(resolved),
+            Some(Err(err)) => Err(err.into()),
+            None => Err(SelectionError::UnsupportedStrategy(format!(
+                "unknown expiry slot '{slot}'"
+            ))),
+        }
+    }
+}
+
 /// Declarative specification of a payoff vehicle, independent of entry timing and rules.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VehicleSpec {
@@ -65,170 +109,297 @@ pub struct VehicleSpec {
     pub direction: TradeDirection,
     pub option_type: CallPut,
     pub wing_width: WingWidthSpec,
-    pub min_straddle_dte: i32,
+    pub legs: Vec<LegSpec>,
 }
 
 impl VehicleSpec {
-    /// Parse a canonical vehicle ID with validated wing width and straddle DTE floor.
-    pub fn parse(
+    /// Parse a canonical vehicle ID bound to the default neutral two-slot names (`e0`, `e1`).
+    pub fn parse(token: &str, wing_width: WingWidthSpec) -> Result<Self, String> {
+        Self::parse_with_slots(token, wing_width, DEFAULT_SLOTS)
+    }
+
+    /// Parse a canonical vehicle ID bound to the unique ordered chain of `schedule`.
+    pub fn parse_for_schedule(
         token: &str,
         wing_width: WingWidthSpec,
-        min_straddle_dte: i32,
+        schedule: &ExpirySchedule,
+    ) -> Result<Self, String> {
+        let chain = schedule.ordered_chain()?;
+        let refs: Vec<&str> = chain.iter().map(String::as_str).collect();
+        Self::parse_with_slots(token, wing_width, &refs)
+    }
+
+    /// Parse a canonical vehicle ID bound to caller-supplied ordered expiry slot names.
+    pub fn parse_with_slots(
+        token: &str,
+        wing_width: WingWidthSpec,
+        slots: &[&str],
     ) -> Result<Self, String> {
         wing_width.validate()?;
-        let normalized = token.trim().to_lowercase().replace('_', "-");
-        let (id, kind, direction, option_type) = match normalized.as_str() {
-            "straddle-long" => (
-                "straddle-long",
-                StructureKind::Straddle,
-                TradeDirection::Long,
-                CallPut::Call,
-            ),
-            "straddle-short" => (
-                "straddle-short",
-                StructureKind::Straddle,
-                TradeDirection::Short,
-                CallPut::Call,
-            ),
-            "strangle-long" => (
-                "strangle-long",
-                StructureKind::Strangle,
-                TradeDirection::Long,
-                CallPut::Call,
-            ),
-            "strangle-short" => (
-                "strangle-short",
-                StructureKind::Strangle,
-                TradeDirection::Short,
-                CallPut::Call,
-            ),
-            "butterfly-call-long" => (
-                "butterfly-call-long",
-                StructureKind::Butterfly,
-                TradeDirection::Long,
-                CallPut::Call,
-            ),
-            "butterfly-call-short" => (
-                "butterfly-call-short",
-                StructureKind::Butterfly,
-                TradeDirection::Short,
-                CallPut::Call,
-            ),
-            "butterfly-put-long" => (
-                "butterfly-put-long",
-                StructureKind::Butterfly,
-                TradeDirection::Long,
-                CallPut::Put,
-            ),
-            "butterfly-put-short" => (
-                "butterfly-put-short",
-                StructureKind::Butterfly,
-                TradeDirection::Short,
-                CallPut::Put,
-            ),
-            "iron-butterfly-short" => (
-                "iron-butterfly-short",
-                StructureKind::IronButterfly,
-                TradeDirection::Short,
-                CallPut::Call,
-            ),
-            "iron-butterfly-long" => (
-                "iron-butterfly-long",
-                StructureKind::IronButterfly,
-                TradeDirection::Long,
-                CallPut::Call,
-            ),
-            "vertical-call-long" => (
-                "vertical-call-long",
-                StructureKind::Vertical,
-                TradeDirection::Long,
-                CallPut::Call,
-            ),
-            "vertical-call-short" => (
-                "vertical-call-short",
-                StructureKind::Vertical,
-                TradeDirection::Short,
-                CallPut::Call,
-            ),
-            "vertical-put-long" => (
-                "vertical-put-long",
-                StructureKind::Vertical,
-                TradeDirection::Long,
-                CallPut::Put,
-            ),
-            "vertical-put-short" => (
-                "vertical-put-short",
-                StructureKind::Vertical,
-                TradeDirection::Short,
-                CallPut::Put,
-            ),
-            "calendar-call" => (
-                "calendar-call",
-                StructureKind::Calendar,
-                TradeDirection::Long,
-                CallPut::Call,
-            ),
-            "calendar-call-short" => (
-                "calendar-call-short",
-                StructureKind::Calendar,
-                TradeDirection::Short,
-                CallPut::Call,
-            ),
-            "calendar-put" => (
-                "calendar-put",
-                StructureKind::Calendar,
-                TradeDirection::Long,
-                CallPut::Put,
-            ),
-            "calendar-put-short" => (
-                "calendar-put-short",
-                StructureKind::Calendar,
-                TradeDirection::Short,
-                CallPut::Put,
-            ),
-            "calendar-straddle" => (
-                "calendar-straddle",
-                StructureKind::CalendarStraddle,
-                TradeDirection::Long,
-                CallPut::Call,
-            ),
-            "calendar-straddle-short" => (
-                "calendar-straddle-short",
-                StructureKind::CalendarStraddle,
-                TradeDirection::Short,
-                CallPut::Call,
-            ),
-            _ => {
-                return Err(format!(
-                    "unknown vehicle '{token}'; expected one of: {}",
-                    CANONICAL_VEHICLE_IDS.join(", ")
-                ));
-            }
-        };
-
+        let (id, kind, direction, option_type) = lookup_canonical_vehicle(token)?;
+        let legs = legs_for_vehicle(id, kind, direction, option_type, wing_width, slots)?;
+        for leg in &legs {
+            leg.validate()?;
+        }
         Ok(Self {
             id: id.to_string(),
             kind,
             direction,
             option_type,
             wing_width,
-            min_straddle_dte,
+            legs,
         })
     }
 }
 
-/// Pure builder translating a [`VehicleSpec`] into a validated [`StructuredTrade`].
+fn lookup_canonical_vehicle(
+    token: &str,
+) -> Result<(&'static str, StructureKind, TradeDirection, CallPut), String> {
+    let normalized = token.trim().to_lowercase().replace('_', "-");
+    let entry = match normalized.as_str() {
+        "straddle-long" => (
+            "straddle-long",
+            StructureKind::Straddle,
+            TradeDirection::Long,
+            CallPut::Call,
+        ),
+        "straddle-short" => (
+            "straddle-short",
+            StructureKind::Straddle,
+            TradeDirection::Short,
+            CallPut::Call,
+        ),
+        "strangle-long" => (
+            "strangle-long",
+            StructureKind::Strangle,
+            TradeDirection::Long,
+            CallPut::Call,
+        ),
+        "strangle-short" => (
+            "strangle-short",
+            StructureKind::Strangle,
+            TradeDirection::Short,
+            CallPut::Call,
+        ),
+        "butterfly-call-long" => (
+            "butterfly-call-long",
+            StructureKind::Butterfly,
+            TradeDirection::Long,
+            CallPut::Call,
+        ),
+        "butterfly-call-short" => (
+            "butterfly-call-short",
+            StructureKind::Butterfly,
+            TradeDirection::Short,
+            CallPut::Call,
+        ),
+        "butterfly-put-long" => (
+            "butterfly-put-long",
+            StructureKind::Butterfly,
+            TradeDirection::Long,
+            CallPut::Put,
+        ),
+        "butterfly-put-short" => (
+            "butterfly-put-short",
+            StructureKind::Butterfly,
+            TradeDirection::Short,
+            CallPut::Put,
+        ),
+        "iron-butterfly-short" => (
+            "iron-butterfly-short",
+            StructureKind::IronButterfly,
+            TradeDirection::Short,
+            CallPut::Call,
+        ),
+        "iron-butterfly-long" => (
+            "iron-butterfly-long",
+            StructureKind::IronButterfly,
+            TradeDirection::Long,
+            CallPut::Call,
+        ),
+        "vertical-call-long" => (
+            "vertical-call-long",
+            StructureKind::Vertical,
+            TradeDirection::Long,
+            CallPut::Call,
+        ),
+        "vertical-call-short" => (
+            "vertical-call-short",
+            StructureKind::Vertical,
+            TradeDirection::Short,
+            CallPut::Call,
+        ),
+        "vertical-put-long" => (
+            "vertical-put-long",
+            StructureKind::Vertical,
+            TradeDirection::Long,
+            CallPut::Put,
+        ),
+        "vertical-put-short" => (
+            "vertical-put-short",
+            StructureKind::Vertical,
+            TradeDirection::Short,
+            CallPut::Put,
+        ),
+        "calendar-call" => (
+            "calendar-call",
+            StructureKind::Calendar,
+            TradeDirection::Long,
+            CallPut::Call,
+        ),
+        "calendar-call-short" => (
+            "calendar-call-short",
+            StructureKind::Calendar,
+            TradeDirection::Short,
+            CallPut::Call,
+        ),
+        "calendar-put" => (
+            "calendar-put",
+            StructureKind::Calendar,
+            TradeDirection::Long,
+            CallPut::Put,
+        ),
+        "calendar-put-short" => (
+            "calendar-put-short",
+            StructureKind::Calendar,
+            TradeDirection::Short,
+            CallPut::Put,
+        ),
+        "calendar-straddle" => (
+            "calendar-straddle",
+            StructureKind::CalendarStraddle,
+            TradeDirection::Long,
+            CallPut::Call,
+        ),
+        "calendar-straddle-short" => (
+            "calendar-straddle-short",
+            StructureKind::CalendarStraddle,
+            TradeDirection::Short,
+            CallPut::Call,
+        ),
+        _ => {
+            return Err(format!(
+                "unknown vehicle '{token}'; expected one of: {}",
+                CANONICAL_VEHICLE_IDS.join(", ")
+            ));
+        }
+    };
+    Ok(entry)
+}
+
+fn flip_position(pos: LegPosition) -> LegPosition {
+    match pos {
+        LegPosition::Long => LegPosition::Short,
+        LegPosition::Short => LegPosition::Long,
+    }
+}
+
+fn direction_position(direction: TradeDirection) -> LegPosition {
+    match direction {
+        TradeDirection::Long => LegPosition::Long,
+        TradeDirection::Short => LegPosition::Short,
+    }
+}
+
+fn legs_for_vehicle(
+    id: &str,
+    kind: StructureKind,
+    direction: TradeDirection,
+    option_type: CallPut,
+    wing_width: WingWidthSpec,
+    slots: &[&str],
+) -> Result<Vec<LegSpec>, String> {
+    let s0 = slots
+        .first()
+        .copied()
+        .ok_or_else(|| format!("vehicle '{id}' requires at least 1 expiry slot"))?;
+    let require_s1 = || -> Result<&str, String> {
+        slots.get(1).copied().ok_or_else(|| {
+            format!(
+                "vehicle '{id}' requires 2 expiry slots, but schedule defines {}",
+                slots.len()
+            )
+        })
+    };
+    let lower = LegStrikeSpec::Offset {
+        side: WingSide::Lower,
+        width: wing_width,
+    };
+    let upper = LegStrikeSpec::Offset {
+        side: WingSide::Upper,
+        width: wing_width,
+    };
+    let pos = direction_position(direction);
+    let opp = flip_position(pos);
+
+    let legs = match kind {
+        StructureKind::Straddle => vec![
+            LegSpec::new(pos, 1, CallPut::Call, s0, LegStrikeSpec::Atm)?,
+            LegSpec::new(pos, 1, CallPut::Put, s0, LegStrikeSpec::Atm)?,
+        ],
+        StructureKind::Strangle => vec![
+            LegSpec::new(pos, 1, CallPut::Call, s0, upper)?,
+            LegSpec::new(pos, 1, CallPut::Put, s0, lower)?,
+        ],
+        StructureKind::Vertical => {
+            let wing = match option_type {
+                CallPut::Call => upper,
+                CallPut::Put => lower,
+            };
+            match direction {
+                TradeDirection::Long => vec![
+                    LegSpec::new(LegPosition::Long, 1, option_type, s0, LegStrikeSpec::Atm)?,
+                    LegSpec::new(LegPosition::Short, 1, option_type, s0, wing)?,
+                ],
+                TradeDirection::Short => vec![
+                    LegSpec::new(LegPosition::Long, 1, option_type, s0, wing)?,
+                    LegSpec::new(LegPosition::Short, 1, option_type, s0, LegStrikeSpec::Atm)?,
+                ],
+            }
+        }
+        StructureKind::Butterfly => vec![
+            LegSpec::new(pos, 1, option_type, s0, lower)?,
+            LegSpec::new(opp, 2, option_type, s0, LegStrikeSpec::Atm)?,
+            LegSpec::new(pos, 1, option_type, s0, upper)?,
+        ],
+        StructureKind::IronButterfly => vec![
+            LegSpec::new(pos, 1, CallPut::Call, s0, LegStrikeSpec::Atm)?,
+            LegSpec::new(pos, 1, CallPut::Put, s0, LegStrikeSpec::Atm)?,
+            LegSpec::new(opp, 1, CallPut::Call, s0, upper)?,
+            LegSpec::new(opp, 1, CallPut::Put, s0, lower)?,
+        ],
+        StructureKind::Calendar => {
+            let s1 = require_s1()?;
+            vec![
+                LegSpec::new(opp, 1, option_type, s0, LegStrikeSpec::Atm)?,
+                LegSpec::new(pos, 1, option_type, s1, LegStrikeSpec::Atm)?,
+            ]
+        }
+        StructureKind::CalendarStraddle => {
+            let s1 = require_s1()?;
+            vec![
+                LegSpec::new(opp, 1, CallPut::Call, s0, LegStrikeSpec::Atm)?,
+                LegSpec::new(opp, 1, CallPut::Put, s0, LegStrikeSpec::Atm)?,
+                LegSpec::new(pos, 1, CallPut::Call, s1, LegStrikeSpec::Atm)?,
+                LegSpec::new(pos, 1, CallPut::Put, s1, LegStrikeSpec::Atm)?,
+            ]
+        }
+    };
+    Ok(legs)
+}
+
+/// Pure builder resolving named expiry slots once per event and translating a
+/// declarative [`VehicleSpec`] into a validated [`StructuredTrade`].
 pub struct VehicleBuilder;
 
 impl VehicleBuilder {
-    /// Build a [`StructuredTrade`] honoring `ctx.criteria` (exit horizon and `max_short_dte`).
-    pub fn build_trade(
-        spec: &VehicleSpec,
+    /// Resolve every slot in `schedule` once against `ctx` in dependency order.
+    pub fn resolve_expiries(
         ctx: &StrategyContext<'_>,
-        selector: &dyn StrikeSelector,
-    ) -> Result<StructuredTrade, SelectionError> {
-        spec.wing_width
-            .validate()
+        schedule: &ExpirySchedule,
+    ) -> Result<ResolvedExpiries, SelectionError> {
+        let order = schedule
+            .topological_order()
             .map_err(SelectionError::UnsupportedStrategy)?;
 
         let spot_f64 = ctx.spot.to_f64();
@@ -236,287 +407,254 @@ impl VehicleBuilder {
             return Err(SelectionError::NoStrikes);
         }
 
-        let min_exit_exp = ctx.criteria.min_expiration_for_exit(ctx.exit_time);
         let entry_date = ctx.entry_time.date_naive();
+        let mut expirations = ctx.surface.expirations();
+        expirations.sort();
 
-        match spec.kind {
-            StructureKind::Calendar => {
-                let spread = selector.select_calendar_spread(
-                    ctx.spot,
-                    ctx.surface,
-                    spec.option_type,
-                    &ctx.criteria,
-                )?;
-                ensure_min_exit_expiry(spread.short_expiry(), min_exit_exp)?;
-                let legs = flip_if_short(
-                    spread
-                        .legs()
-                        .into_iter()
-                        .map(|(l, p)| (l.clone(), p))
-                        .collect(),
-                    spec.direction,
+        let mut resolved_map: BTreeMap<String, Result<ResolvedSlot, SlotResolutionError>> =
+            BTreeMap::new();
+
+        for slot_name in order {
+            let Some(rule) = schedule.get(&slot_name) else {
+                resolved_map.insert(
+                    slot_name.clone(),
+                    Err(SlotResolutionError::UnknownSlot(slot_name)),
                 );
-                StructuredTrade::new(
-                    &spec.id,
-                    spec.kind,
-                    spec.direction,
-                    spec.option_type,
-                    legs,
-                    None,
-                    false,
-                )
-                .map_err(Into::into)
-            }
-            StructureKind::CalendarStraddle => {
-                let spread =
-                    selector.select_calendar_straddle(ctx.spot, ctx.surface, &ctx.criteria)?;
-                ensure_min_exit_expiry(spread.short_expiry(), min_exit_exp)?;
-                let legs = flip_if_short(
-                    spread
-                        .legs()
-                        .into_iter()
-                        .map(|(l, p)| (l.clone(), p))
-                        .collect(),
-                    spec.direction,
-                );
-                StructuredTrade::new(
-                    &spec.id,
-                    spec.kind,
-                    spec.direction,
-                    spec.option_type,
-                    legs,
-                    None,
-                    false,
-                )
-                .map_err(Into::into)
-            }
-            StructureKind::Straddle => {
-                let min_exp = straddle_min_expiration(
-                    entry_date,
-                    ctx.criteria.min_short_dte,
-                    spec.min_straddle_dte,
-                );
-                let (legs, expiration) = match spec.direction {
-                    TradeDirection::Long => {
-                        let s = selector.select_long_straddle(ctx.spot, ctx.surface, min_exp)?;
-                        let exp = s.expiration();
-                        let l = s.legs().into_iter().map(|(l, p)| (l.clone(), p)).collect();
-                        (l, exp)
+                continue;
+            };
+
+            let min_after = match rule.after.as_deref() {
+                None => None,
+                Some(dep) => match resolved_map.get(dep) {
+                    Some(Ok(prev)) => Some(prev.expiration),
+                    _ => {
+                        resolved_map.insert(
+                            slot_name.clone(),
+                            Err(SlotResolutionError::DependencyFailed {
+                                slot: slot_name,
+                                dependency: dep.to_string(),
+                            }),
+                        );
+                        continue;
                     }
-                    TradeDirection::Short => {
-                        let s = selector.select_short_straddle(ctx.spot, ctx.surface, min_exp)?;
-                        let exp = s.expiration();
-                        let l = s.legs().into_iter().map(|(l, p)| (l.clone(), p)).collect();
-                        (l, exp)
-                    }
-                };
-                ensure_min_exit_expiry(expiration, min_exit_exp)?;
-                ensure_max_short_dte(expiration, entry_date, ctx.criteria.max_short_dte)?;
-                StructuredTrade::new(
-                    &spec.id,
-                    spec.kind,
-                    spec.direction,
-                    spec.option_type,
-                    legs,
-                    None,
-                    false,
-                )
-                .map_err(Into::into)
-            }
-            StructureKind::Strangle => {
-                let (exp, strikes, center) = select_single_expiry_and_center(
-                    ctx.spot,
-                    ctx.surface,
-                    entry_date,
-                    &ctx.criteria,
-                    min_exit_exp,
-                )?;
-                let (lower, upper) = resolve_both_wings(
-                    spec.wing_width,
-                    ctx.spot,
-                    center,
-                    exp,
-                    ctx.surface,
-                    &strikes,
-                )?;
-                let symbol = ctx.surface.underlying().to_string();
-                let pos = match spec.direction {
-                    TradeDirection::Long => LegPosition::Long,
-                    TradeDirection::Short => LegPosition::Short,
-                };
-                let legs = vec![
-                    (
-                        OptionLeg::new(symbol.clone(), upper, exp, CallPut::Call),
-                        pos,
-                    ),
-                    (OptionLeg::new(symbol, lower, exp, CallPut::Put), pos),
-                ];
-                let (width, asym) = wing_geometry(lower, center, upper);
-                StructuredTrade::new(
-                    &spec.id,
-                    spec.kind,
-                    spec.direction,
-                    spec.option_type,
-                    legs,
-                    Some(width),
-                    asym,
-                )
-                .map_err(Into::into)
-            }
-            StructureKind::Vertical => {
-                let (exp, strikes, center) = select_single_expiry_and_center(
-                    ctx.spot,
-                    ctx.surface,
-                    entry_date,
-                    &ctx.criteria,
-                    min_exit_exp,
-                )?;
-                let symbol = ctx.surface.underlying().to_string();
-                let (long_strike, short_strike) = match spec.option_type {
-                    CallPut::Call => {
-                        let upper = resolve_single_wing(
-                            spec.wing_width,
-                            ctx.spot,
-                            center,
-                            exp,
-                            ctx.surface,
-                            &strikes,
-                            true,
-                        )?;
-                        match spec.direction {
-                            TradeDirection::Long => (center, upper),
-                            TradeDirection::Short => (upper, center),
+                },
+            };
+
+            let min_exit_exp = rule.min_expiration_for_exit(ctx.exit_time);
+            let expiration = expirations.iter().copied().find(|&exp| {
+                let dte_entry = (exp - entry_date).num_days() as i32;
+                dte_entry >= rule.min_entry_dte
+                    && dte_entry <= rule.max_entry_dte
+                    && exp >= min_exit_exp
+                    && min_after.is_none_or(|prev| exp > prev)
+            });
+
+            let outcome = match expiration {
+                None => Err(SlotResolutionError::NoExpirations),
+                Some(exp) => {
+                    let strikes = valid_strikes_at_expiry(ctx.surface, exp);
+                    if strikes.is_empty() {
+                        Err(SlotResolutionError::NoStrikes)
+                    } else {
+                        match find_closest_strike(&strikes, spot_f64) {
+                            Ok(center) => Ok(ResolvedSlot {
+                                expiration: exp,
+                                strikes,
+                                center,
+                            }),
+                            Err(_) => Err(SlotResolutionError::NoStrikes),
                         }
                     }
-                    CallPut::Put => {
-                        let lower = resolve_single_wing(
-                            spec.wing_width,
-                            ctx.spot,
-                            center,
-                            exp,
-                            ctx.surface,
-                            &strikes,
-                            false,
-                        )?;
-                        match spec.direction {
-                            TradeDirection::Long => (center, lower),
-                            TradeDirection::Short => (lower, center),
+                }
+            };
+            resolved_map.insert(slot_name, outcome);
+        }
+
+        Ok(ResolvedExpiries {
+            slots: resolved_map,
+        })
+    }
+
+    /// Resolve `ctx.expiries` once and build `spec`.
+    pub fn build_trade(
+        spec: &VehicleSpec,
+        ctx: &StrategyContext<'_>,
+        selector: &dyn StrikeSelector,
+    ) -> Result<StructuredTrade, SelectionError> {
+        let resolved = Self::resolve_expiries(ctx, &ctx.expiries)?;
+        Self::build_trade_with_expiries(spec, ctx, selector, &resolved)
+    }
+
+    /// Build a [`StructuredTrade`] from pre-resolved per-event expiry slots.
+    pub fn build_trade_with_expiries(
+        spec: &VehicleSpec,
+        ctx: &StrategyContext<'_>,
+        selector: &dyn StrikeSelector,
+        resolved: &ResolvedExpiries,
+    ) -> Result<StructuredTrade, SelectionError> {
+        spec.wing_width
+            .validate()
+            .map_err(SelectionError::UnsupportedStrategy)?;
+
+        if spec.legs.is_empty() {
+            return Err(SelectionError::UnsupportedStrategy(format!(
+                "vehicle '{}' defines no legs",
+                spec.id
+            )));
+        }
+
+        let spot_f64 = ctx.spot.to_f64();
+        if !spot_f64.is_finite() || spot_f64 <= 0.0 {
+            return Err(SelectionError::NoStrikes);
+        }
+
+        if spec.kind == StructureKind::Calendar {
+            return build_calendar_trade(spec, ctx, selector, resolved);
+        }
+
+        let symbol = ctx.surface.underlying().to_string();
+        let mut delta_surface: Option<DeltaVolSurface> = None;
+        let mut built_legs: Vec<(OptionLeg, LegPosition)> = Vec::new();
+        let mut lower_wing: Option<Strike> = None;
+        let mut upper_wing: Option<Strike> = None;
+        let mut primary_center: Option<Strike> = None;
+
+        for leg_spec in &spec.legs {
+            leg_spec
+                .validate()
+                .map_err(SelectionError::UnsupportedStrategy)?;
+            let slot = resolved.get(&leg_spec.expiry)?;
+            primary_center.get_or_insert(slot.center);
+
+            let strike = match leg_spec.strike {
+                LegStrikeSpec::Atm => slot.center,
+                LegStrikeSpec::Offset { side, width } => {
+                    let is_upper = matches!(side, WingSide::Upper);
+                    let target_f64 = match width {
+                        WingWidthSpec::TargetDelta(target_delta) => {
+                            let ds = delta_surface.get_or_insert_with(|| {
+                                DeltaVolSurface::from_iv_surface(
+                                    ctx.surface,
+                                    DEFAULT_RISK_FREE_RATE,
+                                )
+                            });
+                            resolve_target_delta_strike(
+                                target_delta,
+                                slot.expiration,
+                                ctx.surface,
+                                ds,
+                                is_upper,
+                            )?
                         }
+                        other => resolve_offset_target(other, ctx.spot, slot.center, is_upper)?,
+                    };
+                    let resolved_strike = find_closest_strike(&slot.strikes, target_f64)?;
+                    if (is_upper && resolved_strike <= slot.center)
+                        || (!is_upper && resolved_strike >= slot.center)
+                    {
+                        return Err(wing_crossed_error(
+                            width,
+                            is_upper,
+                            resolved_strike,
+                            slot.center,
+                        ));
                     }
-                };
-                let spread = VerticalSpread::new(
-                    OptionLeg::new(symbol.clone(), long_strike, exp, spec.option_type),
-                    OptionLeg::new(symbol, short_strike, exp, spec.option_type),
-                )?;
-                let width = spread.width();
-                let legs = spread
-                    .legs()
-                    .into_iter()
-                    .map(|(l, p)| (l.clone(), p))
-                    .collect();
-                StructuredTrade::new(
-                    &spec.id,
-                    spec.kind,
-                    spec.direction,
-                    spec.option_type,
-                    legs,
-                    Some(width),
-                    false,
-                )
-                .map_err(Into::into)
-            }
-            StructureKind::Butterfly => {
-                let (exp, strikes, center) = select_single_expiry_and_center(
-                    ctx.spot,
-                    ctx.surface,
-                    entry_date,
-                    &ctx.criteria,
-                    min_exit_exp,
-                )?;
-                let (lower, upper) = resolve_both_wings(
-                    spec.wing_width,
-                    ctx.spot,
-                    center,
-                    exp,
-                    ctx.surface,
-                    &strikes,
-                )?;
-                let symbol = ctx.surface.underlying().to_string();
-                let bfly = StandardButterfly::new(
-                    OptionLeg::new(symbol.clone(), lower, exp, spec.option_type),
-                    OptionLeg::new(symbol.clone(), center, exp, spec.option_type),
-                    OptionLeg::new(symbol, upper, exp, spec.option_type),
-                    spec.direction == TradeDirection::Long,
-                )?;
-                let width = bfly.wing_width();
-                let asym = bfly.is_asymmetric();
-                let legs = bfly
-                    .legs()
-                    .into_iter()
-                    .map(|(l, p)| (l.clone(), p))
-                    .collect();
-                StructuredTrade::new(
-                    &spec.id,
-                    spec.kind,
-                    spec.direction,
-                    spec.option_type,
-                    legs,
-                    Some(width),
-                    asym,
-                )
-                .map_err(Into::into)
-            }
-            StructureKind::IronButterfly => {
-                let (exp, strikes, center) = select_single_expiry_and_center(
-                    ctx.spot,
-                    ctx.surface,
-                    entry_date,
-                    &ctx.criteria,
-                    min_exit_exp,
-                )?;
-                let (lower, upper) = resolve_both_wings(
-                    spec.wing_width,
-                    ctx.spot,
-                    center,
-                    exp,
-                    ctx.surface,
-                    &strikes,
-                )?;
-                let symbol = ctx.surface.underlying().to_string();
-                let legs = match spec.direction {
-                    TradeDirection::Short => {
-                        let ib = IronButterfly::new(
-                            OptionLeg::new(symbol.clone(), center, exp, CallPut::Call),
-                            OptionLeg::new(symbol.clone(), center, exp, CallPut::Put),
-                            OptionLeg::new(symbol.clone(), upper, exp, CallPut::Call),
-                            OptionLeg::new(symbol, lower, exp, CallPut::Put),
-                        )?;
-                        ib.legs().into_iter().map(|(l, p)| (l.clone(), p)).collect()
+                    if is_upper {
+                        upper_wing = Some(resolved_strike);
+                    } else {
+                        lower_wing = Some(resolved_strike);
                     }
-                    TradeDirection::Long => {
-                        let ib = LongIronButterfly::new(
-                            OptionLeg::new(symbol.clone(), center, exp, CallPut::Call),
-                            OptionLeg::new(symbol.clone(), center, exp, CallPut::Put),
-                            OptionLeg::new(symbol.clone(), upper, exp, CallPut::Call),
-                            OptionLeg::new(symbol, lower, exp, CallPut::Put),
-                        )?;
-                        ib.legs().into_iter().map(|(l, p)| (l.clone(), p)).collect()
-                    }
-                };
-                let (width, asym) = wing_geometry(lower, center, upper);
-                StructuredTrade::new(
-                    &spec.id,
-                    spec.kind,
-                    spec.direction,
-                    spec.option_type,
-                    legs,
-                    Some(width),
-                    asym,
-                )
-                .map_err(Into::into)
+                    resolved_strike
+                }
+            };
+
+            for _ in 0..leg_spec.qty {
+                built_legs.push((
+                    OptionLeg::new(symbol.clone(), strike, slot.expiration, leg_spec.right),
+                    leg_spec.side,
+                ));
             }
         }
+
+        let (wing_width_abs, is_asymmetric_wings) = match spec.kind {
+            StructureKind::Vertical => match (primary_center, lower_wing, upper_wing) {
+                (Some(center), Some(wing), None) | (Some(center), None, Some(wing)) => {
+                    (Some((center.value() - wing.value()).abs()), false)
+                }
+                _ => (None, false),
+            },
+            StructureKind::Strangle | StructureKind::Butterfly | StructureKind::IronButterfly => {
+                match (lower_wing, primary_center, upper_wing) {
+                    (Some(lower), Some(center), Some(upper)) => {
+                        let (w, asym) = wing_geometry(lower, center, upper);
+                        (Some(w), asym)
+                    }
+                    _ => (None, false),
+                }
+            }
+            StructureKind::Straddle | StructureKind::Calendar | StructureKind::CalendarStraddle => {
+                (None, false)
+            }
+        };
+
+        StructuredTrade::new(
+            &spec.id,
+            spec.kind,
+            spec.direction,
+            spec.option_type,
+            built_legs,
+            wing_width_abs,
+            is_asymmetric_wings,
+        )
+        .map_err(Into::into)
     }
+}
+
+fn build_calendar_trade(
+    spec: &VehicleSpec,
+    ctx: &StrategyContext<'_>,
+    selector: &dyn StrikeSelector,
+    resolved: &ResolvedExpiries,
+) -> Result<StructuredTrade, SelectionError> {
+    if spec.legs.len() != 2 {
+        return Err(SelectionError::UnsupportedStrategy(format!(
+            "calendar vehicle '{}' requires exactly 2 legs, got {}",
+            spec.id,
+            spec.legs.len()
+        )));
+    }
+    let first_exp = resolved.get(&spec.legs[0].expiry)?.expiration;
+    let second_exp = resolved.get(&spec.legs[1].expiry)?.expiration;
+    let (near_exp, far_exp) = match first_exp.cmp(&second_exp) {
+        std::cmp::Ordering::Less => (first_exp, second_exp),
+        std::cmp::Ordering::Greater => (second_exp, first_exp),
+        std::cmp::Ordering::Equal => return Err(SelectionError::NoExpirations),
+    };
+    let spread = selector.select_calendar_spread_for_expiries(
+        ctx.spot,
+        ctx.surface,
+        spec.option_type,
+        near_exp,
+        far_exp,
+    )?;
+    let legs = flip_if_short(
+        spread
+            .legs()
+            .into_iter()
+            .map(|(l, p)| (l.clone(), p))
+            .collect(),
+        spec.direction,
+    );
+    StructuredTrade::new(
+        &spec.id,
+        spec.kind,
+        spec.direction,
+        spec.option_type,
+        legs,
+        None,
+        false,
+    )
+    .map_err(Into::into)
 }
 
 /// Adapter pairing a structure-blind [`SignalSpec`] with a [`VehicleSpec`].
@@ -615,63 +753,12 @@ fn flip_if_short(
         TradeDirection::Long => legs,
         TradeDirection::Short => legs
             .into_iter()
-            .map(|(leg, pos)| {
-                let flipped = match pos {
-                    LegPosition::Long => LegPosition::Short,
-                    LegPosition::Short => LegPosition::Long,
-                };
-                (leg, flipped)
-            })
+            .map(|(leg, pos)| (leg, flip_position(pos)))
             .collect(),
     }
 }
 
-fn ensure_min_exit_expiry(
-    expiration: NaiveDate,
-    min_exit_exp: NaiveDate,
-) -> Result<(), SelectionError> {
-    if expiration < min_exit_exp {
-        return Err(SelectionError::NoExpirations);
-    }
-    Ok(())
-}
-
-fn ensure_max_short_dte(
-    expiration: NaiveDate,
-    entry_date: NaiveDate,
-    max_short_dte: i32,
-) -> Result<(), SelectionError> {
-    let dte = (expiration - entry_date).num_days() as i32;
-    if dte > max_short_dte {
-        return Err(SelectionError::NoExpirations);
-    }
-    Ok(())
-}
-
-fn select_single_expiry_and_center(
-    spot: &SpotPrice,
-    surface: &IVSurface,
-    entry_date: NaiveDate,
-    criteria: &ExpirationCriteria,
-    min_exit_exp: NaiveDate,
-) -> Result<(NaiveDate, Vec<Strike>, Strike), SelectionError> {
-    let ref_date = surface.as_of_time().date_naive();
-    let mut expirations = surface.expirations();
-    expirations.sort();
-
-    let expiration = expirations
-        .into_iter()
-        .find(|&exp| {
-            // `dte_ref` enforces the floor against the surface date (matching tightened
-            // `ctx.criteria`), while `dte_entry` caps DTE against the trade entry date.
-            let dte_ref = (exp - ref_date).num_days() as i32;
-            let dte_entry = (exp - entry_date).num_days() as i32;
-            dte_ref >= criteria.min_short_dte
-                && dte_entry <= criteria.max_short_dte
-                && exp >= min_exit_exp
-        })
-        .ok_or(SelectionError::NoExpirations)?;
-
+fn valid_strikes_at_expiry(surface: &IVSurface, expiration: NaiveDate) -> Vec<Strike> {
     let mut unique_strikes = BTreeSet::new();
     for pt in surface.points() {
         if pt.expiration == expiration && pt.iv.is_finite() && pt.iv > 0.0 {
@@ -680,91 +767,7 @@ fn select_single_expiry_and_center(
             }
         }
     }
-    let strikes: Vec<Strike> = unique_strikes.into_iter().collect();
-    if strikes.is_empty() {
-        return Err(SelectionError::NoStrikes);
-    }
-
-    let spot_f64 = spot.to_f64();
-    if !spot_f64.is_finite() || spot_f64 <= 0.0 {
-        return Err(SelectionError::NoStrikes);
-    }
-    let center = find_closest_strike(&strikes, spot_f64)?;
-    Ok((expiration, strikes, center))
-}
-
-fn resolve_both_wings(
-    spec: WingWidthSpec,
-    spot: &SpotPrice,
-    center: Strike,
-    expiration: NaiveDate,
-    surface: &IVSurface,
-    strikes: &[Strike],
-) -> Result<(Strike, Strike), SelectionError> {
-    let (lower, upper) = match spec {
-        WingWidthSpec::TargetDelta(target_delta) => {
-            let delta_surface = DeltaVolSurface::from_iv_surface(surface, DEFAULT_RISK_FREE_RATE);
-            let lower_target = resolve_target_delta_strike(
-                target_delta,
-                expiration,
-                surface,
-                &delta_surface,
-                false,
-            )?;
-            let upper_target = resolve_target_delta_strike(
-                target_delta,
-                expiration,
-                surface,
-                &delta_surface,
-                true,
-            )?;
-            (
-                find_closest_strike(strikes, lower_target)?,
-                find_closest_strike(strikes, upper_target)?,
-            )
-        }
-        other => (
-            find_closest_strike(strikes, resolve_offset_target(other, spot, center, false)?)?,
-            find_closest_strike(strikes, resolve_offset_target(other, spot, center, true)?)?,
-        ),
-    };
-    if lower >= center {
-        return Err(wing_crossed_error(spec, false, lower, center));
-    }
-    if upper <= center {
-        return Err(wing_crossed_error(spec, true, upper, center));
-    }
-    Ok((lower, upper))
-}
-
-fn resolve_single_wing(
-    spec: WingWidthSpec,
-    spot: &SpotPrice,
-    center: Strike,
-    expiration: NaiveDate,
-    surface: &IVSurface,
-    strikes: &[Strike],
-    is_upper: bool,
-) -> Result<Strike, SelectionError> {
-    let target_f64 = match spec {
-        WingWidthSpec::TargetDelta(target_delta) => {
-            let delta_surface = DeltaVolSurface::from_iv_surface(surface, DEFAULT_RISK_FREE_RATE);
-            resolve_target_delta_strike(
-                target_delta,
-                expiration,
-                surface,
-                &delta_surface,
-                is_upper,
-            )?
-        }
-        other => resolve_offset_target(other, spot, center, is_upper)?,
-    };
-
-    let wing = find_closest_strike(strikes, target_f64)?;
-    if (is_upper && wing <= center) || (!is_upper && wing >= center) {
-        return Err(wing_crossed_error(spec, is_upper, wing, center));
-    }
-    Ok(wing)
+    unique_strikes.into_iter().collect()
 }
 
 fn resolve_offset_target(
@@ -883,7 +886,7 @@ mod tests {
     use crate::selection::ATMStrategy;
     use cs_analytics::IVPoint;
     use cs_domain::entities::EarningsEvent;
-    use cs_domain::strike_selection::TradeSelectionCriteria;
+    use cs_domain::strike_selection::{ExpirationCriteria, ExpiryRule, TradeSelectionCriteria};
     use cs_domain::value_objects::EarningsTime;
 
     fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
@@ -929,20 +932,18 @@ mod tests {
     #[test]
     fn vehicle_spec_parse_covers_all_canonical_ids_and_rejects_invalid() {
         for &id in CANONICAL_VEHICLE_IDS {
-            let parsed = VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.05).unwrap(), 7)
+            let parsed = VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.05).unwrap())
                 .unwrap_or_else(|e| panic!("failed to parse {id}: {e}"));
             assert_eq!(parsed.id, id);
+            assert!(!parsed.legs.is_empty());
         }
         assert!(VehicleSpec::parse(
             "not-a-vehicle",
             WingWidthSpec::pct_of_spot(0.05).unwrap(),
-            7
         )
         .is_err());
-        assert!(
-            VehicleSpec::parse("butterfly-call-long", WingWidthSpec::PctOfSpot(0.0), 7).is_err()
-        );
-        assert!(VehicleSpec::parse("strangle-long", WingWidthSpec::TargetDelta(0.5), 7).is_err());
+        assert!(VehicleSpec::parse("butterfly-call-long", WingWidthSpec::PctOfSpot(0.0)).is_err());
+        assert!(VehicleSpec::parse("strangle-long", WingWidthSpec::TargetDelta(0.5)).is_err());
     }
 
     #[test]
@@ -969,7 +970,6 @@ mod tests {
         let ib_pct = VehicleSpec::parse(
             "iron-butterfly-short",
             WingWidthSpec::pct_of_spot(0.05).unwrap(),
-            7,
         )
         .unwrap();
         let t50 = VehicleBuilder::build_trade(&ib_pct, &ctx_50, &selector).unwrap();
@@ -977,17 +977,14 @@ mod tests {
         assert_eq!(t50.center_strike().unwrap().value(), Decimal::from(50));
         assert!(t50.lower_strike().unwrap().value() < Decimal::from(50));
         assert!(t50.upper_strike().unwrap().value() > Decimal::from(50));
-        // 5% of $50 is ~$2.50 -> strikes 48 / 50 / 53 (or 47 / 50 / 53)
         let pct_w50: f64 = f64::try_from(t50.wing_width_abs.unwrap()).unwrap() / 50.0;
         let pct_w2000: f64 = f64::try_from(t2000.wing_width_abs.unwrap()).unwrap() / 2000.0;
         assert!((pct_w50 - 0.05).abs() <= 0.02);
         assert!((pct_w2000 - 0.05).abs() <= 0.01);
 
-        // TargetDelta 0.25 works on both spots and picks strictly OTM put < center < OTM call
         let bfly_delta = VehicleSpec::parse(
             "butterfly-call-long",
             WingWidthSpec::target_delta(0.25).unwrap(),
-            7,
         )
         .unwrap();
         let d50 = VehicleBuilder::build_trade(&bfly_delta, &ctx_50, &selector).unwrap();
@@ -1008,7 +1005,6 @@ mod tests {
         let selector = ATMStrategy::new(TradeSelectionCriteria::default());
         let criteria = ExpirationCriteria::new(1, 45, 14, 90);
 
-        // Coarse $10 grid with 1% wing ($1 offset) snaps wings straight back onto center 100.
         let surface = make_surface(entry, 100.0, &[front], &[90.0, 100.0, 110.0], 0.30);
         let spot = SpotPrice::new(Decimal::from(100), entry);
         let ctx = StrategyContext::new(&event, entry, exit, &spot, &surface, &criteria);
@@ -1020,8 +1016,7 @@ mod tests {
             "iron-butterfly-short",
             "strangle-long",
         ] {
-            let spec =
-                VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.01).unwrap(), 7).unwrap();
+            let spec = VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.01).unwrap()).unwrap();
             let err = VehicleBuilder::build_trade(&spec, &ctx, &selector)
                 .expect_err(&format!("{id} should reject collapsed strikes"));
             assert!(
@@ -1056,8 +1051,7 @@ mod tests {
         let ctx = StrategyContext::new(&event, entry, exit, &spot, &surface, &criteria);
 
         for &id in CANONICAL_VEHICLE_IDS {
-            let spec =
-                VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.05).unwrap(), 1).unwrap();
+            let spec = VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.05).unwrap()).unwrap();
             let trade = VehicleBuilder::build_trade(&spec, &ctx, &selector)
                 .unwrap_or_else(|e| panic!("{id} failed unexpectedly: {e}"));
             assert!(
@@ -1067,12 +1061,10 @@ mod tests {
             );
         }
 
-        // Only 0-DTE expiry present -> every vehicle fails loudly.
         let only_soon = make_surface(entry, 100.0, &[too_soon], &strikes, 0.35);
         let ctx_fail = StrategyContext::new(&event, entry, exit, &spot, &only_soon, &criteria);
         for &id in CANONICAL_VEHICLE_IDS {
-            let spec =
-                VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.05).unwrap(), 1).unwrap();
+            let spec = VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.05).unwrap()).unwrap();
             assert!(
                 VehicleBuilder::build_trade(&spec, &ctx_fail, &selector).is_err(),
                 "{id} should reject 0-DTE expiry"
@@ -1113,11 +1105,10 @@ mod tests {
         };
 
         let build = |id: &str| {
-            let spec = VehicleSpec::parse(id, abs5, 7).unwrap();
+            let spec = VehicleSpec::parse(id, abs5).unwrap();
             VehicleBuilder::build_trade(&spec, &ctx, &selector).unwrap()
         };
 
-        // All 4 verticals
         assert_eq!(
             leg_sig(&build("vertical-call-long")),
             vec![
@@ -1147,7 +1138,6 @@ mod tests {
             ]
         );
 
-        // Short calendars (long front, short back)
         assert_eq!(
             leg_sig(&build("calendar-call-short")),
             vec![
@@ -1172,7 +1162,6 @@ mod tests {
             ]
         );
 
-        // Short butterflies (-1/+2/-1)
         assert_eq!(
             leg_sig(&build("butterfly-call-short")),
             vec![
@@ -1192,7 +1181,6 @@ mod tests {
             ]
         );
 
-        // Long iron butterfly (long ATM C/P, short wings)
         assert_eq!(
             leg_sig(&build("iron-butterfly-long")),
             vec![
@@ -1203,7 +1191,6 @@ mod tests {
             ]
         );
 
-        // Short strangle (short 95P / short 105C)
         assert_eq!(
             leg_sig(&build("strangle-short")),
             vec![
@@ -1217,12 +1204,11 @@ mod tests {
     fn target_delta_crossing_sparse_smile_and_surface_spot_consistency() {
         let entry = ymd(2025, 2, 10).and_hms_opt(20, 55, 0).unwrap().and_utc();
         let exit = ymd(2025, 2, 12).and_hms_opt(15, 30, 0).unwrap().and_utc();
-        let front = ymd(2025, 6, 20); // ~130 DTE
+        let front = ymd(2025, 6, 20);
         let event = dummy_event();
         let selector = ATMStrategy::new(TradeSelectionCriteria::default());
         let criteria = ExpirationCriteria::new(1, 200, 14, 300);
 
-        // High IV + long TTE shifts 0.45Δ put strike ABOVE spot (center=100) because of lognormal +r drift.
         let strikes: Vec<f64> = (40..=180).step_by(5).map(|x| x as f64).collect();
         let high_iv_surface = make_surface(entry, 100.0, &[front], &strikes, 1.20);
         let spot = SpotPrice::new(Decimal::from(100), entry);
@@ -1231,7 +1217,6 @@ mod tests {
         let spec_45d = VehicleSpec::parse(
             "butterfly-call-long",
             WingWidthSpec::target_delta(0.45).unwrap(),
-            7,
         )
         .unwrap();
         let err = VehicleBuilder::build_trade(&spec_45d, &ctx_high_iv, &selector)
@@ -1246,23 +1231,17 @@ mod tests {
             "unexpected error: {msg}"
         );
 
-        // Sparse smile that does not bracket 0.25/0.75 delta fails loudly with NoIVSurface.
         let sparse_surface = make_surface(entry, 100.0, &[front], &[99.0, 100.0, 101.0], 0.35);
         let ctx_sparse =
             StrategyContext::new(&event, entry, exit, &spot, &sparse_surface, &criteria);
-        let spec_25d = VehicleSpec::parse(
-            "strangle-long",
-            WingWidthSpec::target_delta(0.25).unwrap(),
-            7,
-        )
-        .unwrap();
+        let spec_25d =
+            VehicleSpec::parse("strangle-long", WingWidthSpec::target_delta(0.25).unwrap())
+                .unwrap();
         assert!(matches!(
             VehicleBuilder::build_trade(&spec_25d, &ctx_sparse, &selector),
             Err(SelectionError::NoIVSurface)
         ));
 
-        // When ctx.spot differs from surface.spot_price(), TargetDelta inversion uses surface.spot_price()
-        // consistently with DeltaVolSurface indexing (so strikes match surface_spot=100, not ctx.spot=130).
         let base_surface = make_surface(entry, 100.0, &[ymd(2025, 3, 12)], &strikes, 0.35);
         let crit_short = ExpirationCriteria::new(1, 45, 14, 90);
         let ctx_aligned =
@@ -1294,7 +1273,6 @@ mod tests {
         let event = dummy_event();
         let selector = ATMStrategy::new(TradeSelectionCriteria::default());
 
-        // max_short_dte = 20 rejects 30-DTE expiry across every single-expiry vehicle.
         let tight_criteria = ExpirationCriteria::new(1, 20, 14, 90);
         let ctx_tight = StrategyContext::new(&event, entry, exit, &spot, &surface, &tight_criteria);
         for id in [
@@ -1305,51 +1283,45 @@ mod tests {
             "butterfly-call-long",
             "iron-butterfly-short",
         ] {
-            let spec =
-                VehicleSpec::parse(id, WingWidthSpec::absolute(Decimal::from(5)).unwrap(), 7)
-                    .unwrap();
+            let spec = VehicleSpec::parse(id, WingWidthSpec::absolute(Decimal::from(5)).unwrap())
+                .unwrap();
             assert!(
                 matches!(
                     VehicleBuilder::build_trade(&spec, &ctx_tight, &selector),
                     Err(SelectionError::NoExpirations)
                 ),
-                "{id} should reject expiry exceeding max_short_dte"
+                "{id} should reject expiry exceeding max_entry_dte"
             );
         }
 
-        // Absolute and PctOfSpot producing target <= 0 fail loudly.
         let criteria = ExpirationCriteria::new(1, 45, 14, 90);
         let ctx = StrategyContext::new(&event, entry, exit, &spot, &surface, &criteria);
         let too_wide_abs = VehicleSpec::parse(
             "strangle-long",
             WingWidthSpec::absolute(Decimal::from(100)).unwrap(),
-            7,
         )
         .unwrap();
         assert!(matches!(
             VehicleBuilder::build_trade(&too_wide_abs, &ctx, &selector),
             Err(SelectionError::SpreadCreation(ValidationError::InvalidStrike(d))) if d == Decimal::ZERO
         ));
-        // Center=50 with spot=100 (closest strike to 100 on [50, 160] is 50) and pct=0.6 yields 50 - 60 = -10 <= 0.
         let wide_gap_surface = make_surface(entry, 100.0, &[front], &[50.0, 160.0], 0.35);
         let ctx_gap =
             StrategyContext::new(&event, entry, exit, &spot, &wide_gap_surface, &criteria);
         let too_wide_pct =
-            VehicleSpec::parse("strangle-long", WingWidthSpec::pct_of_spot(0.6).unwrap(), 7)
-                .unwrap();
+            VehicleSpec::parse("strangle-long", WingWidthSpec::pct_of_spot(0.6).unwrap()).unwrap();
         assert!(matches!(
             VehicleBuilder::build_trade(&too_wide_pct, &ctx_gap, &selector),
             Err(SelectionError::NoStrikes)
         ));
 
-        // spot == 0 and negative spot rejected at top of build_trade for Straddle/Calendar/CalendarStraddle.
         for bad_spot in [Decimal::ZERO, Decimal::from(-10)] {
             let zero_spot = SpotPrice::new(bad_spot, entry);
             let ctx_bad =
                 StrategyContext::new(&event, entry, exit, &zero_spot, &surface, &criteria);
             for id in ["straddle-long", "calendar-call", "calendar-straddle"] {
                 let spec =
-                    VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.05).unwrap(), 7).unwrap();
+                    VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.05).unwrap()).unwrap();
                 assert!(
                     matches!(
                         VehicleBuilder::build_trade(&spec, &ctx_bad, &selector),
@@ -1360,7 +1332,6 @@ mod tests {
             }
         }
 
-        // Non-finite/non-positive IV points are excluded from candidate strikes.
         let mut pts = surface.points().to_vec();
         for (idx, iv) in [(100, f64::NAN), (105, -0.1), (95, 0.0)] {
             pts.retain(|p| p.strike != Decimal::from(idx));
@@ -1379,7 +1350,6 @@ mod tests {
         let bfly = VehicleSpec::parse(
             "butterfly-call-long",
             WingWidthSpec::absolute(Decimal::from(20)).unwrap(),
-            7,
         )
         .unwrap();
         let trade = VehicleBuilder::build_trade(&bfly, &ctx_filt, &selector).unwrap();
@@ -1396,7 +1366,6 @@ mod tests {
         let vehicle = VehicleSpec::parse(
             "butterfly-put-short",
             WingWidthSpec::pct_of_spot(0.05).unwrap(),
-            7,
         )
         .unwrap();
         let composed = ComposedStrategy::new(signal, vehicle);
@@ -1407,7 +1376,7 @@ mod tests {
     }
 
     #[test]
-    fn long_straddle_honors_min_and_max_dte_bounds() {
+    fn long_straddle_honors_expiry_rule_min_and_max_dte_bounds() {
         let entry = ymd(2025, 1, 10).and_hms_opt(15, 45, 0).unwrap().and_utc();
         let exit = ymd(2025, 1, 17).and_hms_opt(19, 55, 0).unwrap().and_utc();
         let event = EarningsEvent::new(
@@ -1424,7 +1393,6 @@ mod tests {
             0.40,
         );
         let criteria = ExpirationCriteria::new(1, 30, 14, 90);
-        let ctx = StrategyContext::new(&event, entry, exit, &spot, &surface, &criteria);
         let selector = ATMStrategy::default();
         let signal = SignalSpec::new(
             "straddle",
@@ -1433,21 +1401,39 @@ mod tests {
         );
         let wing = WingWidthSpec::absolute(Decimal::from(10)).unwrap();
 
-        // min_straddle_dte=7 -> 2025-01-24 (14 DTE) is selected and passes max_short_dte=30
+        let sched_ok = ExpirySchedule::single("main", ExpiryRule::new(7, 30, 0));
+        let ctx_ok = StrategyContext::with_expiries(
+            &event,
+            entry,
+            exit,
+            &spot,
+            &surface,
+            &criteria,
+            sched_ok.clone(),
+        );
         let strat_ok = ComposedStrategy::new(
             signal.clone(),
-            VehicleSpec::parse("straddle-long", wing, 7).unwrap(),
+            VehicleSpec::parse_for_schedule("straddle-long", wing, &sched_ok).unwrap(),
         );
-        let trade = strat_ok.select_trade(&ctx, &selector).unwrap();
+        let trade = strat_ok.select_trade(&ctx_ok, &selector).unwrap();
         assert_eq!(trade.front_expiry(), Some(ymd(2025, 1, 24)));
 
-        // min_straddle_dte=20 -> skips 2025-01-24, picks 2025-03-21 (70 DTE), rejected by max_short_dte=30
+        let sched_too_far = ExpirySchedule::single("main", ExpiryRule::new(20, 30, 0));
+        let ctx_too_far = StrategyContext::with_expiries(
+            &event,
+            entry,
+            exit,
+            &spot,
+            &surface,
+            &criteria,
+            sched_too_far.clone(),
+        );
         let strat_too_far = ComposedStrategy::new(
             signal,
-            VehicleSpec::parse("straddle-long", wing, 20).unwrap(),
+            VehicleSpec::parse_for_schedule("straddle-long", wing, &sched_too_far).unwrap(),
         );
         assert!(matches!(
-            strat_too_far.select_trade(&ctx, &selector),
+            strat_too_far.select_trade(&ctx_too_far, &selector),
             Err(SelectionError::NoExpirations)
         ));
     }
@@ -1461,7 +1447,7 @@ mod tests {
         let wing = WingWidthSpec::absolute(Decimal::new(10, 0)).unwrap();
 
         for id in ["calendar-call", "calendar-straddle"] {
-            let spec = VehicleSpec::parse(id, wing, 3).unwrap();
+            let spec = VehicleSpec::parse(id, wing).unwrap();
             let trade = VehicleBuilder::build_trade(&spec, ctx, &selector).unwrap();
             assert_eq!(trade.front_expiry(), Some(expected_short), "{id}");
             assert_eq!(trade.back_expiry(), Some(expected_long), "{id}");
@@ -1472,7 +1458,7 @@ mod tests {
             "iron-butterfly-short",
             "iron-butterfly-long",
         ] {
-            let spec = VehicleSpec::parse(id, wing, 3).unwrap();
+            let spec = VehicleSpec::parse(id, wing).unwrap();
             let trade = VehicleBuilder::build_trade(&spec, ctx, &selector).unwrap();
             assert_eq!(trade.front_expiry(), Some(expected_short), "{id}");
         }
@@ -1563,12 +1549,9 @@ mod tests {
             TimingStrategy::for_earnings(cs_domain::TimingConfig::default()),
             RuleEvaluator::new(cs_domain::RulesConfig::default()),
         );
-        let vehicle = VehicleSpec::parse(
-            "calendar-call",
-            WingWidthSpec::absolute(Decimal::ONE).unwrap(),
-            7,
-        )
-        .unwrap();
+        let vehicle =
+            VehicleSpec::parse("calendar-call", WingWidthSpec::absolute(Decimal::ONE).unwrap())
+                .unwrap();
         let strat = ComposedStrategy::new(signal, vehicle).with_min_iv_ratio(Some(1.10));
 
         assert!(strat
@@ -1603,5 +1586,112 @@ mod tests {
                 iv_ratio_entry: None,
             })
             .is_ok());
+    }
+
+    #[test]
+    fn single_expiry_vehicles_share_expiry_on_4_and_11_day_chain() {
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let exit = ymd(2025, 1, 29).and_hms_opt(15, 30, 0).unwrap().and_utc();
+        let exp_4d = ymd(2025, 1, 31);
+        let exp_11d = ymd(2025, 2, 7);
+        let exp_32d = ymd(2025, 2, 28);
+        let strikes: Vec<f64> = (85..=115).step_by(5).map(|x| x as f64).collect();
+        let spot = SpotPrice::new(Decimal::from(100), entry);
+        let event = dummy_event();
+        let selector = ATMStrategy::new(TradeSelectionCriteria::default());
+        let criteria = ExpirationCriteria::new(3, 45, 14, 90);
+        let wing = WingWidthSpec::absolute(Decimal::from(5)).unwrap();
+
+        // 1-slot custom-named schedule: all 14 single-expiry vehicles pick exp_11d and same center;
+        // multi-expiry vehicles are rejected at parse time.
+        let one_slot = ExpirySchedule::single("single", ExpiryRule::new(7, 45, 0));
+        let surf_two = make_surface(entry, 100.0, &[exp_4d, exp_11d], &strikes, 0.40);
+        let ctx_one =
+            StrategyContext::with_expiries(&event, entry, exit, &spot, &surf_two, &criteria, one_slot.clone());
+        let resolved_one = VehicleBuilder::resolve_expiries(&ctx_one, &one_slot).unwrap();
+        let mut single_count = 0usize;
+        for &id in CANONICAL_VEHICLE_IDS {
+            let parsed = VehicleSpec::parse_for_schedule(id, wing, &one_slot);
+            if id.starts_with("calendar-") {
+                assert!(parsed.is_err(), "{id} should require 2 slots");
+                continue;
+            }
+            single_count += 1;
+            let spec = parsed.unwrap();
+            let trade =
+                VehicleBuilder::build_trade_with_expiries(&spec, &ctx_one, &selector, &resolved_one)
+                    .unwrap();
+            assert_eq!(trade.front_expiry(), Some(exp_11d), "{id}");
+            if !matches!(spec.kind, StructureKind::Strangle | StructureKind::Vertical) {
+                assert_eq!(
+                    trade.center_strike().map(|s| s.value()),
+                    Some(Decimal::from(100)),
+                    "{id}"
+                );
+            }
+        }
+        assert_eq!(single_count, 14);
+
+        // 2-slot custom-named schedule: all 20 vehicles share front_expiry = exp_11d;
+        // when exp_32d is absent, single-expiry vehicles still succeed while calendars fail.
+        let mut slots = BTreeMap::new();
+        slots.insert("near".to_string(), ExpiryRule::new(7, 45, 0));
+        slots.insert("far".to_string(), ExpiryRule::new(14, 90, 0).with_after("near"));
+        let two_slot = ExpirySchedule::new(slots);
+        let surf_three = make_surface(entry, 100.0, &[exp_4d, exp_11d, exp_32d], &strikes, 0.40);
+        let ctx_two = StrategyContext::with_expiries(
+            &event,
+            entry,
+            exit,
+            &spot,
+            &surf_three,
+            &criteria,
+            two_slot.clone(),
+        );
+        let resolved_two = VehicleBuilder::resolve_expiries(&ctx_two, &two_slot).unwrap();
+        for &id in CANONICAL_VEHICLE_IDS {
+            let spec = VehicleSpec::parse_for_schedule(id, wing, &two_slot).unwrap();
+            let trade =
+                VehicleBuilder::build_trade_with_expiries(&spec, &ctx_two, &selector, &resolved_two)
+                    .unwrap();
+            assert_eq!(trade.front_expiry(), Some(exp_11d), "{id}");
+            if spec.kind.is_multi_expiry() {
+                assert_eq!(trade.back_expiry(), Some(exp_32d), "{id}");
+            }
+        }
+
+        let ctx_missing_far = StrategyContext::with_expiries(
+            &event,
+            entry,
+            exit,
+            &spot,
+            &surf_two,
+            &criteria,
+            two_slot.clone(),
+        );
+        let resolved_missing_far =
+            VehicleBuilder::resolve_expiries(&ctx_missing_far, &two_slot).unwrap();
+        let straddle = VehicleSpec::parse_for_schedule("straddle-short", wing, &two_slot).unwrap();
+        let calendar = VehicleSpec::parse_for_schedule("calendar-call", wing, &two_slot).unwrap();
+        assert_eq!(
+            VehicleBuilder::build_trade_with_expiries(
+                &straddle,
+                &ctx_missing_far,
+                &selector,
+                &resolved_missing_far
+            )
+            .unwrap()
+            .front_expiry(),
+            Some(exp_11d)
+        );
+        assert!(matches!(
+            VehicleBuilder::build_trade_with_expiries(
+                &calendar,
+                &ctx_missing_far,
+                &selector,
+                &resolved_missing_far
+            ),
+            Err(SelectionError::NoExpirations)
+        ));
     }
 }

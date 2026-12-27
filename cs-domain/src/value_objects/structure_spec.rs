@@ -1,5 +1,7 @@
 //! Structure specification value objects and organic surface feature snapshots.
 
+use crate::trade::LegPosition;
+use crate::value_objects::CallPut;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -67,6 +69,67 @@ impl WingWidthSpec {
                 }
             }
         }
+    }
+}
+
+/// Which side of the center strike a wing/spread offset leg sits on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WingSide {
+    Lower,
+    Upper,
+}
+
+/// Declarative strike rule for a single leg relative to the expiry slot's ATM strike.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+pub enum LegStrikeSpec {
+    Atm,
+    Offset { side: WingSide, width: WingWidthSpec },
+}
+
+/// Declarative specification for one leg of a vehicle, decoupled from calendar terminology.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LegSpec {
+    pub side: LegPosition,
+    pub qty: u32,
+    pub right: CallPut,
+    pub expiry: String,
+    pub strike: LegStrikeSpec,
+}
+
+impl LegSpec {
+    /// Construct a validated declarative leg specification.
+    pub fn new(
+        side: LegPosition,
+        qty: u32,
+        right: CallPut,
+        expiry: impl Into<String>,
+        strike: LegStrikeSpec,
+    ) -> Result<Self, String> {
+        let leg = Self {
+            side,
+            qty,
+            right,
+            expiry: expiry.into(),
+            strike,
+        };
+        leg.validate()?;
+        Ok(leg)
+    }
+
+    /// Validate quantity, expiry slot name, and strike width bounds.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.qty == 0 {
+            return Err("leg qty must be >= 1".to_string());
+        }
+        if self.expiry.trim().is_empty() {
+            return Err("leg expiry slot name cannot be empty".to_string());
+        }
+        if let LegStrikeSpec::Offset { width, .. } = self.strike {
+            width.validate()?;
+        }
+        Ok(())
     }
 }
 
@@ -169,5 +232,34 @@ mod tests {
         assert!(StructureKind::Calendar.is_multi_expiry());
         assert!(StructureKind::CalendarStraddle.is_multi_expiry());
         assert!(!StructureKind::Butterfly.is_multi_expiry());
+    }
+
+    #[test]
+    fn leg_spec_validates_qty_expiry_and_offset_width() {
+        let ok = LegSpec::new(
+            LegPosition::Long,
+            1,
+            CallPut::Call,
+            "main",
+            LegStrikeSpec::Offset {
+                side: WingSide::Upper,
+                width: WingWidthSpec::pct_of_spot(0.05).unwrap(),
+            },
+        );
+        assert!(ok.is_ok());
+
+        assert!(LegSpec::new(LegPosition::Short, 0, CallPut::Put, "main", LegStrikeSpec::Atm).is_err());
+        assert!(LegSpec::new(LegPosition::Short, 1, CallPut::Put, " ", LegStrikeSpec::Atm).is_err());
+        assert!(LegSpec::new(
+            LegPosition::Long,
+            1,
+            CallPut::Call,
+            "main",
+            LegStrikeSpec::Offset {
+                side: WingSide::Lower,
+                width: WingWidthSpec::PctOfSpot(0.0),
+            },
+        )
+        .is_err());
     }
 }

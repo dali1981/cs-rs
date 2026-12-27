@@ -92,7 +92,7 @@ impl UseCaseFactory {
             wing_width: cmd.strategy.wing_width,
             straddle_entry_days: cmd.strategy.straddle_entry_days,
             straddle_exit_days: cmd.strategy.straddle_exit_days,
-            min_straddle_dte: cmd.strategy.min_straddle_dte,
+            expiries: cmd.strategy.expiries,
             post_earnings_holding_days: cmd.strategy.post_earnings_holding_days,
 
             // Execution

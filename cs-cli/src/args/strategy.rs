@@ -38,10 +38,6 @@ pub struct StrategyArgs {
     #[arg(long)]
     pub straddle_exit_days: Option<usize>,
 
-    /// Straddle: Minimum days from entry to expiration
-    #[arg(long)]
-    pub min_straddle_dte: Option<i32>,
-
     /// Straddle: Minimum entry price
     #[arg(long)]
     pub min_entry_price: Option<f64>,

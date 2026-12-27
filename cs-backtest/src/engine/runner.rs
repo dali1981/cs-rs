@@ -781,7 +781,7 @@ mod tests {
                 TimingStrategy::for_earnings(TimingConfig::default()),
                 RuleEvaluator::new(RulesConfig::default()),
             ),
-            VehicleSpec::parse("calendar-call", WingWidthSpec::Absolute(Decimal::ONE), 7).unwrap(),
+            VehicleSpec::parse("calendar-call", WingWidthSpec::Absolute(Decimal::ONE)).unwrap(),
         )
         .with_min_iv_ratio(min_iv_ratio)
     }
@@ -995,6 +995,9 @@ mod tests {
             timing_spec,
             filter_criteria: FilterCriteria::default(),
             criteria: ExpirationCriteria::new(3, 45, 14, 90),
+            expiries: cs_domain::ExpirySchedule::from_legacy_criteria(&ExpirationCriteria::new(
+                3, 45, 14, 90,
+            )),
             parallel: false,
             return_basis: ReturnBasis::Premium,
             hedge_capital_basis: HedgeCapitalBasis::default(),
@@ -1344,14 +1347,23 @@ mod tests {
     }
 
     #[test]
-    fn straddle_respects_min_straddle_dte() {
+    fn straddle_respects_expiry_rule_min_entry_dte() {
+        let sched = cs_domain::ExpirySchedule::single(
+            "main",
+            cs_domain::ExpiryRule::new(7, 30, 0),
+        );
         let strat = ComposedStrategy::new(
             SignalSpec::new(
                 "long_straddle",
                 TimingStrategy::for_straddle(TimingConfig::default(), 5, 1),
                 RuleEvaluator::new(RulesConfig::default()),
             ),
-            VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE), 7).unwrap(),
+            VehicleSpec::parse_for_schedule(
+                "straddle-long",
+                WingWidthSpec::Absolute(Decimal::ONE),
+                &sched,
+            )
+            .unwrap(),
         );
         let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
         let data = prepared_data(entry, &[ymd(2025, 1, 31), ymd(2025, 2, 7)]);
@@ -1362,13 +1374,14 @@ mod tests {
         );
         let criteria = ExpirationCriteria::new(3, 45, 14, 90);
         let selector = cs_strategy::selection::ATMStrategy::default();
-        let ctx = StrategyContext::new(
+        let ctx = StrategyContext::with_expiries(
             &event,
             entry,
             entry + chrono::Duration::days(2),
             &data.spot,
             &data.surface,
             &criteria,
+            sched,
         );
 
         let straddle = strat.select_trade(&ctx, &selector).expect("a straddle");

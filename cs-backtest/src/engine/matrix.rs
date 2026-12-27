@@ -92,10 +92,26 @@ impl BacktestUseCase {
             .load_and_filter_events(&signal.rules, &signal.name)
             .await?;
 
+        self.deps
+            .expiries
+            .validate()
+            .map_err(BacktestError::Config)?;
+        for vehicle in vehicles {
+            for leg in &vehicle.legs {
+                if self.deps.expiries.get(&leg.expiry).is_none() {
+                    return Err(BacktestError::Config(format!(
+                        "vehicle '{}' references unknown expiry slot '{}'",
+                        vehicle.id, leg.expiry
+                    )));
+                }
+            }
+        }
+
         let pricer = StructuredTradePricer(self.base_pricer());
         let exec_config = &self.deps.exec_config;
         let selector = self.deps.selector.as_ref();
         let criteria = &self.deps.criteria;
+        let expiries = &self.deps.expiries;
         let options_repo = Arc::clone(&self.options_repo);
         let equity_repo = Arc::clone(&self.equity_repo);
 
@@ -178,15 +194,37 @@ impl BacktestUseCase {
                         Some((_, surface)) => surface.as_ref(),
                     };
 
-                    // 4. Construct shared StrategyContext ONCE per event.
-                    let strat_ctx = StrategyContext::new(
+                    // 4. Construct shared StrategyContext and resolve expiry slots ONCE per event.
+                    let strat_ctx = StrategyContext::with_expiries(
                         event,
                         entry_time,
                         exit_time,
                         &data.spot,
                         &data.surface,
                         criteria,
+                        expiries.clone(),
                     );
+                    let resolved_expiries =
+                        match VehicleBuilder::resolve_expiries(&strat_ctx, expiries) {
+                            Ok(resolved) => resolved,
+                            Err(err) => {
+                                let details = err.to_string();
+                                return vehicles
+                                    .iter()
+                                    .map(|v| {
+                                        (
+                                            v.id.clone(),
+                                            TradeExecutionOutcome::Dropped(drop_error(
+                                                event,
+                                                "SELECTION_FAILED",
+                                                details.clone(),
+                                                "selection",
+                                            )),
+                                        )
+                                    })
+                                    .collect::<Vec<_>>();
+                            }
+                        };
 
                     let mut surface_cache: HashMap<
                         (Option<NaiveDate>, Option<NaiveDate>),
@@ -195,8 +233,12 @@ impl BacktestUseCase {
                     let mut outcomes = Vec::with_capacity(vehicles.len());
 
                     for vehicle in vehicles {
-                        let trade = match VehicleBuilder::build_trade(vehicle, &strat_ctx, selector)
-                        {
+                        let trade = match VehicleBuilder::build_trade_with_expiries(
+                            vehicle,
+                            &strat_ctx,
+                            selector,
+                            &resolved_expiries,
+                        ) {
                             Ok(trade) => trade,
                             Err(err) => {
                                 outcomes.push((
@@ -463,6 +505,7 @@ mod tests {
         back_exp: NaiveDate,
         front_vol: f64,
         back_vol: f64,
+        extra_expiry: Option<(NaiveDate, f64)>,
         entry_time: DateTime<Utc>,
         entry_chain_fetches: Arc<AtomicUsize>,
         entry_within_fetches: Arc<AtomicUsize>,
@@ -490,10 +533,14 @@ mod tests {
             let bar_ts = at_time - Duration::minutes(1);
             let close = MarketTime::new(16, 0);
             let mut bars = Vec::new();
-            for (exp, base_vol) in [
+            let mut exps = vec![
                 (self.front_exp, self.front_vol),
                 (self.back_exp, self.back_vol),
-            ] {
+            ];
+            if let Some(extra) = self.extra_expiry {
+                exps.push(extra);
+            }
+            for (exp, base_vol) in exps {
                 let ttm = cs_pricing::iv_surface_builder::calculate_ttm(at_time, exp, &close);
                 for strike in [85.0_f64, 90.0, 95.0, 100.0, 105.0, 110.0, 115.0] {
                     let lm = (strike / spot_f64).ln();
@@ -564,7 +611,11 @@ mod tests {
             _: &str,
             _: NaiveDate,
         ) -> Result<Vec<NaiveDate>, RepositoryError> {
-            Ok(vec![self.front_exp, self.back_exp])
+            let mut exps = vec![self.front_exp, self.back_exp];
+            if let Some((extra, _)) = self.extra_expiry {
+                exps.push(extra);
+            }
+            Ok(exps)
         }
         async fn get_available_strikes(
             &self,
@@ -616,8 +667,9 @@ mod tests {
                 TimingStrategy::for_earnings(timing),
                 RuleEvaluator::new(RulesConfig::default()),
             ),
-            VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE), 1).unwrap(),
+            VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE)).unwrap(),
         );
+        let criteria = ExpirationCriteria::new(3, 45, 14, 90);
         let deps = BacktestDependencies {
             strategy: dummy_strat,
             selector: Box::new(ATMStrategy::default()),
@@ -628,7 +680,8 @@ mod tests {
             trading_range: TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28)),
             timing_spec,
             filter_criteria: FilterCriteria::default(),
-            criteria: ExpirationCriteria::new(3, 45, 14, 90),
+            criteria,
+            expiries: cs_domain::ExpirySchedule::from_legacy_criteria(&criteria),
             parallel: false,
             return_basis: ReturnBasis::Premium,
             hedge_capital_basis: HedgeCapitalBasis::default(),
@@ -675,6 +728,7 @@ mod tests {
             back_exp: ymd(2025, 3, 25),
             front_vol: 0.40,
             back_vol: 0.30,
+            extra_expiry: None,
             entry_time,
             entry_chain_fetches: Arc::clone(&entry_chain_fetches),
             entry_within_fetches: Arc::new(AtomicUsize::new(0)),
@@ -706,7 +760,7 @@ mod tests {
             "calendar-call",
         ]
         .into_iter()
-        .map(|id| VehicleSpec::parse(id, wing, 1).unwrap())
+        .map(|id| VehicleSpec::parse(id, wing).unwrap())
         .collect();
 
         let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
@@ -812,6 +866,7 @@ mod tests {
             back_exp: ymd(2025, 3, 25),
             front_vol: 0.90,
             back_vol: 0.15,
+            extra_expiry: None,
             entry_time,
             entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
             entry_within_fetches: Arc::new(AtomicUsize::new(0)),
@@ -833,7 +888,7 @@ mod tests {
         let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
         let vehicles: Vec<VehicleSpec> = ["straddle-long", "calendar-call", "vertical-call-long"]
             .into_iter()
-            .map(|id| VehicleSpec::parse(id, wing, 1).unwrap())
+            .map(|id| VehicleSpec::parse(id, wing).unwrap())
             .collect();
 
         let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
@@ -870,6 +925,7 @@ mod tests {
             back_exp: ymd(2025, 3, 25),
             front_vol: 0.40,
             back_vol: 0.30,
+            extra_expiry: None,
             entry_time,
             entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
             entry_within_fetches: Arc::clone(&entry_within_fetches),
@@ -895,7 +951,7 @@ mod tests {
         let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
         let vehicles: Vec<VehicleSpec> = ["straddle-long", "vertical-call-long", "calendar-call"]
             .into_iter()
-            .map(|id| VehicleSpec::parse(id, wing, 1).unwrap())
+            .map(|id| VehicleSpec::parse(id, wing).unwrap())
             .collect();
 
         let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
@@ -934,6 +990,7 @@ mod tests {
             back_exp: ymd(2025, 3, 25),
             front_vol: 0.40,
             back_vol: 0.30,
+            extra_expiry: None,
             entry_time,
             entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
             entry_within_fetches: Arc::new(AtomicUsize::new(0)),
@@ -966,7 +1023,7 @@ mod tests {
         let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
         let vehicles: Vec<VehicleSpec> = ["vertical-call-long", "iron-butterfly-short"]
             .into_iter()
-            .map(|id| VehicleSpec::parse(id, wing, 1).unwrap())
+            .map(|id| VehicleSpec::parse(id, wing).unwrap())
             .collect();
 
         let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
@@ -1020,6 +1077,7 @@ mod tests {
             back_exp: ymd(2025, 3, 25),
             front_vol: 0.40,
             back_vol: 0.30,
+            extra_expiry: None,
             entry_time,
             entry_chain_fetches: Arc::clone(&rule_chain_fetches),
             entry_within_fetches: Arc::new(AtomicUsize::new(0)),
@@ -1078,6 +1136,7 @@ mod tests {
             back_exp: ymd(2025, 3, 25),
             front_vol: 0.40,
             back_vol: 0.30,
+            extra_expiry: None,
             entry_time,
             entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
             entry_within_fetches: Arc::new(AtomicUsize::new(0)),
@@ -1103,7 +1162,7 @@ mod tests {
         let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
         let vehicles: Vec<VehicleSpec> = ["straddle-long", "straddle-short"]
             .into_iter()
-            .map(|id| VehicleSpec::parse(id, wing, 1).unwrap())
+            .map(|id| VehicleSpec::parse(id, wing).unwrap())
             .collect();
 
         let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
@@ -1252,6 +1311,7 @@ mod tests {
                     back_exp: ymd(2025, 3, 25),
                     front_vol: 0.40,
                     back_vol: 0.30,
+                    extra_expiry: None,
                     entry_time,
                     entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
                     entry_within_fetches: Arc::new(AtomicUsize::new(0)),
@@ -1267,7 +1327,7 @@ mod tests {
                     ..MarginConfig::default()
                 });
             let cal_spec =
-                VehicleSpec::parse("calendar-call", WingWidthSpec::Absolute(Decimal::ONE), 1)
+                VehicleSpec::parse("calendar-call", WingWidthSpec::Absolute(Decimal::ONE))
                     .unwrap();
             let strategy = ComposedStrategy::new(
                 SignalSpec::new(
@@ -1278,6 +1338,7 @@ mod tests {
                 cal_spec.clone(),
             )
             .with_min_iv_ratio(Some(min_ratio));
+            let criteria = ExpirationCriteria::new(3, 45, 14, 90);
             let deps = BacktestDependencies {
                 strategy: strategy.clone(),
                 selector: Box::new(ATMStrategy::default()),
@@ -1288,7 +1349,8 @@ mod tests {
                 trading_range: TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28)),
                 timing_spec: timing_spec.clone(),
                 filter_criteria: FilterCriteria::default(),
-                criteria: ExpirationCriteria::new(3, 45, 14, 90),
+                criteria,
+                expiries: cs_domain::ExpirySchedule::from_legacy_criteria(&criteria),
                 parallel: false,
                 return_basis: ReturnBasis::Premium,
                 hedge_capital_basis: HedgeCapitalBasis::default(),
@@ -1429,6 +1491,7 @@ mod tests {
             back_exp: ymd(2025, 3, 25),
             front_vol: 0.45,
             back_vol: 0.30,
+            extra_expiry: None,
             entry_time: tradable.entry_datetime(),
             entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
             entry_within_fetches: Arc::new(AtomicUsize::new(0)),
@@ -1450,7 +1513,7 @@ mod tests {
         );
         let vehicles =
             vec![
-                VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE), 1)
+                VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE))
                     .unwrap(),
             ];
 
@@ -1481,5 +1544,119 @@ mod tests {
             "option_daily_mtm_pnl sum ({sum_opt}) != option pnl ({})",
             res.pnl
         );
+    }
+
+    #[test]
+    fn vehicle_matrix_resolves_custom_expiry_slots_uniformly_and_isolates_missing_far_slot() {
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 2, 11),
+            EarningsTime::AfterMarketClose,
+        );
+        let timing = TimingConfig::default();
+        let timing_spec = test_timing_spec(timing);
+        let tradable = TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28))
+            .discover_tradable_events(&[event.clone()], &timing_spec)
+            .pop()
+            .unwrap();
+        let entry_time = tradable.entry_datetime();
+        assert_eq!(entry_time.date_naive(), ymd(2025, 2, 10));
+
+        let exp_4d = ymd(2025, 2, 14);
+        let exp_11d = ymd(2025, 2, 21);
+        let exp_32d = ymd(2025, 3, 14);
+        let mut slots = std::collections::BTreeMap::new();
+        slots.insert("main".to_string(), cs_domain::ExpiryRule::new(7, 45, 1));
+        slots.insert(
+            "far".to_string(),
+            cs_domain::ExpiryRule::new(14, 90, 1).with_after("main"),
+        );
+        let schedule = cs_domain::ExpirySchedule::new(slots);
+        let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
+        let vehicle_ids = [
+            "straddle-short",
+            "iron-butterfly-short",
+            "strangle-short",
+            "vertical-call-long",
+            "butterfly-call-long",
+            "calendar-call",
+        ];
+        let vehicles: Vec<VehicleSpec> = vehicle_ids
+            .iter()
+            .map(|id| VehicleSpec::parse_for_schedule(id, wing, &schedule).unwrap())
+            .collect();
+
+        let make_uc = |extra_expiry| {
+            let market = SyntheticMarket {
+                spot: Decimal::from(100),
+                exit_spot: Decimal::from(100),
+                front_exp: exp_4d,
+                back_exp: exp_11d,
+                front_vol: 0.45,
+                back_vol: 0.40,
+                extra_expiry,
+                entry_time,
+                entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
+                entry_within_fetches: Arc::new(AtomicUsize::new(0)),
+                entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
+            };
+            let exec_config = ExecutionConfig::for_iron_butterfly(Some(2.0))
+                .with_min_entry_cost(Decimal::new(5, 2))
+                .with_margin_config(MarginConfig {
+                    mode: MarginMode::Off,
+                    ..MarginConfig::default()
+                });
+            let criteria = ExpirationCriteria::new(3, 45, 14, 90);
+            let deps = BacktestDependencies {
+                strategy: ComposedStrategy::new(
+                    SignalSpec::new(
+                        "cmp",
+                        TimingStrategy::for_earnings(timing),
+                        RuleEvaluator::new(RulesConfig::default()),
+                    ),
+                    vehicles[0].clone(),
+                ),
+                selector: Box::new(ATMStrategy::default()),
+                exec_config,
+                pricing_model: PricingModel::default(),
+                fill_policy: FillPolicy::FixedWindow,
+                condition_pricing: ConditionPricingConfig::default(),
+                trading_range: TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28)),
+                timing_spec: timing_spec.clone(),
+                filter_criteria: FilterCriteria::default(),
+                criteria,
+                expiries: schedule.clone(),
+                parallel: false,
+                return_basis: ReturnBasis::Premium,
+                hedge_capital_basis: HedgeCapitalBasis::default(),
+                hedge_margin_rate: DEFAULT_HEDGE_MARGIN_RATE,
+                earnings_source_label: "synthetic".to_string(),
+            };
+            BacktestUseCase::new(
+                Box::new(SingleEventEarnings(vec![event.clone()])),
+                market.clone(),
+                market,
+                deps,
+            )
+        };
+
+        let signal = SignalSpec::new(
+            "cmp",
+            TimingStrategy::for_earnings(timing),
+            RuleEvaluator::new(RulesConfig::default()),
+        );
+        let matrix = tokio_test::block_on(make_uc(Some((exp_32d, 0.30))).execute_vehicle_matrix(&signal, &vehicles))
+            .expect("matrix succeeds");
+        assert_eq!(matrix.results.len(), 6, "drops: {:?}", matrix.dropped_events);
+        for res in &matrix.results {
+            assert_eq!(res.front_expiry, Some(exp_11d), "{}", res.vehicle_id);
+        }
+
+        // Without the far expiry, single-expiry vehicles still execute while calendar drops.
+        let missing_far = tokio_test::block_on(make_uc(None).execute_vehicle_matrix(&signal, &vehicles))
+            .expect("matrix succeeds");
+        assert_eq!(missing_far.results.len(), 5);
+        assert_eq!(missing_far.dropped_events.len(), 1);
+        assert_eq!(missing_far.dropped_events[0].0, "calendar-call");
     }
 }
