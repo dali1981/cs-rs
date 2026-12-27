@@ -7,7 +7,7 @@
 |---|---|---|---|---|
 | S01 | Done | | `task` + `full` pass (882 passed, 0 failed, 16 ignored; 0 warnings in 14 crates) | Done |
 | S02 | Done | | `task` + `full` pass (894 passed, 0 failed, 16 ignored; 0 warnings in 14 crates; `guard: ok`) | Done |
-| S03 | | | | Proposed |
+| S03 | Done | | `task` + `full` pass (909 passed, 0 failed, 16 ignored; 0 warnings in 14 crates; `guard: ok`) | Done |
 | S04 | | | | Proposed |
 | S05 | | | | Proposed |
 | S06 | | | | Proposed |
@@ -70,3 +70,48 @@
 - **Follow-up / out-of-scope observations:**
   - `cs-position/src/attribution/greeks_computer.rs:115, 162` still has `.unwrap_or(0.30)` fallbacks when surface IV is missing (deferred to S04 attribution).
   - **Follow-up review note (provisional, post-`trustworthy-results`):** See [`pricing-data-calibration-decoupling.md`](../../review/2026-12-27/pricing-data-calibration-decoupling.md) — findings & recommendations on decoupling quote/fill resolution, calibration/IV inversion, and model pricing out of `SpreadPricer` (e.g., `leg_from_print` invoking Black-Scholes). Not a normative spec; deferred until after `trustworthy-results`.
+
+## S03 notes
+
+- **Commit:** `ba902f1` on `fix/trustworthy-results`.
+- **Logical fix breakdown:**
+  - **`PRC-01` (typed `OptionDelta` & put delta selection):** Added and re-exported `OptionDelta` (`Call(f64)` in `(0, 1)`, `Put(f64)` in `(-1, 0)`, with `as_call_delta()` mapping puts onto `1 + Δ_put`) in `cs-analytics/src/vol_slice.rs` and `cs-analytics/src/lib.rs`. Updated `delta_to_strike_with_iv`, `VolSlice::delta_to_strike`, `DeltaVolSurface::delta_to_strike`, `SelectionIVProvider::get_iv_pair`, `OpportunityAnalyzer` (added `is_call`), `DeltaStrategy`, `ATMStrategy`, `vehicle.rs::resolve_target_delta_strike`, and `cs-backtest/src/engine/matrix.rs`.
+  - **`PRC-02` (`--vol-model svi` drives both delta and strike reads):** Implemented `VolSlice::svi_iv_at_log_moneyness` and `svi_log_moneyness_for_call_delta` (Brent solver with outward bracketing), mode-aware `get_iv`, `get_iv_at_strike`, and `delta_to_strike`, direct point inversion in `fit_svi`, finite/domain guards in `from_points` and `linear_interp`, and deleted `delta_to_strike_internal`.
+  - **`PRC-07` (5 numeric edge fixes):**
+    1. `PRC-07.1`: `SpreadPricer::leg_from_print` rejects non-finite or `<= 0.0` `market_price` (`PricingError::InvalidPrice`).
+    2. `PRC-07.2`: `realized_volatility` rejects non-positive/non-finite prices in the active window and invalid `annualization_factor`.
+    3. `PRC-07.3`: `bs_price` and `bs_greeks` return `Option<_>` with finite/domain guards; `bs_implied_volatility` hardened; all callers updated across `cs-analytics` (`unit_risk.rs`), `cs-pricing` (`spread_pricer.rs`, `condition_pricer.rs`), `cs-position` (`GreeksComputer` returns `Option<PositionGreeks>`, propagated in `snapshot_collector.rs`), `cs-studies` (`pricing_study.rs`), `cs-backtest` (`matrix.rs`), and `cs-python` (`py_bs_price`/`py_bs_greeks` return `PyResult` raising `PyValueError`).
+    4. `PRC-07.4`: `CompositePricing::avg_iv` changed to `Option<f64>` (filtering finite `> 0.0`, aligned with `avg_iv_from_legs`); removed `> 0.0` sentinel checks in `straddle_impl.rs`, `iron_butterfly_impl.rs`, and `structured_trade_impl.rs`.
+    5. `PRC-07.5`: `StickyDeltaPricing::get_iv` validates inputs and returns `None` when interpolation fails mid-loop or `max_iterations` expires without convergence.
+- **Red-phase reproductions (all recorded before fixes):**
+  - `PRC-01`:
+    - `cs_analytics::vol_slice::tests::prc01_put_delta_to_strike_fails_with_positive_and_reads_wrong_wing_with_negative` — failed (`positive 0.25 put delta returned None`).
+    - `cs_analytics::delta_surface::tests::prc01_delta_surface_positive_put_delta_returns_none` — failed (`positive 0.25 put delta returned None`).
+    - `cs_strategy::selection::delta::tests::prc01_put_delta_selection_fixed_and_scan` — failed (`0.25 put delta should select a strike: NoIVSurface`).
+    - `cs_backtest::engine::matrix::tests::vehicle_matrix_rejects_delta_selector_for_non_calendar_vehicles` — failed (`left: 2, right: 4`, dropping `calendar-put` and `calendar-put-short` with `SELECTION_FAILED`: `No IV surface for delta-based selection`).
+  - `PRC-02`:
+    - `cs_analytics::vol_slice::tests::prc02_svi_get_iv_at_strike_uses_svi_curve_not_linear_chord` — failed (`SVI get_iv_at_strike should differ from linear chord: svi=0.36685865163665243, lin=0.36685865163665243`).
+    - `cs_analytics::vol_slice::tests::prc02_svi_delta_and_strike_reads_are_self_consistent` — failed (`assert_relative_eq!(iv_d, iv_k, epsilon = 1e-6)`: `left = 0.3384419395149041`, `right = 0.33391621566913937`).
+    - `cs_analytics::selection_model::tests::prc02_strike_space_selection_differs_between_linear_and_svi` — failed (linear `short_iv: 0.36273076328952863, long_iv: 0.28234510268973184` vs SVI `short_iv: 0.363332637463653, long_iv: 0.2825287931302014` — differed by `< 1e-3` only from tiny strike shift while `get_iv_at_strike` stayed linear).
+    - Note: `cs_strategy::selection::delta::tests::prc02_delta_scan_differs_between_linear_and_svi` already passed before the fix because `delta_to_strike` shifted the strike slightly (`100.825` vs `100.966`) on the curved smile; the three `cs-analytics` tests reproduced the defect.
+  - `PRC-07`:
+    - `PRC-07.1`: `cs_pricing::spread_pricer::tests::prc07_fixed_window_rejects_zero_and_negative_prints` — failed (`expected InvalidPrice for close=0, got Ok(LegPricing { price: 0, iv: None, greeks: None, expiration: 2025-04-18, source: Print, conditions: [] })`).
+    - `PRC-07.2`: `cs_analytics::realized_volatility::tests::prc07_realized_volatility_rejects_non_positive_and_non_finite_inputs` — failed (`expected None for price=0`, `left: Some(NaN)`, `right: None`).
+    - `PRC-07.3`: `cs_analytics::black_scholes::tests::prc07_bs_price_and_greeks_reject_invalid_domain` — failed (`bs_price(-10, 100, ...) produced non-finite NaN`).
+    - `PRC-07.4`: `cs_pricing::composite_pricer::tests::prc07_composite_pricing_avg_iv_uses_none_not_zero_sentinel` — failed (`empty CompositePricing::avg_iv returned 0.0 sentinel instead of None`, `left: 0.0`, `right: 0.0`).
+    - `PRC-07.5`: `cs_analytics::iv_model::tests::prc07_sticky_delta_returns_none_when_not_converged` — failed (`expected None when max_iterations=1 fails to converge`, `left: Some(0.36168013174316577)`, `right: None`).
+- **Reference run parity (`configs/reference.toml`, 2025-07-21..2025-07-25, GOOGL,TSLA,IBM,INTC,TXN,NOW,SAP,KO,GE,GM, `--no-parallel`, default-feature `target/debug/cs`):**
+  - Exact match with S01/S02 baseline: 1 session, 9 opportunities, 8 trades entered, 1 dropped (`SELECTION_FAILED`), Win Rate `50.00%`, Option/Total P&L `$-94.96`, Avg P&L `$-11.87`, Mean Return `-13.77%`, Std Dev `91.69%`, Sharpe (per trade) `-0.15`, Daily-Normalized Sharpe `-1.86`, Mean Daily Return `-5.4642%`, Std Daily Return `46.7267%`.
+- **Real-data `PRC-01` / `PRC-02` put-calendar spot-checks (same window & symbols, `--spread calendar --option-type put`):**
+  - `--selection delta --target-delta 0.25`: 9 opps, 8 trades entered, 1 dropped (`SELECTION_FAILED`), Win Rate `62.50%`, Option/Total P&L `$-224.17`, Avg P&L `$-28.02`, Mean Return `10.69%`, Std Dev `70.89%`, Sharpe `0.15`, Daily-Normalized Sharpe `6.02`.
+  - `--selection delta --target-delta 0.50`: 9 opps, 8 trades entered, 1 dropped (`SELECTION_FAILED`), Win Rate `25.00%`, Option/Total P&L `$406.14`, Avg P&L `$50.76`, Mean Return `-1.64%`, Std Dev `98.72%`, Sharpe `-0.02`, Daily-Normalized Sharpe `-0.41`.
+  - `--selection delta-scan --vol-model linear`: 9 opps, 8 trades entered, 1 dropped (`SELECTION_FAILED`), Win Rate `62.50%`, Option/Total P&L `$1005.03`, Avg P&L `$125.62`, Mean Return `48.85%`, Std Dev `163.35%`, Sharpe `0.30`, Daily-Normalized Sharpe `5.48`.
+  - `--selection delta-scan --vol-model svi`: 9 opps, 2 trades entered (`TSLA` `$350.00`, `INTC` `$-24.26`), 7 dropped (`SELECTION_FAILED`), Win Rate `50.00%`, Option/Total P&L `$325.73`, Avg P&L `$162.86`, Mean Return `-5.13%`, Std Dev `130.99%`, Sharpe `-0.04`, Daily-Normalized Sharpe `-4.43`.
+- **Verification (`CHECK_BASE=519f84f`):**
+  - `scripts/check.sh task` and `scripts/check.sh full`: exit 0 (`fmt` clean across 14 crates, `test_check_dependencies.py` 9/9 OK, `check_dependencies.py` 128/128, `check_public_api.sh` 90/90, `check_arch.sh` clean with 0 warnings across all 14 crates, `guard: ok`).
+  - Workspace + `experimental-cli` (93 passed) + `demo_smoke` (2 passed, `fixtures/demo_golden.txt` unchanged): **909 passed, 0 failed, 16 ignored** (+15 new tests vs S02's 894).
+- **Follow-up / out-of-scope observations:**
+  - `bs_delta` and `SVIParams::iv` remain unchecked sibling kernels.
+  - CLI `target_delta` validation in `cs-cli/src/config/validation.rs:106` still uses closed `[0.0, 1.0]` rather than open `(0.0, 1.0)`.
+  - `cs-position/src/attribution/greeks_computer.rs:115, 162` `.unwrap_or(0.30)` fallbacks remain deferred to S04.
+  - S03 findings (including `is_call: bool` propagation, fragmented smile/surface calibration, ad-hoc `cs-strategy` calibration, split quote validation, cross-crate BS/IV blast radius, and SVI fit-quality diagnostics) appended to [`pricing-data-calibration-decoupling.md`](../../review/2026-12-27/pricing-data-calibration-decoupling.md).

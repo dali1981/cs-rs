@@ -11,9 +11,9 @@
 | PRC-04 | S02 | Fixed in S02 (`bcf23f1`) | Reproduced in red-phase tests; removed ATM/`0.30` fallback in `leg_from_print`; `CompositePricing` net Greeks are `Option<f64>`; `LegAttributionCalculator` rejects missing entry leg Greeks |
 | PRC-06 | S02 | Fixed in S02 (`bcf23f1`) | Reproduced in red-phase tests; `try_put_call_parity` selects latest valid bar (`closed_ns <= now_ns`), enforces freshness, guards finite `> 0.0`, and emits `PricingConditionTag::PutCallParityPrice` |
 | STR-11 | S02 | Fixed in S02 (`bcf23f1`) | Reproduced in red-phase tests; `HasDelta`/`HasGamma`/`HedgePathInput` use `Option<f64>` and `GammaApproximation` fails with explicit reason on missing/partial leg Greeks |
-| PRC-01 | S03 | Code present | `vol_slice.rs` uses `inv_norm_cdf(delta + 1.0)` for puts |
-| PRC-02 | S03 | Code present | `get_iv_at_strike` (`vol_slice.rs:298`) never reads the mode or SVI fit |
-| PRC-07 | S03 | Not re-checked | several small gaps; confirm each |
+| PRC-01 | S03 | Fixed in S03 (`ba902f1`) | Reproduced in red-phase tests; added typed `OptionDelta` and updated `VolSlice`, `DeltaVolSurface`, `SelectionIVProvider`, `OpportunityAnalyzer`, `DeltaStrategy`, `ATMStrategy`, `vehicle.rs`, and `matrix.rs` to map puts onto `1 + Δ_put` |
+| PRC-02 | S03 | Fixed in S03 (`ba902f1`) | Reproduced in 3 `cs-analytics` red-phase tests; `VolSlice` now solves SVI strikes via Brent root finding and dispatches `get_iv`, `get_iv_at_strike`, and `delta_to_strike` on `self.mode` |
+| PRC-07 | S03 | Fixed in S03 (`ba902f1`) | All 5 sub-items reproduced in red-phase tests: `FixedWindow` rejects `<= 0`/non-finite prints; `realized_volatility` returns `None` on invalid inputs; `bs_price`/`bs_greeks` return `Option<_>` with domain guards; `CompositePricing::avg_iv` is `Option<f64>`; `StickyDeltaPricing::get_iv` returns `None` on non-convergence |
 | STR-01 | S04 | Code present | only one provider implements `compute_gamma`; `hedging.rs:841` uses 0.0 |
 | STR-04 | S04 | Code present | `set_entry_vol` has no caller |
 | STR-10 | S04 | Code present | `iron_butterfly_impl.rs:112` uses the call wing |

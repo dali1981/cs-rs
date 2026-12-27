@@ -2,7 +2,7 @@
 
 - **Implements Spec:** [`SPEC-trustworthy-results.md`](../../../specs/SPEC-trustworthy-results.md) (R2, R4)
 - **Findings:** PRC-01, PRC-02, PRC-07
-- **Status:** Proposed
+- **Status:** Done (see [`STATUS.md`](../STATUS.md))
 
 ## Scope
 
