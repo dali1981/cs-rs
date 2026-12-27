@@ -28,9 +28,6 @@ impl CostSummary {
     }
 }
 
-// RollableTrade trait implementations
-pub mod rollable_impls;
-
 // HasAccounting trait implementations for trade results
 pub mod accounting_impls;
 

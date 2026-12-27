@@ -89,9 +89,11 @@ pub enum EarningsTime {
 
 ---
 
-## TradingCampaign
+## TradingCampaign *(Retired in `one-execution-path` S01)*
 
-**Canonical name:** `TradingCampaign`
+**Status:** Deleted in `one-execution-path` S01 (`DOM-01`, `DOM-10`, `DOM-15`, `APP-01`). Retained below for historical context only; scheduling concepts for future rolling-in-backtest design are preserved in `work/active/one-execution-path/audits/AUDIT-one-execution-path.md`.
+
+**Former canonical name:** `TradingCampaign`
 **Defined in:** `cs-domain/src/campaign/campaign.rs`
 **Owning context:** Campaign / Scheduling
 **Kind:** Domain aggregate
@@ -337,9 +339,11 @@ pub struct BacktestCommand {
 
 ---
 
-## CampaignCommand
+## CampaignCommand *(Retired in `one-execution-path` S01)*
 
-**Canonical name:** `CampaignCommand`
+**Status:** Deleted in `one-execution-path` S01 (`APP-01`, `APP-02`). Retained below for historical context only.
+
+**Former canonical name:** `CampaignCommand`
 **Defined in:** `cs-cli/src/commands/campaign.rs`
 **Owning context:** Application / Composition
 **Kind:** CLI dispatch handler (not a domain type)

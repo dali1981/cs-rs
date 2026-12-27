@@ -160,5 +160,5 @@ Each invariant is intentionally testable and tied to concrete code paths.
 - `post-earnings-straddle`
 
 ### Experimental or non-canonical run surfaces
-- Session/campaign-only trade structures in `SessionExecutor` paths (`strangle`, `butterfly`, `condor`, `iron_condor`) are not part of the canonical `cs backtest` contract.
+- The legacy campaign / `SessionExecutor` path (`strangle`, `butterfly`, `condor`, `iron_condor`) was retired in `one-execution-path` S01 (real 4-strike `Condor`/`IronCondor` are planned for `StructureKind`/`cs matrix` in S03).
 - Legacy direct strategy wrapper methods in `BacktestUseCase` were removed in DAL-153; canonical execution routes through `execute`.

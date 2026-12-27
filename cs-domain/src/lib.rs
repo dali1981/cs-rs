@@ -6,19 +6,15 @@
 pub const CONTRACT_MULTIPLIER: i32 = 100;
 
 pub mod accounting;
-pub mod campaign;
 pub mod config;
 pub mod datetime;
 pub mod entities;
-pub mod expiration;
 pub mod hedging;
 pub mod investment;
 pub mod payoff;
 pub mod pnl;
-pub mod ports;
 pub mod position;
 pub mod repositories;
-pub mod roll;
 pub mod rules;
 pub mod strategy;
 pub mod strike_selection;
@@ -33,7 +29,7 @@ pub mod value_objects;
 pub use datetime::{eastern_to_utc, MarketTime, TradingDate, TradingTimestamp, YEAR_DAYS};
 pub use entities::*;
 pub use strike_selection::{
-    ExpiryRule, ExpirySchedule, IvRatioBasis, OptionStrategy, StrategyError, StrikeMatchMode,
+    ExpiryRule, ExpirySchedule, IvRatioBasis, StrategyError, StrikeMatchMode,
     TradeSelectionCriteria,
 };
 pub use value_objects::*;
@@ -44,30 +40,23 @@ pub use accounting::{
     MarginConfig, MarginMode, OptionLegInput, OptionRight, OptionsMarginConfig, ReturnBasis,
     StockMarginConfig, StockMarginMode, TradeAccounting, TradeStatistics,
 };
-pub use campaign::{
-    EarningsTimingType, PeriodPolicy, SessionAction, SessionContext, SessionSchedule,
-    TradingCampaign, TradingSession,
-};
 pub use config::FilterCriteria;
-pub use expiration::{ExpirationCycle, ExpirationPolicy};
 pub use hedging::*;
 pub use payoff::{
     theoretical_max_loss_per_share, unclamped_max_terminal_pnl_per_share,
     unclamped_min_terminal_pnl_per_share, wider_wing_width,
 };
 pub use pnl::{per_trade_sharpe, sample_std, PnlStatistics, ToPnlRecord, TradePnlRecord};
-pub use ports::{TradeFactory, TradeFactoryError};
 pub use position::{
     DailyAttribution, DailyMarkSnapshot, PositionAttribution, PositionGreeks, PositionSnapshot,
 };
 pub use repositories::*;
-pub use roll::{RollEvent, RollPolicy};
 pub use rules::{
     EventRule, FileRulesConfig, MarketRule, RuleError, RuleLevel, RulesConfig, TradeRule,
 };
 pub use strategy::{FailedTrade, TradeStructure};
 pub use timing::*;
-pub use trade::{CompositeTrade, LegPosition, RollableTrade, TradeConstructionError, TradeResult};
+pub use trade::{CompositeTrade, LegPosition, TradeResult};
 pub use trading_costs::{
     ApplyCosts, CostPreset, HasTradingCost, LegContext, TradeSide, TradeType, TradingContext,
     TradingCost, TradingCostBreakdown, TradingCostCalculator, TradingCostConfig,

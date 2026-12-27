@@ -157,6 +157,29 @@ strip_comments_check "no BacktestUseCaseEnum in cs-app"   '\bBacktestUseCaseEnum
 strip_comments_check "no vendor repo types in cs-cli"     '\b(FinqOptionsRepository|FinqEquityRepository|IbOptionsRepository|IbEquityRepository|EarningsReaderAdapter)\b' cs-cli/src/
 strip_comments_check "no vendor repo types in cs-python"  '\b(FinqOptionsRepository|FinqEquityRepository|IbOptionsRepository|IbEquityRepository|EarningsReaderAdapter)\b' cs-python/src/
 
+strip_comments_check "no CampaignUseCase in cs-backtest"          '\bCampaignUseCase\b'          cs-backtest/src/
+strip_comments_check "no CampaignUseCase in cs-app"               '\bCampaignUseCase\b'          cs-app/src/
+strip_comments_check "no CampaignUseCase in cs-cli"               '\bCampaignUseCase\b'          cs-cli/src/
+strip_comments_check "no SessionExecutor in cs-backtest"          '\bSessionExecutor\b'          cs-backtest/src/
+strip_comments_check "no SessionExecutor in cs-app"               '\bSessionExecutor\b'          cs-app/src/
+strip_comments_check "no SessionExecutor in cs-cli"               '\bSessionExecutor\b'          cs-cli/src/
+strip_comments_check "no DefaultTradeFactory in cs-backtest"      '\bDefaultTradeFactory\b'      cs-backtest/src/
+strip_comments_check "no DefaultTradeFactory in cs-app"           '\bDefaultTradeFactory\b'      cs-app/src/
+strip_comments_check "no DefaultTradeFactory in cs-cli"           '\bDefaultTradeFactory\b'      cs-cli/src/
+strip_comments_check "no TradeExecutor in cs-backtest"            '\bTradeExecutor\b'            cs-backtest/src/
+strip_comments_check "no TradeExecutor in cs-app"                 '\bTradeExecutor\b'            cs-app/src/
+strip_comments_check "no TradeExecutor in cs-cli"                 '\bTradeExecutor\b'            cs-cli/src/
+strip_comments_check "no execute_trade_lifecycle in cs-backtest"  '\bexecute_trade_lifecycle\b'  cs-backtest/src/
+strip_comments_check "no execute_trade_lifecycle in cs-app"       '\bexecute_trade_lifecycle\b'  cs-app/src/
+strip_comments_check "no execute_trade_lifecycle in cs-cli"       '\bexecute_trade_lifecycle\b'  cs-cli/src/
+strip_comments_check "no pub trait TradeFactory in cs-domain"     '\bpub\s+trait\s+TradeFactory\b'     cs-domain/src/
+strip_comments_check "no pub trait RollableTrade in cs-domain"    '\bpub\s+trait\s+RollableTrade\b'    cs-domain/src/
+strip_comments_check "no pub enum OptionStrategy in cs-domain"    '\bpub\s+enum\s+OptionStrategy\b'    cs-domain/src/
+strip_comments_check "no pub struct TradingCampaign in cs-domain" '\bpub\s+struct\s+TradingCampaign\b' cs-domain/src/
+strip_comments_check "no pub enum PeriodPolicy in cs-domain"      '\bpub\s+enum\s+PeriodPolicy\b'      cs-domain/src/
+strip_comments_check "no pub enum RollPolicy in cs-domain"        '\bpub\s+enum\s+RollPolicy\b'        cs-domain/src/
+strip_comments_check "no pub enum ExpirationPolicy in cs-domain"  '\bpub\s+enum\s+ExpirationPolicy\b'  cs-domain/src/
+
 helper_files=$(find cs-*/src -type f \( -name '*_helpers.rs' -o -name 'helpers.rs' \) 2>/dev/null || true)
 if [ -n "$helper_files" ]; then
   echo "  FAIL [no *helpers*.rs modules]:"

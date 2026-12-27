@@ -219,22 +219,6 @@ pub struct MultiLegStrikeSelection {
     pub expiration: NaiveDate,
 }
 
-/// Option strategy type (the trade structure)
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[derive(Default)]
-pub enum OptionStrategy {
-    #[default]
-    CalendarSpread,
-    IronButterfly,
-    Straddle,
-    CalendarStraddle,
-    Strangle,
-    Butterfly,
-    Condor,
-    IronCondor,
-}
-
 /// Select short and long expirations for calendar/diagonal spreads
 pub fn select_expirations(
     expirations: &[NaiveDate],

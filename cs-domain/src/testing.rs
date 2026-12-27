@@ -16,8 +16,7 @@
 //! | Type | Decision | Rationale |
 //! |------|----------|-----------|
 //! | `EarningsEvent` | **Builder added** | High churn; many test init sites; struct grows fields frequently |
-//! | `TradingCampaign` | **Builder added** | 9 fields; all test sites previously used direct init; field names drift |
-//! | `execution::types::ExecutionConfig` | **No builder** | Already has 4 factory methods (`for_straddle`, `for_calendar_spread`, `for_iron_butterfly`, `for_calendar_straddle`) plus `with_*` setters. Test code already uses factory methods exclusively. One production direct-init site (`campaign_use_case.rs`) was fixed to use the factory method. |
+//! | `execution::types::ExecutionConfig` | **No builder** | Already has 4 factory methods (`for_straddle`, `for_calendar_spread`, `for_iron_butterfly`, `for_calendar_straddle`) plus `with_*` setters. |
 //! | `config::execution::ExecutionConfig` | **No builder** | Single-field struct (`parallel: bool`); `Default` impl is sufficient |
 //! | `TradeIntent` | **No builder** | Type does not exist in the codebase (appears only in docs) |
 //! | `Greeks` | **No builder** | Pure value object, 5 fields all named and typed `f64`; `Greeks::ZERO` serves as zero-default; direct struct init is idiomatic and clear |
@@ -29,16 +28,10 @@ use async_trait::async_trait;
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use rust_decimal::Decimal;
 
-use crate::campaign::{PeriodPolicy, TradingCampaign};
 use crate::datetime::{eastern_to_utc, EASTERN};
 use crate::entities::EarningsEvent;
-use crate::expiration::ExpirationPolicy;
 use crate::repositories::{EquityDataRepository, OptionsDataRepository, RepositoryError};
-use crate::strike_selection::OptionStrategy;
-use crate::value_objects::{
-    EarningsTime, EquityBar, IronButterflyConfig, MultiLegStrategyConfig, OptionBar, SpotPrice,
-    Strike, TradeDirection,
-};
+use crate::value_objects::{EarningsTime, EquityBar, OptionBar, SpotPrice, Strike};
 
 // ── EarningsEventBuilder ──────────────────────────────────────────────────────
 
@@ -123,140 +116,6 @@ impl EarningsEventBuilder {
             company_name: self.company_name,
             eps_forecast: None,
             market_cap: self.market_cap,
-        }
-    }
-}
-
-// ── TradingCampaignBuilder ────────────────────────────────────────────────────
-
-/// Builder for [`TradingCampaign`] — use in tests instead of direct struct init.
-///
-/// Default values:
-/// - `symbol`: "TEST"
-/// - `strategy`: `OptionStrategy::CalendarSpread`
-/// - `start_date`: 2025-01-01
-/// - `end_date`: 2025-12-31
-/// - `period_policy`: `PeriodPolicy::cross_earnings()`
-/// - `expiration_policy`: `ExpirationPolicy::FirstAfter { min_date: 2025-01-01 }`
-/// - `iron_butterfly_config`: `None`
-/// - `multi_leg_strategy_config`: `None`
-/// - `trade_direction`: `TradeDirection::Short`
-///
-/// # Invariants enforced by `build()`
-/// - `symbol` must not be empty
-/// - `end_date` must be >= `start_date`
-pub struct TradingCampaignBuilder {
-    symbol: String,
-    strategy: OptionStrategy,
-    start_date: NaiveDate,
-    end_date: NaiveDate,
-    period_policy: PeriodPolicy,
-    expiration_policy: ExpirationPolicy,
-    iron_butterfly_config: Option<IronButterflyConfig>,
-    multi_leg_strategy_config: Option<MultiLegStrategyConfig>,
-    trade_direction: TradeDirection,
-    timing: crate::value_objects::TimingConfig,
-}
-
-impl Default for TradingCampaignBuilder {
-    fn default() -> Self {
-        Self::new("TEST")
-    }
-}
-
-impl TradingCampaignBuilder {
-    pub fn new(symbol: &str) -> Self {
-        let start = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
-        Self {
-            symbol: symbol.to_string(),
-            strategy: OptionStrategy::CalendarSpread,
-            start_date: start,
-            end_date: NaiveDate::from_ymd_opt(2025, 12, 31).unwrap(),
-            period_policy: PeriodPolicy::cross_earnings(),
-            expiration_policy: ExpirationPolicy::FirstAfter { min_date: start },
-            iron_butterfly_config: None,
-            multi_leg_strategy_config: None,
-            trade_direction: TradeDirection::Short,
-            timing: crate::value_objects::TimingConfig::default(),
-        }
-    }
-
-    pub fn symbol(mut self, symbol: &str) -> Self {
-        self.symbol = symbol.to_string();
-        self
-    }
-
-    pub fn strategy(mut self, strategy: OptionStrategy) -> Self {
-        self.strategy = strategy;
-        self
-    }
-
-    pub fn start_date(mut self, date: NaiveDate) -> Self {
-        self.start_date = date;
-        self
-    }
-
-    pub fn end_date(mut self, date: NaiveDate) -> Self {
-        self.end_date = date;
-        self
-    }
-
-    pub fn timing(mut self, timing: crate::value_objects::TimingConfig) -> Self {
-        self.timing = timing;
-        self
-    }
-
-    pub fn period_policy(mut self, policy: PeriodPolicy) -> Self {
-        self.period_policy = policy;
-        self
-    }
-
-    pub fn expiration_policy(mut self, policy: ExpirationPolicy) -> Self {
-        self.expiration_policy = policy;
-        self
-    }
-
-    pub fn iron_butterfly_config(mut self, config: IronButterflyConfig) -> Self {
-        self.iron_butterfly_config = Some(config);
-        self
-    }
-
-    pub fn multi_leg_strategy_config(mut self, config: MultiLegStrategyConfig) -> Self {
-        self.multi_leg_strategy_config = Some(config);
-        self
-    }
-
-    pub fn trade_direction(mut self, direction: TradeDirection) -> Self {
-        self.trade_direction = direction;
-        self
-    }
-
-    /// Build the `TradingCampaign`.
-    ///
-    /// # Panics
-    /// Panics if `symbol` is empty or `end_date` < `start_date`.
-    pub fn build(self) -> TradingCampaign {
-        assert!(
-            !self.symbol.is_empty(),
-            "TradingCampaignBuilder: symbol must not be empty"
-        );
-        assert!(
-            self.end_date >= self.start_date,
-            "TradingCampaignBuilder: end_date ({}) must be >= start_date ({})",
-            self.end_date,
-            self.start_date,
-        );
-        TradingCampaign {
-            symbol: self.symbol,
-            strategy: self.strategy,
-            start_date: self.start_date,
-            end_date: self.end_date,
-            period_policy: self.period_policy,
-            expiration_policy: self.expiration_policy,
-            iron_butterfly_config: self.iron_butterfly_config,
-            multi_leg_strategy_config: self.multi_leg_strategy_config,
-            trade_direction: self.trade_direction,
-            timing: self.timing,
         }
     }
 }
@@ -847,43 +706,8 @@ mod tests {
     }
 
     #[test]
-    fn trading_campaign_builder_default_symbol() {
-        let campaign = TradingCampaignBuilder::default().build();
-        assert_eq!(campaign.symbol, "TEST");
-        assert_eq!(campaign.strategy, OptionStrategy::CalendarSpread);
-        assert!(campaign.iron_butterfly_config.is_none());
-        assert!(campaign.multi_leg_strategy_config.is_none());
-        assert_eq!(campaign.trade_direction, TradeDirection::Short);
-    }
-
-    #[test]
-    fn trading_campaign_builder_overrides() {
-        let campaign = TradingCampaignBuilder::new("MSFT")
-            .strategy(OptionStrategy::Straddle)
-            .build();
-
-        assert_eq!(campaign.symbol, "MSFT");
-        assert_eq!(campaign.strategy, OptionStrategy::Straddle);
-    }
-
-    #[test]
     #[should_panic(expected = "symbol must not be empty")]
     fn earnings_event_builder_rejects_empty_symbol() {
         EarningsEventBuilder::new("").build();
-    }
-
-    #[test]
-    #[should_panic(expected = "symbol must not be empty")]
-    fn trading_campaign_builder_rejects_empty_symbol() {
-        TradingCampaignBuilder::new("").build();
-    }
-
-    #[test]
-    #[should_panic(expected = "end_date")]
-    fn trading_campaign_builder_rejects_inverted_dates() {
-        TradingCampaignBuilder::new("TEST")
-            .start_date(NaiveDate::from_ymd_opt(2025, 12, 31).unwrap())
-            .end_date(NaiveDate::from_ymd_opt(2025, 1, 1).unwrap())
-            .build();
     }
 }

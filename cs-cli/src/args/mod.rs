@@ -10,8 +10,6 @@ pub mod analyze;
 pub mod atm_iv;
 pub mod attribution;
 pub mod backtest;
-#[cfg(feature = "experimental-cli")]
-pub mod campaign;
 pub mod common;
 #[cfg(feature = "experimental-cli")]
 pub mod earnings;
@@ -46,8 +44,6 @@ pub use analyze::AnalyzeArgs;
 pub use atm_iv::AtmIvArgs;
 pub use attribution::AttributionArgs;
 pub use backtest::BacktestArgs;
-#[cfg(feature = "experimental-cli")]
-pub use campaign::CampaignArgs;
 pub use common::GlobalArgs;
 #[cfg(feature = "experimental-cli")]
 pub use earnings::EarningsAnalysisArgs;

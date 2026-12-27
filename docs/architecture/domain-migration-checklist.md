@@ -16,14 +16,14 @@ See the vocabulary doc for what "canonical" means per concept.
 |---------|-----------|-------------------|-----------------|-----------------|----------|-------|
 | `EarningsEvent` | ✅ Yes | ⚠️ Yes — `date`, `time` in stale test mocks | ❌ No | N/A | **High** | Test mocks in `cs-domain/src/rules/event.rs` and `cs-backtest/src/rules/evaluator.rs` use old field names |
 | `EarningsTime` | ✅ Yes | ❌ No | N/A | N/A | Low | Stable — 3 clean variants |
-| `TradingCampaign` | ✅ Yes | ❌ No | ❌ No | N/A | Medium | Older tests construct directly without `multi_leg_strategy_config` — works today but fragile |
+| `TradingCampaign` | 🗑️ Retired | ❌ No | — | — | — | Deleted in `one-execution-path` S01 (`DOM-01`, `DOM-10`, `DOM-15`) |
 | `TradeDirection` | ✅ Yes | ❌ No | N/A | N/A | Low | Stable — 2 clean variants |
 | `Greeks` | ✅ Yes | ❌ No | N/A | N/A | Low | Clean; `PositionGreeks` wrapper is correct |
 | `TradeIntent` | ❌ Does not exist | N/A | N/A | N/A | Deferred | Closest current equivalent: `TradeOpportunity` |
 | `ExecutedTrade` | ❌ Does not exist | N/A | N/A | N/A | Deferred | Closest: `CalendarSpreadResult` etc. in `entities.rs` |
 | `TradeAccounting` | ✅ Yes | ❌ No | ✅ Factory methods | N/A | Low | Well-designed — factory pattern already in place |
 | `BacktestCommand` | ⚠️ Partial | `data_dir` deprecated in `BacktestConfig` | ✅ `BacktestConfigBuilder` | ❌ No — `BacktestConfig` is DTO/domain hybrid | **High** | ADR-0003 target |
-| `CampaignCommand` | ⚠️ Partial | ❌ No | ✅ `CampaignConfigBuilder` | ❌ No — `CampaignConfig` is DTO/domain hybrid | **High** | ADR-0003 target |
+| `CampaignCommand` | 🗑️ Retired | ❌ No | — | — | — | Deleted in `one-execution-path` S01 (`APP-01`, `APP-02`) |
 
 ---
 
@@ -64,35 +64,17 @@ and the infrastructure adapter mapping function.
 
 ---
 
-#### 3. Split `CampaignConfig` into DTO + application command
+#### 3. ~~Split `CampaignConfig` into DTO + application command~~ *(Retired in `one-execution-path` S01)*
 
-**Scope:** Same pattern as `BacktestConfig`.
-
-**Files to touch:**
-- `cs-backtest/src/campaign_config.rs` — extract domain fields
-- `cs-cli/src/config/campaign_builder.rs` — produce campaign command from CLI args
-- `cs-backtest/src/campaign_use_case.rs` — consume command instead of config
-
-**Acceptance:** `CampaignConfig.data_dir` and `CampaignConfig.earnings_source` are in the
-DTO only. `OptionStrategy`, `PeriodPolicy`, `ExpirationPolicy` flow through a typed command.
-
-*Current state (2026-12-27):* `earnings_source` has been removed from both `BacktestConfig` and `CampaignConfig` and moved (with `EarningsProvider`) to `cs-app/src/earnings_source.rs`; `CampaignConfig.data_dir` and the full DTO/command split remain open.
-
-**Linked ADR:** ADR-0003
+`cs campaign`, `CampaignConfig`, `CampaignConfigBuilder`, and `CampaignUseCase` were deleted in `one-execution-path` S01 (`APP-01`, `APP-02`).
 
 ---
 
 ### Medium — after High items
 
-#### 4. Introduce `TradingCampaignBuilder`
+#### 4. ~~Introduce `TradingCampaignBuilder`~~ *(Retired in `one-execution-path` S01)*
 
-**Scope:** Add builder in `cs-domain/src/campaign/`. Update tests that construct directly.
-
-**Files to touch:**
-- `cs-domain/src/campaign/campaign.rs` — add builder or separate `builders` module
-- `cs-domain/src/campaign/campaign.rs` test section — migrate test construction
-
-**Linked ADR:** ADR-0005
+`TradingCampaign` and `TradingCampaignBuilder` were deleted in `one-execution-path` S01 (`DOM-01`, `DOM-10`, `DOM-15`).
 
 ---
 

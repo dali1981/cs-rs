@@ -9,9 +9,7 @@ use cs_cli::args::{
     AllocateArgs, BacktestArgs, EvaluateArgs, GlobalArgs, MatrixArgs, RiskSweepArgs,
 };
 #[cfg(feature = "experimental-cli")]
-use cs_cli::args::{
-    AnalyzeArgs, AtmIvArgs, CampaignArgs, EarningsAnalysisArgs, PriceArgs, PricingStudyArgs,
-};
+use cs_cli::args::{AnalyzeArgs, AtmIvArgs, EarningsAnalysisArgs, PriceArgs, PricingStudyArgs};
 use cs_cli::cli::{Cli, Commands};
 
 #[tokio::main]
@@ -52,8 +50,6 @@ async fn main() -> Result<()> {
         Commands::AtmIv(args) => handle_atm_iv(args, cli.global).await,
         #[cfg(feature = "experimental-cli")]
         Commands::EarningsAnalysis(args) => handle_earnings_analysis(args, cli.global).await,
-        #[cfg(feature = "experimental-cli")]
-        Commands::Campaign(args) => handle_campaign(args, cli.global).await,
     }
 }
 
@@ -63,8 +59,8 @@ async fn main() -> Result<()> {
 
 #[cfg(feature = "experimental-cli")]
 use cs_cli::commands::{
-    analyze::AnalyzeCommand, atm_iv::AtmIvCommand, campaign::CampaignCommand,
-    earnings::EarningsAnalysisCommand, price::PriceCommand, pricing_study::PricingStudyCommand,
+    analyze::AnalyzeCommand, atm_iv::AtmIvCommand, earnings::EarningsAnalysisCommand,
+    price::PriceCommand, pricing_study::PricingStudyCommand,
 };
 use cs_cli::commands::{
     backtest::BacktestCommand,
@@ -125,11 +121,5 @@ async fn handle_atm_iv(args: &AtmIvArgs, global: GlobalArgs) -> Result<()> {
 #[cfg(feature = "experimental-cli")]
 async fn handle_earnings_analysis(args: &EarningsAnalysisArgs, global: GlobalArgs) -> Result<()> {
     let command = EarningsAnalysisCommand::new(args.clone(), global);
-    command.execute().await
-}
-
-#[cfg(feature = "experimental-cli")]
-async fn handle_campaign(args: &CampaignArgs, global: GlobalArgs) -> Result<()> {
-    let command = CampaignCommand::new(args.clone(), global);
     command.execute().await
 }

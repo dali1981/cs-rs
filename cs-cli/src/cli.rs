@@ -6,9 +6,7 @@ use crate::args::{
     AllocateArgs, BacktestArgs, EvaluateArgs, GlobalArgs, MatrixArgs, RiskSweepArgs,
 };
 #[cfg(feature = "experimental-cli")]
-use crate::args::{
-    AnalyzeArgs, AtmIvArgs, CampaignArgs, EarningsAnalysisArgs, PriceArgs, PricingStudyArgs,
-};
+use crate::args::{AnalyzeArgs, AtmIvArgs, EarningsAnalysisArgs, PriceArgs, PricingStudyArgs};
 
 /// Calendar Spread Backtest CLI
 #[derive(Parser)]
@@ -73,9 +71,4 @@ pub enum Commands {
     #[cfg(feature = "experimental-cli")]
     #[command(about = "[experimental] Analyze earnings event impacts")]
     EarningsAnalysis(EarningsAnalysisArgs),
-
-    /// [experimental] Run campaign-based backtest (declarative scheduling)
-    #[cfg(feature = "experimental-cli")]
-    #[command(about = "[experimental] Run campaign-based backtest")]
-    Campaign(CampaignArgs),
 }

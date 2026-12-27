@@ -1,12 +1,10 @@
 // cs-backtest: Backtest execution engine
 
-pub mod campaign;
 pub mod config;
 pub mod engine;
 pub mod investment;
 
 // Preserve flat module paths for internal and external callers
-pub use campaign::{campaign_config, campaign_use_case, session_executor, trade_executor};
 pub use engine::{
     backtest_use_case, batch, commands, matrix, run_contract, runner, trade_simulator, trade_view,
 };
@@ -17,7 +15,6 @@ pub use commands::{
 };
 
 // Config
-pub use campaign_config::CampaignConfig;
 pub use config::{
     compose_backtest_dependencies, compose_matrix_dependencies, BacktestConfig,
     BacktestDependencies, ConfigError, EntryChecks, MinEntryCost, SelectionType, SpreadType,
@@ -27,7 +24,6 @@ pub use config::{
 pub use backtest_use_case::{
     BacktestError, BacktestResult, BacktestUseCase, TradeGenerationError, TradeResultMethods,
 };
-pub use campaign_use_case::{CampaignError, CampaignResult, CampaignUseCase};
 pub use matrix::MatrixBacktestResult;
 pub use run_contract::{RunSummary, StrategyFamily};
 pub use trade_view::{LegExecutionView, TradeResultView};
@@ -39,9 +35,5 @@ pub use cs_position::{
     ExecutionConfig, ExecutionError, HasDelta, HasGamma, HasIV, HedgedSimulationOutput,
     HedgingComparison, HedgingStats, SimulationOutput,
 };
-pub use runner::{execute_priced_trade, execute_trade_lifecycle, TradeExecutionOutcome};
-pub use trade_executor::TradeExecutor;
-pub use trade_simulator::{PrepareError, RawSimulationOutput, TradeSimulator};
-
-// Session-based execution
-pub use session_executor::{BatchResult, SessionExecutor, SessionPnL, SessionResult};
+pub use runner::{execute_priced_trade, TradeExecutionOutcome};
+pub use trade_simulator::{PrepareError, TradeSimulator};

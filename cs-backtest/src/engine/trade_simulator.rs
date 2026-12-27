@@ -1,18 +1,12 @@
-//! Trade Simulator - Encapsulated trade simulation workflow
+//! Trade Simulator - Market data preparation for trade execution
 //!
-//! This module provides a simulation-based approach to trade execution that:
-//! - Encapsulates common simulation parameters into a single struct
-//! - Extracts common data preparation (chain, surface, spot) into one method
-//! - Provides a generic run() method that returns raw simulation data
-//!
-//! The simulator is agnostic of business context (earnings events, hedging).
-//! It returns raw simulation data that the caller enriches as needed.
+//! Encapsulates common simulation data setup (entry chain, minute-aligned IV
+//! surface, spot price) behind `TradeSimulator::prepare`.
 
 use chrono::{DateTime, Utc};
 use cs_domain::*;
-use cs_position::{ExecutableTrade, ExecutionConfig, ExecutionError, SimulationOutput};
+use cs_position::ExecutionConfig;
 use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
-use cs_pricing::TradePricer;
 use cs_strategy::market_snapshot::PreparedData;
 
 /// Why the market data for a trade could not be prepared
@@ -28,28 +22,7 @@ pub enum PrepareError {
     NoSpot { time: DateTime<Utc>, detail: String },
 }
 
-/// Raw simulation output before enrichment
-///
-/// Contains the pricing data and simulation metadata. The caller can:
-/// - Construct a result with `T::to_result()` if they have an earnings event
-/// - Use the raw data for rolling/non-earnings scenarios
-/// - Apply hedging before or after result construction
-pub struct RawSimulationOutput<P> {
-    pub entry_pricing: P,
-    pub exit_pricing: P,
-    pub output: SimulationOutput,
-}
-
-/// Encapsulates all parameters needed for trade simulation
-///
-/// Instead of passing many arguments to every function, create a simulator once
-/// and reuse it for the prepare/select/run workflow.
-///
-/// The simulator only needs the symbol and market data - it doesn't care about
-/// business context (earnings events, hedging). The caller handles enrichment.
-///
-/// Strategy-specific parameters (option_type, wing_width, etc.) should be
-/// captured in the selection closure.
+/// Encapsulates parameters needed to prepare market data for a trade.
 pub struct TradeSimulator<'a> {
     pub options_repo: &'a dyn OptionsDataRepository,
     pub equity_repo: &'a dyn EquityDataRepository,
@@ -137,141 +110,5 @@ impl<'a> TradeSimulator<'a> {
             surface,
             entry_chain,
         })
-    }
-
-    /// Run simulation and return raw data
-    ///
-    /// Returns raw simulation output that can be enriched by the caller.
-    /// This is the core simulation: price entry, validate, price exit.
-    ///
-    /// # Returns
-    /// - `Ok(RawSimulationOutput)` - Entry/exit pricing and simulation metadata
-    /// - `Err(ExecutionError)` - If simulation failed (data missing, validation failed, etc.)
-    pub async fn run<T>(
-        &self,
-        trade: &T,
-        pricer: &T::Pricer,
-    ) -> Result<RawSimulationOutput<T::Pricing>, ExecutionError>
-    where
-        T: ExecutableTrade,
-    {
-        let symbol = trade.symbol().ok_or_else(|| {
-            ExecutionError::InvalidSpread("trade has no legs (missing symbol)".into())
-        })?;
-
-        // 1. Get spot prices
-        let entry_spot = self
-            .equity_repo
-            .get_spot_price(symbol, self.entry_time)
-            .await
-            .map_err(|e| ExecutionError::from_spot_error(symbol, self.entry_time, e))?;
-        let exit_spot = self
-            .equity_repo
-            .get_spot_price(symbol, self.exit_time)
-            .await
-            .map_err(|e| ExecutionError::from_spot_error(symbol, self.exit_time, e))?;
-
-        // 2. Get option chains
-        let entry_chain = self
-            .options_repo
-            .get_option_bars_at_time(symbol, self.entry_time)
-            .await
-            .map_err(|e| ExecutionError::from_options_error(symbol, self.entry_time, e))?;
-        let (exit_chain, exit_surface_time) = self
-            .options_repo
-            .get_option_bars_at_or_after_time(symbol, self.exit_time, 30)
-            .await
-            .map_err(|e| ExecutionError::from_options_error(symbol, self.exit_time, e))?;
-
-        // 3. Build IV surfaces with per-option spot prices (minute-aligned)
-        let entry_surface =
-            build_iv_surface_minute_aligned(&entry_chain, self.equity_repo, symbol).await?;
-        let entry_surface_time = entry_surface.as_ref().map(|s| s.as_of_time());
-
-        let exit_surface =
-            build_iv_surface_minute_aligned(&exit_chain, self.equity_repo, symbol).await?;
-
-        // 4. Price at entry
-        tracing::debug!(
-            symbol = self.symbol,
-            time = %self.entry_time,
-            phase = "entry",
-            "Pricing trade at entry"
-        );
-        let entry_pricing = pricer
-            .price_with_surface(
-                trade,
-                &entry_chain,
-                entry_spot.to_f64(),
-                self.entry_time,
-                entry_surface.as_ref(),
-            )
-            .map_err(|e| {
-                tracing::warn!(
-                    symbol = self.symbol,
-                    time = %self.entry_time,
-                    phase = "entry",
-                    error = %e,
-                    "Failed to price trade at entry"
-                );
-                e
-            })?;
-
-        // 5. Validate entry
-        T::validate_entry(&entry_pricing, self.config)?;
-
-        // 6. Price at exit
-        tracing::debug!(
-            symbol = self.symbol,
-            time = %self.exit_time,
-            phase = "exit",
-            "Pricing trade at exit"
-        );
-        let exit_pricing = pricer
-            .price_with_surface(
-                trade,
-                &exit_chain,
-                exit_spot.to_f64(),
-                self.exit_time,
-                exit_surface.as_ref(),
-            )
-            .map_err(|e| {
-                tracing::warn!(
-                    symbol = self.symbol,
-                    time = %self.exit_time,
-                    phase = "exit",
-                    error = %e,
-                    "Failed to price trade at exit"
-                );
-                e
-            })?;
-
-        // 7. Return raw simulation output
-        let output = SimulationOutput::new(
-            self.entry_time,
-            self.exit_time,
-            entry_spot.to_f64(),
-            exit_spot.to_f64(),
-            entry_surface_time,
-            exit_surface_time,
-        );
-
-        Ok(RawSimulationOutput {
-            entry_pricing,
-            exit_pricing,
-            output,
-        })
-    }
-
-    /// Helper to create a failed simulation output
-    pub fn failed_output(&self) -> SimulationOutput {
-        SimulationOutput::new(
-            self.entry_time,
-            self.exit_time,
-            0.0,
-            0.0,
-            None,
-            self.entry_time, // dummy
-        )
     }
 }

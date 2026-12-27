@@ -38,7 +38,5 @@ fn experimental_help_labels_non_canonical_commands() {
         .stdout(predicate::str::contains(
             "[experimental] Analyze earnings event impacts",
         ))
-        .stdout(predicate::str::contains(
-            "[experimental] Run campaign-based backtest",
-        ));
+        .stdout(predicate::str::contains("campaign").not());
 }

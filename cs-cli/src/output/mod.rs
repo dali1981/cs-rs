@@ -2,12 +2,10 @@
 
 pub mod atm_iv;
 pub mod backtest;
-pub mod campaign;
 pub mod investment_io;
 pub mod structured_df;
 
 pub use backtest::BacktestOutputHandler;
-pub use campaign::CampaignOutputHandler;
 
 use std::path::Path;
 
@@ -47,26 +45,6 @@ pub fn check_parent_dir(path: &Path, flag: &str) -> Result<()> {
         parent.display()
     );
     Ok(())
-}
-
-/// A symbol as a file-name stem: letters, digits, `-`, `_` and `.` stay, anything else (a path
-/// separator in particular) becomes `_`, and a leading `.` is covered so `..` cannot climb.
-pub fn safe_file_stem(symbol: &str) -> String {
-    let stem: String = symbol
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    if stem.starts_with('.') || stem.is_empty() {
-        format!("_{stem}")
-    } else {
-        stem
-    }
 }
 
 #[cfg(test)]
@@ -121,15 +99,5 @@ mod tests {
         let err = check_parent_dir(&dir.join("missing/r.json"), "--output").unwrap_err();
         assert!(err.to_string().contains("--output"), "{err}");
         let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn a_symbol_cannot_climb_out_of_the_output_directory() {
-        assert_eq!(safe_file_stem("AAPL"), "AAPL");
-        assert_eq!(safe_file_stem("BRK.B"), "BRK.B");
-        assert_eq!(safe_file_stem("../../other"), "_.._.._other");
-        assert_eq!(safe_file_stem(".."), "_..");
-        assert_eq!(safe_file_stem("a/b\\c"), "a_b_c");
-        assert_eq!(safe_file_stem(""), "_");
     }
 }

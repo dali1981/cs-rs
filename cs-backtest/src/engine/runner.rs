@@ -2,9 +2,7 @@
 
 use crate::backtest_use_case::TradeGenerationError;
 use crate::engine::enrichment;
-use crate::trade_simulator::{PrepareError, TradeSimulator};
 use chrono::{DateTime, Utc};
-use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::*;
 use cs_position::{
     simulate_with_hedging_prepriced, BprPricingContext, EntryPricingContext, ExecutableTrade,
@@ -14,8 +12,6 @@ use cs_pricing::composite_pricer::CompositePricing;
 use cs_pricing::TradePricer;
 use cs_strategy::market_snapshot::PreparedData;
 use cs_strategy::rules::RuleEvaluator;
-use cs_strategy::selection::StrikeSelector;
-use cs_strategy::{OptionsStrategy, StrategyContext};
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use std::sync::Arc;
@@ -128,103 +124,6 @@ fn build_bpr_contexts(
     }
 
     contexts
-}
-
-/// Execute one trade lifecycle for any pure `OptionsStrategy` and `TradePricer`.
-pub async fn execute_trade_lifecycle<S, Pr>(
-    strategy: &S,
-    pricer: &Pr,
-    options_repo: Arc<dyn OptionsDataRepository>,
-    equity_repo: Arc<dyn EquityDataRepository>,
-    selector: &dyn StrikeSelector,
-    criteria: &ExpirationCriteria,
-    exec_config: &ExecutionConfig,
-    event: &EarningsEvent,
-    entry_time: DateTime<Utc>,
-    exit_time: DateTime<Utc>,
-) -> Result<TradeExecutionOutcome<StructuredTradeResult>, ReadFailure>
-where
-    S: OptionsStrategy,
-    S::Trade: ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = StructuredTradeResult>
-        + CompositeTrade
-        + Clone
-        + Send
-        + Sync,
-    Pr: TradePricer<Trade = S::Trade, Pricing = CompositePricing> + Send + Sync,
-{
-    let simulator = TradeSimulator::new(
-        options_repo.as_ref(),
-        equity_repo.as_ref(),
-        &event.symbol,
-        entry_time,
-        exit_time,
-        exec_config,
-    );
-
-    // 1. Prepare market data
-    let data = match simulator.prepare().await {
-        Ok(data) => data,
-        Err(PrepareError::Repository(rf)) => return Err(rf),
-        Err(err) => {
-            return Ok(TradeExecutionOutcome::Dropped(drop_error(
-                event,
-                "NO_MARKET_DATA",
-                err.to_string(),
-                "data",
-            )));
-        }
-    };
-
-    // 2. Check market-level entry rules
-    if let Err(error) = passes_market_rules(strategy.rules(), event, &data) {
-        return Ok(TradeExecutionOutcome::Dropped(error));
-    }
-
-    // 3. Select trade via pure OptionsStrategy
-    let strat_ctx = StrategyContext::new(
-        event,
-        entry_time,
-        exit_time,
-        &data.spot,
-        &data.surface,
-        criteria,
-    );
-    let trade = match strategy.select_trade(&strat_ctx, selector) {
-        Ok(trade) => trade,
-        Err(err) => {
-            return Ok(TradeExecutionOutcome::Dropped(drop_error(
-                event,
-                "SELECTION_FAILED",
-                err.to_string(),
-                "selection",
-            )));
-        }
-    };
-
-    // 4. Validate structure (e.g. max_short_dte for straddles)
-    if let Err(rejection) = strategy.validate_structure(&trade, &strat_ctx) {
-        return Ok(TradeExecutionOutcome::Dropped(drop_error(
-            event,
-            rejection.reason,
-            rejection.details,
-            rejection.phase,
-        )));
-    }
-
-    // 5. Price and simulate trade
-    execute_priced_trade(
-        trade,
-        pricer,
-        &data,
-        strategy.rules(),
-        options_repo,
-        equity_repo,
-        exec_config,
-        event,
-        entry_time,
-        exit_time,
-    )
-    .await
 }
 
 pub(crate) async fn prepare_density_entry_window(
@@ -550,11 +449,13 @@ mod tests {
     };
     use chrono::NaiveDate;
     use cs_analytics::PricingModel;
+    use cs_domain::strike_selection::ExpirationCriteria;
     use cs_pricing::composite_pricer::{
         CalendarSpreadPricer, CompositePricer, IronButterflyCompositePricer, ShortStraddlePricer,
     };
     use cs_strategy::{
-        ComposedStrategy, EntryMetrics, RuleEvaluator, SignalSpec, TimingStrategy, VehicleSpec,
+        ComposedStrategy, EntryMetrics, OptionsStrategy, RuleEvaluator, SignalSpec,
+        StrategyContext, TimingStrategy, VehicleSpec,
     };
 
     #[test]

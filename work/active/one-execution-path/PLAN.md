@@ -7,7 +7,7 @@
 
 Follow [`.agents/skills/session-execution/SKILL.md`](../../../.agents/skills/session-execution/SKILL.md) for every session:
 
-1. **Approval gate (now):** Owner reviews this staged package under `work/input/one-execution-path/`. Only after approval, move it to `work/active/one-execution-path/` and cut branch `refactor/one-execution-path` from `chore/believable-gates` (`8ee867c`, or `main` once merged).
+1. **Approval gate (done):** Approved and activated under `work/active/one-execution-path/` on branch `refactor/one-execution-path` (cut from `chore/believable-gates` @ `6e93e12`).
 2. **Phase 0–1 (per session):** Read-only discovery + `rg` pre-flight check across all crates/tests/docs/scripts, surface any unexpected callers or decisions, stop for owner sign-off before editing.
 3. **Phase 2 (uncommitted, red-phase first):** Write failing behavior/compile-time tests (or baseline checks for pure deletions), apply the minimal scoped changes, update docs, and run full verification (`scripts/check.sh full`, `--no-default-features` `demo_smoke`, `--all-features` check, `configs/reference.toml` parity).
 4. **Phase 3 (owner check + independent Pro validator):** Dispatch a read-only Pro-model validator (`Model: "pro"`) covering acceptance criteria, quant edge cases, and zero broken links. Loop until **PASS**, then stop with all edits uncommitted for owner review.

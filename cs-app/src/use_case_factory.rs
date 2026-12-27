@@ -2,10 +2,7 @@
 
 use anyhow::Result;
 
-use cs_backtest::{
-    BacktestConfig, BacktestDependencies, BacktestUseCase, CampaignConfig, CampaignUseCase,
-    RunBacktestCommand,
-};
+use cs_backtest::{BacktestConfig, BacktestDependencies, BacktestUseCase, RunBacktestCommand};
 use cs_studies::{GenerateIvTimeSeriesUseCase, MinuteAlignedIvUseCase};
 
 use crate::{DataSourceConfig, EarningsSourceConfig, RecordedRunConfig, RepositoryFactory};
@@ -144,24 +141,6 @@ impl UseCaseFactory {
             options_repo,
             equity_repo,
             deps,
-        ))
-    }
-
-    /// Create a campaign use case with all dependencies wired.
-    pub fn create_campaign(
-        config: CampaignConfig,
-        earnings_source: &EarningsSourceConfig,
-    ) -> Result<CampaignUseCase> {
-        let data_source = DataSourceConfig::for_data_dir(config.data_dir.clone());
-        let (options_repo, equity_repo) =
-            RepositoryFactory::create_market_data_repos(&data_source, default_max_bar_age())?;
-        let earnings_repo = RepositoryFactory::create_earnings_repo(earnings_source)?;
-
-        Ok(CampaignUseCase::new(
-            earnings_repo,
-            options_repo,
-            equity_repo,
-            config,
         ))
     }
 

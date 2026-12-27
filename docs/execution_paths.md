@@ -69,12 +69,6 @@ The table below classifies all audited executable surfaces (entrypoints, orchest
 | `cs-cli/src/commands/atm_iv.rs` | `experimental` | Runnable command, but outside canonical `cs backtest` production path. |
 | `cs-backtest/src/atm_iv_use_case.rs` | `experimental` | Supports `atm-iv` command, not canonical backtest path. |
 | `cs-backtest/src/minute_aligned_iv_use_case.rs` | `experimental` | Supports `atm-iv` mode, not canonical backtest path. |
-| `cs-cli/src/commands/campaign.rs` | `experimental` | Runnable alternative path, not canonical backtest command. |
-| `cs-cli/src/config/campaign_builder.rs` | `experimental` | Campaign builder includes TODO/hardcoded fields; non-canonical path. |
-| `cs-cli/src/output/campaign.rs` | `experimental` | Output for campaign path only. |
-| `cs-backtest/src/campaign_use_case.rs` | `experimental` | Campaign orchestration path outside canonical command. |
-| `cs-backtest/src/session_executor.rs` | `experimental` | Session/campaign executor for non-canonical strategy set. |
-| `cs-backtest/src/earnings_analysis_use_case.rs` | `experimental` | Use case retained for analysis surfaces, not canonical backtest path. |
 | `cs-cli/src/commands/{analyze.rs,price.rs,earnings.rs}` | `experimental` | Quarantined behind non-default `experimental-cli` feature due DAL-152 dead classification. |
 | `cs-cli/src/parsing/time_config.rs::parse_delta_range` | `test-support` | Currently exercised only by local unit tests; not part of runtime path. |
 | `cs-backtest/src/lib.rs` legacy exports + files `{straddle_pricer.rs,iron_butterfly_pricer.rs,calendar_straddle_pricer.rs}` | `dead` | Deprecated legacy pricer surface superseded by `CompositePricer` family. |
@@ -84,7 +78,7 @@ The table below classifies all audited executable surfaces (entrypoints, orchest
 
 | Item | Problem | Proposed action |
 |---|---|---|
-| `analyze`, `price`, `earnings-analysis`, `atm-iv`, `campaign` command surfaces | Non-canonical paths can appear production-like when always exposed. | `quarantine` complete in DAL-153: gated behind non-default `experimental-cli` and labeled experimental. |
+| `analyze`, `price`, `earnings-analysis`, `atm-iv` command surfaces | Non-canonical paths can appear production-like when always exposed. | `quarantine` complete in DAL-153: gated behind non-default `experimental-cli` and labeled experimental. (`campaign` deleted in `one-execution-path` S01.) |
 | Legacy backtest wrapper APIs in `BacktestUseCase` | Parallel legacy API surface creates ambiguity vs canonical `execute`. | `remove` complete in DAL-153. |
 | Legacy pricer exports in `cs-backtest/src/lib.rs` | Deprecated surface remains exported and can be imported accidentally. | `quarantine` immediately (feature-gate or stop re-export), then `remove` in follow-up ticket. |
 | Unused earnings/parsing helper modules in `cs-cli` | Maintains misleading alternative paths with no current callers. | `remove` complete in DAL-153. |
@@ -110,4 +104,4 @@ The table below classifies all audited executable surfaces (entrypoints, orchest
 
 ## Canonical command clarity statement
 
-Invoking the canonical command (`cs backtest ...`) executes only the production chain listed above; campaign/ATM-IV/utility-bin/stub command paths are outside canonical execution and should not be used as runtime architecture references.
+Invoking the canonical command (`cs backtest ...`) executes only the production chain listed above; ATM-IV/pricing-study/analysis command paths are outside canonical execution and should not be used as runtime architecture references. (`cs campaign` and `cs-backtest/src/campaign/` were removed in `one-execution-path` S01.)

@@ -3,8 +3,8 @@
 use super::entry_checks::MinEntryCost;
 use chrono::{DateTime, Utc};
 use cs_domain::{
-    ApplyCosts, AttributionConfig, FailureReason, HedgeConfig, MarginConfig, OptionStrategy,
-    ReadFailure, RepositoryError, TradeType, TradingCostCalculator, TradingCostConfig,
+    ApplyCosts, AttributionConfig, FailureReason, HedgeConfig, MarginConfig, ReadFailure,
+    RepositoryError, TradeType, TradingCostCalculator, TradingCostConfig,
 };
 use cs_pricing::{PricingError, ToTradingContext};
 use rust_decimal::Decimal;
@@ -243,24 +243,6 @@ impl ExecutionConfig {
         let entry_cost = calculator.entry_cost(&entry_ctx);
         let exit_cost = calculator.exit_cost(&exit_ctx);
         result.apply_costs(entry_cost + exit_cost);
-    }
-
-    /// Create strategy-specific config based on option strategy type
-    ///
-    /// This factory method maps each OptionStrategy to its correct ExecutionConfig
-    /// with appropriate validation thresholds.
-    pub fn for_strategy(strategy: OptionStrategy, max_leg_iv: Option<f64>) -> Self {
-        match strategy {
-            OptionStrategy::CalendarSpread => Self::for_calendar_spread(max_leg_iv),
-            OptionStrategy::IronButterfly => Self::for_iron_butterfly(max_leg_iv),
-            OptionStrategy::Straddle => Self::for_straddle(max_leg_iv),
-            OptionStrategy::CalendarStraddle => Self::for_calendar_straddle(max_leg_iv),
-            // Multi-leg strategies: use iron butterfly config (credit spreads with wings)
-            OptionStrategy::Strangle => Self::for_iron_butterfly(max_leg_iv),
-            OptionStrategy::Butterfly => Self::for_iron_butterfly(max_leg_iv),
-            OptionStrategy::Condor => Self::for_iron_butterfly(max_leg_iv),
-            OptionStrategy::IronCondor => Self::for_iron_butterfly(max_leg_iv),
-        }
     }
 }
 
