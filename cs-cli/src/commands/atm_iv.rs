@@ -9,8 +9,8 @@ use cs_domain::value_objects::{AtmIvConfig, HvConfig, IvInterpolationMethod};
 
 use super::CommandHandler;
 use crate::args::{AtmIvArgs, GlobalArgs};
-use crate::factory::UseCaseFactory;
 use crate::output::atm_iv::{write_atm_iv_parquet, write_minute_aligned_iv_parquet};
+use cs_app::{DataSourceConfig, UseCaseFactory};
 
 /// ATM IV command handler
 pub struct AtmIvCommand {
@@ -100,10 +100,12 @@ impl CommandHandler for AtmIvCommand {
         // Create output directory
         std::fs::create_dir_all(&self.args.output)?;
 
+        let data_source = DataSourceConfig::for_data_dir(data_dir);
+
         // Process each symbol based on mode (minute-aligned is default)
         if !self.args.eod_pricing {
             // Use minute-aligned IV computation (default)
-            let use_case = UseCaseFactory::create_minute_aligned_iv(&data_dir)?;
+            let use_case = UseCaseFactory::create_minute_aligned_iv(&data_source)?;
 
             for symbol in &self.args.symbols {
                 println!("{}", style(format!("Processing {}...", symbol)).bold());
@@ -146,7 +148,7 @@ impl CommandHandler for AtmIvCommand {
             }
         } else {
             // Use EOD IV computation (--eod-pricing flag specified)
-            let use_case = UseCaseFactory::create_atm_iv(&data_dir)?;
+            let use_case = UseCaseFactory::create_atm_iv(&data_source)?;
 
             for symbol in &self.args.symbols {
                 println!("{}", style(format!("Processing {}...", symbol)).bold());

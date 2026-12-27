@@ -22,8 +22,8 @@ pub use commands::{
 pub use campaign_config::CampaignConfig;
 pub use config::{
     compose_backtest_dependencies, compose_matrix_dependencies, BacktestConfig,
-    BacktestDependencies, ConfigError, DataSourceConfig, EarningsProvider, EarningsSourceConfig,
-    EntryChecks, MinEntryCost, SelectionType, SpreadType,
+    BacktestDependencies, ConfigError, EarningsProvider, EarningsSourceConfig, EntryChecks,
+    MinEntryCost, SelectionType, SpreadType,
 };
 
 // Use cases
@@ -33,7 +33,7 @@ pub use backtest_use_case::{
 };
 pub use campaign_use_case::{CampaignError, CampaignResult, CampaignUseCase};
 pub use matrix::MatrixBacktestResult;
-pub use run_contract::{RunInput, RunOutput, RunSummary, StrategyFamily};
+pub use run_contract::{RunSummary, StrategyFamily};
 
 // Execution framework
 pub use batch::BatchRunner;

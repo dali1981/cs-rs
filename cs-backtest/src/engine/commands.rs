@@ -9,7 +9,7 @@
 //! accept this type directly, the temporary shim in `UseCaseFactory` can be removed.
 //!
 //! Does NOT contain:
-//! - `DataSourceConfig` — infrastructure, stays in the factory
+//! - `DataSourceConfig` — infrastructure, lives in `cs-app`
 //! - `EarningsSourceConfig` — infrastructure, stays in the factory
 //! - `data_dir` — deprecated field, never populated from this type
 //! - `serde` derives — this type is not a config file format
@@ -112,7 +112,7 @@ pub struct RiskConfig {
 ///
 /// Composed of five bounded sub-structures, each owning one concern.
 /// Produced by the CLI/config layer after parsing and normalization.
-/// Consumed by [`crate::factory::UseCaseFactory`] to create a [`crate::BacktestUseCase`].
+/// Consumed by `cs_app::UseCaseFactory` to create a [`crate::BacktestUseCase`].
 #[derive(Debug, Clone)]
 pub struct RunBacktestCommand {
     pub period: BacktestPeriod,

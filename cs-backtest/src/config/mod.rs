@@ -18,7 +18,7 @@ pub use compose::{
     build_composed_strategy, build_execution_config, build_strike_selector,
     compose_backtest_dependencies, compose_matrix_dependencies, BacktestDependencies,
 };
-pub use cs_domain::config::{DataSourceConfig, EarningsProvider, EarningsSourceConfig};
+pub use cs_domain::config::{EarningsProvider, EarningsSourceConfig};
 pub use entry_checks::{EntryChecks, MinEntryCost, MinEntryCostExt};
 pub use execution::ExecutionConfig;
 
@@ -95,10 +95,7 @@ pub enum TimingSpecError {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BacktestConfig {
-    /// Market data source (options and equity)
-    #[serde(default)]
-    pub data_source: DataSourceConfig,
-    /// DEPRECATED: Use data_source instead. Kept for backward compatibility.
+    /// DEPRECATED: Retained for backward compatibility with serialized run configs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data_dir: Option<PathBuf>,
     /// Earnings calendar data source (file or provider-based)
@@ -335,7 +332,6 @@ impl SelectionType {
 impl Default for BacktestConfig {
     fn default() -> Self {
         Self {
-            data_source: DataSourceConfig::default(),
             data_dir: None,
             earnings_source: EarningsSourceConfig::default(),
             // Default to 2020-01-01 to 2020-12-31 (will be overridden by CLI)
@@ -391,11 +387,6 @@ impl BacktestConfig {
     /// Extract TradingRange (when to initiate trades)
     pub fn trading_range(&self) -> TradingRange {
         TradingRange::new(self.start_date, self.end_date)
-    }
-
-    /// Get market data source configuration
-    pub fn market_data_source(&self) -> &DataSourceConfig {
-        &self.data_source
     }
 
     /// Extract ExecutionConfig (runtime)

@@ -561,8 +561,6 @@ impl AppConfig {
             .map_err(|reason| anyhow::anyhow!("[timing] {reason}"))?;
 
         Ok(cs_backtest::BacktestConfig {
-            // data_source will be set by BacktestConfigBuilder based on CLI args
-            data_source: cs_backtest::DataSourceConfig::default(),
             data_dir: Some(self.paths.data_dir.clone()),
             // earnings_source will be set by BacktestConfigBuilder from CLI args
             earnings_source: cs_backtest::EarningsSourceConfig::default(),

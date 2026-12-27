@@ -3,7 +3,8 @@
 This document defines the explicit run contract types used by canonical backtest execution.
 
 Source of truth:
-- `cs-backtest/src/run_contract.rs`
+- `cs-app/src/run_contract.rs` (`RunInput`, `RunOutput`, `RecordedRunConfig`)
+- `cs-backtest/src/engine/run_contract.rs` (`RunSummary`, `StrategyFamily`)
 
 ## Overview
 

@@ -10,8 +10,9 @@
 //!    filters/risk).
 
 use chrono::NaiveDate;
+use cs_app::DataSourceConfig;
 use cs_backtest::config::SpreadType;
-use cs_backtest::{BacktestConfig, DataSourceConfig, RunBacktestCommand};
+use cs_backtest::{BacktestConfig, RunBacktestCommand};
 use cs_cli::mapping::map_config_to_command;
 
 fn sample_config() -> BacktestConfig {
@@ -104,14 +105,14 @@ fn command_has_five_top_level_fields() {
     let _ = risk;
 }
 
-/// Infrastructure fields must NOT be present on `RunBacktestCommand`.
-/// Compile-time proof: the type does not have data_source, earnings_source, data_dir.
+/// Infrastructure fields must NOT be present on `RunBacktestCommand` or `BacktestConfig`.
+/// Compile-time proof: neither carries `data_source`.
 #[test]
 fn mapped_command_has_no_infra_fields() {
     let cfg = sample_config();
     let cmd = map_config_to_command(&cfg);
 
-    let data_source = cfg.data_source.clone();
+    let data_source = DataSourceConfig::default();
     let earnings_source = cfg.earnings_source.clone();
 
     assert_eq!(cmd.period.start_date, cfg.start_date);
@@ -120,12 +121,12 @@ fn mapped_command_has_no_infra_fields() {
 }
 
 /// Validates the explicit wiring invariant: command, data_source, earnings_source
-/// are all separate values produced independently from the same config.
+/// are all separate values.
 #[test]
 fn command_executes_without_bundle() {
     let cfg = sample_config();
     let command = map_config_to_command(&cfg);
-    let data_source = cfg.data_source.clone();
+    let data_source = DataSourceConfig::default();
     let earnings_source = cfg.earnings_source.clone();
 
     assert_eq!(command.period.start_date, cfg.start_date);

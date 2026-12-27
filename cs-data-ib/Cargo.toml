@@ -1,0 +1,11 @@
+[package]
+name = "cs-data-ib"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+cs-domain = { workspace = true }
+ib-data-collector = { workspace = true }
+rust_decimal = { workspace = true }
+chrono = { workspace = true }
+async-trait = { workspace = true }

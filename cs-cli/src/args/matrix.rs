@@ -301,6 +301,7 @@ mod tests {
                 .unwrap()
                 .build_raw_config()
                 .unwrap()
+                .0
                 .selection
                 .min_exit_dte
         };

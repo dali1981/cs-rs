@@ -21,7 +21,7 @@ CLI -> config -> use_case -> services -> domain -> adapters
 1. `cs-cli/src/main.rs::main` parses CLI and dispatches `Commands::Backtest`.
 2. `cs-cli/src/commands/backtest.rs::BacktestCommand::build_command` builds `(RunBacktestCommand, DataSourceConfig, EarningsSourceConfig)` via `BacktestConfigBuilder`.
 3. `cs-cli/src/mapping/backtest_command_mapper.rs::map_config_to_command` maps DTO config to typed run command.
-4. `cs-cli/src/factory/use_case_factory.rs::UseCaseFactory::create_backtest` wires repositories (`RepositoryFactory` or `IbRepositoryFactory`) and constructs `BacktestUseCase`.
+4. `cs-app/src/use_case_factory.rs::UseCaseFactory::create_backtest` wires repositories via `cs_app::RepositoryFactory` (`cs-data-finq`, `cs-data-ib`, `cs-data-earnings`, or `cs-data` in `demo`) and constructs `BacktestUseCase`.
 5. `cs-backtest/src/backtest_use_case.rs::BacktestUseCase::execute` selects strategy and calls `execute_with_strategy`.
 6. `cs-backtest/src/trade_strategy.rs` + `cs-backtest/src/execution/*` + `cs-backtest/src/rules/evaluator.rs` execute pricing, filtering, and result assembly.
 7. `cs-cli/src/output/backtest.rs::{display_unified,save_unified}` emits terminal summary and optional JSON output.
@@ -48,9 +48,9 @@ The table below classifies all audited executable surfaces (entrypoints, orchest
 | `cs-cli/src/config/builder.rs::{build,build_raw_config,parse_date}` | `production` | Canonical config layering/validation before execution. |
 | `cs-cli/src/config/app.rs` | `production` | Source for merged `AppConfig` -> `BacktestConfig` conversion used by builder. |
 | `cs-cli/src/mapping/backtest_command_mapper.rs::map_config_to_command` | `production` | Canonical DTO -> command handoff boundary. |
-| `cs-cli/src/factory/use_case_factory.rs::{create_backtest,create_backtest_with_factory,command_to_config}` | `production` | Repository wiring and use-case construction for canonical run. |
-| `cs-cli/src/factory/repository_factory.rs` | `production` | Default (full/demo) repo factory used by canonical create path. |
-| `cs-cli/src/factory/ib_repository_factory.rs` | `production` | Canonical IB branch when `--data-source ib` is selected. |
+| `cs-app/src/use_case_factory.rs::{create_backtest,create_backtest_from_config,command_to_config}` | `production` | Repository wiring and use-case construction shared by CLI and Python. |
+| `cs-app/src/repository_factory.rs` | `production` | Uniform (full/demo) trait-object repo factory selecting per-vendor adapter crates (`cs-data-finq`, `cs-data-ib`, `cs-data-earnings`) or `cs-data` demo fixtures. |
+| `cs-app/src/data_source.rs` | `production` | Composition-side `DataSourceConfig` resolution and provenance labeling. |
 | `cs-backtest/src/commands.rs::{RunBacktestCommand,...}` | `production` | Typed application command consumed by backtest use case path. |
 | `cs-backtest/src/config/mod.rs` | `production` | Runtime spread/selection/timing config used by execute path. |
 | `cs-backtest/src/backtest_use_case.rs::{execute,execute_with_strategy,execute_tradable_batch}` | `production` | Core orchestration path used by canonical command. |
@@ -58,9 +58,9 @@ The table below classifies all audited executable surfaces (entrypoints, orchest
 | `cs-backtest/src/execution/*` | `production` | Trade execution implementations used by strategy dispatch. |
 | `cs-backtest/src/rules/evaluator.rs` | `production` | Entry-rule gating in canonical backtest execution flow. |
 | `cs-backtest/src/trade_executor_factory.rs` | `production` | Production executor/pricer factory used by strategies. |
-| `cs-backtest/src/run_contract.rs::{RunInput,RunOutput,RunSummary}` | `production` | Canonical run summary contract emitted from canonical results. |
+| `cs-app/src/run_contract.rs::{RunInput,RunOutput,RecordedRunConfig}` + `cs-backtest/src/engine/run_contract.rs::RunSummary` | `production` | Canonical run input/output and summary contracts emitted from canonical results. |
 | `cs-cli/src/output/backtest.rs::{display_unified,save_unified}` | `production` | Canonical output path. |
-| `cs-domain/src/repositories.rs` + `cs-domain/src/infrastructure/{finq_*,ib_*,earnings_reader_adapter.rs,custom_file_earnings.rs,earnings_repo.rs}` | `production` | Domain ports and concrete adapters wired by canonical repository factories. |
+| `cs-domain/src/repositories.rs` + `cs-data/src/{custom_file_earnings.rs,earnings_repo.rs,demo_repos.rs}` + `cs-data-finq/src/*` + `cs-data-ib/src/*` + `cs-data-earnings/src/*` | `production` | Domain ports and per-vendor adapter crates wired by `cs-app`. |
 | `cs-cli/tests/command_mapper.rs` | `test-support` | Verifies command mapping invariants only in tests. |
 | `cs-cli/tests/demo_smoke.rs` | `test-support` | Demo smoke contract test, not runtime production code. |
 | `cs-backtest/tests/run_contract_spec.rs` | `test-support` | Run-contract and docs guard tests. |

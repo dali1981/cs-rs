@@ -15,9 +15,9 @@ use tabled::{Table, Tabled};
 use super::CommandHandler;
 use crate::args::{GlobalArgs, MatrixArgs};
 use crate::config::{validate_run_input, BacktestConfigBuilder};
-use crate::factory::UseCaseFactory;
 use crate::mapping::map_config_to_command;
 use crate::output;
+use cs_app::UseCaseFactory;
 
 /// Thin composition-root handler for `cs matrix`.
 pub struct MatrixCommand {
@@ -195,7 +195,7 @@ impl CommandHandler for MatrixCommand {
 
         let vehicles = self.args.parse_vehicles()?;
         let bt_args = self.args.to_backtest_args();
-        let mut config = BacktestConfigBuilder::from_args(&bt_args)
+        let (mut config, data_source) = BacktestConfigBuilder::from_args(&bt_args)
             .with_global(&self.global)
             .with_default_min_exit_dte(1)
             .with_config_files(&self.args.conf)?
@@ -226,7 +226,6 @@ impl CommandHandler for MatrixCommand {
             RuleEvaluator::new(rules_cfg),
         );
 
-        let data_source = config.data_source.clone();
         let earnings_source = config.earnings_source.clone();
         let command = map_config_to_command(&config);
         validate_run_input(&command, &data_source, &earnings_source)
@@ -250,14 +249,8 @@ impl CommandHandler for MatrixCommand {
         println!();
 
         let use_case =
-            UseCaseFactory::create_matrix_backtest(command, data_source, earnings_source)?;
+            UseCaseFactory::create_matrix_backtest(command, &data_source, earnings_source)?;
 
-        #[cfg(feature = "full")]
-        let result = use_case
-            .execute_matrix(&signal, &vehicles)
-            .await
-            .context("Matrix execution failed")?;
-        #[cfg(feature = "demo")]
         let result = use_case
             .execute_vehicle_matrix(&signal, &vehicles)
             .await

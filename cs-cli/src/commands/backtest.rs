@@ -7,9 +7,9 @@ use console::style;
 use super::CommandHandler;
 use crate::args::{BacktestArgs, GlobalArgs};
 use crate::config::{BacktestConfigBuilder, PathsConfig};
-use crate::factory::UseCaseFactory;
 use crate::output::BacktestOutputHandler;
-use cs_backtest::{DataSourceConfig, EarningsSourceConfig, RunBacktestCommand};
+use cs_app::{DataSourceConfig, UseCaseFactory};
+use cs_backtest::{EarningsSourceConfig, RunBacktestCommand};
 
 /// Backtest command handler.
 ///
@@ -53,7 +53,7 @@ impl CommandHandler for BacktestCommand {
             BacktestOutputHandler::check_output_path(output)?;
         }
         let (command, data_source, earnings_source) = self.build_command()?;
-        let run_config = serde_json::to_value(UseCaseFactory::command_to_config(
+        let run_config = serde_json::to_value(UseCaseFactory::recorded_run_config(
             command.clone(),
             data_source.clone(),
             earnings_source.clone(),
@@ -62,18 +62,10 @@ impl CommandHandler for BacktestCommand {
 
         // Log configuration, naming the layer the data directory came from:
         // the label used to say "default" when [paths] set it (RS-2.8)
-        let data_dir_source = match &data_source {
-            DataSourceConfig::Ib { .. } => "--ib-data-dir or IB_DATA_DIR",
-            DataSourceConfig::Finq { data_dir } => {
-                if self.global.data_dir.is_some() {
-                    "--data-dir or FINQ_DATA_DIR"
-                } else if *data_dir == PathsConfig::default().data_dir {
-                    "default (~/polygon/data)"
-                } else {
-                    "[paths] data_dir in a config file"
-                }
-            }
-        };
+        let data_dir_source = data_source.describe_dir_source(
+            self.global.data_dir.is_some(),
+            &PathsConfig::default().data_dir,
+        );
 
         println!("  Data source: {:?}", data_source);
         println!(
@@ -90,8 +82,8 @@ impl CommandHandler for BacktestCommand {
         );
         println!();
 
-        // 2. Wire repositories and create use case via factory
-        let use_case = UseCaseFactory::create_backtest(command, data_source, earnings_source)?;
+        // 2. Wire repositories and create use case via cs-app
+        let use_case = UseCaseFactory::create_backtest(command, &data_source, earnings_source)?;
 
         // 3. Execute
         let result = use_case

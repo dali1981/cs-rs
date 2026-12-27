@@ -1,9 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use chrono::{NaiveDate, Utc};
-use cs_backtest::{
-    DataSourceConfig, EarningsSourceConfig, RunBacktestCommand, SelectionType, SpreadType,
-};
+use cs_app::DataSourceConfig;
+use cs_backtest::{EarningsSourceConfig, RunBacktestCommand, SelectionType, SpreadType};
 use cs_domain::TradingCostConfig;
 use rust_decimal::Decimal;
 
@@ -397,9 +396,8 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use chrono::NaiveDate;
-    use cs_backtest::{
-        BacktestConfig, DataSourceConfig, EarningsSourceConfig, SelectionType, SpreadType,
-    };
+    use cs_app::DataSourceConfig;
+    use cs_backtest::{BacktestConfig, EarningsSourceConfig, SelectionType, SpreadType};
     use cs_domain::TradingCostConfig;
     use rust_decimal::Decimal;
 
@@ -434,9 +432,7 @@ mod tests {
     #[test]
     fn fails_on_missing_required_field() {
         let command = sample_command();
-        let data_source = DataSourceConfig::Finq {
-            data_dir: PathBuf::new(),
-        };
+        let data_source = DataSourceConfig::for_data_dir(PathBuf::new());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: PathBuf::new(),
             source: Default::default(),
@@ -459,9 +455,7 @@ mod tests {
         let earnings_dir = unique_test_dir("fill_earnings");
         make_non_empty_dir(&data_dir);
         make_non_empty_dir(&earnings_dir);
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),
@@ -497,9 +491,7 @@ mod tests {
         let mut command = sample_command();
         command.period.start_date = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
         command.period.end_date = NaiveDate::from_ymd_opt(2024, 2, 1).unwrap();
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),
@@ -528,9 +520,7 @@ mod tests {
 
         let mut command = sample_command();
         command.period.end_date = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),
@@ -557,9 +547,7 @@ mod tests {
         let missing_file = unique_test_dir("missing_earnings_file").join("earnings.parquet");
 
         let command = sample_command();
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::File {
             path: missing_file.clone(),
         };
@@ -585,9 +573,7 @@ mod tests {
         make_non_empty_dir(&earnings_dir);
 
         let command = sample_command();
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),
@@ -615,9 +601,7 @@ mod tests {
         make_non_empty_dir(&earnings_dir);
 
         let command = sample_command();
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),
@@ -651,9 +635,7 @@ mod tests {
         command.execution.delta_range = (0.9, 0.1);
         command.strategy.selection_strategy = SelectionType::ATM;
 
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),
@@ -681,9 +663,7 @@ mod tests {
         let mut command = sample_command();
         command.strategy.spread = SpreadType::IronButterfly;
         command.strategy.wing_width = 0.0;
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),
@@ -719,9 +699,7 @@ mod tests {
         let mut command = sample_command();
         command.strategy.selection_strategy = SelectionType::DeltaScan;
         command.execution.delta_range = (0.8, 0.2);
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),
@@ -760,9 +738,7 @@ mod tests {
             min_cost_per_leg: Some(Decimal::new(5, 0)),
             max_cost_per_leg: Some(Decimal::new(1, 0)),
         };
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),

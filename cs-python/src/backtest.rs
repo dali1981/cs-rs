@@ -2,11 +2,11 @@ use chrono::NaiveDate;
 use pyo3::prelude::*;
 use std::path::PathBuf;
 
+use cs_app::{DataSourceConfig, UseCaseFactory};
 use cs_backtest::{
-    BacktestConfig, BacktestUseCase, DataSourceConfig, EarningsProvider, EarningsSourceConfig,
-    SelectionType, SpreadType, UnifiedBacktestResult,
+    BacktestConfig, EarningsProvider, EarningsSourceConfig, SelectionType, SpreadType,
+    UnifiedBacktestResult,
 };
-use cs_data::{EarningsReaderAdapter, FinqEquityRepository, FinqOptionsRepository};
 use cs_domain::{IvRatioBasis, TimingConfig, TradeSelectionCriteria};
 
 use crate::domain::PyCalendarSpreadResult;
@@ -276,15 +276,9 @@ impl PyBacktestUseCase {
         };
 
         // Python sets these fields; everything else keeps the backtest defaults.
-        let data_dir = PathBuf::from(&self.config.data_dir);
+        let data_source = DataSourceConfig::for_data_dir(PathBuf::from(&self.config.data_dir));
         let rust_config = BacktestConfig {
-            data_source: DataSourceConfig::Finq {
-                data_dir: data_dir.clone(),
-            },
-            earnings_source: EarningsSourceConfig::provider(
-                earnings_provider,
-                earnings_dir.clone(),
-            ),
+            earnings_source: EarningsSourceConfig::provider(earnings_provider, earnings_dir),
             start_date: start,
             end_date: end,
             timing: TimingConfig {
@@ -315,21 +309,11 @@ impl PyBacktestUseCase {
             ..BacktestConfig::default()
         };
 
-        // Create repositories
-        let earnings_repo = Box::new(EarningsReaderAdapter::with_provider(
-            earnings_dir,
-            earnings_provider,
-        ));
-        let options_repo = FinqOptionsRepository::new(data_dir.clone()).with_max_bar_age(
-            chrono::Duration::minutes(rust_config.max_option_bar_age_minutes.into()),
-        );
-        let equity_repo = FinqEquityRepository::new(data_dir);
-
-        // Create backtest use case
-        let deps = cs_backtest::compose_backtest_dependencies(&rust_config).map_err(|e| {
-            PyErr::new::<pyo3::exceptions::PyValueError, _>(format!("Invalid config: {}", e))
-        })?;
-        let backtest = BacktestUseCase::new(earnings_repo, options_repo, equity_repo, deps);
+        // Wire repositories and build the use case through cs-app.
+        let backtest = UseCaseFactory::create_backtest_from_config(rust_config, &data_source)
+            .map_err(|e| {
+                PyErr::new::<pyo3::exceptions::PyValueError, _>(format!("Invalid config: {}", e))
+            })?;
 
         // Run backtest (release GIL during async execution)
         let runtime = tokio::runtime::Runtime::new().map_err(|e| {

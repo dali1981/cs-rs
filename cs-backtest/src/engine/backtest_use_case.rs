@@ -497,32 +497,42 @@ pub struct TradeGenerationError {
 }
 
 /// Main backtest use case (pure simulation runner with injected dependencies)
-pub struct BacktestUseCase<Opt, Eq>
-where
-    Opt: OptionsDataRepository,
-    Eq: EquityDataRepository,
-{
+pub struct BacktestUseCase {
     earnings_repo: Arc<dyn EarningsRepository>,
-    pub(crate) options_repo: Arc<Opt>,
-    pub(crate) equity_repo: Arc<Eq>,
+    pub(crate) options_repo: Arc<dyn OptionsDataRepository>,
+    pub(crate) equity_repo: Arc<dyn EquityDataRepository>,
     pub(crate) deps: BacktestDependencies,
 }
 
-impl<Opt, Eq> BacktestUseCase<Opt, Eq>
-where
-    Opt: OptionsDataRepository + 'static,
-    Eq: EquityDataRepository + 'static,
-{
-    pub fn new(
+impl BacktestUseCase {
+    pub fn new<Opt, Eq>(
         earnings_repo: Box<dyn EarningsRepository>,
         options_repo: Opt,
         equity_repo: Eq,
         deps: BacktestDependencies,
+    ) -> Self
+    where
+        Opt: OptionsDataRepository + 'static,
+        Eq: EquityDataRepository + 'static,
+    {
+        Self::from_shared(
+            earnings_repo,
+            Arc::new(options_repo),
+            Arc::new(equity_repo),
+            deps,
+        )
+    }
+
+    pub fn from_shared(
+        earnings_repo: Box<dyn EarningsRepository>,
+        options_repo: Arc<dyn OptionsDataRepository>,
+        equity_repo: Arc<dyn EquityDataRepository>,
+        deps: BacktestDependencies,
     ) -> Self {
         Self {
             earnings_repo: Arc::from(earnings_repo),
-            options_repo: Arc::new(options_repo),
-            equity_repo: Arc::new(equity_repo),
+            options_repo,
+            equity_repo,
             deps,
         }
     }

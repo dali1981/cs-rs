@@ -4,11 +4,15 @@ members = [
     "cs-analytics",
     "cs-domain",
     "cs-data",
+    "cs-data-finq",
+    "cs-data-ib",
+    "cs-data-earnings",
     "cs-pricing",
     "cs-strategy",
     "cs-position",
     "cs-studies",
     "cs-backtest",
+    "cs-app",
     "cs-cli",
     "cs-python",
 ]
@@ -24,18 +28,25 @@ authors = ["Mohamed Ali"]
 # Internal crates
 cs-analytics = { path = "cs-analytics" }
 cs-domain = { path = "cs-domain" }
-cs-data = { path = "cs-data", default-features = false }
+cs-data = { path = "cs-data" }
+cs-data-finq = { path = "cs-data-finq" }
+cs-data-ib = { path = "cs-data-ib" }
+cs-data-earnings = { path = "cs-data-earnings" }
 cs-pricing = { path = "cs-pricing" }
 cs-strategy = { path = "cs-strategy" }
 cs-position = { path = "cs-position" }
 cs-studies = { path = "cs-studies" }
 cs-backtest = { path = "cs-backtest" }
+cs-app = { path = "cs-app", default-features = false }
 
 # External: finq-rs (path for dev, version for release)
 finq-sdk = { path = "../finq-rs/crates/finq-sdk" }
 
 # External: earnings-rs
 earnings-rs = { path = "../trading_project/earnings-rs" }
+
+# External: ib-data-collector
+ib-data-collector = { path = "../trading_project/ib-data-collector" }
 
 # Async runtime
 tokio = { version = "1.35", features = ["rt-multi-thread", "macros", "sync", "time"] }

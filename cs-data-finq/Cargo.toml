@@ -1,0 +1,17 @@
+[package]
+name = "cs-data-finq"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+cs-domain = { workspace = true }
+cs-data = { workspace = true }
+finq-sdk = { workspace = true }
+rust_decimal = { workspace = true }
+chrono = { workspace = true }
+polars = { workspace = true }
+async-trait = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+tempfile = "3.10"

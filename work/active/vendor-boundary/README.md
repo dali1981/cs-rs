@@ -1,6 +1,6 @@
 # Initiative: vendor boundary
 
-- **State:** `active` (approved 2026-12-26, development not started)
+- **State:** `active` (S01–S05 implemented 2026-12-27)
 - **Branch:** `refactor/vendor-boundary`, from `3486ffb`
 - **Implements Spec:** [`SPEC-vendor-boundary.md`](../../specs/SPEC-vendor-boundary.md)
 - **Audit:** [`audits/AUDIT-vendor-boundary.md`](audits/AUDIT-vendor-boundary.md)

@@ -3,6 +3,7 @@
 // Use case for computing daily ATM IV observations over a date range
 
 use chrono::NaiveDate;
+use std::sync::Arc;
 
 use cs_analytics::{AtmIvComputer, AtmMethod, BSConfig, ConstantMaturityInterpolator, OptionPoint};
 use cs_domain::{
@@ -33,36 +34,43 @@ pub enum IvTimeSeriesError {
 }
 
 /// Use case for generating ATM IV time series
-pub struct GenerateIvTimeSeriesUseCase<E, O>
-where
-    E: EquityDataRepository,
-    O: OptionsDataRepository,
-{
-    equity_repo: E,
-    options_repo: O,
+pub struct GenerateIvTimeSeriesUseCase {
+    equity_repo: Arc<dyn EquityDataRepository>,
+    options_repo: Arc<dyn OptionsDataRepository>,
     atm_computer: AtmIvComputer,
     market_close: MarketTime,
 }
 
-impl<E, O> GenerateIvTimeSeriesUseCase<E, O>
-where
-    E: EquityDataRepository,
-    O: OptionsDataRepository,
-{
-    pub fn new(equity_repo: E, options_repo: O) -> Self {
+impl GenerateIvTimeSeriesUseCase {
+    pub fn new<E, O>(equity_repo: E, options_repo: O) -> Self
+    where
+        E: EquityDataRepository + 'static,
+        O: OptionsDataRepository + 'static,
+    {
+        Self::from_shared(Arc::new(equity_repo), Arc::new(options_repo))
+    }
+
+    pub fn with_bs_config<E, O>(equity_repo: E, options_repo: O, bs_config: BSConfig) -> Self
+    where
+        E: EquityDataRepository + 'static,
+        O: OptionsDataRepository + 'static,
+    {
         Self {
-            equity_repo,
-            options_repo,
-            atm_computer: AtmIvComputer::new(),
+            equity_repo: Arc::new(equity_repo),
+            options_repo: Arc::new(options_repo),
+            atm_computer: AtmIvComputer::with_config(bs_config),
             market_close: MarketTime::new(16, 0),
         }
     }
 
-    pub fn with_bs_config(equity_repo: E, options_repo: O, bs_config: BSConfig) -> Self {
+    pub fn from_shared(
+        equity_repo: Arc<dyn EquityDataRepository>,
+        options_repo: Arc<dyn OptionsDataRepository>,
+    ) -> Self {
         Self {
             equity_repo,
             options_repo,
-            atm_computer: AtmIvComputer::with_config(bs_config),
+            atm_computer: AtmIvComputer::new(),
             market_close: MarketTime::new(16, 0),
         }
     }

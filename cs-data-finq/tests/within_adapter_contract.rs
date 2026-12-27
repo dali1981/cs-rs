@@ -1,9 +1,8 @@
-#![cfg(feature = "full")]
-
 mod common;
 
 use chrono::{Duration, NaiveDate, TimeZone, Utc};
-use cs_data::{DemoOptionsRepository, FinqOptionsRepository};
+use cs_data::DemoOptionsRepository;
+use cs_data_finq::FinqOptionsRepository;
 use cs_domain::datetime::TradingDate;
 use cs_domain::repositories::{OptionsDataRepository, RepositoryError};
 use cs_domain::OptionBar;

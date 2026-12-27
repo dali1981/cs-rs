@@ -6,9 +6,9 @@ edition.workspace = true
 [features]
 default = ["full"]
 # Full mode: all data providers available
-full = ["cs-data/full"]
+full = ["cs-app/full"]
 # Demo mode: uses fixture data, no external data dependencies
-demo = ["cs-data/demo"]
+demo = ["cs-app/demo"]
 # Non-canonical command and utility surfaces (DAL-153 quarantine)
 experimental-cli = []
 
@@ -58,12 +58,12 @@ required-features = ["demo"]
 [dependencies]
 cs-analytics = { workspace = true }
 cs-domain = { workspace = true }
-cs-data = { workspace = true, default-features = false }
 cs-pricing = { workspace = true }
 cs-strategy = { workspace = true }
 cs-position = { workspace = true }
 cs-studies = { workspace = true }
 cs-backtest = { workspace = true }
+cs-app = { workspace = true, default-features = false }
 tokio = { workspace = true }
 clap = { workspace = true }
 async-trait = { workspace = true }

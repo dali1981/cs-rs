@@ -8,10 +8,12 @@ no workspace crate depends (directly or transitively) on a crate that is
 
 Architecture layer order (lower → higher, dependencies flow downward only):
   cs-domain, cs-analytics (pure foundations)
-  → cs-data, cs-pricing, cs-strategy (pure strategy axis)
+  → cs-data (shared/demo/file adapters), cs-data-finq, cs-data-ib, cs-data-earnings (per-vendor adapters),
+    cs-pricing, cs-strategy (pure strategy axis)
   → cs-position (hedging, settlement, BPR, attribution)
   → cs-backtest (simulation runner), cs-studies (empirical pipelines)
-  → cs-cli (composition root), cs-python (PyO3 FFI)
+  → cs-app (shared composition root and vendor wiring)
+  → cs-cli (CLI entrypoint), cs-python (PyO3 FFI)
 
 Exit code: 0 = all assertions passed, 1 = at least one violation found.
 """
@@ -25,73 +27,152 @@ from collections import defaultdict
 
 # Hard failures: these paths must never exist.
 FORBIDDEN: list[tuple[str, str]] = [
-    ("cs-domain",    "cs-analytics"),  # DAL-92: domain must not depend on analytics
-    ("cs-domain",    "cs-data"),
-    ("cs-domain",    "cs-pricing"),
-    ("cs-domain",    "cs-strategy"),
-    ("cs-domain",    "cs-position"),
-    ("cs-domain",    "cs-studies"),
-    ("cs-domain",    "cs-backtest"),
-    ("cs-domain",    "cs-cli"),
-    ("cs-domain",    "cs-python"),
-    ("cs-analytics", "cs-data"),
-    ("cs-analytics", "cs-pricing"),
-    ("cs-analytics", "cs-strategy"),
-    ("cs-analytics", "cs-position"),
-    ("cs-analytics", "cs-studies"),
-    ("cs-analytics", "cs-backtest"),
-    ("cs-analytics", "cs-cli"),
-    ("cs-analytics", "cs-python"),
-    ("cs-data",      "cs-analytics"),
-    ("cs-data",      "cs-pricing"),
-    ("cs-data",      "cs-strategy"),
-    ("cs-data",      "cs-position"),
-    ("cs-data",      "cs-studies"),
-    ("cs-data",      "cs-backtest"),
-    ("cs-data",      "cs-cli"),
-    ("cs-data",      "cs-python"),
-    ("cs-pricing",   "cs-data"),
-    ("cs-pricing",   "cs-strategy"),
-    ("cs-pricing",   "cs-position"),
-    ("cs-pricing",   "cs-studies"),
-    ("cs-pricing",   "cs-backtest"),
-    ("cs-pricing",   "cs-cli"),
-    ("cs-pricing",   "cs-python"),
-    ("cs-strategy",  "cs-data"),
-    ("cs-strategy",  "cs-pricing"),
-    ("cs-strategy",  "cs-position"),
-    ("cs-strategy",  "cs-studies"),
-    ("cs-strategy",  "cs-backtest"),
-    ("cs-strategy",  "cs-cli"),
-    ("cs-strategy",  "cs-python"),
-    ("cs-position",  "cs-data"),
-    ("cs-position",  "cs-strategy"),
-    ("cs-position",  "cs-studies"),
-    ("cs-position",  "cs-backtest"),
-    ("cs-position",  "cs-cli"),
-    ("cs-position",  "cs-python"),
-    ("cs-studies",   "cs-data"),
-    ("cs-studies",   "cs-strategy"),
-    ("cs-studies",   "cs-position"),
-    ("cs-studies",   "cs-backtest"),
-    ("cs-studies",   "cs-cli"),
-    ("cs-studies",   "cs-python"),
-    ("cs-backtest",  "cs-data"),
-    ("cs-backtest",  "cs-studies"),
-    ("cs-backtest",  "cs-cli"),
-    ("cs-backtest",  "cs-python"),
-    ("cs-python",    "cs-cli"),
+    ("cs-domain",        "cs-analytics"),  # DAL-92: domain must not depend on analytics
+    ("cs-domain",        "cs-data"),
+    ("cs-domain",        "cs-data-finq"),
+    ("cs-domain",        "cs-data-ib"),
+    ("cs-domain",        "cs-data-earnings"),
+    ("cs-domain",        "cs-pricing"),
+    ("cs-domain",        "cs-strategy"),
+    ("cs-domain",        "cs-position"),
+    ("cs-domain",        "cs-studies"),
+    ("cs-domain",        "cs-backtest"),
+    ("cs-domain",        "cs-app"),
+    ("cs-domain",        "cs-cli"),
+    ("cs-domain",        "cs-python"),
+    ("cs-analytics",     "cs-data"),
+    ("cs-analytics",     "cs-data-finq"),
+    ("cs-analytics",     "cs-data-ib"),
+    ("cs-analytics",     "cs-data-earnings"),
+    ("cs-analytics",     "cs-pricing"),
+    ("cs-analytics",     "cs-strategy"),
+    ("cs-analytics",     "cs-position"),
+    ("cs-analytics",     "cs-studies"),
+    ("cs-analytics",     "cs-backtest"),
+    ("cs-analytics",     "cs-app"),
+    ("cs-analytics",     "cs-cli"),
+    ("cs-analytics",     "cs-python"),
+    ("cs-data",          "cs-analytics"),
+    ("cs-data",          "cs-data-finq"),
+    ("cs-data",          "cs-data-ib"),
+    ("cs-data",          "cs-data-earnings"),
+    ("cs-data",          "cs-pricing"),
+    ("cs-data",          "cs-strategy"),
+    ("cs-data",          "cs-position"),
+    ("cs-data",          "cs-studies"),
+    ("cs-data",          "cs-backtest"),
+    ("cs-data",          "cs-app"),
+    ("cs-data",          "cs-cli"),
+    ("cs-data",          "cs-python"),
+    ("cs-data-finq",     "cs-analytics"),
+    ("cs-data-finq",     "cs-data-ib"),
+    ("cs-data-finq",     "cs-data-earnings"),
+    ("cs-data-finq",     "cs-pricing"),
+    ("cs-data-finq",     "cs-strategy"),
+    ("cs-data-finq",     "cs-position"),
+    ("cs-data-finq",     "cs-studies"),
+    ("cs-data-finq",     "cs-backtest"),
+    ("cs-data-finq",     "cs-app"),
+    ("cs-data-finq",     "cs-cli"),
+    ("cs-data-finq",     "cs-python"),
+    ("cs-data-ib",       "cs-analytics"),
+    ("cs-data-ib",       "cs-data"),
+    ("cs-data-ib",       "cs-data-finq"),
+    ("cs-data-ib",       "cs-data-earnings"),
+    ("cs-data-ib",       "cs-pricing"),
+    ("cs-data-ib",       "cs-strategy"),
+    ("cs-data-ib",       "cs-position"),
+    ("cs-data-ib",       "cs-studies"),
+    ("cs-data-ib",       "cs-backtest"),
+    ("cs-data-ib",       "cs-app"),
+    ("cs-data-ib",       "cs-cli"),
+    ("cs-data-ib",       "cs-python"),
+    ("cs-data-earnings", "cs-analytics"),
+    ("cs-data-earnings", "cs-data"),
+    ("cs-data-earnings", "cs-data-finq"),
+    ("cs-data-earnings", "cs-data-ib"),
+    ("cs-data-earnings", "cs-pricing"),
+    ("cs-data-earnings", "cs-strategy"),
+    ("cs-data-earnings", "cs-position"),
+    ("cs-data-earnings", "cs-studies"),
+    ("cs-data-earnings", "cs-backtest"),
+    ("cs-data-earnings", "cs-app"),
+    ("cs-data-earnings", "cs-cli"),
+    ("cs-data-earnings", "cs-python"),
+    ("cs-pricing",       "cs-data"),
+    ("cs-pricing",       "cs-data-finq"),
+    ("cs-pricing",       "cs-data-ib"),
+    ("cs-pricing",       "cs-data-earnings"),
+    ("cs-pricing",       "cs-strategy"),
+    ("cs-pricing",       "cs-position"),
+    ("cs-pricing",       "cs-studies"),
+    ("cs-pricing",       "cs-backtest"),
+    ("cs-pricing",       "cs-app"),
+    ("cs-pricing",       "cs-cli"),
+    ("cs-pricing",       "cs-python"),
+    ("cs-strategy",      "cs-data"),
+    ("cs-strategy",      "cs-data-finq"),
+    ("cs-strategy",      "cs-data-ib"),
+    ("cs-strategy",      "cs-data-earnings"),
+    ("cs-strategy",      "cs-pricing"),
+    ("cs-strategy",      "cs-position"),
+    ("cs-strategy",      "cs-studies"),
+    ("cs-strategy",      "cs-backtest"),
+    ("cs-strategy",      "cs-app"),
+    ("cs-strategy",      "cs-cli"),
+    ("cs-strategy",      "cs-python"),
+    ("cs-position",      "cs-data"),
+    ("cs-position",      "cs-data-finq"),
+    ("cs-position",      "cs-data-ib"),
+    ("cs-position",      "cs-data-earnings"),
+    ("cs-position",      "cs-strategy"),
+    ("cs-position",      "cs-studies"),
+    ("cs-position",      "cs-backtest"),
+    ("cs-position",      "cs-app"),
+    ("cs-position",      "cs-cli"),
+    ("cs-position",      "cs-python"),
+    ("cs-studies",       "cs-data"),
+    ("cs-studies",       "cs-data-finq"),
+    ("cs-studies",       "cs-data-ib"),
+    ("cs-studies",       "cs-data-earnings"),
+    ("cs-studies",       "cs-strategy"),
+    ("cs-studies",       "cs-position"),
+    ("cs-studies",       "cs-backtest"),
+    ("cs-studies",       "cs-app"),
+    ("cs-studies",       "cs-cli"),
+    ("cs-studies",       "cs-python"),
+    ("cs-backtest",      "cs-data"),
+    ("cs-backtest",      "cs-data-finq"),
+    ("cs-backtest",      "cs-data-ib"),
+    ("cs-backtest",      "cs-data-earnings"),
+    ("cs-backtest",      "cs-studies"),
+    ("cs-backtest",      "cs-app"),
+    ("cs-backtest",      "cs-cli"),
+    ("cs-backtest",      "cs-python"),
+    ("cs-app",           "cs-cli"),
+    ("cs-app",           "cs-python"),
+    ("cs-cli",           "cs-python"),
+    ("cs-python",        "cs-cli"),
 ]
 
 # Known concerns: log but do not fail (to be resolved in future issues).
 KNOWN_CONCERNS: list[tuple[str, str]] = []
 
-# Vendor libraries that may only be directly depended on by adapter crates (R1, ADR-0013).
+# Each vendor library may only be directly depended on by its dedicated adapter crate (R1, R4, ADR-0013).
 # Among finq-* crates, only finq-sdk may be depended on directly (R2).
-ADAPTER_CRATES: frozenset[str] = frozenset({"cs-data"})
+VENDOR_ADAPTER_OWNERS: dict[str, str] = {
+    "finq-sdk": "cs-data-finq",
+    "ib-data-collector": "cs-data-ib",
+    "earnings-rs": "cs-data-earnings",
+}
 ALLOWED_FINQ_CRATE: str = "finq-sdk"
+FINQ_ADAPTER_CRATE: str = "cs-data-finq"
 VENDOR_PREFIXES: tuple[str, ...] = ("finq-",)
 VENDOR_CRATES: frozenset[str] = frozenset({"earnings-rs", "ib-data-collector"})
+
+# Only the shared composition root may depend directly on per-vendor adapter crates (R4, ADR-0013).
+VENDOR_ADAPTER_CRATES: frozenset[str] = frozenset(VENDOR_ADAPTER_OWNERS.values())
+WIRING_CRATES: frozenset[str] = frozenset({"cs-app"})
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -155,10 +236,9 @@ def format_dep_label(dep: dict) -> str:
 def check_vendor_dependencies(metadata: dict) -> list[str]:
     """
     Return violation messages for:
-    - R1: any non-adapter workspace crate with a direct dependency (normal, dev,
-      build, or optional) on a vendor crate.
-    - R2: any adapter workspace crate with a direct dependency on a finq-* crate
-      other than finq-sdk.
+    - R1/R4: each vendor library may only be directly depended on (normal, dev,
+      build, or optional) by its dedicated adapter crate.
+    - R2: `cs-data-finq` may depend on finq only through `finq-sdk`.
     """
     workspace_ids = set(metadata["workspace_members"])
     violations: list[str] = []
@@ -171,14 +251,48 @@ def check_vendor_dependencies(metadata: dict) -> list[str]:
             if not is_vendor_crate(dep_name):
                 continue
             label = format_dep_label(dep)
-            if pkg_name not in ADAPTER_CRATES:
+            if dep_name.startswith("finq-") and dep_name != ALLOWED_FINQ_CRATE:
+                if pkg_name == FINQ_ADAPTER_CRATE:
+                    violations.append(
+                        f"{pkg_name} must depend on finq only through {ALLOWED_FINQ_CRATE}, not {dep_name}{label}"
+                    )
+                else:
+                    violations.append(
+                        f"{pkg_name} must not depend directly on vendor crate {dep_name}{label}"
+                    )
+                continue
+            owner = VENDOR_ADAPTER_OWNERS.get(dep_name)
+            if pkg_name != owner:
                 violations.append(
-                    f"{pkg_name} must not depend directly on vendor crate {dep_name}{label}"
+                    f"{pkg_name} must not depend directly on vendor crate {dep_name}{label} "
+                    f"(allowed only in {owner})"
                 )
-            elif dep_name.startswith("finq-") and dep_name != ALLOWED_FINQ_CRATE:
-                violations.append(
-                    f"{pkg_name} must depend on finq only through {ALLOWED_FINQ_CRATE}, not {dep_name}{label}"
-                )
+    return violations
+
+
+def check_vendor_adapter_wiring(metadata: dict) -> list[str]:
+    """
+    Return violation messages when any workspace crate outside `WIRING_CRATES`
+    declares a direct dependency (normal, dev, build, or optional) on a
+    per-vendor adapter crate.
+    """
+    workspace_ids = set(metadata["workspace_members"])
+    violations: list[str] = []
+    for pkg in metadata["packages"]:
+        if pkg["id"] not in workspace_ids:
+            continue
+        pkg_name = pkg["name"]
+        if pkg_name in WIRING_CRATES:
+            continue
+        for dep in pkg.get("dependencies", []):
+            dep_name = dep["name"]
+            if dep_name not in VENDOR_ADAPTER_CRATES:
+                continue
+            label = format_dep_label(dep)
+            violations.append(
+                f"{pkg_name} must not depend directly on vendor adapter crate {dep_name}{label} "
+                f"(allowed only in {', '.join(sorted(WIRING_CRATES))})"
+            )
     return violations
 
 
@@ -233,7 +347,15 @@ def main() -> int:
         print(f"  FAIL [vendor boundary]: {msg}")
         failures += 1
     if not vendor_violations:
-        print("  OK   [vendor boundary]: vendor deps confined to adapter crates and finq-sdk alone")
+        print("  OK   [vendor boundary]: each vendor dep confined to its adapter crate (finq-sdk alone)")
+        passes += 1
+
+    wiring_violations = check_vendor_adapter_wiring(metadata)
+    for msg in wiring_violations:
+        print(f"  FAIL [adapter wiring]: {msg}")
+        failures += 1
+    if not wiring_violations:
+        print("  OK   [adapter wiring]: per-vendor adapter crates confined to cs-app")
         passes += 1
 
     print(f"\n=== Results: {passes} passed, {failures} failed ===")

@@ -1,7 +1,6 @@
 use chrono::NaiveDate;
-use cs_data::EarningsReaderAdapter;
-use cs_domain::EarningsRepository;
-use std::path::PathBuf;
+use cs_app::RepositoryFactory;
+use cs_domain::{EarningsProvider, EarningsSourceConfig};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -11,7 +10,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("Loading earnings from: {:?}", data_dir);
 
-    let repo = EarningsReaderAdapter::new(data_dir);
+    let repo = RepositoryFactory::create_earnings_repo(&EarningsSourceConfig::provider(
+        EarningsProvider::TradingView,
+        data_dir,
+    ))?;
 
     let start = NaiveDate::from_ymd_opt(2025, 11, 3).unwrap();
     let end = NaiveDate::from_ymd_opt(2025, 11, 4).unwrap();

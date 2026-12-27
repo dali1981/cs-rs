@@ -6,6 +6,7 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use cs_analytics::{
     AtmIvComputer, AtmMethod, BSConfig, ConstantMaturityInterpolator, ExpirationIv,
@@ -53,34 +54,41 @@ struct TimestampedOption {
 }
 
 /// Use case for generating minute-aligned ATM IV time series
-pub struct MinuteAlignedIvUseCase<E, O>
-where
-    E: EquityDataRepository,
-    O: OptionsDataRepository,
-{
-    equity_repo: E,
-    options_repo: O,
+pub struct MinuteAlignedIvUseCase {
+    equity_repo: Arc<dyn EquityDataRepository>,
+    options_repo: Arc<dyn OptionsDataRepository>,
     atm_computer: AtmIvComputer,
 }
 
-impl<E, O> MinuteAlignedIvUseCase<E, O>
-where
-    E: EquityDataRepository,
-    O: OptionsDataRepository,
-{
-    pub fn new(equity_repo: E, options_repo: O) -> Self {
+impl MinuteAlignedIvUseCase {
+    pub fn new<E, O>(equity_repo: E, options_repo: O) -> Self
+    where
+        E: EquityDataRepository + 'static,
+        O: OptionsDataRepository + 'static,
+    {
+        Self::from_shared(Arc::new(equity_repo), Arc::new(options_repo))
+    }
+
+    pub fn with_bs_config<E, O>(equity_repo: E, options_repo: O, bs_config: BSConfig) -> Self
+    where
+        E: EquityDataRepository + 'static,
+        O: OptionsDataRepository + 'static,
+    {
+        Self {
+            equity_repo: Arc::new(equity_repo),
+            options_repo: Arc::new(options_repo),
+            atm_computer: AtmIvComputer::with_config(bs_config),
+        }
+    }
+
+    pub fn from_shared(
+        equity_repo: Arc<dyn EquityDataRepository>,
+        options_repo: Arc<dyn OptionsDataRepository>,
+    ) -> Self {
         Self {
             equity_repo,
             options_repo,
             atm_computer: AtmIvComputer::new(),
-        }
-    }
-
-    pub fn with_bs_config(equity_repo: E, options_repo: O, bs_config: BSConfig) -> Self {
-        Self {
-            equity_repo,
-            options_repo,
-            atm_computer: AtmIvComputer::with_config(bs_config),
         }
     }
 

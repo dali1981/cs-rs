@@ -11,11 +11,11 @@ BASE="${CHECK_BASE:-refactor/design}"
 
 changed_crates() {
   { git diff --name-only HEAD; git diff --name-only "$BASE"...HEAD; } 2>/dev/null |
-    cut -d/ -f1 | grep -E '^cs-(analytics|domain|data|pricing|strategy|position|studies|backtest|cli|python)$' | sort -u || true
+    cut -d/ -f1 | grep -E '^cs-(analytics|domain|data|data-finq|data-ib|data-earnings|pricing|strategy|position|studies|backtest|app|cli|python)$' | sort -u || true
 }
 
 # cargo fmt --all also walks the sibling ib-data path dependency, whose bin file is missing
-fmt_check() { cargo fmt -p cs-analytics -p cs-domain -p cs-data -p cs-pricing -p cs-strategy -p cs-position -p cs-studies -p cs-backtest -p cs-cli -p cs-python -- --check; }
+fmt_check() { cargo fmt -p cs-analytics -p cs-domain -p cs-data -p cs-data-finq -p cs-data-ib -p cs-data-earnings -p cs-pricing -p cs-strategy -p cs-position -p cs-studies -p cs-backtest -p cs-app -p cs-cli -p cs-python -- --check; }
 
 # the campaign command is behind --features experimental-cli, so the default test run never compiles
 # it; its two debug bins do not build, hence --lib --bin cs
@@ -79,7 +79,7 @@ guard() {
 import re, sys
 old, new = {}, {}
 for l in sys.stdin:
-    m = re.match(r"([-+])\s*\"(cs-[a-z]+)\":\s*(\d+)", l)
+    m = re.match(r"([-+])\s*\"(cs-[a-z-]+)\":\s*(\d+)", l)
     if m: (old if m[1] == "-" else new)[m[2]] = int(m[3])
 sys.exit(0 if any(new[k] > old.get(k, 0) for k in new) else 1)'; then
     echo "guard: scripts/warning_baseline.json was raised"

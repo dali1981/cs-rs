@@ -1,6 +1,6 @@
 # SPEC: vendor libraries stay at the boundary
 
-- **Status:** Approved 2026-12-26, not implemented
+- **Status:** Implemented 2026-12-27 (S01–S05)
 - **Initiative:** [`work/active/vendor-boundary/`](../active/vendor-boundary/README.md)
 - **Author (model):** claude-sonnet-5-6 (Anthropic), via Hermes Agent · 2026-12-26 · base `3486ffb`
 

@@ -3,7 +3,7 @@ use chrono::NaiveDate;
 use std::path::PathBuf;
 use tracing::debug;
 
-use crate::mappers::IntoNormalized;
+use crate::mapper::normalize_earnings_event;
 use cs_domain::config::EarningsProvider;
 use cs_domain::entities::EarningsEvent as DomainEarningsEvent;
 use cs_domain::repositories::{EarningsRepository, RepositoryError};
@@ -75,10 +75,10 @@ impl EarningsRepository for EarningsReaderAdapter {
 
         debug!("earnings-rs returned {} events", events.len());
 
-        // Translate to domain events via the shared mapper (IntoNormalized)
+        // Translate to domain events via the crate mapper
         let domain_events: Vec<_> = events
             .into_iter()
-            .filter_map(|e| e.into_normalized().ok())
+            .filter_map(|e| normalize_earnings_event(e).ok())
             .collect();
         debug!("Converted to {} domain events", domain_events.len());
 
@@ -86,4 +86,4 @@ impl EarningsRepository for EarningsReaderAdapter {
     }
 }
 
-// Conversion logic is tested in cs_data::mappers::earnings
+// Conversion logic is tested in cs_data_earnings::mapper

@@ -7,8 +7,8 @@ use console::style;
 use super::CommandHandler;
 use crate::args::{CampaignArgs, GlobalArgs};
 use crate::config::CampaignConfigBuilder;
-use crate::factory::UseCaseFactory;
 use crate::output::CampaignOutputHandler;
+use cs_app::UseCaseFactory;
 use cs_backtest::CampaignConfig;
 
 /// Campaign command handler

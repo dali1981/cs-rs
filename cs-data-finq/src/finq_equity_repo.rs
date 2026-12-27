@@ -5,7 +5,7 @@ use rust_decimal::Decimal;
 use std::path::PathBuf;
 
 use super::finq_error::map_finq_error;
-use super::option_bar_conversions::dataframe_to_equity_bars;
+use cs_data::option_bar_conversions::dataframe_to_equity_bars;
 use cs_domain::repositories::{session_spot_bar, EquityDataRepository, RepositoryError};
 use cs_domain::timing::TradingCalendar;
 use cs_domain::value_objects::{EquityBar, SpotPrice};

@@ -149,7 +149,8 @@ fn the_iv_caps_in_the_config_file_reach_the_config_and_the_rules() {
         .with_config_files(&args.conf)
         .unwrap()
         .build_raw_config()
-        .unwrap();
+        .unwrap()
+        .0;
     let _ = fs::remove_file(conf_path);
 
     assert_eq!(config.max_entry_iv, Some(0.5));
@@ -175,7 +176,8 @@ fn cli_option_type_reaches_config() {
         .with_config_files(&args.conf)
         .unwrap()
         .build_raw_config()
-        .unwrap();
+        .unwrap()
+        .0;
 
     assert_eq!(config.option_type, Some(cs_domain::CallPut::Put));
 }
@@ -197,6 +199,7 @@ fn cli_min_iv_ratio_basis_reaches_config() {
             .unwrap()
             .build_raw_config()
             .unwrap()
+            .0
             .selection
     };
 
@@ -236,7 +239,8 @@ calendar = 0.10
         .with_config_files(&args.conf)
         .unwrap()
         .build_raw_config()
-        .unwrap();
+        .unwrap()
+        .0;
     let _ = fs::remove_file(conf_path);
 
     let min = &config.entry_checks.min_entry_cost;
@@ -260,6 +264,7 @@ fn max_option_bar_age_reaches_config() {
             .unwrap()
             .build_raw_config()
             .unwrap()
+            .0
             .max_option_bar_age_minutes
     };
 
@@ -292,6 +297,7 @@ fn fill_policy_reaches_config() {
             .unwrap()
             .build_raw_config()
             .unwrap()
+            .0
             .fill_policy
     };
 
@@ -337,6 +343,7 @@ fn condition_pricing_policies_reach_config() {
             .unwrap()
             .build_raw_config()
             .unwrap()
+            .0
             .condition_pricing
     };
 
@@ -453,7 +460,8 @@ fn cli_min_notional_reaches_config() {
         .with_config_files(&args.conf)
         .unwrap()
         .build_raw_config()
-        .unwrap();
+        .unwrap()
+        .0;
 
     assert_eq!(config.min_notional, Some(100_000.0));
 }
@@ -489,7 +497,8 @@ threshold_pp = 0.10
         .with_config_files(&args.conf)
         .unwrap()
         .build_raw_config()
-        .unwrap();
+        .unwrap()
+        .0;
     let _ = fs::remove_file(conf_path);
 
     let market = config.rules.market.unwrap();
@@ -552,6 +561,7 @@ fn build_with(args: &BacktestArgs) -> anyhow::Result<cs_backtest::BacktestConfig
         .with_config_files(&args.conf)
         .unwrap()
         .build_raw_config()
+        .map(|(cfg, _)| cfg)
 }
 
 #[test]
@@ -618,12 +628,17 @@ earnings_dir = "/scratch/rs-2.8/earnings"
     .unwrap();
     let args = minimal_backtest_args(vec![conf_path.clone()]);
 
-    let config = build_with(&args);
+    let config = BacktestConfigBuilder::from_args(&args)
+        .without_system_config()
+        .with_global(&global())
+        .with_config_files(&args.conf)
+        .unwrap()
+        .build_raw_config();
     let _ = fs::remove_file(conf_path);
-    let config = config.unwrap();
+    let (config, data_source) = config.unwrap();
 
     assert_eq!(
-        config.data_source.data_dir(),
+        data_source.data_dir(),
         &PathBuf::from("/scratch/rs-2.8/data")
     );
     assert!(
@@ -648,7 +663,7 @@ earnings_dir = "/scratch/rs-2.8/earnings"
         .build_raw_config();
     let _ = fs::remove_file(conf_path);
     assert_eq!(
-        config.unwrap().data_source.data_dir(),
+        config.unwrap().1.data_dir(),
         &PathBuf::from("/scratch/rs-2.8/cli")
     );
 }

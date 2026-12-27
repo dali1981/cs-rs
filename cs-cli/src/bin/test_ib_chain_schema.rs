@@ -7,7 +7,7 @@
 //! ```
 
 use chrono::{DateTime, Utc};
-use cs_domain::OptionsDataRepository;
+use cs_app::{DataSourceConfig, RepositoryFactory};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -31,7 +31,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!();
 
     // Create IB options repository
-    let options_repo = match cs_data::IbOptionsRepository::new(&ib_data_dir) {
+    let data_source = DataSourceConfig::Ib {
+        data_dir: ib_data_dir,
+    };
+    let options_repo = match RepositoryFactory::create_options_repo(
+        &data_source,
+        chrono::Duration::minutes(cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES.into()),
+    ) {
         Ok(repo) => repo,
         Err(e) => {
             eprintln!("Failed to create IB options repository: {}", e);

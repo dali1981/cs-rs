@@ -25,8 +25,8 @@ Code path:
 - `cs-cli/src/commands/backtest.rs`
 - `cs-cli/src/config/builder.rs`
 - `cs-cli/src/mapping/backtest_command_mapper.rs`
-- `cs-cli/src/factory/use_case_factory.rs`
-- `cs-backtest/src/backtest_use_case.rs`
+- `cs-cli/src/factory/` (removed in S05) -> `cs-app/src/use_case_factory.rs`
+- `cs-backtest/src/engine/backtest_use_case.rs`
 - `cs-cli/src/output/backtest.rs`
 
 ### Example output (representative)
@@ -55,12 +55,12 @@ The run lifecycle is intentionally split into four phases.
 - Build `BacktestCommand` in `cs-cli/src/commands/backtest.rs`.
 - Build merged config in `BacktestConfigBuilder` (`cs-cli/src/config/builder.rs`), including layering from defaults/system/TOML/CLI.
 - Convert to typed application command `RunBacktestCommand` in `cs-cli/src/mapping/backtest_command_mapper.rs`.
-- Wire repositories via `UseCaseFactory` in `cs-cli/src/factory/use_case_factory.rs`.
+- Wire repositories via `UseCaseFactory` in `cs-app/src/use_case_factory.rs`.
 
 ### 2) Validate
 - Dates are parsed as `YYYY-MM-DD` and fail fast in `BacktestConfigBuilder::parse_date`.
-- `--data-source ib` requires `--ib-data-dir` or `IB_DATA_DIR` and fails fast in `BacktestConfigBuilder::build_raw_config`.
-- Earnings provider values are validated by `EarningsProvider::from_str` in `cs-backtest/src/config/earnings_source.rs`.
+- `--data-source ib` requires `--ib-data-dir` or `IB_DATA_DIR` and fails fast in `DataSourceConfig::resolve` (`cs-app/src/data_source.rs`, called from `BacktestConfigBuilder::build_raw_config`).
+- Earnings provider values are validated by `EarningsProvider::from_str` in `cs-domain/src/config/earnings_source.rs`.
 - Timing strategy and times are validated by `BacktestConfig::timing_spec` (`cs-backtest/src/config/mod.rs`), returning `TimingSpecError`.
 - Invalid config is returned as `BacktestError::Config`, repository/data failures as `BacktestError::Repository` (`cs-backtest/src/backtest_use_case.rs`).
 
@@ -78,7 +78,7 @@ The run lifecycle is intentionally split into four phases.
 ### 4) Emit
 - Terminal summary and metrics are emitted via `BacktestOutputHandler::display_unified` (`cs-cli/src/output/backtest.rs`).
 - Optional persisted output is emitted with `BacktestOutputHandler::save_unified` (`--output`).
-- Canonical summary contract is represented by `RunSummary` in `cs-backtest/src/run_contract.rs`.
+- Canonical summary contract is represented by `RunSummary` in `cs-backtest/src/engine/run_contract.rs`; `RunInput`, `RunOutput`, and `RecordedRunConfig` live in `cs-app/src/run_contract.rs`.
 
 ## Config Contract
 
@@ -119,7 +119,8 @@ Canonical explicit run contract types now exist in Rust:
 - `RunSummary`
 
 Location:
-- `cs-backtest/src/run_contract.rs`
+- `cs-app/src/run_contract.rs` (`RunInput`, `RunOutput`, `RecordedRunConfig`)
+- `cs-backtest/src/engine/run_contract.rs` (`RunSummary`, `StrategyFamily`)
 
 Detailed field-level contract:
 - `docs/run_contract.md`

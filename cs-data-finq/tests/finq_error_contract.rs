@@ -1,9 +1,7 @@
-#![cfg(feature = "full")]
-
 mod common;
 
 use chrono::{Duration, NaiveDate, TimeZone, Utc};
-use cs_data::{FinqEquityRepository, FinqOptionsRepository};
+use cs_data_finq::{FinqEquityRepository, FinqOptionsRepository};
 use cs_domain::repositories::{EquityDataRepository, OptionsDataRepository, RepositoryError};
 
 const SYMBOL: &str = "AAPL";

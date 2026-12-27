@@ -1,5 +1,5 @@
 use chrono::NaiveDate;
-use cs_data::FinqOptionsRepository;
+use cs_app::{DataSourceConfig, RepositoryFactory};
 use cs_domain::OptionsDataRepository;
 use polars::prelude::*;
 use std::path::PathBuf;
@@ -8,7 +8,11 @@ use std::path::PathBuf;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let data_dir = dirs::home_dir().unwrap().join("polygon/data");
 
-    let options_repo = FinqOptionsRepository::new(data_dir);
+    let data_source = DataSourceConfig::for_data_dir(data_dir);
+    let options_repo = RepositoryFactory::create_options_repo(
+        &data_source,
+        chrono::Duration::minutes(cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES.into()),
+    )?;
 
     let symbol = "IDXX";
     let date = NaiveDate::from_ymd_opt(2025, 11, 3).unwrap();

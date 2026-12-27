@@ -45,7 +45,7 @@ fn timestamp_nanos(column: &Series) -> Result<ChunkedArray<Int64Type>, Repositor
 ///   text is a parse error)
 /// - `close` (Float64, nullable)
 /// - `timestamp` (Datetime of any unit, or Int64 nanoseconds; optional column)
-pub(crate) fn dataframe_to_option_bars(df: &DataFrame) -> Result<Vec<OptionBar>, RepositoryError> {
+pub fn dataframe_to_option_bars(df: &DataFrame) -> Result<Vec<OptionBar>, RepositoryError> {
     let strikes = df
         .column("strike")
         .map_err(|e| RepositoryError::Parse(format!("Missing 'strike' column: {}", e)))?
@@ -140,7 +140,7 @@ pub(crate) fn dataframe_to_option_bars(df: &DataFrame) -> Result<Vec<OptionBar>,
 /// Expected columns:
 /// - `close` (Float64)
 /// - `timestamp` (Datetime of any unit, or Int64 nanoseconds)
-pub(crate) fn dataframe_to_equity_bars(df: &DataFrame) -> Result<Vec<EquityBar>, RepositoryError> {
+pub fn dataframe_to_equity_bars(df: &DataFrame) -> Result<Vec<EquityBar>, RepositoryError> {
     let closes = df
         .column("close")
         .map_err(|e| RepositoryError::Parse(format!("Missing 'close' column: {}", e)))?

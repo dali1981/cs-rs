@@ -1,25 +1,14 @@
-//! Canonical run contract types for backtest execution.
+//! Canonical run summary types for backtest execution.
 //!
-//! These types are documentation-facing domain contracts that make the expected
-//! run inputs and outputs explicit and portable across callers.
+//! `RunInput`, `RunOutput`, and `RecordedRunConfig` (which carry the
+//! infrastructure `DataSourceConfig`) live in `cs-app::run_contract`.
 
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use std::fmt;
 
-use crate::{
-    BacktestPeriod, BacktestResult, DataSourceConfig, EarningsSourceConfig, RunBacktestCommand,
-    SelectionType, SpreadType, TradeResultMethods, UnifiedBacktestResult,
-};
+use crate::{BacktestPeriod, BacktestResult, SelectionType, SpreadType, TradeResultMethods};
 use cs_domain::ReturnBasis;
-
-/// Explicit run input contract for a canonical backtest execution.
-#[derive(Debug, Clone)]
-pub struct RunInput {
-    pub command: RunBacktestCommand,
-    pub data_source: DataSourceConfig,
-    pub earnings_source: EarningsSourceConfig,
-}
 
 /// Coarse-grained strategy family used in summaries and reporting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,34 +110,5 @@ impl RunSummary {
             total_pnl_with_hedge: hedging_enabled.then_some(result.total_pnl_with_hedge()),
             return_basis,
         }
-    }
-}
-
-/// Explicit run output contract for a completed canonical backtest.
-#[derive(Debug, Clone)]
-pub struct RunOutput {
-    pub input: RunInput,
-    pub summary: RunSummary,
-}
-
-impl RunOutput {
-    pub fn from_result(input: RunInput, result: &UnifiedBacktestResult) -> Self {
-        let strategy = input.command.strategy.spread;
-        let strategy_family = StrategyFamily::from_spread(strategy);
-        let selection_strategy = input.command.strategy.selection_strategy;
-        let period = &input.command.period;
-        let return_basis = input.command.risk.return_basis;
-
-        let UnifiedBacktestResult::Structured(r) = result;
-        let summary = RunSummary::from_backtest_result(
-            strategy_family,
-            strategy,
-            selection_strategy,
-            period,
-            return_basis,
-            r,
-        );
-
-        Self { input, summary }
     }
 }

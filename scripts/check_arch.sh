@@ -67,6 +67,10 @@ vocab_check "no polars:: in cs-analytics"               "polars::\|use polars"  
 vocab_check "no clap:: in cs-domain"                    "clap::\|use clap"            cs-domain/src/
 vocab_check "no polars:: in cs-domain"                  "polars::\|use polars"        cs-domain/src/
 vocab_check "no clap:: in cs-data"                      "clap::\|use clap"            cs-data/src/
+vocab_check "no clap:: in cs-data-finq"                 "clap::\|use clap"            cs-data-finq/src/
+vocab_check "no clap:: in cs-data-ib"                   "clap::\|use clap"            cs-data-ib/src/
+vocab_check "no clap:: in cs-data-earnings"             "clap::\|use clap"            cs-data-earnings/src/
+vocab_check "no clap:: in cs-app"                       "clap::\|use clap"            cs-app/src/
 vocab_check "no clap:: in cs-pricing"                   "clap::\|use clap"            cs-pricing/src/
 vocab_check "no polars:: in cs-pricing"                 "polars::\|use polars"        cs-pricing/src/
 vocab_check "no clap:: in cs-strategy"                  "clap::\|use clap"            cs-strategy/src/
@@ -140,6 +144,13 @@ investment_layer_check() {
 investment_layer_check "investment::common acyclic"      "pure_signal\|risk_target\|allocation" cs-domain/src/investment/common.rs
 investment_layer_check "investment::pure_signal acyclic" "risk_target\|allocation"              cs-domain/src/investment/pure_signal.rs
 investment_layer_check "investment::risk_target acyclic" "allocation"                           cs-domain/src/investment/risk_target.rs
+
+strip_comments_check "no DataSourceConfig in cs-domain"   '\bDataSourceConfig\b' cs-domain/src/
+strip_comments_check "no DataSourceConfig in cs-backtest" '\bDataSourceConfig\b' cs-backtest/src/
+strip_comments_check "no BacktestUseCaseEnum in cs-cli"   '\bBacktestUseCaseEnum\b' cs-cli/src/
+strip_comments_check "no BacktestUseCaseEnum in cs-app"   '\bBacktestUseCaseEnum\b' cs-app/src/
+strip_comments_check "no vendor repo types in cs-cli"     '\b(FinqOptionsRepository|FinqEquityRepository|IbOptionsRepository|IbEquityRepository|EarningsReaderAdapter)\b' cs-cli/src/
+strip_comments_check "no vendor repo types in cs-python"  '\b(FinqOptionsRepository|FinqEquityRepository|IbOptionsRepository|IbEquityRepository|EarningsReaderAdapter)\b' cs-python/src/
 
 helper_files=$(find cs-*/src -type f \( -name '*_helpers.rs' -o -name 'helpers.rs' \) 2>/dev/null || true)
 if [ -n "$helper_files" ]; then

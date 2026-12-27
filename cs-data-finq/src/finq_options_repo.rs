@@ -6,7 +6,7 @@ use rust_decimal::Decimal;
 use std::path::PathBuf;
 
 use super::finq_error::map_finq_error;
-use super::option_bar_conversions::dataframe_to_option_bars;
+use cs_data::option_bar_conversions::dataframe_to_option_bars;
 use cs_domain::datetime::TradingTimestamp;
 use cs_domain::repositories::{
     snapshot_time, OptionsDataRepository, RepositoryError, DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,

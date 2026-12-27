@@ -5,9 +5,8 @@ use std::sync::Arc;
 
 use chrono::NaiveDate;
 use cs_domain::{
-    EquityDataRepository, HedgeCapitalBasis, HedgePosition, MarginConfig, OptionsDataRepository,
-    ReturnBasis, StructuredTrade, StructuredTradeResult, SurfaceFeatureSnapshot, TradableEvent,
-    CONTRACT_MULTIPLIER,
+    HedgeCapitalBasis, HedgePosition, MarginConfig, ReturnBasis, StructuredTrade,
+    StructuredTradeResult, SurfaceFeatureSnapshot, TradableEvent, CONTRACT_MULTIPLIER,
 };
 use cs_position::validate_structured_entry;
 use cs_pricing::composite_pricer::{CompositePricing, StructuredTradePricer};
@@ -71,11 +70,7 @@ fn entry_iv_ratio_from_pricing(trade: &StructuredTrade, pricing: &CompositePrici
     ratio.is_finite().then_some(ratio)
 }
 
-impl<Opt, Eq> BacktestUseCase<Opt, Eq>
-where
-    Opt: OptionsDataRepository + 'static,
-    Eq: EquityDataRepository + 'static,
-{
+impl BacktestUseCase {
     /// Execute a structure-blind `SignalSpec` across multiple `VehicleSpec`s sharing
     /// the exact same loaded events, `PreparedData` snapshot, and market-rule check.
     pub async fn execute_vehicle_matrix(
@@ -101,8 +96,8 @@ where
         let exec_config = &self.deps.exec_config;
         let selector = self.deps.selector.as_ref();
         let criteria = &self.deps.criteria;
-        let options_repo = Arc::clone(&self.options_repo) as Arc<dyn OptionsDataRepository>;
-        let equity_repo = Arc::clone(&self.equity_repo) as Arc<dyn EquityDataRepository>;
+        let options_repo = Arc::clone(&self.options_repo);
+        let equity_repo = Arc::clone(&self.equity_repo);
 
         let total_opportunities = filtered_events.len() * vehicles.len();
         let event_refs: Vec<&TradableEvent> = filtered_events.iter().collect();
@@ -427,11 +422,11 @@ mod tests {
     use cs_domain::strike_selection::ExpirationCriteria;
     use cs_domain::{
         AttributionConfig, CallPut, ConditionPricingConfig, DensityFill, EarningsEvent,
-        EarningsRepository, EarningsTime, EquityBar, FillPolicy, FilterCriteria, HedgeCapitalBasis,
-        HedgeConfig, HedgeStrategy, MarginConfig, MarginMode, MarketRule, MarketTime, OptionBar,
-        RepositoryError, RulesConfig, SpotPrice, Strike, TimingConfig, TradeResult,
-        TradingCostConfig, TradingPeriodSpec, TradingRange, WingWidthSpec,
-        DEFAULT_HEDGE_MARGIN_RATE,
+        EarningsRepository, EarningsTime, EquityBar, EquityDataRepository, FillPolicy,
+        FilterCriteria, HedgeCapitalBasis, HedgeConfig, HedgeStrategy, MarginConfig, MarginMode,
+        MarketRule, MarketTime, OptionBar, OptionsDataRepository, RepositoryError, RulesConfig,
+        SpotPrice, Strike, TimingConfig, TradeResult, TradingCostConfig, TradingPeriodSpec,
+        TradingRange, WingWidthSpec, DEFAULT_HEDGE_MARGIN_RATE,
     };
     use cs_position::ExecutionConfig;
     use cs_strategy::{selection::ATMStrategy, RuleEvaluator, TimingStrategy};
@@ -612,7 +607,7 @@ mod tests {
         event: EarningsEvent,
         exec_config: ExecutionConfig,
         fill_policy: FillPolicy,
-    ) -> BacktestUseCase<SyntheticMarket, SyntheticMarket> {
+    ) -> BacktestUseCase {
         let timing = TimingConfig::default();
         let timing_spec = test_timing_spec(timing);
         let dummy_strat = ComposedStrategy::new(
@@ -652,7 +647,7 @@ mod tests {
         market: SyntheticMarket,
         event: EarningsEvent,
         exec_config: ExecutionConfig,
-    ) -> BacktestUseCase<SyntheticMarket, SyntheticMarket> {
+    ) -> BacktestUseCase {
         make_use_case_with_fill(market, event, exec_config, FillPolicy::FixedWindow)
     }
 

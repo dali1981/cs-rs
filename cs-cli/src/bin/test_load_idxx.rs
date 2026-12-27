@@ -1,5 +1,5 @@
 use chrono::{NaiveDate, TimeZone, Utc};
-use cs_data::{FinqEquityRepository, FinqOptionsRepository};
+use cs_app::{DataSourceConfig, RepositoryFactory};
 use cs_domain::{EquityDataRepository, OptionsDataRepository};
 use std::path::PathBuf;
 
@@ -9,8 +9,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("Using data dir: {:?}\n", data_dir);
 
-    let equity_repo = FinqEquityRepository::new(data_dir.clone());
-    let options_repo = FinqOptionsRepository::new(data_dir.clone());
+    let data_source = DataSourceConfig::for_data_dir(data_dir);
+    let (options_repo, equity_repo) = RepositoryFactory::create_market_data_repos(
+        &data_source,
+        chrono::Duration::minutes(cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES.into()),
+    )?;
 
     let symbol = "IDXX";
     let date = NaiveDate::from_ymd_opt(2025, 11, 3).unwrap();

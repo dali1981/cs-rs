@@ -7,7 +7,7 @@ use console::style;
 
 use super::CommandHandler;
 use crate::args::{GlobalArgs, PricingStudyArgs};
-use crate::factory::{DataRepositoryFactory, RepositoryFactory};
+use cs_app::{DataSourceConfig, RepositoryFactory};
 use cs_studies::pricing_study::{self, Row, StudyConfig};
 
 /// Runs the strategy-free pricing study and writes its rows to CSV
@@ -68,12 +68,12 @@ impl CommandHandler for PricingStudyCommand {
             .context("Data directory not specified. Use --data-dir or set FINQ_DATA_DIR")?;
 
         println!("{}", style("Pricing study").bold().cyan());
-        let factory = RepositoryFactory;
+        let data_source = DataSourceConfig::for_data_dir(data_dir);
         // The age bound is not used: the study reads the day's bars and applies its own window
-        let options = factory.create_options_repo(&data_dir, Duration::minutes(15));
-        let equity = factory.create_equity_repo(&data_dir);
+        let (options, equity) =
+            RepositoryFactory::create_market_data_repos(&data_source, Duration::minutes(15))?;
 
-        let (rows, counts) = pricing_study::run(&cfg, &options, &equity).await?;
+        let (rows, counts) = pricing_study::run(&cfg, options.as_ref(), equity.as_ref()).await?;
 
         let mut csv = String::from(Row::CSV_HEADER);
         csv.push('\n');
