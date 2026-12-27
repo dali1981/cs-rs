@@ -49,6 +49,10 @@ Every initiative inside `input/`, `active/`, `blocked/`, or `archived/` follows 
 
 ## Current Index
 
+### Programs
+
+- [PROGRAM-review-remediation.md](specs/PROGRAM-review-remediation.md): the six initiatives covering the findings of [`review/`](review/00-INDEX.md). Start here to pick the next one.
+
 ### Unimplemented Specs (`work/specs/`)
 
 - [SPEC-vendor-boundary.md](specs/SPEC-vendor-boundary.md): vendor libraries only in adapter crates, finq only via `finq-sdk` (Implemented 2026-12-27, S01–S05 + `EarningsSourceConfig` follow-up).
@@ -64,7 +68,9 @@ Every initiative inside `input/`, `active/`, `blocked/`, or `archived/` follows 
 
 ### Staged Input (`work/input/`)
 
-_(none)_
+| Initiative | Spec | Status |
+|---|---|---|
+| [trustworthy-results](input/trustworthy-results/README.md) | [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) | Awaiting validation |
 
 ### Active (`work/active/`)
 
