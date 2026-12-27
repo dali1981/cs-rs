@@ -1,7 +1,7 @@
 # S01: backtest read failures
 
 - **Implements Spec:** [`SPEC-trustworthy-results.md`](../../../specs/SPEC-trustworthy-results.md) (R6)
-- **Status:** Done (uncommitted, awaiting review)
+- **Status:** Done (`3a8cac4`)
 
 **Rule** (decided, see [`../PLAN.md`](../PLAN.md)): `NotFound` drops the event and continues. Any other `RepositoryError` stops `cs backtest` and `cs matrix` with a non-zero exit, naming symbol, time and cause.
 

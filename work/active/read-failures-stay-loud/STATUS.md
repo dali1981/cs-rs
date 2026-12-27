@@ -5,11 +5,11 @@
 
 | Session | Dev | Review | Verification | Status |
 |---|---|---|---|---|
-| [S01](sessions/S01-backtest-read-failures.md) | Done | Independent validator (`NEEDS CHANGES` → 6 fixes applied) | `full` (980 passed, 0 failed, 15 ignored across 42 suites; `cs-cli --features demo` passed; 0 warnings/14 crates; `guard: ok`; `demo_golden` unchanged; reference run exact match) | Done (uncommitted, awaiting commit) |
+| [S01](sessions/S01-backtest-read-failures.md) | Done (`3a8cac4`) | Independent validator (`NEEDS CHANGES` → 6 fixes applied) | `full` (980 passed, 0 failed, 15 ignored across 42 suites; `cs-cli --features demo` passed; 0 warnings/14 crates; `guard: ok`; `demo_golden` unchanged; reference run exact match) | Done (`3a8cac4`) |
 
 ## S01 notes
 
-- **Initiative move:** Moved from `work/input/read-failures-stay-loud/` to `work/active/read-failures-stay-loud/` (plain `mv`, uncommitted) and updated all 7 cross-links (`work/README.md`, `work/archived/trustworthy-results/{README,STATUS}.md`, `work/input/believable-gates/README.md`, `work/input/REVIEW-2026-12-27-trustworthy-results.md`, `work/specs/{SPEC-trustworthy-results,PROGRAM-review-remediation}.md`).
+- **Initiative move:** Moved from `work/input/read-failures-stay-loud/` to `work/active/read-failures-stay-loud/` (committed in `3a8cac4`) and updated all 7 cross-links (`work/README.md`, `work/archived/trustworthy-results/{README,STATUS}.md`, `work/input/believable-gates/README.md`, `work/input/REVIEW-2026-12-27-trustworthy-results.md`, `work/specs/{SPEC-trustworthy-results,PROGRAM-review-remediation}.md`).
 - **Scope decision:** Non-`NotFound` `RepositoryError` stops `cs backtest` and `cs matrix` with non-zero exit naming symbol, timestamp, and cause across `prepare`, surface building, entry/exit pricing, and hedging; `NotFound` continues dropping the event and proceeding.
 
 ### Red-phase reproductions (all failed before their fixes)
@@ -56,7 +56,7 @@ Per S01 item 4, these optional enrichment sites intentionally record degradation
 - [`cs-position/src/attribution/snapshot_collector.rs`](../../../cs-position/src/attribution/snapshot_collector.rs): `get_spot_price` / valuator failures push to `missing_snapshots` (emits `AttributionPartial` / `AttributionFailed`). Kept as-is.
 - [`cs-position/src/attribution/valuation.rs`](../../../cs-position/src/attribution/valuation.rs): `EntryHV`, `CurrentMarketIV`, and `CurrentHV` errors return `Err(String)` captured by `SnapshotCollector` as `missing_snapshots`. **Tightened in S01:** `build_iv_surface_minute_aligned` and `historical_volatility` `Err` values propagate via `.map_err(|e| e.to_string())?` instead of continuing with a `None` surface.
 
-### Verification (all uncommitted, `HEAD` unchanged at `4ef39f3`)
+### Verification (at `3a8cac4`)
 
 - 14-crate `cargo fmt -- --check`: exit `0`.
 - `cargo clippy -q -p cs-domain --offline -- -D warnings`: exit `0`.

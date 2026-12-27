@@ -1,8 +1,8 @@
 # Audit: read failures in the backtest path
 
-At `29e6601`. Rows 1-2 reproduced, rows 3-4 read from code. **S01 resolution (uncommitted, awaiting review):** rows 1-4 and hedging read failures now propagate typed `ReadFailure` and abort `cs backtest` and `cs matrix` with non-zero exit naming symbol, time, and cause; `NotFound` continues to drop and proceed.
+At `29e6601`. Rows 1-2 reproduced, rows 3-4 read from code. **S01 resolution (`3a8cac4`):** rows 1-4 and hedging read failures now propagate typed `ReadFailure` and abort `cs backtest` and `cs matrix` with non-zero exit naming symbol, time, and cause; `NotFound` continues to drop and proceed.
 
-| # | Where | Before S01 | After S01 (uncommitted) |
+| # | Where | Before S01 | After S01 (`3a8cac4`) |
 |---|---|---|---|
 | 1 | `cs-backtest/src/engine/trade_simulator.rs` (`prepare`) | Every `RepositoryError` becomes a `PrepareError` string | `NotFound` → `NoOptionChain`/`NoSpot`; other `RepositoryError` → `PrepareError::Repository(ReadFailure)` |
 | 2 | `cs-backtest/src/engine/runner.rs`, `matrix.rs` | Every `PrepareError` is dropped as `NO_MARKET_DATA` | `PrepareError::Repository(rf)` returns `Err(rf)` / `Err(BacktestError::DataRead(rf))` |
