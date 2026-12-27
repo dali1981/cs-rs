@@ -354,5 +354,9 @@ pub struct CampaignCommand {
   the debt noted in ADR-0003. It will be split in a follow-up task.
 - When the split happens, the domain part becomes input to the `CampaignUseCase`; the
   infrastructure part (`data_dir`, `earnings_source`) stays in a config DTO.
+- *Current state (2026-12-27):* `earnings_source` has been removed from both
+  `BacktestConfig` and `CampaignConfig` and moved (with `EarningsProvider`) to
+  `cs-app/src/earnings_source.rs`; `CampaignConfig.data_dir` and the full DTO/command split
+  remain open.
 
 **Deprecated synonyms:** None currently.

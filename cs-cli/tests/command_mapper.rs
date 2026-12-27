@@ -10,7 +10,7 @@
 //!    filters/risk).
 
 use chrono::NaiveDate;
-use cs_app::DataSourceConfig;
+use cs_app::{DataSourceConfig, EarningsSourceConfig};
 use cs_backtest::config::SpreadType;
 use cs_backtest::{BacktestConfig, RunBacktestCommand};
 use cs_cli::mapping::map_config_to_command;
@@ -106,18 +106,18 @@ fn command_has_five_top_level_fields() {
 }
 
 /// Infrastructure fields must NOT be present on `RunBacktestCommand` or `BacktestConfig`.
-/// Compile-time proof: neither carries `data_source`.
+/// Compile-time proof: neither carries `data_source` or `earnings_source`.
 #[test]
 fn mapped_command_has_no_infra_fields() {
     let cfg = sample_config();
     let cmd = map_config_to_command(&cfg);
 
     let data_source = DataSourceConfig::default();
-    let earnings_source = cfg.earnings_source.clone();
+    let earnings_source = EarningsSourceConfig::default();
 
     assert_eq!(cmd.period.start_date, cfg.start_date);
     assert!(matches!(data_source, DataSourceConfig::Finq { .. }));
-    let _ = earnings_source;
+    assert!(!earnings_source.is_file());
 }
 
 /// Validates the explicit wiring invariant: command, data_source, earnings_source
@@ -127,10 +127,10 @@ fn command_executes_without_bundle() {
     let cfg = sample_config();
     let command = map_config_to_command(&cfg);
     let data_source = DataSourceConfig::default();
-    let earnings_source = cfg.earnings_source.clone();
+    let earnings_source = EarningsSourceConfig::default();
 
     assert_eq!(command.period.start_date, cfg.start_date);
     assert!(matches!(command.strategy.spread, SpreadType::Straddle));
     assert!(matches!(data_source, DataSourceConfig::Finq { .. }));
-    let _ = earnings_source;
+    assert!(!earnings_source.is_file());
 }

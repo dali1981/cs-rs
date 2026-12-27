@@ -562,8 +562,6 @@ impl AppConfig {
 
         Ok(cs_backtest::BacktestConfig {
             data_dir: Some(self.paths.data_dir.clone()),
-            // earnings_source will be set by BacktestConfigBuilder from CLI args
-            earnings_source: cs_backtest::EarningsSourceConfig::default(),
             start_date: NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
             end_date: NaiveDate::from_ymd_opt(2020, 12, 31).unwrap(),
             timing,

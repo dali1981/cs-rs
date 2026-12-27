@@ -4,16 +4,23 @@ use std::path::PathBuf;
 use tracing::debug;
 
 use crate::mapper::normalize_earnings_event;
-use cs_domain::config::EarningsProvider;
 use cs_domain::entities::EarningsEvent as DomainEarningsEvent;
 use cs_domain::repositories::{EarningsRepository, RepositoryError};
 
-/// Convert an [`EarningsProvider`] to an `earnings_rs::DataSource`
-pub fn provider_to_earnings_rs(provider: EarningsProvider) -> earnings_rs::DataSource {
+/// Earnings calendar provider supported by the `earnings-rs` adapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EarningsRsProvider {
+    Nasdaq,
+    TradingView,
+    Yahoo,
+}
+
+/// Convert an [`EarningsRsProvider`] to an `earnings_rs::DataSource`
+pub fn provider_to_earnings_rs(provider: EarningsRsProvider) -> earnings_rs::DataSource {
     match provider {
-        EarningsProvider::Nasdaq => earnings_rs::DataSource::Nasdaq,
-        EarningsProvider::TradingView => earnings_rs::DataSource::TradingView,
-        EarningsProvider::Yahoo => earnings_rs::DataSource::Yahoo,
+        EarningsRsProvider::Nasdaq => earnings_rs::DataSource::Nasdaq,
+        EarningsRsProvider::TradingView => earnings_rs::DataSource::TradingView,
+        EarningsRsProvider::Yahoo => earnings_rs::DataSource::Yahoo,
     }
 }
 
@@ -40,8 +47,8 @@ impl EarningsReaderAdapter {
         }
     }
 
-    /// Create with a domain [`EarningsProvider`]
-    pub fn with_provider(data_dir: PathBuf, provider: EarningsProvider) -> Self {
+    /// Create with an adapter-local [`EarningsRsProvider`]
+    pub fn with_provider(data_dir: PathBuf, provider: EarningsRsProvider) -> Self {
         Self::with_source(data_dir, provider_to_earnings_rs(provider))
     }
 }

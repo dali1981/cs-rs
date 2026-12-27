@@ -1318,7 +1318,7 @@ mod tests {
             pricing_model: PricingModel::StickyDelta,
             ..BacktestConfig::default()
         };
-        let deps = compose_backtest_dependencies(&config).unwrap();
+        let deps = compose_backtest_dependencies(&config, "test").unwrap();
         let composite = CompositePricer::with_pricing_model(deps.pricing_model)
             .with_fill_policy(deps.fill_policy);
         assert_eq!(composite.inner().pricing_model(), PricingModel::StickyDelta);

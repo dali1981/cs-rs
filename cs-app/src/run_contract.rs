@@ -1,12 +1,11 @@
 //! Canonical run input/output and serialized run-config contracts.
 
 use cs_backtest::{
-    BacktestConfig, EarningsSourceConfig, RunBacktestCommand, RunSummary, StrategyFamily,
-    UnifiedBacktestResult,
+    BacktestConfig, RunBacktestCommand, RunSummary, StrategyFamily, UnifiedBacktestResult,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::DataSourceConfig;
+use crate::{DataSourceConfig, EarningsSourceConfig};
 
 /// Explicit run input contract for a canonical backtest execution.
 #[derive(Debug, Clone)]
@@ -46,11 +45,12 @@ impl RunOutput {
 }
 
 /// Serialized `run_config` payload written beside backtest results, keeping
-/// `data_source` at the top level exactly as before `DataSourceConfig` moved
-/// out of `BacktestConfig`.
+/// `data_source` and `earnings_source` at the top level alongside the
+/// flattened `BacktestConfig`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecordedRunConfig {
     pub data_source: DataSourceConfig,
+    pub earnings_source: EarningsSourceConfig,
     #[serde(flatten)]
     pub config: BacktestConfig,
 }
@@ -64,13 +64,19 @@ mod tests {
     fn recorded_run_config_flattens_data_source_at_top_level() {
         let recorded = RecordedRunConfig {
             data_source: DataSourceConfig::for_data_dir(PathBuf::from("/tmp/polygon")),
+            earnings_source: EarningsSourceConfig::default(),
             config: BacktestConfig::default(),
         };
         let value = serde_json::to_value(&recorded).unwrap();
         assert_eq!(value["data_source"]["provider"], "finq");
         assert_eq!(value["data_source"]["data_dir"], "/tmp/polygon");
+        assert_eq!(value["earnings_source"]["type"], "provider");
+        assert_eq!(value["earnings_source"]["source"], "nasdaq");
         assert!(value.get("config").is_none());
         assert!(value.get("start_date").is_some());
         assert!(value.get("earnings_source").is_some());
+        let round_trip: RecordedRunConfig = serde_json::from_value(value).unwrap();
+        assert_eq!(round_trip.data_source, recorded.data_source);
+        assert_eq!(round_trip.earnings_source, recorded.earnings_source);
     }
 }

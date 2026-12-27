@@ -145,8 +145,12 @@ investment_layer_check "investment::common acyclic"      "pure_signal\|risk_targ
 investment_layer_check "investment::pure_signal acyclic" "risk_target\|allocation"              cs-domain/src/investment/pure_signal.rs
 investment_layer_check "investment::risk_target acyclic" "allocation"                           cs-domain/src/investment/risk_target.rs
 
-strip_comments_check "no DataSourceConfig in cs-domain"   '\bDataSourceConfig\b' cs-domain/src/
-strip_comments_check "no DataSourceConfig in cs-backtest" '\bDataSourceConfig\b' cs-backtest/src/
+strip_comments_check "no DataSourceConfig in cs-domain"       '\bDataSourceConfig\b' cs-domain/src/
+strip_comments_check "no DataSourceConfig in cs-backtest"     '\bDataSourceConfig\b' cs-backtest/src/
+strip_comments_check "no EarningsSourceConfig in cs-domain"   '\bEarningsSourceConfig\b' cs-domain/src/
+strip_comments_check "no EarningsSourceConfig in cs-backtest" '\bEarningsSourceConfig\b' cs-backtest/src/
+strip_comments_check "no EarningsProvider in cs-domain"       '\bEarningsProvider\b' cs-domain/src/
+strip_comments_check "no EarningsProvider in cs-backtest"     '\bEarningsProvider\b' cs-backtest/src/
 strip_comments_check "no BacktestUseCaseEnum in cs-cli"   '\bBacktestUseCaseEnum\b' cs-cli/src/
 strip_comments_check "no BacktestUseCaseEnum in cs-app"   '\bBacktestUseCaseEnum\b' cs-app/src/
 strip_comments_check "no vendor repo types in cs-cli"     '\b(FinqOptionsRepository|FinqEquityRepository|IbOptionsRepository|IbEquityRepository|EarningsReaderAdapter)\b' cs-cli/src/

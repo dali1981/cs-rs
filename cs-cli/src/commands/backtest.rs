@@ -8,8 +8,8 @@ use super::CommandHandler;
 use crate::args::{BacktestArgs, GlobalArgs};
 use crate::config::{BacktestConfigBuilder, PathsConfig};
 use crate::output::BacktestOutputHandler;
-use cs_app::{DataSourceConfig, UseCaseFactory};
-use cs_backtest::{EarningsSourceConfig, RunBacktestCommand};
+use cs_app::{DataSourceConfig, EarningsSourceConfig, UseCaseFactory};
+use cs_backtest::RunBacktestCommand;
 
 /// Backtest command handler.
 ///
@@ -83,7 +83,7 @@ impl CommandHandler for BacktestCommand {
         println!();
 
         // 2. Wire repositories and create use case via cs-app
-        let use_case = UseCaseFactory::create_backtest(command, &data_source, earnings_source)?;
+        let use_case = UseCaseFactory::create_backtest(command, &data_source, &earnings_source)?;
 
         // 3. Execute
         let result = use_case

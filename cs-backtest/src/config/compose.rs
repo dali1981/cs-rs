@@ -33,21 +33,24 @@ pub struct BacktestDependencies {
 /// from a validated `BacktestConfig`.
 pub fn compose_backtest_dependencies(
     config: &BacktestConfig,
+    earnings_source_label: impl Into<String>,
 ) -> Result<BacktestDependencies, ConfigError> {
-    compose_dependencies_inner(config, true)
+    compose_dependencies_inner(config, true, earnings_source_label.into())
 }
 
 /// Compose dependencies for `cs matrix`, permitting daily attribution on
 /// unhedged vehicles without forcing `--hedge`.
 pub fn compose_matrix_dependencies(
     config: &BacktestConfig,
+    earnings_source_label: impl Into<String>,
 ) -> Result<BacktestDependencies, ConfigError> {
-    compose_dependencies_inner(config, false)
+    compose_dependencies_inner(config, false, earnings_source_label.into())
 }
 
 fn compose_dependencies_inner(
     config: &BacktestConfig,
     require_hedge_for_attribution: bool,
+    earnings_source_label: String,
 ) -> Result<BacktestDependencies, ConfigError> {
     if require_hedge_for_attribution {
         config.validate()?;
@@ -78,7 +81,7 @@ fn compose_dependencies_inner(
         return_basis: config.return_basis,
         hedge_capital_basis: config.hedge_config.capital_basis,
         hedge_margin_rate: config.hedge_config.margin_rate,
-        earnings_source_label: config.earnings_source.to_string(),
+        earnings_source_label,
     })
 }
 

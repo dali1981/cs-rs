@@ -10,15 +10,16 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use chrono::Duration;
-use cs_backtest::EarningsSourceConfig;
 use cs_domain::{EarningsRepository, EquityDataRepository, OptionsDataRepository};
 
-use crate::DataSourceConfig;
+use crate::{DataSourceConfig, EarningsSourceConfig};
 
+#[cfg(feature = "full")]
+use crate::EarningsProvider;
 #[cfg(feature = "full")]
 use cs_data::{CustomFileEarningsReader, ParquetEarningsRepository};
 #[cfg(feature = "full")]
-use cs_data_earnings::EarningsReaderAdapter;
+use cs_data_earnings::{EarningsReaderAdapter, EarningsRsProvider};
 #[cfg(feature = "full")]
 use cs_data_finq::{FinqEquityRepository, FinqOptionsRepository};
 #[cfg(feature = "full")]
@@ -96,7 +97,15 @@ impl RepositoryFactory {
                     .map_err(|e| anyhow::anyhow!("--earnings-file: {e}"))?,
             ),
             EarningsSourceConfig::Provider { dir, source } => {
-                Box::new(EarningsReaderAdapter::with_provider(dir.clone(), *source))
+                let adapter_provider = match source {
+                    EarningsProvider::Nasdaq => EarningsRsProvider::Nasdaq,
+                    EarningsProvider::TradingView => EarningsRsProvider::TradingView,
+                    EarningsProvider::Yahoo => EarningsRsProvider::Yahoo,
+                };
+                Box::new(EarningsReaderAdapter::with_provider(
+                    dir.clone(),
+                    adapter_provider,
+                ))
             }
         })
     }

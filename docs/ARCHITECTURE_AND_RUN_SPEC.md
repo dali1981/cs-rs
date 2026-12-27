@@ -60,7 +60,7 @@ The run lifecycle is intentionally split into four phases.
 ### 2) Validate
 - Dates are parsed as `YYYY-MM-DD` and fail fast in `BacktestConfigBuilder::parse_date`.
 - `--data-source ib` requires `--ib-data-dir` or `IB_DATA_DIR` and fails fast in `DataSourceConfig::resolve` (`cs-app/src/data_source.rs`, called from `BacktestConfigBuilder::build_raw_config`).
-- Earnings provider values are validated by `EarningsProvider::from_str` in `cs-domain/src/config/earnings_source.rs`.
+- Earnings provider values are validated by `EarningsProvider::from_str` in `cs-app/src/earnings_source.rs`.
 - Timing strategy and times are validated by `BacktestConfig::timing_spec` (`cs-backtest/src/config/mod.rs`), returning `TimingSpecError`.
 - Invalid config is returned as `BacktestError::Config`, repository/data failures as `BacktestError::Repository` (`cs-backtest/src/backtest_use_case.rs`).
 
@@ -84,7 +84,7 @@ The run lifecycle is intentionally split into four phases.
 
 The runtime contract is a layered config that materializes into:
 - `RunBacktestCommand` (business intent)
-- `DataSourceConfig` and `EarningsSourceConfig` (infrastructure)
+- `DataSourceConfig` and `EarningsSourceConfig` (infrastructure, in `cs-app`)
 
 Required CLI fields for canonical `backtest` execution:
 - `--start <YYYY-MM-DD>`

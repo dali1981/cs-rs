@@ -4,11 +4,11 @@ use anyhow::Result;
 
 use cs_backtest::{
     BacktestConfig, BacktestDependencies, BacktestUseCase, CampaignConfig, CampaignUseCase,
-    EarningsSourceConfig, RunBacktestCommand,
+    RunBacktestCommand,
 };
 use cs_studies::{GenerateIvTimeSeriesUseCase, MinuteAlignedIvUseCase};
 
-use crate::{DataSourceConfig, RecordedRunConfig, RepositoryFactory};
+use crate::{DataSourceConfig, EarningsSourceConfig, RecordedRunConfig, RepositoryFactory};
 
 /// The option bar age bound for use cases without a setting for it.
 fn default_max_bar_age() -> chrono::Duration {
@@ -19,7 +19,7 @@ fn default_max_bar_age() -> chrono::Duration {
 pub struct UseCaseFactory;
 
 impl UseCaseFactory {
-    /// Build a [`RecordedRunConfig`] preserving `data_source` at the top level.
+    /// Build a [`RecordedRunConfig`] preserving `data_source` and `earnings_source` at the top level.
     pub fn recorded_run_config(
         command: RunBacktestCommand,
         data_source: DataSourceConfig,
@@ -27,7 +27,8 @@ impl UseCaseFactory {
     ) -> RecordedRunConfig {
         RecordedRunConfig {
             data_source,
-            config: Self::command_to_config(command, earnings_source),
+            earnings_source,
+            config: Self::command_to_config(command),
         }
     }
 
@@ -35,44 +36,42 @@ impl UseCaseFactory {
     pub fn create_backtest(
         command: RunBacktestCommand,
         data_source: &DataSourceConfig,
-        earnings_source: EarningsSourceConfig,
+        earnings_source: &EarningsSourceConfig,
     ) -> Result<BacktestUseCase> {
-        let config = Self::command_to_config(command, earnings_source);
-        Self::create_backtest_from_config(config, data_source)
+        let config = Self::command_to_config(command);
+        Self::create_backtest_from_config(config, data_source, earnings_source)
     }
 
-    /// Create a backtest use case directly from a `BacktestConfig` and `DataSourceConfig`.
+    /// Create a backtest use case directly from a `BacktestConfig`, `DataSourceConfig`, and `EarningsSourceConfig`.
     pub fn create_backtest_from_config(
         config: BacktestConfig,
         data_source: &DataSourceConfig,
+        earnings_source: &EarningsSourceConfig,
     ) -> Result<BacktestUseCase> {
-        let deps = cs_backtest::compose_backtest_dependencies(&config)?;
-        Self::wire_backtest_use_case(data_source, &config, deps)
+        let deps =
+            cs_backtest::compose_backtest_dependencies(&config, earnings_source.to_string())?;
+        Self::wire_backtest_use_case(data_source, earnings_source, &config, deps)
     }
 
     /// Create a backtest use case configured for `cs matrix` (allows unhedged daily attribution).
     pub fn create_matrix_backtest(
         command: RunBacktestCommand,
         data_source: &DataSourceConfig,
-        earnings_source: EarningsSourceConfig,
+        earnings_source: &EarningsSourceConfig,
     ) -> Result<BacktestUseCase> {
-        let config = Self::command_to_config(command, earnings_source);
-        let deps = cs_backtest::compose_matrix_dependencies(&config)?;
-        Self::wire_backtest_use_case(data_source, &config, deps)
+        let config = Self::command_to_config(command);
+        let deps = cs_backtest::compose_matrix_dependencies(&config, earnings_source.to_string())?;
+        Self::wire_backtest_use_case(data_source, earnings_source, &config, deps)
     }
 
-    /// Reconstruct a `BacktestConfig` from explicit command and earnings config.
+    /// Reconstruct a `BacktestConfig` from an explicit command.
     ///
     /// Temporary shim until `BacktestUseCase` accepts `RunBacktestCommand` directly.
     /// Saved results carry it so a run can be reproduced from its output (RS-6.7).
-    pub fn command_to_config(
-        cmd: RunBacktestCommand,
-        earnings_source: EarningsSourceConfig,
-    ) -> BacktestConfig {
+    pub fn command_to_config(cmd: RunBacktestCommand) -> BacktestConfig {
         BacktestConfig {
             // Infrastructure (not in command)
             data_dir: None,
-            earnings_source,
 
             // Period
             start_date: cmd.period.start_date,
@@ -131,13 +130,14 @@ impl UseCaseFactory {
 
     fn wire_backtest_use_case(
         data_source: &DataSourceConfig,
+        earnings_source: &EarningsSourceConfig,
         config: &BacktestConfig,
         deps: BacktestDependencies,
     ) -> Result<BacktestUseCase> {
         let max_bar_age = chrono::Duration::minutes(config.max_option_bar_age_minutes.into());
         let (options_repo, equity_repo) =
             RepositoryFactory::create_market_data_repos(data_source, max_bar_age)?;
-        let earnings_repo = RepositoryFactory::create_earnings_repo(&config.earnings_source)?;
+        let earnings_repo = RepositoryFactory::create_earnings_repo(earnings_source)?;
 
         Ok(BacktestUseCase::from_shared(
             earnings_repo,
@@ -148,11 +148,14 @@ impl UseCaseFactory {
     }
 
     /// Create a campaign use case with all dependencies wired.
-    pub fn create_campaign(config: CampaignConfig) -> Result<CampaignUseCase> {
+    pub fn create_campaign(
+        config: CampaignConfig,
+        earnings_source: &EarningsSourceConfig,
+    ) -> Result<CampaignUseCase> {
         let data_source = DataSourceConfig::for_data_dir(config.data_dir.clone());
         let (options_repo, equity_repo) =
             RepositoryFactory::create_market_data_repos(&data_source, default_max_bar_age())?;
-        let earnings_repo = RepositoryFactory::create_earnings_repo(&config.earnings_source)?;
+        let earnings_repo = RepositoryFactory::create_earnings_repo(earnings_source)?;
 
         Ok(CampaignUseCase::new(
             earnings_repo,

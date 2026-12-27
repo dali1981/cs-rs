@@ -8,7 +8,7 @@ use super::CommandHandler;
 use crate::args::{CampaignArgs, GlobalArgs};
 use crate::config::CampaignConfigBuilder;
 use crate::output::CampaignOutputHandler;
-use cs_app::UseCaseFactory;
+use cs_app::{EarningsSourceConfig, UseCaseFactory};
 use cs_backtest::CampaignConfig;
 
 /// Campaign command handler
@@ -44,13 +44,11 @@ impl CampaignCommand {
         Self { args, global }
     }
 
-    /// Build CampaignConfig using CampaignConfigBuilder
-    fn build_config(&self) -> Result<CampaignConfig> {
-        let config = CampaignConfigBuilder::from_args(&self.args)
+    /// Build CampaignConfig and EarningsSourceConfig using CampaignConfigBuilder
+    fn build_config(&self) -> Result<(CampaignConfig, EarningsSourceConfig)> {
+        CampaignConfigBuilder::from_args(&self.args)
             .with_global(&self.global)
-            .build()?;
-
-        Ok(config)
+            .build()
     }
 }
 
@@ -62,7 +60,7 @@ impl CommandHandler for CampaignCommand {
         check_output_paths(&self.args)?;
 
         // 1. Build config from args (includes dates, earnings, everything)
-        let config = self
+        let (config, earnings_source) = self
             .build_config()
             .context("Failed to build campaign config")?;
 
@@ -82,10 +80,7 @@ impl CommandHandler for CampaignCommand {
         );
 
         // Display earnings source configuration
-        println!(
-            "  Earnings source: {}",
-            style(&config.earnings_source).cyan()
-        );
+        println!("  Earnings source: {}", style(&earnings_source).cyan());
 
         println!("  Symbols: {}", config.symbols.join(", "));
         println!("  Strategy: {:?}", config.strategy);
@@ -94,7 +89,7 @@ impl CommandHandler for CampaignCommand {
         println!();
 
         // 2. Create use case via factory
-        let use_case = UseCaseFactory::create_campaign(config)?;
+        let use_case = UseCaseFactory::create_campaign(config, &earnings_source)?;
 
         // 3. Execute
         let result = use_case

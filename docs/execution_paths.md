@@ -51,6 +51,7 @@ The table below classifies all audited executable surfaces (entrypoints, orchest
 | `cs-app/src/use_case_factory.rs::{create_backtest,create_backtest_from_config,command_to_config}` | `production` | Repository wiring and use-case construction shared by CLI and Python. |
 | `cs-app/src/repository_factory.rs` | `production` | Uniform (full/demo) trait-object repo factory selecting per-vendor adapter crates (`cs-data-finq`, `cs-data-ib`, `cs-data-earnings`) or `cs-data` demo fixtures. |
 | `cs-app/src/data_source.rs` | `production` | Composition-side `DataSourceConfig` resolution and provenance labeling. |
+| `cs-app/src/earnings_source.rs` | `production` | Composition-side `EarningsProvider` and `EarningsSourceConfig` resolution. |
 | `cs-backtest/src/commands.rs::{RunBacktestCommand,...}` | `production` | Typed application command consumed by backtest use case path. |
 | `cs-backtest/src/config/mod.rs` | `production` | Runtime spread/selection/timing config used by execute path. |
 | `cs-backtest/src/backtest_use_case.rs::{execute,execute_with_strategy,execute_tradable_batch}` | `production` | Core orchestration path used by canonical command. |

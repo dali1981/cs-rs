@@ -1,6 +1,5 @@
 use chrono::NaiveDate;
-use cs_app::RepositoryFactory;
-use cs_domain::{EarningsProvider, EarningsSourceConfig};
+use cs_app::{EarningsProvider, EarningsSourceConfig, RepositoryFactory};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {

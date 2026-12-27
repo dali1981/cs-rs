@@ -10,7 +10,7 @@ Entrypoints (Programs):
          \                             /
           +------------+--------------+
                        |
-                    cs-app (sole composition root for vendor adapters & DataSourceConfig)
+                    cs-app (sole composition root for vendor adapters, DataSourceConfig & EarningsSourceConfig)
         /     |        |        \          \          \
 cs-backtest cs-studies cs-data cs-data-finq cs-data-ib cs-data-earnings
    /    |   \    /       |          |           |            |
@@ -30,13 +30,13 @@ cs-pos cs-str cs-prc   (demo,    (finq-sdk)  (ib-data-    (earnings-rs)
 | `cs-data` | Vendor-free demo repos, custom-file/Parquet earnings repos, shared `option_bar_conversions` and non-vendor mappers | `cs-domain`, `polars` | `cs-analytics`, `cs-data-finq`, `cs-data-ib`, `cs-data-earnings`, `cs-pricing`, `cs-strategy`, `cs-position`, `cs-studies`, `cs-backtest`, `cs-app`, `cs-cli`, `cs-python`, `clap`, vendor crates |
 | `cs-data-finq` | Finq market-data adapter (`FinqOptionsRepository`, `FinqEquityRepository`) | `cs-domain`, `cs-data`, `finq-sdk`, `polars` | `cs-analytics`, `cs-data-ib`, `cs-data-earnings`, `cs-pricing`, `cs-strategy`, `cs-position`, `cs-studies`, `cs-backtest`, `cs-app`, `cs-cli`, `cs-python`, `clap`, non-SDK `finq-*`, other vendors |
 | `cs-data-ib` | IB market-data adapter (`IbOptionsRepository`, `IbEquityRepository`) | `cs-domain`, `ib-data-collector` | `cs-analytics`, `cs-data`, `cs-data-finq`, `cs-data-earnings`, `cs-pricing`, `cs-strategy`, `cs-position`, `cs-studies`, `cs-backtest`, `cs-app`, `cs-cli`, `cs-python`, `clap`, other vendors |
-| `cs-data-earnings` | Earnings calendar adapter (`EarningsReaderAdapter`, `mapper`) | `cs-domain`, `earnings-rs` | `cs-analytics`, `cs-data`, `cs-data-finq`, `cs-data-ib`, `cs-pricing`, `cs-strategy`, `cs-position`, `cs-studies`, `cs-backtest`, `cs-app`, `cs-cli`, `cs-python`, `clap`, other vendors |
+| `cs-data-earnings` | Earnings calendar adapter (`EarningsReaderAdapter`, `EarningsRsProvider`, `mapper`) | `cs-domain`, `earnings-rs` | `cs-analytics`, `cs-data`, `cs-data-finq`, `cs-data-ib`, `cs-pricing`, `cs-strategy`, `cs-position`, `cs-studies`, `cs-backtest`, `cs-app`, `cs-cli`, `cs-python`, `clap`, other vendors |
 | `cs-pricing` | Pure valuation, pricer implementations, chain/surface valuation | `cs-domain`, `cs-analytics` | `cs-data*`, `cs-strategy`, `cs-position`, `cs-studies`, `cs-backtest`, `cs-app`, `cs-cli`, `cs-python`, `clap`, `polars` |
 | `cs-strategy` | Pure strategy axis: `MarketSnapshot`, `selection/`, `rules/`, `timing`, `strategies/` | `cs-domain`, `cs-analytics` | `cs-data*`, `cs-pricing`, `cs-position`, `cs-studies`, `cs-backtest`, `cs-app`, `cs-cli`, `cs-python`, `clap`, `polars` |
 | `cs-position` | Position mechanics: `hedging/`, `settlement/`, `margin/`, `attribution/` | `cs-domain`, `cs-analytics`, `cs-pricing` | `cs-data*`, `cs-strategy`, `cs-studies`, `cs-backtest`, `cs-app`, `cs-cli`, `cs-python`, `clap`, `polars` |
 | `cs-studies` | I/O-free analytical studies (ATM IV, minute-aligned IV, pricing studies) | `cs-domain`, `cs-analytics`, `cs-pricing` | `cs-data*`, `cs-strategy`, `cs-position`, `cs-backtest`, `cs-app`, `cs-cli`, `cs-python`, `clap`, `polars` |
 | `cs-backtest` | Pure DI backtest runner (`BacktestUseCase`, `BacktestDependencies`) & `campaign/` orchestration | `cs-domain`, `cs-analytics`, `cs-pricing`, `cs-strategy`, `cs-position` | `cs-data*`, `cs-studies`, `cs-app`, `cs-cli`, `cs-python`, `clap`, `polars` |
-| `cs-app` | Shared composition root (`DataSourceConfig`, `RunInput`, `RunOutput`, `RecordedRunConfig`, `RepositoryFactory`, `UseCaseFactory`) | `cs-domain`, `cs-backtest`, `cs-studies`, `cs-data`, optional `cs-data-finq`/`cs-data-ib`/`cs-data-earnings` (`full`) | `cs-cli`, `cs-python`, direct vendor deps, `clap` |
+| `cs-app` | Shared composition root (`DataSourceConfig`, `EarningsProvider`, `EarningsSourceConfig`, `RunInput`, `RunOutput`, `RecordedRunConfig`, `RepositoryFactory`, `UseCaseFactory`) | `cs-domain`, `cs-backtest`, `cs-studies`, `cs-data`, optional `cs-data-finq`/`cs-data-ib`/`cs-data-earnings` (`full`) | `cs-cli`, `cs-python`, direct vendor deps, `clap` |
 
 ## Program Entrypoints
 

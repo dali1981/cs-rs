@@ -5,11 +5,11 @@
 
 | Session | Dev  | Review | Verification                                              | Status                                   |
 | ------- | ---- | ------ | --------------------------------------------------------- | ---------------------------------------- |
-| S01     | Done |        | `full` pass; `task` fails at `guard` only (see S01 notes) | Implemented, not committed               |
-| S02     |      |        |                                                           | Not started                              |
+| S01     | Done |        | `full` pass; `task` fails at `guard` only (see S01 notes) | Done |
+| S02     | Done |        | `test_check_dependencies.py` + `check_dependencies.py` (tightened in S04–S05) | Done |
 | S03     | Done |        | `finq-rs` `main` (`96c55d2`): `fmt`/`test`/`clippy` pass; `cs-rs` `fast` + `cs-data` pass | Merged locally in `~/finq-rs` (not pushed) |
 | S04     | Done |        | `task` + `full` pass (767 workspace + 2 `demo_smoke`); parity exact | Done                                     |
-| S05     | Done |        | `task` + `full` pass (772 workspace + 90 exp-cli + 2 `demo_smoke`); 128/128 dep rules; parity exact | Done                                     |
+| S05     | Done |        | `task` + `full` pass (774 workspace + 91 exp-cli + 2 `demo_smoke`); 128/128 dep rules; 4 new arch guards; parity exact | Done (+ `EarningsSourceConfig` follow-up) |
 
 ## Baseline (`3486ffb`, 2026-12-26)
 
@@ -53,6 +53,15 @@
   - Result: 1 session, 9 opportunities, 8 trades entered (`GM`, `GOOGL`, `IBM`, `INTC`, `KO`, `NOW`, `TSLA`, `TXN`), 1 dropped (`SAP`: `SELECTION_FAILED`), Win Rate `50.00%`, Option/Total P&L `$-94.96`, Mean Return `-13.77%`, Std Dev `91.69%`, Sharpe (per trade) `-0.15`, Profit Factor `0.85`, total basis `$2131.37`, Daily-Normalized Sharpe `-1.86`, Mean Daily Return `-5.4642%`, Std Daily Return `46.7267%`.
   - JSON schema verified: `run_config.data_source` = `{"data_dir": "/Users/mohamedali/polygon/data", "provider": "finq"}` at top level (no nested `config` key).
 - Verification: `python3 scripts/test_check_dependencies.py` (9/9), `python3 scripts/check_dependencies.py` (128/128), `bash scripts/check_public_api.sh` (90 files clean), `python3 scripts/check_warning_budget.py` (0 warnings across all 14 crates), `cargo test --no-default-features --features demo -p cs-app` (5/5), `cargo check --examples -p cs-data-ib -p cs-data-earnings`, `cargo check -p cs-cli --features experimental-cli --bin test_earnings --bin test_ib_chain_schema` (0 warnings), `cargo check -p cs-python` (0 warnings), `CHECK_BASE=ea6e295 scripts/check.sh task` (`guard: ok`), `CHECK_BASE=ea6e295 scripts/check.sh full` (772 workspace passed, 0 failed, 16 ignored; 90 `experimental-cli` passed; 2 `demo_smoke` passed; `fixtures/demo_golden.txt` unchanged).
+
+## S05 follow-up: `EarningsProvider` & `EarningsSourceConfig` (`VEN-03` completion, 2026-12-27)
+
+- Caught an oversight in the original `VEN-03` audit: `cs-domain/src/config/earnings_source.rs` (`EarningsProvider`, `EarningsSourceConfig`, `EARNINGS_DATA_DIR`, `~/trading_project/nasdaq_earnings/data`, also noted in `DOM-11` and `LAY-12`) stayed in `cs-domain` and was re-exported by `cs-backtest` after the initial S05 pass.
+- Moved `EarningsProvider` and `EarningsSourceConfig` into `cs-app/src/earnings_source.rs` (deriving `PartialEq, Eq`, adding 2 unit tests), deleted `cs-domain/src/config/earnings_source.rs`, and removed both from `cs-domain`, `cs-backtest` (`BacktestConfig`, `CampaignConfig`, `compose_*_dependencies` taking explicit `earnings_source_label: impl Into<String>`).
+- Decoupled `cs-data-earnings` from `cs-domain::EarningsProvider` by introducing adapter-local `EarningsRsProvider`, mapped in `cs-app/src/repository_factory.rs` (under `feature = "full"`, keeping `cs-app` vendor-free and demo-compatible).
+- Moved `earnings_source` onto `RecordedRunConfig` beside `data_source` (preserving top-level JSON layout and adding a serde round-trip assertion). Updated `UseCaseFactory`, `cs-cli` (including `BacktestConfigBuilder::build_raw_config`, `CampaignConfigBuilder::build`, `test_earnings`, `command_mapper`, plus fixing the stale TradingView comment in `campaign_builder.rs` and adding 1 test), and `cs-python`.
+- Added four `strip_comments_check` rules in `scripts/check_arch.sh` forbidding `EarningsSourceConfig` and `EarningsProvider` in `cs-domain/src/` and `cs-backtest/src/`. Synchronized `docs/` (`adr/0013`, `bounded-context-map.md`, `ARCHITECTURE_AND_RUN_SPEC.md`, `execution_paths.md`, `domain-migration-checklist.md`, `canonical-domain-vocabulary.md`) and `work/` (`SPEC-vendor-boundary.md`, `SPEC-live-paper-trading-and-historical-replay.md`, `AUDIT-vendor-boundary.md`, `S01`/`S02`/`S05`, `STATUS.md`, `work/README.md`, `work/review/00..08`).
+- Verification: `rg -n "EarningsSourceConfig|EarningsProvider" cs-domain/src/ cs-backtest/src/` (only 2 doc comments, zero code references); `cargo fmt` across 14 crates; `python3 scripts/test_check_dependencies.py` (9/9); `python3 scripts/check_dependencies.py` (128/128); `bash scripts/check_public_api.sh` (89 files clean); `PYO3_PYTHON=/opt/homebrew/bin/python3.13 bash scripts/check_arch.sh` and `PYO3_PYTHON=/opt/homebrew/bin/python3.13 python3 scripts/check_warning_budget.py` (all pass, 0 warnings across all 14 crates); `cargo clippy -q -p cs-domain --offline -- -D warnings` (clean); `cargo test --no-default-features --features demo -p cs-app` (7/7); `cargo check --examples -p cs-data-ib -p cs-data-earnings` (clean); `cargo check -p cs-cli --features experimental-cli --bin test_earnings --bin test_ib_chain_schema` (clean); `PYO3_PYTHON=/opt/homebrew/bin/python3.13 cargo check -p cs-python` (clean); `cargo test --workspace --no-fail-fast` (774 passed, 0 failed, 16 ignored); `cargo test -p cs-cli --features experimental-cli --lib --bin cs` (91 passed, 0 failed, 0 ignored); `demo_smoke` (2 passed, 0 failed); `CHECK_BASE=HEAD scripts/check.sh guard` (`guard: ok`).
 
 ## Open decisions
 

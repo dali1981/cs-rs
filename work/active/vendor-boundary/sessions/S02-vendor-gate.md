@@ -1,7 +1,7 @@
 # S02: gate vendor dependencies
 
 - **Implements Spec:** [`SPEC-vendor-boundary.md`](../../../specs/SPEC-vendor-boundary.md) (R1, R5)
-- **Status:** Not started
+- **Status:** Done (see [`STATUS.md`](../STATUS.md); tightened further in S04 and S05)
 
 ## Scope
 

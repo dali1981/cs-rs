@@ -22,8 +22,7 @@ pub use commands::{
 pub use campaign_config::CampaignConfig;
 pub use config::{
     compose_backtest_dependencies, compose_matrix_dependencies, BacktestConfig,
-    BacktestDependencies, ConfigError, EarningsProvider, EarningsSourceConfig, EntryChecks,
-    MinEntryCost, SelectionType, SpreadType,
+    BacktestDependencies, ConfigError, EntryChecks, MinEntryCost, SelectionType, SpreadType,
 };
 
 // Use cases

@@ -3,7 +3,6 @@
 use chrono::NaiveDate;
 use std::path::PathBuf;
 
-use crate::config::EarningsSourceConfig;
 use cs_domain::{
     value_objects::{IronButterflyConfig, MultiLegStrategyConfig},
     ExpirationPolicy, OptionStrategy, PeriodPolicy, TimingConfig, TradeDirection,
@@ -14,8 +13,6 @@ use cs_domain::{
 pub struct CampaignConfig {
     // Data sources
     pub data_dir: PathBuf,
-    /// Unified earnings source configuration (file or provider-based)
-    pub earnings_source: EarningsSourceConfig,
 
     // Campaign parameters
     pub symbols: Vec<String>,
@@ -53,7 +50,6 @@ impl Default for CampaignConfig {
 
         Self {
             data_dir: PathBuf::from("data"),
-            earnings_source: EarningsSourceConfig::default(),
             symbols: Vec::new(),
             start_date: NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
             end_date: NaiveDate::from_ymd_opt(2020, 12, 31).unwrap(),

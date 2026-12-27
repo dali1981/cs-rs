@@ -6,6 +6,7 @@ use chrono::{NaiveDate, Weekday};
 use crate::args::campaign::{PeriodPolicyArg, RollPolicyArg};
 use crate::args::{CampaignArgs, GlobalArgs};
 use crate::parsing::parse_time;
+use cs_app::EarningsSourceConfig;
 use cs_backtest::CampaignConfig;
 use cs_domain::{ExpirationPolicy, PeriodPolicy, RollPolicy, TimingConfig, TradingPeriodSpec};
 
@@ -31,7 +32,7 @@ impl CampaignConfigBuilder {
     }
 
     /// Build and validate the config
-    pub fn build(self) -> Result<CampaignConfig> {
+    pub fn build(self) -> Result<(CampaignConfig, EarningsSourceConfig)> {
         let args = self
             .args
             .as_ref()
@@ -58,10 +59,10 @@ impl CampaignConfigBuilder {
 
         // Build unified earnings source config
         let earnings_source = if let Some(ref file) = args.earnings_file {
-            cs_backtest::EarningsSourceConfig::file(file.clone())
+            EarningsSourceConfig::file(file.clone())
         } else {
-            // Default to provider with TradingView
-            cs_backtest::EarningsSourceConfig::default()
+            // Default to provider (Nasdaq by default)
+            EarningsSourceConfig::default()
         };
 
         // Session times and period policy from the flags. The builder used
@@ -89,7 +90,6 @@ impl CampaignConfigBuilder {
 
         let config = CampaignConfig {
             data_dir,
-            earnings_source,
             symbols: args.symbols.clone(),
             start_date,
             end_date,
@@ -103,7 +103,7 @@ impl CampaignConfigBuilder {
             parallel: true,
         };
 
-        Ok(config)
+        Ok((config, earnings_source))
     }
 
     /// Entry and exit times, Eastern: the flags, else `TimingConfig`'s
@@ -286,7 +286,28 @@ mod tests {
     }
 
     fn build(args: CampaignArgs) -> Result<CampaignConfig> {
-        CampaignConfigBuilder::from_args(&args).build()
+        CampaignConfigBuilder::from_args(&args)
+            .build()
+            .map(|(cfg, _)| cfg)
+    }
+
+    #[test]
+    fn campaign_builder_returns_earnings_source_separately() {
+        let (_, default_source) = CampaignConfigBuilder::from_args(&args()).build().unwrap();
+        assert!(!default_source.is_file());
+        assert_eq!(
+            default_source.provider_source(),
+            Some(cs_app::EarningsProvider::Nasdaq)
+        );
+
+        let file = std::path::PathBuf::from("/tmp/custom_earnings.json");
+        let (_, file_source) = CampaignConfigBuilder::from_args(&CampaignArgs {
+            earnings_file: Some(file.clone()),
+            ..args()
+        })
+        .build()
+        .unwrap();
+        assert_eq!(file_source.file_path(), Some(&file));
     }
 
     /// calendar-straddle failed every session later with "not yet supported"

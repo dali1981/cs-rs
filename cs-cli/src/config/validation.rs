@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use chrono::{NaiveDate, Utc};
-use cs_app::DataSourceConfig;
-use cs_backtest::{EarningsSourceConfig, RunBacktestCommand, SelectionType, SpreadType};
+use cs_app::{DataSourceConfig, EarningsSourceConfig};
+use cs_backtest::{RunBacktestCommand, SelectionType, SpreadType};
 use cs_domain::TradingCostConfig;
 use rust_decimal::Decimal;
 
@@ -396,8 +396,8 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use chrono::NaiveDate;
-    use cs_app::DataSourceConfig;
-    use cs_backtest::{BacktestConfig, EarningsSourceConfig, SelectionType, SpreadType};
+    use cs_app::{DataSourceConfig, EarningsSourceConfig};
+    use cs_backtest::{BacktestConfig, SelectionType, SpreadType};
     use cs_domain::TradingCostConfig;
     use rust_decimal::Decimal;
 

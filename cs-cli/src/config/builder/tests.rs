@@ -561,7 +561,7 @@ fn build_with(args: &BacktestArgs) -> anyhow::Result<cs_backtest::BacktestConfig
         .with_config_files(&args.conf)
         .unwrap()
         .build_raw_config()
-        .map(|(cfg, _)| cfg)
+        .map(|(cfg, _, _)| cfg)
 }
 
 #[test]
@@ -635,16 +635,15 @@ earnings_dir = "/scratch/rs-2.8/earnings"
         .unwrap()
         .build_raw_config();
     let _ = fs::remove_file(conf_path);
-    let (config, data_source) = config.unwrap();
+    let (_config, data_source, earnings_source) = config.unwrap();
 
     assert_eq!(
         data_source.data_dir(),
         &PathBuf::from("/scratch/rs-2.8/data")
     );
     assert!(
-        format!("{}", config.earnings_source).contains("/scratch/rs-2.8/earnings"),
-        "{}",
-        config.earnings_source
+        format!("{earnings_source}").contains("/scratch/rs-2.8/earnings"),
+        "{earnings_source}"
     );
 
     // --data-dir still wins over [paths]

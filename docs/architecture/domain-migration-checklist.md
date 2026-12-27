@@ -76,6 +76,8 @@ and the infrastructure adapter mapping function.
 **Acceptance:** `CampaignConfig.data_dir` and `CampaignConfig.earnings_source` are in the
 DTO only. `OptionStrategy`, `PeriodPolicy`, `ExpirationPolicy` flow through a typed command.
 
+*Current state (2026-12-27):* `earnings_source` has been removed from both `BacktestConfig` and `CampaignConfig` and moved (with `EarningsProvider`) to `cs-app/src/earnings_source.rs`; `CampaignConfig.data_dir` and the full DTO/command split remain open.
+
 **Linked ADR:** ADR-0003
 
 ---

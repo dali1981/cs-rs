@@ -1,7 +1,7 @@
 //! CLI wrapper for EarningsProvider with ValueEnum support
 
 use clap::ValueEnum;
-use cs_backtest::EarningsProvider;
+use cs_app::EarningsProvider;
 use std::fmt;
 
 /// CLI argument type for `--earnings-source` (with clap ValueEnum)

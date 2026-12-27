@@ -18,7 +18,6 @@ pub use compose::{
     build_composed_strategy, build_execution_config, build_strike_selector,
     compose_backtest_dependencies, compose_matrix_dependencies, BacktestDependencies,
 };
-pub use cs_domain::config::{EarningsProvider, EarningsSourceConfig};
 pub use entry_checks::{EntryChecks, MinEntryCost, MinEntryCostExt};
 pub use execution::ExecutionConfig;
 
@@ -98,9 +97,6 @@ pub struct BacktestConfig {
     /// DEPRECATED: Retained for backward compatibility with serialized run configs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data_dir: Option<PathBuf>,
-    /// Earnings calendar data source (file or provider-based)
-    #[serde(default)]
-    pub earnings_source: EarningsSourceConfig,
     /// Backtest start date
     pub start_date: NaiveDate,
     /// Backtest end date
@@ -333,7 +329,6 @@ impl Default for BacktestConfig {
     fn default() -> Self {
         Self {
             data_dir: None,
-            earnings_source: EarningsSourceConfig::default(),
             // Default to 2020-01-01 to 2020-12-31 (will be overridden by CLI)
             start_date: NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
             end_date: NaiveDate::from_ymd_opt(2020, 12, 31).unwrap(),
@@ -872,8 +867,6 @@ mod tests {
         assert!(config.parallel);
         assert!(matches!(config.spread, SpreadType::Calendar));
         assert!(matches!(config.selection_strategy, SelectionType::ATM));
-        // Earnings source defaults to Provider with TradingView
-        assert!(!config.earnings_source.is_file());
     }
 
     #[test]
@@ -883,7 +876,6 @@ mod tests {
         let deserialized: BacktestConfig = serde_json::from_str(&json).unwrap();
 
         assert_eq!(config.parallel, deserialized.parallel);
-        assert!(!deserialized.earnings_source.is_file());
     }
 
     fn with_file_market_rules(rules: Vec<cs_domain::MarketRule>) -> BacktestConfig {

@@ -9,8 +9,8 @@ use crate::args::{BacktestArgs, GlobalArgs};
 use crate::cli_args::CliOverrides;
 use crate::config::{load_config_with_base, load_config_with_system_and_base, AppConfig};
 use crate::mapping::map_config_to_command;
-use cs_app::DataSourceConfig;
-use cs_backtest::{BacktestConfig, EarningsSourceConfig, RunBacktestCommand};
+use cs_app::{DataSourceConfig, EarningsProvider, EarningsSourceConfig};
+use cs_backtest::{BacktestConfig, RunBacktestCommand};
 
 /// Builder for BacktestConfig from CLI args
 pub struct BacktestConfigBuilder {
@@ -78,7 +78,7 @@ impl BacktestConfigBuilder {
     /// Returns `(command, data_source, earnings_source)` separately so the
     /// factory can wire each independently (ADR-0003).
     pub fn build(self) -> Result<(RunBacktestCommand, DataSourceConfig, EarningsSourceConfig)> {
-        let (config, data_source) = self.build_raw_config()?;
+        let (config, data_source, earnings_source) = self.build_raw_config()?;
         config
             .timing_spec()
             .map_err(|e| anyhow::anyhow!("Invalid timing strategy configuration: {e}"))?;
@@ -88,7 +88,6 @@ impl BacktestConfigBuilder {
         config
             .validate()
             .context("Invalid backtest configuration")?;
-        let earnings_source = config.earnings_source.clone();
         let command = map_config_to_command(&config);
         validate_run_input(&command, &data_source, &earnings_source)
             .context("Backtest input validation failed")?;
@@ -96,8 +95,10 @@ impl BacktestConfigBuilder {
     }
 
     /// Build the intermediate `BacktestConfig` (TOML DTO) alongside the
-    /// resolved `DataSourceConfig`.
-    pub fn build_raw_config(self) -> Result<(BacktestConfig, DataSourceConfig)> {
+    /// resolved `DataSourceConfig` and `EarningsSourceConfig`.
+    pub fn build_raw_config(
+        self,
+    ) -> Result<(BacktestConfig, DataSourceConfig, EarningsSourceConfig)> {
         // Build CliOverrides from args
         let cli_overrides = self.build_cli_overrides()?;
 
@@ -145,15 +146,13 @@ impl BacktestConfigBuilder {
         };
 
         // Parse and set dates from args (required)
-        if let Some(ref args) = self.args {
+        let earnings_source = if let Some(ref args) = self.args {
             config.start_date = Self::parse_date(&args.start)?;
             config.end_date = Self::parse_date(&args.end)?;
 
             // Build unified EarningsSourceConfig from CLI args
             // Priority: file > provider
-            use cs_backtest::EarningsProvider;
-
-            config.earnings_source = if let Some(ref earnings_file) = args.earnings_file {
+            let earnings_source = if let Some(ref earnings_file) = args.earnings_file {
                 EarningsSourceConfig::file(earnings_file.clone())
             } else {
                 // --earnings-dir (or EARNINGS_DATA_DIR) over [paths] earnings_dir
@@ -175,9 +174,15 @@ impl BacktestConfigBuilder {
                 }
                 config.rules.market = Some(market);
             }
-        }
+            earnings_source
+        } else {
+            EarningsSourceConfig::provider(
+                EarningsProvider::default(),
+                app_config.paths.earnings_dir.clone(),
+            )
+        };
 
-        Ok((config, data_source))
+        Ok((config, data_source, earnings_source))
     }
 
     /// Market rules requested by CLI flags

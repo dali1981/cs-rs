@@ -10,7 +10,7 @@
 //!
 //! Does NOT contain:
 //! - `DataSourceConfig` — infrastructure, lives in `cs-app`
-//! - `EarningsSourceConfig` — infrastructure, stays in the factory
+//! - `EarningsSourceConfig` — infrastructure, lives in `cs-app`
 //! - `data_dir` — deprecated field, never populated from this type
 //! - `serde` derives — this type is not a config file format
 //!

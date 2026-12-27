@@ -1,7 +1,7 @@
 //! Canonical run summary types for backtest execution.
 //!
 //! `RunInput`, `RunOutput`, and `RecordedRunConfig` (which carry the
-//! infrastructure `DataSourceConfig`) live in `cs-app::run_contract`.
+//! infrastructure `DataSourceConfig` and `EarningsSourceConfig`) live in `cs-app::run_contract`.
 
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
