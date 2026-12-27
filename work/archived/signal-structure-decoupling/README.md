@@ -1,6 +1,6 @@
 # Initiative: Signal × Payoff Structure Decoupling & Organic Hypothesis Diagnostics
 
-- **State:** `active` (in `work/active/`)
+- **State:** Completed & Archived 2026-12-27 (`b48e653`, merge pending)
 - **Implements Spec:** [`SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md`](../../specs/SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md)
 - **Diagnostic Audit:** [`audits/AUDIT-current-strategy-vehicle-coupling.md`](audits/AUDIT-current-strategy-vehicle-coupling.md) · [`audits/AUDIT-2026-12-23-strategy-recap-and-organic-hypothesis-diagnostics.md`](audits/AUDIT-2026-12-23-strategy-recap-and-organic-hypothesis-diagnostics.md)
 - **Actionable Plan:** [`PLAN.md`](PLAN.md)

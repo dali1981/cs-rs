@@ -1,7 +1,7 @@
 # S05 pre-commit architecture review
 
 - **Date:** 2026-12-27
-- **Context:** S05 Phase 3 Owner Check Gate under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R5, R6), reviewing [`S05-data-reads-and-time-rules.md`](../../active/trustworthy-results/sessions/S05-data-reads-and-time-rules.md) alongside provisional follow-ups in [`data-adapter-and-study-followups.md`](data-adapter-and-study-followups.md).
+- **Context:** S05 Phase 3 Owner Check Gate under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R5, R6), reviewing [`S05-data-reads-and-time-rules.md`](../../archived/trustworthy-results/sessions/S05-data-reads-and-time-rules.md) alongside provisional follow-ups in [`data-adapter-and-study-followups.md`](data-adapter-and-study-followups.md).
 - **Status:** Pre-commit refactors applied (uncommitted); awaiting second validator pass.
 
 ## Owner architectural critique points
@@ -72,6 +72,6 @@ Second independent read-only validation pass completed after the pre-commit refa
 - **Shared degradation counting helpers:** PASS — `BacktestResult` and `MatrixBacktestResult` delegate to `cs_domain::{count_degraded_enrichments, count_degraded_trades}`.
 - **`BTreeSet<EnrichmentDegradation>` on `StructuredTradeResult`:** PASS — uses `#[serde(default, skip_serializing_if = "BTreeSet::is_empty")]`, `insert` replaces manual sort/dedup, and `TradeResultMethods::degraded_enrichments` / `join_degraded_enrichments` are aligned.
 - **Test double consolidation (S05 & `cs-studies` mocks):** PASS — `StubOptionsRepo`, `StubEquityRepo`, and `FaultInjectingOptionsRepo<R>` in `cs-domain/src/testing.rs` replace `MissingCloseMarket`, `DegradedEnrichmentMarket`, all 9 `cs-studies` IV mocks, and `FailingStudyRepo` (pre-existing `MockEquityRepo`/`MockOptionsRepo` in `cs-position/tests/position_mechanics.rs` and `SyntheticMarket` et al. remain deferred).
-- **New defects check:** None — zero new layer leakage, duplication, dead code, silent no-ops, or `#[allow(...)]` suppressions.
+- **New defects check:** None — zero new layer leakage, duplication, dead code, silent no-ops, or lint suppressions.
 - **Doc accuracy check:** `s05-architecture-review.md` and `S05-data-reads-and-time-rules.md` match the refactored code with all relative links intact.
 - **Verification on refactored tree:** `CHECK_BASE=519f84f bash scripts/check.sh task` and `full` exited `0` (951 passed, 0 failed, 16 ignored across 40 suites; `check_arch.sh` 0 warnings across 14 crates; `cs-domain` clippy `-D warnings` clean; `guard: ok`; `fixtures/demo_golden.txt` unchanged); reference backtest matched baseline exactly (1 session, 9 opps, 8 trades, 1 dropped `SELECTION_FAILED`, Win Rate `50.00%`, Total P&L `$-94.96`, Mean Return `-13.77%`, Std Dev `91.69%`, Sharpe `-0.15`, Daily-Normalized Sharpe `-1.86`).

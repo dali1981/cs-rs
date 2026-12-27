@@ -228,3 +228,13 @@
   - Workspace + `experimental-cli` (`96 passed`) + `demo_smoke` (`2 passed`): **40 suites, 961 passed, 0 failed, 15 ignored** (1 fewer ignored doc-test after deleting `rolling_result.rs`/`HedgeState`; note: macOS `ld: __eh_frame section too large` linker note on debug test binaries, 0 compiler warnings).
   - Python 3.13 cdylib smoke check (`target/debug/libcs_rust.dylib`): `py_smoke_ok price=4.6150 delta=0.5695 iv=0.2000`; confirmed `PyTradeResult`, `PyLegResult`, `PyBacktestResult` exported and `PyCalendarSpreadResult` removed.
 - **Follow-up / out-of-scope observations:** Logged in [`s06-accounting-and-result-followups.md`](../../review/2026-12-27/s06-accounting-and-result-followups.md).
+
+## Closing review (2026-12-27)
+
+- **Reviewer:** claude-sonnet-5-6 (Anthropic), which also wrote the spec and plan.
+- **Gate at `29e6601`:** `check.sh full` exit 0 (40 suites, 961 passed, 0 failed, 15 ignored); `fast` exit 0.
+- **Guard:** with `CHECK_BASE=519f84f` it failed on one prose line in the S05 review note, reworded at closure. S06 had run it with `CHECK_BASE=HEAD`, which checks nothing committed.
+- **Scope:** spot check of R2/R6 paths, not a line-by-line diff review. No independent review is recorded for S01-S04. Reference-run parity was not re-run.
+- **Known gaps (read, not reproduced):**
+  - R6 is not met: see [`read-failures-stay-loud`](../../input/read-failures-stay-loud/README.md).
+  - `LongIronButterfly::to_result` breakevens use `center +/- (wing - debit)`, not `center +/- debit`, so `within_breakeven` is wrong. Legacy path, initiative `one-execution-path`.

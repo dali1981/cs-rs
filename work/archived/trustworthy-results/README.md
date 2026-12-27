@@ -1,6 +1,6 @@
 # Initiative: trustworthy results
 
-- **State:** `active` (`S01`–`S06` Done)
+- **State:** Completed & Archived 2026-12-27 (merge pending); R6 gap moved to [`read-failures-stay-loud`](../../input/read-failures-stay-loud/README.md)
 - **Branch:** `fix/trustworthy-results` (from `519f84f`, above tag `vendor-boundary-2026-12-27`)
 - **Implements Spec:** [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md), initiative 1

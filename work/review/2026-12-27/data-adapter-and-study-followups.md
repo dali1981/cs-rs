@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-27
 - **Status:** Provisional (out of scope for S05; not a normative spec)
-- **Context:** Observed during execution of [`S05-data-reads-and-time-rules.md`](../../active/trustworthy-results/sessions/S05-data-reads-and-time-rules.md) under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R5, R6).
+- **Context:** Observed during execution of [`S05-data-reads-and-time-rules.md`](../../archived/trustworthy-results/sessions/S05-data-reads-and-time-rules.md) under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R5, R6).
 
 ## Observations & recommendations
 

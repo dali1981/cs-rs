@@ -1,8 +1,8 @@
 # Pricing, calibration, and data decoupling
 
 - **Date:** 2026-12-27
-- **Status:** Provisional — findings and recommendations only (not a normative spec; deferred until after [`trustworthy-results`](../../active/trustworthy-results/README.md)).
-- **Context:** Surfaced during [`S02`](../../active/trustworthy-results/sessions/S02-no-substitute-values.md) (`PRC-03`, `PRC-04`, `PRC-06`), [`S03`](../../active/trustworthy-results/sessions/S03-selection-and-numerics.md) (`PRC-01`, `PRC-02`, `PRC-07`), and [`S04`](../../active/trustworthy-results/sessions/S04-hedging-and-attribution.md) (`STR-01`, `STR-04`, `STR-10`) in [`STATUS.md`](../../active/trustworthy-results/STATUS.md).
+- **Status:** Provisional — findings and recommendations only (not a normative spec; deferred until after [`trustworthy-results`](../../archived/trustworthy-results/README.md)).
+- **Context:** Surfaced during [`S02`](../../archived/trustworthy-results/sessions/S02-no-substitute-values.md) (`PRC-03`, `PRC-04`, `PRC-06`), [`S03`](../../archived/trustworthy-results/sessions/S03-selection-and-numerics.md) (`PRC-01`, `PRC-02`, `PRC-07`), and [`S04`](../../archived/trustworthy-results/sessions/S04-hedging-and-attribution.md) (`STR-01`, `STR-04`, `STR-10`) in [`STATUS.md`](../../archived/trustworthy-results/STATUS.md).
 
 ## Findings
 
