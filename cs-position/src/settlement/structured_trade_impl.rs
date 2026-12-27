@@ -84,6 +84,17 @@ fn capital_required_per_contract(
         }
     }
 
+    if trade.structure_kind == StructureKind::IronCondor
+        && trade.direction == TradeDirection::Short
+        && trade.legs.len() == 4
+    {
+        let mut strikes: Vec<Decimal> = trade.legs.iter().map(|(l, _)| l.strike.value()).collect();
+        strikes.sort();
+        let put_wing = (strikes[1] - strikes[0]) * mult;
+        let call_wing = (strikes[3] - strikes[2]) * mult;
+        return Some(calc.iron_condor_margin(credit, put_wing, call_wing));
+    }
+
     if let Some(max_loss) = theoretical_max_loss {
         return Some(calc.credit_spread_margin(credit, max_loss + credit));
     }
@@ -166,7 +177,12 @@ fn capital_required_per_contract(
                     * mult,
             )
         }
-        _ => None,
+        StructureKind::Straddle | StructureKind::Strangle => None,
+        StructureKind::Vertical
+        | StructureKind::Butterfly
+        | StructureKind::IronButterfly
+        | StructureKind::Condor
+        | StructureKind::IronCondor => None,
     }
 }
 
@@ -1320,5 +1336,338 @@ mod tests {
         assert_eq!(res.legs[1].entry_vega, None);
         // Net Greeks stay None when any leg is missing Greeks (S02).
         assert_eq!(res.net_delta, None);
+    }
+
+    #[test]
+    fn four_strike_condor_and_iron_condor_capital_bpr_parity_and_static_arb() {
+        use chrono::Utc;
+        use cs_domain::{
+            margin_engine_for_config, BprInputs, HasAccounting, MarginConfig, MarginMode,
+            OptionLegInput, OptionRight,
+        };
+
+        let entry = Utc.with_ymd_and_hms(2025, 2, 10, 15, 0, 0).unwrap();
+        let exit = Utc.with_ymd_and_hms(2025, 2, 12, 15, 0, 0).unwrap();
+        let exp = ymd(2025, 3, 21);
+        let out = SimulationOutput::new(entry, exit, 100.0, 100.0, None, exit);
+        let margin_cfg = MarginConfig {
+            mode: MarginMode::RegT,
+            ..MarginConfig::default()
+        };
+        let engine = margin_engine_for_config(&margin_cfg).expect("RegT engine");
+
+        let assert_bpr_parity = |trade: &StructuredTrade,
+                                 entry_px: &CompositePricing,
+                                 exit_px: &CompositePricing,
+                                 expected_cap: Decimal,
+                                 expected_ml: Decimal,
+                                 expected_arb: bool| {
+            let res = trade.to_result(entry_px.clone(), exit_px.clone(), &out, None);
+            assert_eq!(
+                res.theoretical_max_loss,
+                Some(expected_ml),
+                "{}",
+                trade.vehicle_id
+            );
+            assert_eq!(
+                res.capital_required_val,
+                Some(expected_cap),
+                "{}",
+                trade.vehicle_id
+            );
+            assert_eq!(
+                res.try_capital_required().unwrap().initial_requirement,
+                expected_cap,
+                "{}",
+                trade.vehicle_id
+            );
+            assert_eq!(
+                res.has_static_arb_violation, expected_arb,
+                "{}",
+                trade.vehicle_id
+            );
+            let bpr_legs: Vec<OptionLegInput> = trade
+                .legs
+                .iter()
+                .zip(entry_px.legs.iter())
+                .map(|((l, pos), (ep, _))| OptionLegInput {
+                    right: match l.option_type {
+                        CallPut::Call => OptionRight::Call,
+                        CallPut::Put => OptionRight::Put,
+                    },
+                    strike: l.strike.value(),
+                    expiry: l.expiration,
+                    qty: match pos {
+                        LegPosition::Long => 1,
+                        LegPosition::Short => -1,
+                    },
+                    mark_premium: ep.price,
+                })
+                .collect();
+            let snap = engine.compute_snapshot(
+                &BprInputs {
+                    ts: entry,
+                    underlying_symbol: "TEST".to_string(),
+                    underlying_spot: dec(100),
+                    option_legs: bpr_legs,
+                    hedge: None,
+                },
+                &margin_cfg,
+            );
+            assert_eq!(
+                (snap.option_initial, snap.option_maint),
+                (expected_cap, expected_cap),
+                "BPR parity {}",
+                trade.vehicle_id
+            );
+        };
+
+        // 1. Symmetric long call condor (90/95/105/110), debit 2 => $200
+        let sym_long_condor = StructuredTrade::new(
+            "condor-call-long",
+            StructureKind::Condor,
+            TradeDirection::Long,
+            CallPut::Call,
+            vec![
+                (leg(dec(90), exp, CallPut::Call), LegPosition::Long),
+                (leg(dec(95), exp, CallPut::Call), LegPosition::Short),
+                (leg(dec(105), exp, CallPut::Call), LegPosition::Short),
+                (leg(dec(110), exp, CallPut::Call), LegPosition::Long),
+            ],
+            Some(dec(5)),
+            false,
+        )
+        .unwrap();
+        let sym_long_px = CompositePricing::from_legs(vec![
+            (lp(dec(12), Some(0.35), exp, None), LegPosition::Long),
+            (lp(dec(8), Some(0.35), exp, None), LegPosition::Short),
+            (lp(dec(3), Some(0.35), exp, None), LegPosition::Short),
+            (lp(dec(1), Some(0.35), exp, None), LegPosition::Long),
+        ]);
+        assert_bpr_parity(
+            &sym_long_condor,
+            &sym_long_px,
+            &sym_long_px,
+            dec(200),
+            dec(200),
+            false,
+        );
+        assert_eq!(sym_long_condor.instance_trade_type(), TradeType::Condor);
+
+        // Overpaid long call condor (debit 7 > width 5) flags static arb
+        let overpaid_px = CompositePricing::from_legs(vec![
+            (lp(dec(15), Some(0.35), exp, None), LegPosition::Long),
+            (lp(dec(7), Some(0.35), exp, None), LegPosition::Short),
+            (lp(dec(2), Some(0.35), exp, None), LegPosition::Short),
+            (lp(dec(1), Some(0.35), exp, None), LegPosition::Long),
+        ]);
+        let overpaid_res = sym_long_condor.to_result(overpaid_px, sym_long_px.clone(), &out, None);
+        assert!(overpaid_res.has_static_arb_violation);
+
+        // 2. Broken-wing asymmetric long call condor (85/95/105/120), debit 3 => max_loss = $800
+        // Valid negative exit (-$1) must NOT false-flag static arb.
+        let asym_long_condor = StructuredTrade::new(
+            "condor-call-long-asym",
+            StructureKind::Condor,
+            TradeDirection::Long,
+            CallPut::Call,
+            vec![
+                (leg(dec(85), exp, CallPut::Call), LegPosition::Long),
+                (leg(dec(95), exp, CallPut::Call), LegPosition::Short),
+                (leg(dec(105), exp, CallPut::Call), LegPosition::Short),
+                (leg(dec(120), exp, CallPut::Call), LegPosition::Long),
+            ],
+            Some(dec(15)),
+            true,
+        )
+        .unwrap();
+        let asym_long_en = CompositePricing::from_legs(vec![
+            (lp(dec(16), Some(0.35), exp, None), LegPosition::Long),
+            (lp(dec(8), Some(0.35), exp, None), LegPosition::Short),
+            (lp(dec(6), Some(0.35), exp, None), LegPosition::Short),
+            (lp(dec(1), Some(0.35), exp, None), LegPosition::Long),
+        ]);
+        let asym_long_ex = CompositePricing::from_legs(vec![
+            (lp(dec(5), Some(0.30), exp, None), LegPosition::Long),
+            (lp(dec(4), Some(0.30), exp, None), LegPosition::Short),
+            (lp(dec(3), Some(0.30), exp, None), LegPosition::Short),
+            (lp(dec(1), Some(0.30), exp, None), LegPosition::Long),
+        ]);
+        assert_bpr_parity(
+            &asym_long_condor,
+            &asym_long_en,
+            &asym_long_ex,
+            dec(800),
+            dec(800),
+            false,
+        );
+
+        // 3. Asymmetric short call condor (85/95/105/120), credit 3 => max_loss = $700
+        let asym_short_call = StructuredTrade::new(
+            "condor-call-short",
+            StructureKind::Condor,
+            TradeDirection::Short,
+            CallPut::Call,
+            vec![
+                (leg(dec(85), exp, CallPut::Call), LegPosition::Short),
+                (leg(dec(95), exp, CallPut::Call), LegPosition::Long),
+                (leg(dec(105), exp, CallPut::Call), LegPosition::Long),
+                (leg(dec(120), exp, CallPut::Call), LegPosition::Short),
+            ],
+            Some(dec(15)),
+            true,
+        )
+        .unwrap();
+        let asym_short_call_px = CompositePricing::from_legs(vec![
+            (lp(dec(16), Some(0.35), exp, None), LegPosition::Short),
+            (lp(dec(8), Some(0.35), exp, None), LegPosition::Long),
+            (lp(dec(6), Some(0.35), exp, None), LegPosition::Long),
+            (lp(dec(1), Some(0.35), exp, None), LegPosition::Short),
+        ]);
+        assert_bpr_parity(
+            &asym_short_call,
+            &asym_short_call_px,
+            &asym_short_call_px,
+            dec(700),
+            dec(700),
+            false,
+        );
+
+        // 4. Asymmetric short put condor (85/95/105/120), credit 3 => max_loss = $1,200
+        let asym_short_put = StructuredTrade::new(
+            "condor-put-short",
+            StructureKind::Condor,
+            TradeDirection::Short,
+            CallPut::Put,
+            vec![
+                (leg(dec(85), exp, CallPut::Put), LegPosition::Short),
+                (leg(dec(95), exp, CallPut::Put), LegPosition::Long),
+                (leg(dec(105), exp, CallPut::Put), LegPosition::Long),
+                (leg(dec(120), exp, CallPut::Put), LegPosition::Short),
+            ],
+            Some(dec(15)),
+            true,
+        )
+        .unwrap();
+        let asym_short_put_px = CompositePricing::from_legs(vec![
+            (lp(dec(1), Some(0.35), exp, None), LegPosition::Short),
+            (lp(dec(6), Some(0.35), exp, None), LegPosition::Long),
+            (lp(dec(8), Some(0.35), exp, None), LegPosition::Long),
+            (lp(dec(16), Some(0.35), exp, None), LegPosition::Short),
+        ]);
+        assert_bpr_parity(
+            &asym_short_put,
+            &asym_short_put_px,
+            &asym_short_put_px,
+            dec(1200),
+            dec(1200),
+            false,
+        );
+
+        // 5. Asymmetric long put condor (85/95/105/120), debit 3
+        // At S=0: 85 - 95 - 105 + 120 = +5; at S=85: 0 - 10 - 20 + 35 = +5; min_payoff = 0 => max_loss = $300
+        let asym_long_put = StructuredTrade::new(
+            "condor-put-long",
+            StructureKind::Condor,
+            TradeDirection::Long,
+            CallPut::Put,
+            vec![
+                (leg(dec(85), exp, CallPut::Put), LegPosition::Long),
+                (leg(dec(95), exp, CallPut::Put), LegPosition::Short),
+                (leg(dec(105), exp, CallPut::Put), LegPosition::Short),
+                (leg(dec(120), exp, CallPut::Put), LegPosition::Long),
+            ],
+            Some(dec(15)),
+            true,
+        )
+        .unwrap();
+        let asym_long_put_px = CompositePricing::from_legs(vec![
+            (lp(dec(1), Some(0.35), exp, None), LegPosition::Long),
+            (lp(dec(6), Some(0.35), exp, None), LegPosition::Short),
+            (lp(dec(8), Some(0.35), exp, None), LegPosition::Short),
+            (lp(dec(16), Some(0.35), exp, None), LegPosition::Long),
+        ]);
+        assert_bpr_parity(
+            &asym_long_put,
+            &asym_long_put_px,
+            &asym_long_put_px,
+            dec(300),
+            dec(300),
+            false,
+        );
+
+        // 6. Symmetric & asymmetric short iron condor (85P/95P/105C/120C, put=10, call=15, credit=3 => $1,200)
+        let asym_short_ic = StructuredTrade::new(
+            "iron-condor-short",
+            StructureKind::IronCondor,
+            TradeDirection::Short,
+            CallPut::Call,
+            vec![
+                (leg(dec(85), exp, CallPut::Put), LegPosition::Long),
+                (leg(dec(95), exp, CallPut::Put), LegPosition::Short),
+                (leg(dec(105), exp, CallPut::Call), LegPosition::Short),
+                (leg(dec(120), exp, CallPut::Call), LegPosition::Long),
+            ],
+            Some(dec(15)),
+            true,
+        )
+        .unwrap();
+        let asym_short_ic_px = CompositePricing::from_legs(vec![
+            (lp(dec(1), Some(0.35), exp, None), LegPosition::Long),
+            (lp(dec(3), Some(0.35), exp, None), LegPosition::Short),
+            (lp(dec(3), Some(0.35), exp, None), LegPosition::Short),
+            (lp(dec(2), Some(0.35), exp, None), LegPosition::Long),
+        ]);
+        assert_bpr_parity(
+            &asym_short_ic,
+            &asym_short_ic_px,
+            &asym_short_ic_px,
+            dec(1200),
+            dec(1200),
+            false,
+        );
+        assert_eq!(asym_short_ic.instance_trade_type(), TradeType::IronCondor);
+
+        // Impossible credit (> wider wing 15) flags static arb on short IC
+        let impossible_ic_px = CompositePricing::from_legs(vec![
+            (lp(dec(1), Some(0.35), exp, None), LegPosition::Long),
+            (lp(dec(10), Some(0.35), exp, None), LegPosition::Short),
+            (lp(dec(10), Some(0.35), exp, None), LegPosition::Short),
+            (lp(dec(2), Some(0.35), exp, None), LegPosition::Long),
+        ]);
+        let impossible_res =
+            asym_short_ic.to_result(impossible_ic_px, asym_short_ic_px.clone(), &out, None);
+        assert!(impossible_res.has_static_arb_violation);
+
+        // 7. Asymmetric long iron condor (85P/95P/105C/120C, debit=3 => $300)
+        let asym_long_ic = StructuredTrade::new(
+            "iron-condor-long",
+            StructureKind::IronCondor,
+            TradeDirection::Long,
+            CallPut::Call,
+            vec![
+                (leg(dec(85), exp, CallPut::Put), LegPosition::Short),
+                (leg(dec(95), exp, CallPut::Put), LegPosition::Long),
+                (leg(dec(105), exp, CallPut::Call), LegPosition::Long),
+                (leg(dec(120), exp, CallPut::Call), LegPosition::Short),
+            ],
+            Some(dec(15)),
+            true,
+        )
+        .unwrap();
+        let asym_long_ic_px = CompositePricing::from_legs(vec![
+            (lp(dec(1), Some(0.35), exp, None), LegPosition::Short),
+            (lp(dec(3), Some(0.35), exp, None), LegPosition::Long),
+            (lp(dec(3), Some(0.35), exp, None), LegPosition::Long),
+            (lp(dec(2), Some(0.35), exp, None), LegPosition::Short),
+        ]);
+        assert_bpr_parity(
+            &asym_long_ic,
+            &asym_long_ic_px,
+            &asym_long_ic_px,
+            dec(300),
+            dec(300),
+            false,
+        );
     }
 }

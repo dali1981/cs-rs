@@ -27,6 +27,8 @@ fn parse_structure_kind(s: &str) -> Result<StructureKind> {
         "strangle" => Ok(StructureKind::Strangle),
         "butterfly" => Ok(StructureKind::Butterfly),
         "iron_butterfly" => Ok(StructureKind::IronButterfly),
+        "condor" => Ok(StructureKind::Condor),
+        "iron_condor" => Ok(StructureKind::IronCondor),
         "vertical" => Ok(StructureKind::Vertical),
         "calendar" => Ok(StructureKind::Calendar),
         "calendar_straddle" => Ok(StructureKind::CalendarStraddle),
@@ -1569,4 +1571,132 @@ pub fn write_portfolio_allocation_result(
     )?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_row(
+        trade_id: &str,
+        vehicle_id: &str,
+        kind: &str,
+        direction: &str,
+    ) -> StructuredMatrixRow {
+        StructuredMatrixRow {
+            trade_id: trade_id.to_string(),
+            signal_name: "organic".to_string(),
+            vehicle_id: vehicle_id.to_string(),
+            structure_kind: kind.to_string(),
+            direction: direction.to_string(),
+            option_type: "call".to_string(),
+            symbol: "TEST".to_string(),
+            earnings_date: Some("2025-02-11".to_string()),
+            earnings_time: Some("amc".to_string()),
+            entry_time: "2025-02-10T20:55:00Z".to_string(),
+            exit_time: "2025-02-12T15:30:00Z".to_string(),
+            n_legs: 4,
+            center_strike: None,
+            lower_strike: Some(90.0),
+            upper_strike: Some(110.0),
+            front_expiry: Some("2025-03-21".to_string()),
+            back_expiry: None,
+            wing_width_abs: Some(5.0),
+            wing_width_pct_spot: Some(5.0),
+            is_asymmetric_wings: false,
+            spot_entry: 100.0,
+            spot_exit: 100.0,
+            spot_ret_pct: Some(0.0),
+            dte_front: Some(39),
+            dte_back: None,
+            days_to_earnings: Some(1),
+            atm_iv_front: Some(0.35),
+            atm_iv_back: None,
+            iv_term_ratio: None,
+            iv_term_diff: None,
+            skew_25d_front: None,
+            butterfly_25d_front: None,
+            surface_point_count: 10,
+            iv_entry: Some(0.35),
+            iv_exit: Some(0.30),
+            iv_change: Some(-0.05),
+            net_delta: None,
+            net_gamma: None,
+            net_theta: None,
+            net_vega: None,
+            front_vega: None,
+            back_vega: None,
+            weighted_vega: None,
+            gamma_1pct_delta_drift: None,
+            vega_pct_spot: None,
+            theta_pct_spot: None,
+            entry_net_cost: -200.0,
+            exit_net_cost: -100.0,
+            capital_required: Some(300.0),
+            bpr_peak_option: Some(300.0),
+            hedge_capital: Some(0.0),
+            min_capital_floor: Some(300.0),
+            entry_initial_margin: Some(300.0),
+            notional_100x: 10_000.0,
+            expected_move_100x: Some(500.0),
+            hold_trading_days: 2,
+            ex_ante_stress_loss: Some(300.0),
+            gross_leg_premium_entry: Some(600.0),
+            gross_leg_premium_exit: Some(300.0),
+            theoretical_max_loss: Some(300.0),
+            has_static_arb_violation: false,
+            entry_static_arb_violation: false,
+            is_0dte_exit: false,
+            entry_print_legs: 4,
+            entry_parity_legs: 0,
+            entry_surface_legs: 0,
+            entry_stale_legs: 0,
+            exit_print_legs: 4,
+            exit_parity_legs: 0,
+            exit_surface_legs: 0,
+            exit_stale_legs: 0,
+            all_entry_print: true,
+            all_exit_print: true,
+            all_print: true,
+            any_surface: false,
+            entry_pricing_conditions: None,
+            exit_pricing_conditions: None,
+            gross_pnl: 100.0,
+            trading_costs: 0.0,
+            option_pnl: 100.0,
+            hedge_pnl: None,
+            total_pnl: 100.0,
+            option_ret_on_capital_pct: Some(33.33),
+            ret_on_capital_pct: Some(33.33),
+            ret_on_max_loss_pct: Some(33.33),
+            rehedge_count: 0,
+            realized_vol: None,
+            delta_pnl: None,
+            gamma_pnl: None,
+            theta_pnl: None,
+            vega_pnl: None,
+            unexplained_pnl: None,
+            has_daily_attr: false,
+            degraded_enrichments: None,
+            success: true,
+        }
+    }
+
+    #[test]
+    fn read_matrix_snapshots_parses_condor_and_iron_condor() {
+        let dir = std::env::temp_dir().join(format!("cs_inv_io_condor_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("matrix.json");
+        let rows = vec![
+            sample_row("t1", "condor-call-short", "condor", "short"),
+            sample_row("t2", "iron-condor-short", "iron_condor", "short"),
+        ];
+        std::fs::write(&path, serde_json::to_vec(&rows).unwrap()).unwrap();
+
+        let snaps = read_matrix_snapshots(&path, None, None).expect("parse condor and iron_condor");
+        assert_eq!(snaps.len(), 2);
+        assert_eq!(snaps[0].structure_kind, StructureKind::Condor);
+        assert_eq!(snaps[1].structure_kind, StructureKind::IronCondor);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

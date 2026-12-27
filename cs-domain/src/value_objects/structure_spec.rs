@@ -89,6 +89,11 @@ pub enum LegStrikeSpec {
         side: WingSide,
         width: WingWidthSpec,
     },
+    /// Outer wing offset for 4-strike structures (`Condor`, `IronCondor`).
+    OuterOffset {
+        side: WingSide,
+        width: WingWidthSpec,
+    },
 }
 
 /// Declarative specification for one leg of a vehicle, decoupled from calendar terminology.
@@ -129,7 +134,9 @@ impl LegSpec {
         if self.expiry.trim().is_empty() {
             return Err("leg expiry slot name cannot be empty".to_string());
         }
-        if let LegStrikeSpec::Offset { width, .. } = self.strike {
+        if let LegStrikeSpec::Offset { width, .. } | LegStrikeSpec::OuterOffset { width, .. } =
+            self.strike
+        {
             width.validate()?;
         }
         Ok(())
@@ -144,6 +151,8 @@ pub enum StructureKind {
     Strangle,
     Butterfly,
     IronButterfly,
+    Condor,
+    IronCondor,
     Vertical,
     Calendar,
     CalendarStraddle,
@@ -157,6 +166,8 @@ impl StructureKind {
             Self::Strangle => "strangle",
             Self::Butterfly => "butterfly",
             Self::IronButterfly => "iron_butterfly",
+            Self::Condor => "condor",
+            Self::IronCondor => "iron_condor",
             Self::Vertical => "vertical",
             Self::Calendar => "calendar",
             Self::CalendarStraddle => "calendar_straddle",
@@ -166,6 +177,11 @@ impl StructureKind {
     /// Whether this structure spans multiple expirations.
     pub fn is_multi_expiry(&self) -> bool {
         matches!(self, Self::Calendar | Self::CalendarStraddle)
+    }
+
+    /// Whether this structure uses 4 distinct ordered strikes requiring explicit body and wing widths.
+    pub fn is_four_strike(&self) -> bool {
+        matches!(self, Self::Condor | Self::IronCondor)
     }
 }
 
@@ -235,6 +251,21 @@ mod tests {
         assert!(StructureKind::Calendar.is_multi_expiry());
         assert!(StructureKind::CalendarStraddle.is_multi_expiry());
         assert!(!StructureKind::Butterfly.is_multi_expiry());
+        assert_eq!(
+            serde_json::to_string(&StructureKind::Condor).unwrap(),
+            r#""condor""#
+        );
+        assert_eq!(
+            serde_json::to_string(&StructureKind::IronCondor).unwrap(),
+            r#""iron_condor""#
+        );
+        assert_eq!(StructureKind::Condor.as_str(), "condor");
+        assert_eq!(StructureKind::IronCondor.as_str(), "iron_condor");
+        assert!(!StructureKind::Condor.is_multi_expiry());
+        assert!(!StructureKind::IronCondor.is_multi_expiry());
+        assert!(StructureKind::Condor.is_four_strike());
+        assert!(StructureKind::IronCondor.is_four_strike());
+        assert!(!StructureKind::IronButterfly.is_four_strike());
     }
 
     #[test]
@@ -250,6 +281,30 @@ mod tests {
             },
         );
         assert!(ok.is_ok());
+
+        let ok_outer = LegSpec::new(
+            LegPosition::Long,
+            1,
+            CallPut::Call,
+            "main",
+            LegStrikeSpec::OuterOffset {
+                side: WingSide::Upper,
+                width: WingWidthSpec::absolute(dec!(5)).unwrap(),
+            },
+        );
+        assert!(ok_outer.is_ok());
+
+        assert!(LegSpec::new(
+            LegPosition::Long,
+            1,
+            CallPut::Call,
+            "main",
+            LegStrikeSpec::OuterOffset {
+                side: WingSide::Lower,
+                width: WingWidthSpec::TargetDelta(0.5),
+            },
+        )
+        .is_err());
 
         assert!(LegSpec::new(
             LegPosition::Short,

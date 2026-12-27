@@ -889,9 +889,9 @@ mod tests {
     #[test]
     fn validate_for_matrix_vehicles_rejects_delta_for_non_calendars() {
         let wing = cs_domain::WingWidthSpec::pct_of_spot(0.05).unwrap();
-        let cal_call = cs_strategy::VehicleSpec::parse("calendar-call", wing).unwrap();
-        let cal_put = cs_strategy::VehicleSpec::parse("calendar-put", wing).unwrap();
-        let straddle = cs_strategy::VehicleSpec::parse("straddle-long", wing).unwrap();
+        let cal_call = cs_strategy::VehicleSpec::parse("calendar-call", wing, None).unwrap();
+        let cal_put = cs_strategy::VehicleSpec::parse("calendar-put", wing, None).unwrap();
+        let straddle = cs_strategy::VehicleSpec::parse("straddle-long", wing, None).unwrap();
 
         let delta_cfg = BacktestConfig {
             selection_strategy: SelectionType::Delta,

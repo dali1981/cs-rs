@@ -181,12 +181,10 @@ pub fn build_composed_strategy(config: &BacktestConfig) -> Result<ComposedStrate
     };
 
     let expiries = config.expiry_schedule();
-    let vehicle =
-        VehicleSpec::parse_for_schedule(vehicle_id, wing_width, &expiries).map_err(|reason| {
-            ConfigError::InvalidVehicle {
-                vehicle: vehicle_id.to_string(),
-                reason,
-            }
+    let vehicle = VehicleSpec::parse_for_schedule(vehicle_id, wing_width, None, &expiries)
+        .map_err(|reason| ConfigError::InvalidVehicle {
+            vehicle: vehicle_id.to_string(),
+            reason,
         })?;
     let signal = SignalSpec::new(signal_name, timing, rules);
     Ok(ComposedStrategy::new(signal, vehicle).with_min_iv_ratio(strategy_min_iv_ratio))

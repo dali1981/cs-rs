@@ -262,6 +262,9 @@ impl CommandHandler for MatrixCommand {
             "  Wing sizing: {:?}",
             vehicles.first().map(|v| v.wing_width)
         );
+        if let Some(bw) = vehicles.iter().find_map(|v| v.body_width) {
+            println!("  Body sizing: {:?}", bw);
+        }
         println!(
             "  Min exit DTE: {}",
             command.strategy.selection.min_exit_dte

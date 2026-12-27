@@ -549,7 +549,8 @@ mod tests {
                 TimingStrategy::for_earnings(TimingConfig::default()),
                 RuleEvaluator::new(RulesConfig::default()),
             ),
-            VehicleSpec::parse("calendar-call", WingWidthSpec::Absolute(Decimal::ONE)).unwrap(),
+            VehicleSpec::parse("calendar-call", WingWidthSpec::Absolute(Decimal::ONE), None)
+                .unwrap(),
         )
         .with_min_iv_ratio(min_iv_ratio)
     }
@@ -1121,6 +1122,7 @@ mod tests {
             VehicleSpec::parse_for_schedule(
                 "straddle-long",
                 WingWidthSpec::Absolute(Decimal::ONE),
+                None,
                 &sched,
             )
             .unwrap(),

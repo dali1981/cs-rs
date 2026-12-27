@@ -122,6 +122,18 @@ pub struct MatrixArgs {
     #[arg(long, conflicts_with_all = ["wing_pct", "wing_delta"])]
     pub wing_width: Option<f64>,
 
+    /// Inner body offset as a fraction of spot for 4-strike vehicles (Condor / IronCondor)
+    #[arg(long, conflicts_with_all = ["body_delta", "body_width"])]
+    pub body_pct: Option<f64>,
+
+    /// Target absolute OTM option delta for inner body strikes of 4-strike vehicles, in (0, 0.5)
+    #[arg(long, conflicts_with_all = ["body_pct", "body_width"])]
+    pub body_delta: Option<f64>,
+
+    /// Explicit absolute dollar inner body offset for 4-strike vehicles (conflicts with --body-pct / --body-delta)
+    #[arg(long, conflicts_with_all = ["body_pct", "body_delta"])]
+    pub body_width: Option<f64>,
+
     /// Optional signal label recorded on every row (inferred from timing if omitted)
     #[arg(long)]
     pub signal_name: Option<String>,
@@ -165,30 +177,69 @@ impl MatrixArgs {
         }
     }
 
+    /// Resolve optional inner body sizing for 4-strike vehicles (zero implicit default).
+    pub fn parse_body_width(&self) -> Result<Option<WingWidthSpec>> {
+        if let Some(delta) = self.body_delta {
+            WingWidthSpec::target_delta(delta)
+                .map(Some)
+                .map_err(anyhow::Error::msg)
+        } else if let Some(width) = self.body_width {
+            ensure!(
+                width.is_finite() && width > 0.0,
+                "--body-width must be finite and > 0, got {width}"
+            );
+            let decimal = Decimal::from_f64_retain(width).ok_or_else(|| {
+                anyhow::anyhow!("cannot represent --body-width {width} as Decimal")
+            })?;
+            WingWidthSpec::absolute(decimal)
+                .map(Some)
+                .map_err(anyhow::Error::msg)
+        } else if let Some(pct) = self.body_pct {
+            WingWidthSpec::pct_of_spot(pct)
+                .map(Some)
+                .map_err(anyhow::Error::msg)
+        } else {
+            Ok(None)
+        }
+    }
+
     /// Parse comma-separated canonical vehicle IDs bound to the ordered expiry chain of `schedule`.
     pub fn parse_vehicles_for_schedule(
         &self,
         schedule: &cs_domain::ExpirySchedule,
     ) -> Result<Vec<VehicleSpec>> {
         let wing_width = self.parse_wing_width()?;
-        let mut seen = HashSet::new();
-        let mut vehicles = Vec::new();
+        let body_width = self.parse_body_width()?;
+        let mut parsed_tokens = Vec::new();
         for raw in self.vehicles.split(',') {
             let token = raw.trim();
             if token.is_empty() {
                 continue;
             }
-            let spec = VehicleSpec::parse_for_schedule(token, wing_width, schedule)
+            let needs_body = VehicleSpec::requires_body_width(token).map_err(anyhow::Error::msg)?;
+            parsed_tokens.push((token, needs_body));
+        }
+        ensure!(
+            !parsed_tokens.is_empty(),
+            "--vehicles must contain at least one canonical vehicle ID"
+        );
+        if body_width.is_some() && !parsed_tokens.iter().any(|(_, needs)| *needs) {
+            bail!(
+                "--body-pct/--body-delta/--body-width requires at least one 4-strike vehicle (condor-*, iron-condor-*) in --vehicles"
+            );
+        }
+
+        let mut seen = HashSet::new();
+        let mut vehicles = Vec::new();
+        for (token, needs_body) in parsed_tokens {
+            let vehicle_body = if needs_body { body_width } else { None };
+            let spec = VehicleSpec::parse_for_schedule(token, wing_width, vehicle_body, schedule)
                 .map_err(anyhow::Error::msg)?;
             if !seen.insert(spec.id.clone()) {
                 bail!("duplicate vehicle ID '{}' in --vehicles", spec.id);
             }
             vehicles.push(spec);
         }
-        ensure!(
-            !vehicles.is_empty(),
-            "--vehicles must contain at least one canonical vehicle ID"
-        );
         Ok(vehicles)
     }
 
@@ -506,5 +557,162 @@ mod tests {
         assert!(args_unknown
             .parse_vehicles_for_schedule(&cs_domain::ExpirySchedule::default_two_slot())
             .is_err());
+    }
+
+    #[test]
+    fn matrix_args_four_strike_body_flags_validation_and_mixed_lists() {
+        let schedule = cs_domain::ExpirySchedule::default_two_slot();
+
+        // Mutual exclusion of --body-pct / --body-delta / --body-width
+        assert!(Cli::try_parse_from([
+            "cs",
+            "matrix",
+            "--start",
+            "2025-07-01",
+            "--end",
+            "2025-09-30",
+            "--body-pct",
+            "0.05",
+            "--body-width",
+            "5",
+        ])
+        .is_err());
+        assert!(Cli::try_parse_from([
+            "cs",
+            "matrix",
+            "--start",
+            "2025-07-01",
+            "--end",
+            "2025-09-30",
+            "--body-pct",
+            "0.05",
+            "--body-delta",
+            "0.30",
+        ])
+        .is_err());
+        assert!(Cli::try_parse_from([
+            "cs",
+            "matrix",
+            "--start",
+            "2025-07-01",
+            "--end",
+            "2025-09-30",
+            "--body-delta",
+            "0.30",
+            "--body-width",
+            "5",
+        ])
+        .is_err());
+
+        let parse_vehicles = |argv: &[&str]| {
+            let cli = Cli::try_parse_from(argv).expect("parse cli");
+            let Commands::Matrix(args) = cli.command else {
+                panic!("expected Matrix");
+            };
+            args.parse_vehicles_for_schedule(&schedule)
+        };
+
+        // Missing --body-* fails loudly for every 4-strike vehicle
+        for id in [
+            "condor-call-long",
+            "condor-call-short",
+            "condor-put-long",
+            "condor-put-short",
+            "iron-condor-short",
+            "iron-condor-long",
+        ] {
+            assert!(
+                parse_vehicles(&[
+                    "cs",
+                    "matrix",
+                    "--start",
+                    "2025-07-01",
+                    "--end",
+                    "2025-09-30",
+                    "--vehicles",
+                    id,
+                ])
+                .is_err(),
+                "{id} must fail without --body-*"
+            );
+        }
+
+        // --body-* with only non-4-strike vehicles fails loudly (D-S03-1 Option A)
+        assert!(parse_vehicles(&[
+            "cs",
+            "matrix",
+            "--start",
+            "2025-07-01",
+            "--end",
+            "2025-09-30",
+            "--vehicles",
+            "iron-butterfly-short,straddle-short",
+            "--body-pct",
+            "0.05",
+        ])
+        .is_err());
+
+        // Mixed list passes body_width only to 4-strike vehicles (D-S03-1 Option A)
+        let mixed = parse_vehicles(&[
+            "cs",
+            "matrix",
+            "--start",
+            "2025-07-01",
+            "--end",
+            "2025-09-30",
+            "--vehicles",
+            "iron-butterfly-short,iron-condor-short,condor-call-long",
+            "--body-pct",
+            "0.05",
+            "--wing-pct",
+            "0.05",
+        ])
+        .expect("mixed list succeeds");
+        assert_eq!(mixed.len(), 3);
+        assert_eq!(mixed[0].body_width, None);
+        assert_eq!(mixed[1].body_width, Some(WingWidthSpec::PctOfSpot(0.05)));
+        assert_eq!(mixed[2].body_width, Some(WingWidthSpec::PctOfSpot(0.05)));
+
+        // TargetDelta body <= wing fails loudly
+        assert!(parse_vehicles(&[
+            "cs",
+            "matrix",
+            "--start",
+            "2025-07-01",
+            "--end",
+            "2025-09-30",
+            "--vehicles",
+            "iron-condor-short",
+            "--body-delta",
+            "0.20",
+            "--wing-delta",
+            "0.25",
+        ])
+        .is_err());
+
+        // Mixed mode (--body-delta 0.30 --wing-width 5) succeeds (D-S03-3 Option A)
+        let mixed_mode = parse_vehicles(&[
+            "cs",
+            "matrix",
+            "--start",
+            "2025-07-01",
+            "--end",
+            "2025-09-30",
+            "--vehicles",
+            "iron-condor-short",
+            "--body-delta",
+            "0.30",
+            "--wing-width",
+            "5",
+        ])
+        .expect("mixed mode succeeds");
+        assert_eq!(
+            mixed_mode[0].body_width,
+            Some(WingWidthSpec::TargetDelta(0.30))
+        );
+        assert_eq!(
+            mixed_mode[0].wing_width,
+            WingWidthSpec::Absolute(Decimal::from(5))
+        );
     }
 }

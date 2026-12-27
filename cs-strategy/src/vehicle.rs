@@ -34,6 +34,12 @@ pub const CANONICAL_VEHICLE_IDS: &[&str] = &[
     "butterfly-put-short",
     "iron-butterfly-short",
     "iron-butterfly-long",
+    "condor-call-long",
+    "condor-call-short",
+    "condor-put-long",
+    "condor-put-short",
+    "iron-condor-short",
+    "iron-condor-long",
     "vertical-call-long",
     "vertical-call-short",
     "vertical-put-long",
@@ -109,35 +115,71 @@ pub struct VehicleSpec {
     pub direction: TradeDirection,
     pub option_type: CallPut,
     pub wing_width: WingWidthSpec,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_width: Option<WingWidthSpec>,
     pub legs: Vec<LegSpec>,
 }
 
 impl VehicleSpec {
+    /// Whether `token` identifies a 4-strike structure that requires an explicit `body_width`.
+    pub fn requires_body_width(token: &str) -> Result<bool, String> {
+        lookup_canonical_vehicle(token).map(|(_, kind, _, _)| kind.is_four_strike())
+    }
+
     /// Parse a canonical vehicle ID bound to the default neutral two-slot names (`e0`, `e1`).
-    pub fn parse(token: &str, wing_width: WingWidthSpec) -> Result<Self, String> {
-        Self::parse_with_slots(token, wing_width, DEFAULT_SLOTS)
+    pub fn parse(
+        token: &str,
+        wing_width: WingWidthSpec,
+        body_width: Option<WingWidthSpec>,
+    ) -> Result<Self, String> {
+        Self::parse_with_slots(token, wing_width, body_width, DEFAULT_SLOTS)
     }
 
     /// Parse a canonical vehicle ID bound to the unique ordered chain of `schedule`.
     pub fn parse_for_schedule(
         token: &str,
         wing_width: WingWidthSpec,
+        body_width: Option<WingWidthSpec>,
         schedule: &ExpirySchedule,
     ) -> Result<Self, String> {
         let chain = schedule.ordered_chain()?;
         let refs: Vec<&str> = chain.iter().map(String::as_str).collect();
-        Self::parse_with_slots(token, wing_width, &refs)
+        Self::parse_with_slots(token, wing_width, body_width, &refs)
     }
 
     /// Parse a canonical vehicle ID bound to caller-supplied ordered expiry slot names.
     pub fn parse_with_slots(
         token: &str,
         wing_width: WingWidthSpec,
+        body_width: Option<WingWidthSpec>,
         slots: &[&str],
     ) -> Result<Self, String> {
         wing_width.validate()?;
+        if let Some(bw) = body_width {
+            bw.validate()?;
+        }
         let (id, kind, direction, option_type) = lookup_canonical_vehicle(token)?;
-        let legs = legs_for_vehicle(id, kind, direction, option_type, wing_width, slots)?;
+        if kind.is_four_strike() {
+            let bw = body_width.ok_or_else(|| {
+                format!(
+                    "4-strike vehicle '{id}' requires an explicit body_width (no implicit multiplier)"
+                )
+            })?;
+            validate_four_strike_widths(id, bw, wing_width)?;
+        } else if body_width.is_some() {
+            return Err(format!(
+                "vehicle '{id}' is not a 4-strike structure and does not accept body_width"
+            ));
+        }
+        let legs = legs_for_vehicle(
+            id,
+            kind,
+            direction,
+            option_type,
+            wing_width,
+            body_width,
+            slots,
+        )?;
         for leg in &legs {
             leg.validate()?;
         }
@@ -147,9 +189,29 @@ impl VehicleSpec {
             direction,
             option_type,
             wing_width,
+            body_width,
             legs,
         })
     }
+}
+
+fn validate_four_strike_widths(
+    id: &str,
+    body_width: WingWidthSpec,
+    wing_width: WingWidthSpec,
+) -> Result<(), String> {
+    body_width.validate()?;
+    wing_width.validate()?;
+    if let (WingWidthSpec::TargetDelta(inner_d), WingWidthSpec::TargetDelta(outer_d)) =
+        (body_width, wing_width)
+    {
+        if inner_d <= outer_d {
+            return Err(format!(
+                "4-strike vehicle '{id}' requires body TargetDelta > wing TargetDelta, got body={inner_d} <= wing={outer_d}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn lookup_canonical_vehicle(
@@ -214,6 +276,42 @@ fn lookup_canonical_vehicle(
         "iron-butterfly-long" => (
             "iron-butterfly-long",
             StructureKind::IronButterfly,
+            TradeDirection::Long,
+            CallPut::Call,
+        ),
+        "condor-call-long" => (
+            "condor-call-long",
+            StructureKind::Condor,
+            TradeDirection::Long,
+            CallPut::Call,
+        ),
+        "condor-call-short" => (
+            "condor-call-short",
+            StructureKind::Condor,
+            TradeDirection::Short,
+            CallPut::Call,
+        ),
+        "condor-put-long" => (
+            "condor-put-long",
+            StructureKind::Condor,
+            TradeDirection::Long,
+            CallPut::Put,
+        ),
+        "condor-put-short" => (
+            "condor-put-short",
+            StructureKind::Condor,
+            TradeDirection::Short,
+            CallPut::Put,
+        ),
+        "iron-condor-short" => (
+            "iron-condor-short",
+            StructureKind::IronCondor,
+            TradeDirection::Short,
+            CallPut::Call,
+        ),
+        "iron-condor-long" => (
+            "iron-condor-long",
+            StructureKind::IronCondor,
             TradeDirection::Long,
             CallPut::Call,
         ),
@@ -307,6 +405,7 @@ fn legs_for_vehicle(
     direction: TradeDirection,
     option_type: CallPut,
     wing_width: WingWidthSpec,
+    body_width: Option<WingWidthSpec>,
     slots: &[&str],
 ) -> Result<Vec<LegSpec>, String> {
     let s0 = slots
@@ -382,6 +481,100 @@ fn legs_for_vehicle(
                 LegSpec::new(opp, 1, CallPut::Put, s0, LegStrikeSpec::Atm)?,
                 LegSpec::new(pos, 1, CallPut::Call, s1, LegStrikeSpec::Atm)?,
                 LegSpec::new(pos, 1, CallPut::Put, s1, LegStrikeSpec::Atm)?,
+            ]
+        }
+        StructureKind::Condor => {
+            let bw = body_width.ok_or_else(|| {
+                format!("4-strike vehicle '{id}' requires an explicit body_width")
+            })?;
+            vec![
+                LegSpec::new(
+                    pos,
+                    1,
+                    option_type,
+                    s0,
+                    LegStrikeSpec::OuterOffset {
+                        side: WingSide::Lower,
+                        width: wing_width,
+                    },
+                )?,
+                LegSpec::new(
+                    opp,
+                    1,
+                    option_type,
+                    s0,
+                    LegStrikeSpec::Offset {
+                        side: WingSide::Lower,
+                        width: bw,
+                    },
+                )?,
+                LegSpec::new(
+                    opp,
+                    1,
+                    option_type,
+                    s0,
+                    LegStrikeSpec::Offset {
+                        side: WingSide::Upper,
+                        width: bw,
+                    },
+                )?,
+                LegSpec::new(
+                    pos,
+                    1,
+                    option_type,
+                    s0,
+                    LegStrikeSpec::OuterOffset {
+                        side: WingSide::Upper,
+                        width: wing_width,
+                    },
+                )?,
+            ]
+        }
+        StructureKind::IronCondor => {
+            let bw = body_width.ok_or_else(|| {
+                format!("4-strike vehicle '{id}' requires an explicit body_width")
+            })?;
+            vec![
+                LegSpec::new(
+                    opp,
+                    1,
+                    CallPut::Put,
+                    s0,
+                    LegStrikeSpec::OuterOffset {
+                        side: WingSide::Lower,
+                        width: wing_width,
+                    },
+                )?,
+                LegSpec::new(
+                    pos,
+                    1,
+                    CallPut::Put,
+                    s0,
+                    LegStrikeSpec::Offset {
+                        side: WingSide::Lower,
+                        width: bw,
+                    },
+                )?,
+                LegSpec::new(
+                    pos,
+                    1,
+                    CallPut::Call,
+                    s0,
+                    LegStrikeSpec::Offset {
+                        side: WingSide::Upper,
+                        width: bw,
+                    },
+                )?,
+                LegSpec::new(
+                    opp,
+                    1,
+                    CallPut::Call,
+                    s0,
+                    LegStrikeSpec::OuterOffset {
+                        side: WingSide::Upper,
+                        width: wing_width,
+                    },
+                )?,
             ]
         }
     };
@@ -495,6 +688,9 @@ impl VehicleBuilder {
         spec.wing_width
             .validate()
             .map_err(SelectionError::UnsupportedStrategy)?;
+        if let Some(bw) = spec.body_width {
+            bw.validate().map_err(SelectionError::UnsupportedStrategy)?;
+        }
 
         if selector.is_delta_selector() && spec.kind != StructureKind::Calendar {
             return Err(SelectionError::UnsupportedStrategy(format!(
@@ -513,6 +709,16 @@ impl VehicleBuilder {
         let spot_f64 = ctx.spot.to_f64();
         if !spot_f64.is_finite() || spot_f64 <= 0.0 {
             return Err(SelectionError::NoStrikes);
+        }
+
+        if spec.kind.is_four_strike() {
+            return build_four_strike_trade(spec, ctx, resolved);
+        }
+        if spec.body_width.is_some() {
+            return Err(SelectionError::UnsupportedStrategy(format!(
+                "vehicle '{}' is not a 4-strike structure and does not accept body_width",
+                spec.id
+            )));
         }
 
         if spec.kind == StructureKind::Calendar {
@@ -535,6 +741,12 @@ impl VehicleBuilder {
 
             let strike = match leg_spec.strike {
                 LegStrikeSpec::Atm => slot.center,
+                LegStrikeSpec::OuterOffset { .. } => {
+                    return Err(SelectionError::UnsupportedStrategy(format!(
+                        "OuterOffset strike rule is only valid for 4-strike vehicles, not '{}'",
+                        spec.id
+                    )));
+                }
                 LegStrikeSpec::Offset { side, width } => {
                     let is_upper = matches!(side, WingSide::Upper);
                     let target_f64 = match width {
@@ -599,9 +811,11 @@ impl VehicleBuilder {
                     _ => (None, false),
                 }
             }
-            StructureKind::Straddle | StructureKind::Calendar | StructureKind::CalendarStraddle => {
-                (None, false)
-            }
+            StructureKind::Straddle
+            | StructureKind::Calendar
+            | StructureKind::CalendarStraddle
+            | StructureKind::Condor
+            | StructureKind::IronCondor => (None, false),
         };
 
         StructuredTrade::new(
@@ -615,6 +829,195 @@ impl VehicleBuilder {
         )
         .map_err(Into::into)
     }
+}
+
+struct FourStrikeStrikes {
+    lower_wing: Strike,
+    lower_body: Strike,
+    upper_body: Strike,
+    upper_wing: Strike,
+}
+
+/// Single localized strike-offset resolver for 4-strike `Condor` and `IronCondor` vehicles.
+///
+/// Convention:
+/// - `Absolute` / `PctOfSpot`: inner strikes offset from `slot.center` by `body_width`,
+///   outer strikes offset incrementally from the snapped inner strikes by `wing_width`.
+/// - `TargetDelta`: direct delta targets for inner (`body_width`) and outer (`wing_width`)
+///   strikes, requiring `inner_delta > outer_delta` when both use `TargetDelta`.
+/// - Strict ordering `lower_wing < lower_body < slot.center < upper_body < upper_wing`.
+fn resolve_four_strike_strikes(
+    id: &str,
+    slot: &ResolvedSlot,
+    spot: &SpotPrice,
+    surface: &IVSurface,
+    body_width: WingWidthSpec,
+    wing_width: WingWidthSpec,
+) -> Result<FourStrikeStrikes, SelectionError> {
+    validate_four_strike_widths(id, body_width, wing_width)
+        .map_err(SelectionError::UnsupportedStrategy)?;
+
+    let mut delta_surface: Option<DeltaVolSurface> = None;
+    let resolve_leg_target = |spec: WingWidthSpec,
+                              anchor: Strike,
+                              is_upper: bool,
+                              delta_surface: &mut Option<DeltaVolSurface>|
+     -> Result<f64, SelectionError> {
+        match spec {
+            WingWidthSpec::TargetDelta(target_delta) => {
+                let ds = delta_surface.get_or_insert_with(|| {
+                    DeltaVolSurface::from_iv_surface(surface, DEFAULT_RISK_FREE_RATE)
+                });
+                resolve_target_delta_strike(target_delta, slot.expiration, surface, ds, is_upper)
+            }
+            other => resolve_offset_target(other, spot, anchor, is_upper),
+        }
+    };
+
+    let lower_body_target = resolve_leg_target(body_width, slot.center, false, &mut delta_surface)?;
+    let lower_body = find_closest_strike(&slot.strikes, lower_body_target)?;
+    if lower_body >= slot.center {
+        return Err(wing_crossed_error(
+            body_width,
+            false,
+            lower_body,
+            slot.center,
+        ));
+    }
+
+    let upper_body_target = resolve_leg_target(body_width, slot.center, true, &mut delta_surface)?;
+    let upper_body = find_closest_strike(&slot.strikes, upper_body_target)?;
+    if upper_body <= slot.center {
+        return Err(wing_crossed_error(
+            body_width,
+            true,
+            upper_body,
+            slot.center,
+        ));
+    }
+
+    let lower_wing_target = resolve_leg_target(wing_width, lower_body, false, &mut delta_surface)?;
+    let lower_wing = find_closest_strike(&slot.strikes, lower_wing_target)?;
+    if lower_wing >= lower_body {
+        return Err(SelectionError::SpreadCreation(
+            ValidationError::InvalidStrikeOrder(format!(
+                "Resolved lower outer wing collapsed/crossed onto lower body strike (vehicle='{id}', wing={}, body={})",
+                lower_wing.value(),
+                lower_body.value()
+            )),
+        ));
+    }
+
+    let upper_wing_target = resolve_leg_target(wing_width, upper_body, true, &mut delta_surface)?;
+    let upper_wing = find_closest_strike(&slot.strikes, upper_wing_target)?;
+    if upper_wing <= upper_body {
+        return Err(SelectionError::SpreadCreation(
+            ValidationError::InvalidStrikeOrder(format!(
+                "Resolved upper outer wing collapsed/crossed onto upper body strike (vehicle='{id}', wing={}, body={})",
+                upper_wing.value(),
+                upper_body.value()
+            )),
+        ));
+    }
+
+    Ok(FourStrikeStrikes {
+        lower_wing,
+        lower_body,
+        upper_body,
+        upper_wing,
+    })
+}
+
+fn build_four_strike_trade(
+    spec: &VehicleSpec,
+    ctx: &StrategyContext<'_>,
+    resolved: &ResolvedExpiries,
+) -> Result<StructuredTrade, SelectionError> {
+    let body_width = spec.body_width.ok_or_else(|| {
+        SelectionError::UnsupportedStrategy(format!(
+            "4-strike vehicle '{}' requires an explicit body_width (no implicit multiplier)",
+            spec.id
+        ))
+    })?;
+    if spec.legs.len() != 4 {
+        return Err(SelectionError::UnsupportedStrategy(format!(
+            "4-strike vehicle '{}' requires exactly 4 legs, got {}",
+            spec.id,
+            spec.legs.len()
+        )));
+    }
+    let expiry_slot = spec.legs[0].expiry.as_str();
+    for leg_spec in &spec.legs {
+        leg_spec
+            .validate()
+            .map_err(SelectionError::UnsupportedStrategy)?;
+        if leg_spec.expiry != expiry_slot {
+            return Err(SelectionError::UnsupportedStrategy(format!(
+                "4-strike vehicle '{}' legs must share a single expiry slot",
+                spec.id
+            )));
+        }
+    }
+    let slot = resolved.get(expiry_slot)?;
+    let strikes = resolve_four_strike_strikes(
+        &spec.id,
+        slot,
+        ctx.spot,
+        ctx.surface,
+        body_width,
+        spec.wing_width,
+    )?;
+
+    let symbol = ctx.surface.underlying().to_string();
+    let mut built_legs = Vec::with_capacity(4);
+    for leg_spec in &spec.legs {
+        let strike = match leg_spec.strike {
+            LegStrikeSpec::OuterOffset {
+                side: WingSide::Lower,
+                ..
+            } => strikes.lower_wing,
+            LegStrikeSpec::Offset {
+                side: WingSide::Lower,
+                ..
+            } => strikes.lower_body,
+            LegStrikeSpec::Offset {
+                side: WingSide::Upper,
+                ..
+            } => strikes.upper_body,
+            LegStrikeSpec::OuterOffset {
+                side: WingSide::Upper,
+                ..
+            } => strikes.upper_wing,
+            LegStrikeSpec::Atm => {
+                return Err(SelectionError::UnsupportedStrategy(format!(
+                    "4-strike vehicle '{}' cannot use Atm leg strike spec",
+                    spec.id
+                )));
+            }
+        };
+        for _ in 0..leg_spec.qty {
+            built_legs.push((
+                OptionLeg::new(symbol.clone(), strike, slot.expiration, leg_spec.right),
+                leg_spec.side,
+            ));
+        }
+    }
+
+    let lower_width = strikes.lower_body.value() - strikes.lower_wing.value();
+    let upper_width = strikes.upper_wing.value() - strikes.upper_body.value();
+    let wing_width_abs = Some(lower_width.max(upper_width));
+    let is_asymmetric_wings = lower_width != upper_width;
+
+    StructuredTrade::new(
+        &spec.id,
+        spec.kind,
+        spec.direction,
+        spec.option_type,
+        built_legs,
+        wing_width_abs,
+        is_asymmetric_wings,
+    )
+    .map_err(Into::into)
 }
 
 fn build_calendar_trade(
@@ -901,20 +1304,36 @@ mod tests {
         )
     }
 
+    fn body_for(id: &str, body: WingWidthSpec) -> Option<WingWidthSpec> {
+        matches!(
+            id,
+            "condor-call-long"
+                | "condor-call-short"
+                | "condor-put-long"
+                | "condor-put-short"
+                | "iron-condor-short"
+                | "iron-condor-long"
+        )
+        .then_some(body)
+    }
+
     #[test]
     fn vehicle_spec_parse_covers_all_canonical_ids_and_rejects_invalid() {
+        let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
+        let body = WingWidthSpec::pct_of_spot(0.05).unwrap();
         for &id in CANONICAL_VEHICLE_IDS {
-            let parsed = VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.05).unwrap())
+            let parsed = VehicleSpec::parse(id, wing, body_for(id, body))
                 .unwrap_or_else(|e| panic!("failed to parse {id}: {e}"));
             assert_eq!(parsed.id, id);
             assert!(!parsed.legs.is_empty());
         }
+        assert!(VehicleSpec::parse("not-a-vehicle", wing, None).is_err());
         assert!(
-            VehicleSpec::parse("not-a-vehicle", WingWidthSpec::pct_of_spot(0.05).unwrap(),)
-                .is_err()
+            VehicleSpec::parse("butterfly-call-long", WingWidthSpec::PctOfSpot(0.0), None).is_err()
         );
-        assert!(VehicleSpec::parse("butterfly-call-long", WingWidthSpec::PctOfSpot(0.0)).is_err());
-        assert!(VehicleSpec::parse("strangle-long", WingWidthSpec::TargetDelta(0.5)).is_err());
+        assert!(
+            VehicleSpec::parse("strangle-long", WingWidthSpec::TargetDelta(0.5), None).is_err()
+        );
     }
 
     #[test]
@@ -941,6 +1360,7 @@ mod tests {
         let ib_pct = VehicleSpec::parse(
             "iron-butterfly-short",
             WingWidthSpec::pct_of_spot(0.05).unwrap(),
+            None,
         )
         .unwrap();
         let t50 = VehicleBuilder::build_trade(&ib_pct, &ctx_50, &selector).unwrap();
@@ -956,6 +1376,7 @@ mod tests {
         let bfly_delta = VehicleSpec::parse(
             "butterfly-call-long",
             WingWidthSpec::target_delta(0.25).unwrap(),
+            None,
         )
         .unwrap();
         let d50 = VehicleBuilder::build_trade(&bfly_delta, &ctx_50, &selector).unwrap();
@@ -987,7 +1408,8 @@ mod tests {
             "iron-butterfly-short",
             "strangle-long",
         ] {
-            let spec = VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.01).unwrap()).unwrap();
+            let spec =
+                VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.01).unwrap(), None).unwrap();
             let err = VehicleBuilder::build_trade(&spec, &ctx, &selector)
                 .expect_err(&format!("{id} should reject collapsed strikes"));
             assert!(
@@ -1022,7 +1444,8 @@ mod tests {
         let ctx = StrategyContext::new(&event, entry, exit, &spot, &surface, &criteria);
 
         for &id in CANONICAL_VEHICLE_IDS {
-            let spec = VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.05).unwrap()).unwrap();
+            let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
+            let spec = VehicleSpec::parse(id, wing, body_for(id, wing)).unwrap();
             let trade = VehicleBuilder::build_trade(&spec, &ctx, &selector)
                 .unwrap_or_else(|e| panic!("{id} failed unexpectedly: {e}"));
             assert!(
@@ -1035,7 +1458,8 @@ mod tests {
         let only_soon = make_surface(entry, 100.0, &[too_soon], &strikes, 0.35);
         let ctx_fail = StrategyContext::new(&event, entry, exit, &spot, &only_soon, &criteria);
         for &id in CANONICAL_VEHICLE_IDS {
-            let spec = VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.05).unwrap()).unwrap();
+            let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
+            let spec = VehicleSpec::parse(id, wing, body_for(id, wing)).unwrap();
             assert!(
                 VehicleBuilder::build_trade(&spec, &ctx_fail, &selector).is_err(),
                 "{id} should reject 0-DTE expiry"
@@ -1076,7 +1500,7 @@ mod tests {
         };
 
         let build = |id: &str| {
-            let spec = VehicleSpec::parse(id, abs5).unwrap();
+            let spec = VehicleSpec::parse(id, abs5, None).unwrap();
             VehicleBuilder::build_trade(&spec, &ctx, &selector).unwrap()
         };
 
@@ -1188,6 +1612,7 @@ mod tests {
         let spec_45d = VehicleSpec::parse(
             "butterfly-call-long",
             WingWidthSpec::target_delta(0.45).unwrap(),
+            None,
         )
         .unwrap();
         let err = VehicleBuilder::build_trade(&spec_45d, &ctx_high_iv, &selector)
@@ -1205,9 +1630,12 @@ mod tests {
         let sparse_surface = make_surface(entry, 100.0, &[front], &[99.0, 100.0, 101.0], 0.35);
         let ctx_sparse =
             StrategyContext::new(&event, entry, exit, &spot, &sparse_surface, &criteria);
-        let spec_25d =
-            VehicleSpec::parse("strangle-long", WingWidthSpec::target_delta(0.25).unwrap())
-                .unwrap();
+        let spec_25d = VehicleSpec::parse(
+            "strangle-long",
+            WingWidthSpec::target_delta(0.25).unwrap(),
+            None,
+        )
+        .unwrap();
         assert!(matches!(
             VehicleBuilder::build_trade(&spec_25d, &ctx_sparse, &selector),
             Err(SelectionError::NoIVSurface)
@@ -1255,7 +1683,8 @@ mod tests {
             "iron-butterfly-short",
         ] {
             let spec =
-                VehicleSpec::parse(id, WingWidthSpec::absolute(Decimal::from(5)).unwrap()).unwrap();
+                VehicleSpec::parse(id, WingWidthSpec::absolute(Decimal::from(5)).unwrap(), None)
+                    .unwrap();
             assert!(
                 matches!(
                     VehicleBuilder::build_trade(&spec, &ctx_tight, &selector),
@@ -1270,6 +1699,7 @@ mod tests {
         let too_wide_abs = VehicleSpec::parse(
             "strangle-long",
             WingWidthSpec::absolute(Decimal::from(100)).unwrap(),
+            None,
         )
         .unwrap();
         assert!(matches!(
@@ -1279,8 +1709,12 @@ mod tests {
         let wide_gap_surface = make_surface(entry, 100.0, &[front], &[50.0, 160.0], 0.35);
         let ctx_gap =
             StrategyContext::new(&event, entry, exit, &spot, &wide_gap_surface, &criteria);
-        let too_wide_pct =
-            VehicleSpec::parse("strangle-long", WingWidthSpec::pct_of_spot(0.6).unwrap()).unwrap();
+        let too_wide_pct = VehicleSpec::parse(
+            "strangle-long",
+            WingWidthSpec::pct_of_spot(0.6).unwrap(),
+            None,
+        )
+        .unwrap();
         assert!(matches!(
             VehicleBuilder::build_trade(&too_wide_pct, &ctx_gap, &selector),
             Err(SelectionError::NoStrikes)
@@ -1291,8 +1725,8 @@ mod tests {
             let ctx_bad =
                 StrategyContext::new(&event, entry, exit, &zero_spot, &surface, &criteria);
             for id in ["straddle-long", "calendar-call", "calendar-straddle"] {
-                let spec =
-                    VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.05).unwrap()).unwrap();
+                let spec = VehicleSpec::parse(id, WingWidthSpec::pct_of_spot(0.05).unwrap(), None)
+                    .unwrap();
                 assert!(
                     matches!(
                         VehicleBuilder::build_trade(&spec, &ctx_bad, &selector),
@@ -1321,6 +1755,7 @@ mod tests {
         let bfly = VehicleSpec::parse(
             "butterfly-call-long",
             WingWidthSpec::absolute(Decimal::from(20)).unwrap(),
+            None,
         )
         .unwrap();
         let trade = VehicleBuilder::build_trade(&bfly, &ctx_filt, &selector).unwrap();
@@ -1337,6 +1772,7 @@ mod tests {
         let vehicle = VehicleSpec::parse(
             "butterfly-put-short",
             WingWidthSpec::pct_of_spot(0.05).unwrap(),
+            None,
         )
         .unwrap();
         let composed = ComposedStrategy::new(signal, vehicle);
@@ -1384,7 +1820,7 @@ mod tests {
         );
         let strat_ok = ComposedStrategy::new(
             signal.clone(),
-            VehicleSpec::parse_for_schedule("straddle-long", wing, &sched_ok).unwrap(),
+            VehicleSpec::parse_for_schedule("straddle-long", wing, None, &sched_ok).unwrap(),
         );
         let trade = strat_ok.select_trade(&ctx_ok, &selector).unwrap();
         assert_eq!(trade.front_expiry(), Some(ymd(2025, 1, 24)));
@@ -1401,7 +1837,7 @@ mod tests {
         );
         let strat_too_far = ComposedStrategy::new(
             signal,
-            VehicleSpec::parse_for_schedule("straddle-long", wing, &sched_too_far).unwrap(),
+            VehicleSpec::parse_for_schedule("straddle-long", wing, None, &sched_too_far).unwrap(),
         );
         assert!(matches!(
             strat_too_far.select_trade(&ctx_too_far, &selector),
@@ -1418,7 +1854,7 @@ mod tests {
         let wing = WingWidthSpec::absolute(Decimal::new(10, 0)).unwrap();
 
         for id in ["calendar-call", "calendar-straddle"] {
-            let spec = VehicleSpec::parse(id, wing).unwrap();
+            let spec = VehicleSpec::parse(id, wing, None).unwrap();
             let trade = VehicleBuilder::build_trade(&spec, ctx, &selector).unwrap();
             assert_eq!(trade.front_expiry(), Some(expected_short), "{id}");
             assert_eq!(trade.back_expiry(), Some(expected_long), "{id}");
@@ -1429,7 +1865,7 @@ mod tests {
             "iron-butterfly-short",
             "iron-butterfly-long",
         ] {
-            let spec = VehicleSpec::parse(id, wing).unwrap();
+            let spec = VehicleSpec::parse(id, wing, None).unwrap();
             let trade = VehicleBuilder::build_trade(&spec, ctx, &selector).unwrap();
             assert_eq!(trade.front_expiry(), Some(expected_short), "{id}");
         }
@@ -1523,6 +1959,7 @@ mod tests {
         let vehicle = VehicleSpec::parse(
             "calendar-call",
             WingWidthSpec::absolute(Decimal::ONE).unwrap(),
+            None,
         )
         .unwrap();
         let strat = ComposedStrategy::new(signal, vehicle).with_min_iv_ratio(Some(1.10));
@@ -1591,7 +2028,7 @@ mod tests {
         let resolved_one = VehicleBuilder::resolve_expiries(&ctx_one, &one_slot).unwrap();
         let mut single_count = 0usize;
         for &id in CANONICAL_VEHICLE_IDS {
-            let parsed = VehicleSpec::parse_for_schedule(id, wing, &one_slot);
+            let parsed = VehicleSpec::parse_for_schedule(id, wing, body_for(id, wing), &one_slot);
             if id.starts_with("calendar-") {
                 assert!(parsed.is_err(), "{id} should require 2 slots");
                 continue;
@@ -1606,7 +2043,13 @@ mod tests {
             )
             .unwrap();
             assert_eq!(trade.front_expiry(), Some(exp_11d), "{id}");
-            if !matches!(spec.kind, StructureKind::Strangle | StructureKind::Vertical) {
+            if !matches!(
+                spec.kind,
+                StructureKind::Strangle
+                    | StructureKind::Vertical
+                    | StructureKind::Condor
+                    | StructureKind::IronCondor
+            ) {
                 assert_eq!(
                     trade.center_strike().map(|s| s.value()),
                     Some(Decimal::from(100)),
@@ -1614,7 +2057,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(single_count, 14);
+        assert_eq!(single_count, 20);
 
         // 2-slot custom-named schedule: all 20 vehicles share front_expiry = exp_11d;
         // when exp_32d is absent, single-expiry vehicles still succeed while calendars fail.
@@ -1637,7 +2080,8 @@ mod tests {
         );
         let resolved_two = VehicleBuilder::resolve_expiries(&ctx_two, &two_slot).unwrap();
         for &id in CANONICAL_VEHICLE_IDS {
-            let spec = VehicleSpec::parse_for_schedule(id, wing, &two_slot).unwrap();
+            let spec =
+                VehicleSpec::parse_for_schedule(id, wing, body_for(id, wing), &two_slot).unwrap();
             let trade = VehicleBuilder::build_trade_with_expiries(
                 &spec,
                 &ctx_two,
@@ -1662,8 +2106,10 @@ mod tests {
         );
         let resolved_missing_far =
             VehicleBuilder::resolve_expiries(&ctx_missing_far, &two_slot).unwrap();
-        let straddle = VehicleSpec::parse_for_schedule("straddle-short", wing, &two_slot).unwrap();
-        let calendar = VehicleSpec::parse_for_schedule("calendar-call", wing, &two_slot).unwrap();
+        let straddle =
+            VehicleSpec::parse_for_schedule("straddle-short", wing, None, &two_slot).unwrap();
+        let calendar =
+            VehicleSpec::parse_for_schedule("calendar-call", wing, None, &two_slot).unwrap();
         assert_eq!(
             VehicleBuilder::build_trade_with_expiries(
                 &straddle,
@@ -1703,7 +2149,7 @@ mod tests {
         let wing = WingWidthSpec::absolute(Decimal::from(5)).unwrap();
 
         for &id in CANONICAL_VEHICLE_IDS {
-            let spec = VehicleSpec::parse(id, wing).unwrap();
+            let spec = VehicleSpec::parse(id, wing, body_for(id, wing)).unwrap();
             let res = VehicleBuilder::build_trade(&spec, &ctx, &delta_selector);
             if spec.kind == StructureKind::Calendar {
                 if spec.option_type == CallPut::Call {
@@ -1723,5 +2169,234 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn four_strike_vehicles_require_explicit_body_width_and_reject_on_others() {
+        let abs5 = WingWidthSpec::absolute(Decimal::from(5)).unwrap();
+        for id in [
+            "condor-call-long",
+            "condor-call-short",
+            "condor-put-long",
+            "condor-put-short",
+            "iron-condor-short",
+            "iron-condor-long",
+        ] {
+            assert_eq!(VehicleSpec::requires_body_width(id), Ok(true), "{id}");
+            assert!(
+                VehicleSpec::parse(id, abs5, None).is_err(),
+                "{id} must reject missing body_width"
+            );
+            assert!(
+                VehicleSpec::parse(id, abs5, Some(abs5)).is_ok(),
+                "{id} must accept explicit body_width"
+            );
+        }
+
+        for id in [
+            "straddle-long",
+            "iron-butterfly-short",
+            "butterfly-call-long",
+        ] {
+            assert_eq!(VehicleSpec::requires_body_width(id), Ok(false), "{id}");
+            assert!(
+                VehicleSpec::parse(id, abs5, Some(abs5)).is_err(),
+                "{id} must reject body_width"
+            );
+        }
+
+        // TargetDelta body must be strictly closer to ATM than wing (inner_delta > outer_delta).
+        let d25 = WingWidthSpec::target_delta(0.25).unwrap();
+        let d20 = WingWidthSpec::target_delta(0.20).unwrap();
+        assert!(VehicleSpec::parse("iron-condor-short", d25, Some(d25)).is_err());
+        assert!(VehicleSpec::parse("iron-condor-short", d25, Some(d20)).is_err());
+        assert!(VehicleSpec::parse("iron-condor-short", d20, Some(d25)).is_ok());
+    }
+
+    #[test]
+    fn four_strike_geometry_modes_asymmetry_and_collapse_rejections() {
+        let entry = ymd(2025, 2, 10).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let exit = ymd(2025, 2, 12).and_hms_opt(15, 30, 0).unwrap().and_utc();
+        let front = ymd(2025, 3, 12);
+        let strikes: Vec<f64> = (70..=130).step_by(5).map(|x| x as f64).collect();
+        let surface = make_surface(entry, 100.0, &[front], &strikes, 0.35);
+        let spot = SpotPrice::new(Decimal::from(100), entry);
+        let event = dummy_event();
+        let selector = ATMStrategy::new(TradeSelectionCriteria::default());
+        let criteria = ExpirationCriteria::new(1, 45, 14, 90);
+        let ctx = StrategyContext::new(&event, entry, exit, &spot, &surface, &criteria);
+        let abs5 = WingWidthSpec::absolute(Decimal::from(5)).unwrap();
+        let pct5 = WingWidthSpec::pct_of_spot(0.05).unwrap();
+
+        let leg_sig = |t: &StructuredTrade| -> Vec<(Decimal, CallPut, LegPosition)> {
+            let mut v: Vec<_> = t
+                .legs
+                .iter()
+                .map(|(l, p)| (l.strike.value(), l.option_type, *p))
+                .collect();
+            v.sort_by_key(|&(k, opt, _)| (k, matches!(opt, CallPut::Put)));
+            v
+        };
+
+        // Incremental Absolute: body=5 => 95/105; wing=5 => 90/110.
+        let cases = [
+            (
+                "condor-call-long",
+                vec![
+                    (Decimal::from(90), CallPut::Call, LegPosition::Long),
+                    (Decimal::from(95), CallPut::Call, LegPosition::Short),
+                    (Decimal::from(105), CallPut::Call, LegPosition::Short),
+                    (Decimal::from(110), CallPut::Call, LegPosition::Long),
+                ],
+            ),
+            (
+                "condor-call-short",
+                vec![
+                    (Decimal::from(90), CallPut::Call, LegPosition::Short),
+                    (Decimal::from(95), CallPut::Call, LegPosition::Long),
+                    (Decimal::from(105), CallPut::Call, LegPosition::Long),
+                    (Decimal::from(110), CallPut::Call, LegPosition::Short),
+                ],
+            ),
+            (
+                "condor-put-long",
+                vec![
+                    (Decimal::from(90), CallPut::Put, LegPosition::Long),
+                    (Decimal::from(95), CallPut::Put, LegPosition::Short),
+                    (Decimal::from(105), CallPut::Put, LegPosition::Short),
+                    (Decimal::from(110), CallPut::Put, LegPosition::Long),
+                ],
+            ),
+            (
+                "condor-put-short",
+                vec![
+                    (Decimal::from(90), CallPut::Put, LegPosition::Short),
+                    (Decimal::from(95), CallPut::Put, LegPosition::Long),
+                    (Decimal::from(105), CallPut::Put, LegPosition::Long),
+                    (Decimal::from(110), CallPut::Put, LegPosition::Short),
+                ],
+            ),
+            (
+                "iron-condor-short",
+                vec![
+                    (Decimal::from(90), CallPut::Put, LegPosition::Long),
+                    (Decimal::from(95), CallPut::Put, LegPosition::Short),
+                    (Decimal::from(105), CallPut::Call, LegPosition::Short),
+                    (Decimal::from(110), CallPut::Call, LegPosition::Long),
+                ],
+            ),
+            (
+                "iron-condor-long",
+                vec![
+                    (Decimal::from(90), CallPut::Put, LegPosition::Short),
+                    (Decimal::from(95), CallPut::Put, LegPosition::Long),
+                    (Decimal::from(105), CallPut::Call, LegPosition::Long),
+                    (Decimal::from(110), CallPut::Call, LegPosition::Short),
+                ],
+            ),
+        ];
+        for (id, expected) in cases {
+            let spec = VehicleSpec::parse(id, abs5, Some(abs5)).unwrap();
+            let trade = VehicleBuilder::build_trade(&spec, &ctx, &selector).unwrap();
+            assert_eq!(leg_sig(&trade), expected, "{id} absolute");
+            assert_eq!(trade.center_strike(), None, "{id}");
+            assert_eq!(trade.lower_strike().unwrap().value(), Decimal::from(90));
+            assert_eq!(trade.upper_strike().unwrap().value(), Decimal::from(110));
+            assert_eq!(trade.wing_width_abs, Some(Decimal::from(5)));
+            assert!(!trade.is_asymmetric_wings);
+
+            // PctOfSpot (0.05 on spot=100) produces identical strikes
+            let spec_pct = VehicleSpec::parse(id, pct5, Some(pct5)).unwrap();
+            let trade_pct = VehicleBuilder::build_trade(&spec_pct, &ctx, &selector).unwrap();
+            assert_eq!(leg_sig(&trade_pct), expected, "{id} pct_of_spot");
+        }
+
+        // Pure TargetDelta (inner=0.35, outer=0.15) and mixed modes
+        let d35 = WingWidthSpec::target_delta(0.35).unwrap();
+        let d15 = WingWidthSpec::target_delta(0.15).unwrap();
+        for (wing, body, label) in [
+            (d15, d35, "delta/delta"),
+            (abs5, d35, "delta body + abs wing"),
+            (d15, pct5, "pct body + delta wing"),
+        ] {
+            let spec = VehicleSpec::parse("iron-condor-short", wing, Some(body)).unwrap();
+            let trade = VehicleBuilder::build_trade(&spec, &ctx, &selector)
+                .unwrap_or_else(|e| panic!("{label} failed: {e}"));
+            let mut ks: Vec<Decimal> = trade.legs.iter().map(|(l, _)| l.strike.value()).collect();
+            ks.sort();
+            assert!(
+                ks[0] < ks[1]
+                    && ks[1] < Decimal::from(100)
+                    && Decimal::from(100) < ks[2]
+                    && ks[2] < ks[3],
+                "{label} ordering invalid: {ks:?}"
+            );
+        }
+
+        // Asymmetric strike grid: [80, 95, 100, 105, 110] with body=5, wing=10 => 80/95/105/110
+        // (lower_wing_target=85 snaps to 80 => put_wing=15; upper_wing_target=115 snaps to 110 => call_wing=5)
+        let abs10 = WingWidthSpec::absolute(Decimal::from(10)).unwrap();
+        let asym_surf = make_surface(
+            entry,
+            100.0,
+            &[front],
+            &[80.0, 95.0, 100.0, 105.0, 110.0],
+            0.35,
+        );
+        let ctx_asym = StrategyContext::new(&event, entry, exit, &spot, &asym_surf, &criteria);
+        let ic_spec = VehicleSpec::parse("iron-condor-short", abs10, Some(abs5)).unwrap();
+        let asym_trade = VehicleBuilder::build_trade(&ic_spec, &ctx_asym, &selector).unwrap();
+        assert_eq!(
+            asym_trade.lower_strike().unwrap().value(),
+            Decimal::from(80)
+        );
+        assert_eq!(
+            asym_trade.upper_strike().unwrap().value(),
+            Decimal::from(110)
+        );
+        assert_eq!(asym_trade.wing_width_abs, Some(Decimal::from(15)));
+        assert!(asym_trade.is_asymmetric_wings);
+
+        // Collapsed inner-to-ATM: [90, 100, 110] with body=1, wing=5
+        let coarse_surf = make_surface(entry, 100.0, &[front], &[90.0, 100.0, 110.0], 0.35);
+        let ctx_coarse = StrategyContext::new(&event, entry, exit, &spot, &coarse_surf, &criteria);
+        let tiny = WingWidthSpec::absolute(Decimal::from(1)).unwrap();
+        let collapsed_inner = VehicleSpec::parse("condor-call-long", abs5, Some(tiny)).unwrap();
+        assert!(matches!(
+            VehicleBuilder::build_trade(&collapsed_inner, &ctx_coarse, &selector),
+            Err(SelectionError::SpreadCreation(
+                ValidationError::InvalidStrikeOrder(_)
+            ))
+        ));
+
+        // Collapsed outer-to-inner: [95, 100, 105] with body=5, wing=1
+        let narrow_surf = make_surface(entry, 100.0, &[front], &[95.0, 100.0, 105.0], 0.35);
+        let ctx_narrow = StrategyContext::new(&event, entry, exit, &spot, &narrow_surf, &criteria);
+        let collapsed_outer = VehicleSpec::parse("iron-condor-short", tiny, Some(abs5)).unwrap();
+        assert!(matches!(
+            VehicleBuilder::build_trade(&collapsed_outer, &ctx_narrow, &selector),
+            Err(SelectionError::SpreadCreation(
+                ValidationError::InvalidStrikeOrder(_)
+            ))
+        ));
+
+        // High IV / long TTE causing 0.45d put inner strike to cross above ATM
+        let far_front = ymd(2025, 6, 20);
+        let wide_strikes: Vec<f64> = (40..=180).step_by(5).map(|x| x as f64).collect();
+        let high_iv = make_surface(entry, 100.0, &[far_front], &wide_strikes, 1.20);
+        let crit_long = ExpirationCriteria::new(1, 200, 14, 300);
+        let ctx_hi = StrategyContext::new(&event, entry, exit, &spot, &high_iv, &crit_long);
+        let crossed_delta = VehicleSpec::parse(
+            "iron-condor-short",
+            WingWidthSpec::target_delta(0.15).unwrap(),
+            Some(WingWidthSpec::target_delta(0.45).unwrap()),
+        )
+        .unwrap();
+        assert!(matches!(
+            VehicleBuilder::build_trade(&crossed_delta, &ctx_hi, &selector),
+            Err(SelectionError::SpreadCreation(
+                ValidationError::InvalidStrikeOrder(_)
+            ))
+        ));
     }
 }

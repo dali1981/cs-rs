@@ -516,6 +516,14 @@ mod tests {
         }
 
         fn build_chain(&self, at_time: DateTime<Utc>) -> Vec<OptionBar> {
+            self.build_chain_for_strikes(at_time, &[85.0, 90.0, 95.0, 100.0, 105.0, 110.0, 115.0])
+        }
+
+        fn build_chain_for_strikes(
+            &self,
+            at_time: DateTime<Utc>,
+            strikes: &[f64],
+        ) -> Vec<OptionBar> {
             let spot_f64 =
                 rust_decimal::prelude::ToPrimitive::to_f64(&self.spot_at(at_time)).unwrap_or(100.0);
             let bar_ts = at_time - Duration::minutes(1);
@@ -530,7 +538,7 @@ mod tests {
             }
             for (exp, base_vol) in exps {
                 let ttm = cs_pricing::iv_surface_builder::calculate_ttm(at_time, exp, &close);
-                for strike in [85.0_f64, 90.0, 95.0, 100.0, 105.0, 110.0, 115.0] {
+                for &strike in strikes {
                     let lm = (strike / spot_f64).ln();
                     let iv = (base_vol - 0.10 * lm + 0.50 * lm * lm).max(0.05);
                     for (is_call, cp) in [(true, CallPut::Call), (false, CallPut::Put)] {
@@ -656,7 +664,8 @@ mod tests {
                 TimingStrategy::for_earnings(timing),
                 RuleEvaluator::new(RulesConfig::default()),
             ),
-            VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE)).unwrap(),
+            VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE), None)
+                .unwrap(),
         );
         let criteria = ExpirationCriteria::new(3, 45, 14, 90);
         let deps = BacktestDependencies {
@@ -750,7 +759,7 @@ mod tests {
             "calendar-call",
         ]
         .into_iter()
-        .map(|id| VehicleSpec::parse(id, wing).unwrap())
+        .map(|id| VehicleSpec::parse(id, wing, None).unwrap())
         .collect();
 
         let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
@@ -869,7 +878,7 @@ mod tests {
         let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
         let vehicles: Vec<VehicleSpec> = ["straddle-long", "calendar-call", "vertical-call-long"]
             .into_iter()
-            .map(|id| VehicleSpec::parse(id, wing).unwrap())
+            .map(|id| VehicleSpec::parse(id, wing, None).unwrap())
             .collect();
 
         let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
@@ -932,7 +941,7 @@ mod tests {
         let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
         let vehicles: Vec<VehicleSpec> = ["straddle-long", "vertical-call-long", "calendar-call"]
             .into_iter()
-            .map(|id| VehicleSpec::parse(id, wing).unwrap())
+            .map(|id| VehicleSpec::parse(id, wing, None).unwrap())
             .collect();
 
         let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
@@ -1004,7 +1013,7 @@ mod tests {
         let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
         let vehicles: Vec<VehicleSpec> = ["vertical-call-long", "iron-butterfly-short"]
             .into_iter()
-            .map(|id| VehicleSpec::parse(id, wing).unwrap())
+            .map(|id| VehicleSpec::parse(id, wing, None).unwrap())
             .collect();
 
         let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
@@ -1143,7 +1152,7 @@ mod tests {
         let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
         let vehicles: Vec<VehicleSpec> = ["straddle-long", "straddle-short"]
             .into_iter()
-            .map(|id| VehicleSpec::parse(id, wing).unwrap())
+            .map(|id| VehicleSpec::parse(id, wing, None).unwrap())
             .collect();
 
         let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
@@ -1308,7 +1317,8 @@ mod tests {
                     ..MarginConfig::default()
                 });
             let cal_spec =
-                VehicleSpec::parse("calendar-call", WingWidthSpec::Absolute(Decimal::ONE)).unwrap();
+                VehicleSpec::parse("calendar-call", WingWidthSpec::Absolute(Decimal::ONE), None)
+                    .unwrap();
             let strategy = ComposedStrategy::new(
                 SignalSpec::new(
                     "cal_iv_filter",
@@ -1494,7 +1504,8 @@ mod tests {
         );
         let vehicles =
             vec![
-                VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE)).unwrap(),
+                VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE), None)
+                    .unwrap(),
             ];
 
         let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
@@ -1563,7 +1574,7 @@ mod tests {
         ];
         let vehicles: Vec<VehicleSpec> = vehicle_ids
             .iter()
-            .map(|id| VehicleSpec::parse_for_schedule(id, wing, &schedule).unwrap())
+            .map(|id| VehicleSpec::parse_for_schedule(id, wing, None, &schedule).unwrap())
             .collect();
 
         let make_uc = |extra_expiry| {
@@ -1677,9 +1688,9 @@ mod tests {
             entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
         };
         let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
-        let cal_call = VehicleSpec::parse("calendar-call", wing).unwrap();
-        let cal_call_short = VehicleSpec::parse("calendar-call-short", wing).unwrap();
-        let straddle = VehicleSpec::parse("straddle-long", wing).unwrap();
+        let cal_call = VehicleSpec::parse("calendar-call", wing, None).unwrap();
+        let cal_call_short = VehicleSpec::parse("calendar-call-short", wing, None).unwrap();
+        let straddle = VehicleSpec::parse("straddle-long", wing, None).unwrap();
         let criteria = ExpirationCriteria::new(3, 45, 14, 90);
         let make_delta_uc = |m: SyntheticMarket| {
             let deps = BacktestDependencies {
@@ -1740,9 +1751,10 @@ mod tests {
         assert_eq!(entry_fetches.load(Ordering::SeqCst), 0);
 
         // Call and put calendars with positive target_delta both succeed (PRC-01).
-        let cal_put = VehicleSpec::parse("calendar-put", wing).expect("valid test vehicle spec");
+        let cal_put =
+            VehicleSpec::parse("calendar-put", wing, None).expect("valid test vehicle spec");
         let cal_put_short =
-            VehicleSpec::parse("calendar-put-short", wing).expect("valid test vehicle spec");
+            VehicleSpec::parse("calendar-put-short", wing, None).expect("valid test vehicle spec");
         let ok =
             tokio_test::block_on(make_delta_uc(market).execute_vehicle_matrix(
                 &signal,
@@ -1796,8 +1808,12 @@ mod tests {
             TimingStrategy::for_earnings(timing),
             RuleEvaluator::new(RulesConfig::default()),
         );
-        let vehicle =
-            VehicleSpec::parse("straddle-long", WingWidthSpec::pct_of_spot(0.05).unwrap()).unwrap();
+        let vehicle = VehicleSpec::parse(
+            "straddle-long",
+            WingWidthSpec::pct_of_spot(0.05).unwrap(),
+            None,
+        )
+        .unwrap();
         let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &[vehicle]))
             .expect("matrix run succeeds");
         assert_eq!(
@@ -1864,8 +1880,12 @@ mod tests {
                     TimingStrategy::for_earnings(timing),
                     RuleEvaluator::new(RulesConfig::default()),
                 ),
-                VehicleSpec::parse("straddle-long", WingWidthSpec::pct_of_spot(0.05).unwrap())
-                    .unwrap(),
+                VehicleSpec::parse(
+                    "straddle-long",
+                    WingWidthSpec::pct_of_spot(0.05).unwrap(),
+                    None,
+                )
+                .unwrap(),
             ),
             selector: Box::new(ATMStrategy::default()),
             exec_config,
@@ -1895,8 +1915,12 @@ mod tests {
             TimingStrategy::for_earnings(timing),
             RuleEvaluator::new(RulesConfig::default()),
         );
-        let vehicle =
-            VehicleSpec::parse("straddle-long", WingWidthSpec::pct_of_spot(0.05).unwrap()).unwrap();
+        let vehicle = VehicleSpec::parse(
+            "straddle-long",
+            WingWidthSpec::pct_of_spot(0.05).unwrap(),
+            None,
+        )
+        .unwrap();
         let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &[vehicle]))
             .expect("matrix run succeeds");
         assert_eq!(matrix.results.len(), 1);
@@ -1923,5 +1947,296 @@ mod tests {
             tags.contains(&"attribution_failed".to_string()),
             "expected attribution_failed in {tags:?}"
         );
+    }
+
+    #[derive(Clone)]
+    struct CustomStrikeMarket {
+        inner: SyntheticMarket,
+        strikes: Vec<f64>,
+    }
+
+    #[async_trait]
+    impl OptionsDataRepository for CustomStrikeMarket {
+        async fn get_option_bars(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            Err(RepositoryError::NotFound("unused".into()))
+        }
+        async fn get_option_minute_bars(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            Err(RepositoryError::NotFound("unused".into()))
+        }
+        async fn get_option_bars_at_time(
+            &self,
+            _: &str,
+            time: DateTime<Utc>,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            Ok(self.inner.build_chain_for_strikes(time, &self.strikes))
+        }
+        async fn get_option_bars_at_time_within(
+            &self,
+            _: &str,
+            time: DateTime<Utc>,
+            _: Duration,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            Ok(self.inner.build_chain_for_strikes(time, &self.strikes))
+        }
+        async fn get_option_bars_at_or_after_time(
+            &self,
+            _: &str,
+            time: DateTime<Utc>,
+            _: u32,
+        ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
+            Ok((
+                self.inner.build_chain_for_strikes(time, &self.strikes),
+                time,
+            ))
+        }
+        async fn get_available_expirations(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<NaiveDate>, RepositoryError> {
+            self.inner
+                .get_available_expirations("", ymd(2025, 2, 1))
+                .await
+        }
+        async fn get_available_strikes(
+            &self,
+            _: &str,
+            _: NaiveDate,
+            _: NaiveDate,
+        ) -> Result<Vec<Strike>, RepositoryError> {
+            Err(RepositoryError::NotFound("unused".into()))
+        }
+    }
+
+    #[async_trait]
+    impl EquityDataRepository for CustomStrikeMarket {
+        async fn get_spot_price(
+            &self,
+            symbol: &str,
+            time: DateTime<Utc>,
+        ) -> Result<SpotPrice, RepositoryError> {
+            self.inner.get_spot_price(symbol, time).await
+        }
+        async fn get_bars(
+            &self,
+            symbol: &str,
+            date: NaiveDate,
+        ) -> Result<Vec<EquityBar>, RepositoryError> {
+            self.inner.get_bars(symbol, date).await
+        }
+    }
+
+    fn make_custom_strike_use_case(
+        strikes: Vec<f64>,
+        event: EarningsEvent,
+        entry_time: DateTime<Utc>,
+        timing: TimingConfig,
+        timing_spec: TradingPeriodSpec,
+    ) -> BacktestUseCase {
+        let market = CustomStrikeMarket {
+            inner: SyntheticMarket {
+                spot: Decimal::from(100),
+                exit_spot: Decimal::from(100),
+                front_exp: ymd(2025, 2, 25),
+                back_exp: ymd(2025, 3, 25),
+                front_vol: 0.40,
+                back_vol: 0.30,
+                extra_expiry: None,
+                entry_time,
+                entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
+                entry_within_fetches: Arc::new(AtomicUsize::new(0)),
+                entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
+            },
+            strikes,
+        };
+        let criteria = ExpirationCriteria::new(3, 45, 14, 90);
+        let exec_config = ExecutionConfig::for_iron_butterfly(Some(2.0))
+            .with_min_entry_cost(Decimal::new(5, 2))
+            .with_margin_config(MarginConfig {
+                mode: MarginMode::RegT,
+                ..MarginConfig::default()
+            });
+        let deps = BacktestDependencies {
+            strategy: ComposedStrategy::new(
+                SignalSpec::new(
+                    "four_strike",
+                    TimingStrategy::for_earnings(timing),
+                    RuleEvaluator::new(RulesConfig::default()),
+                ),
+                VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE), None)
+                    .unwrap(),
+            ),
+            selector: Box::new(ATMStrategy::default()),
+            exec_config,
+            pricing_model: PricingModel::default(),
+            fill_policy: FillPolicy::FixedWindow,
+            condition_pricing: ConditionPricingConfig::default(),
+            max_option_bar_age_minutes: cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
+            trading_range: TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28)),
+            timing_spec,
+            filter_criteria: FilterCriteria::default(),
+            criteria,
+            expiries: cs_domain::ExpirySchedule::from_legacy_criteria(&criteria),
+            parallel: false,
+            return_basis: ReturnBasis::CapitalRequired,
+            hedge_capital_basis: HedgeCapitalBasis::default(),
+            hedge_margin_rate: DEFAULT_HEDGE_MARGIN_RATE,
+            earnings_source_label: "synthetic".to_string(),
+        };
+        BacktestUseCase::new(
+            Box::new(SingleEventEarnings(vec![event])),
+            market.clone(),
+            market,
+            deps,
+        )
+    }
+
+    #[test]
+    fn vehicle_matrix_runs_four_strike_symmetric_asymmetric_and_rejects_collapsed() {
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 2, 11),
+            EarningsTime::AfterMarketClose,
+        );
+        let timing = TimingConfig::default();
+        let timing_spec = test_timing_spec(timing);
+        let tradable = TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28))
+            .discover_tradable_events(&[event.clone()], &timing_spec)
+            .pop()
+            .unwrap();
+        let entry_time = tradable.entry_datetime();
+        let signal = SignalSpec::new(
+            "four_strike_matrix",
+            TimingStrategy::for_earnings(timing),
+            RuleEvaluator::new(RulesConfig::default()),
+        );
+        let abs5 = WingWidthSpec::absolute(Decimal::from(5)).unwrap();
+        let abs10 = WingWidthSpec::absolute(Decimal::from(10)).unwrap();
+        let ids = [
+            "condor-call-long",
+            "condor-call-short",
+            "condor-put-long",
+            "condor-put-short",
+            "iron-condor-short",
+            "iron-condor-long",
+        ];
+
+        // 1. Symmetric wings: 90/95/105/110
+        let sym_vehicles: Vec<VehicleSpec> = ids
+            .into_iter()
+            .map(|id| VehicleSpec::parse(id, abs5, Some(abs5)).unwrap())
+            .collect();
+        let sym_uc = make_custom_strike_use_case(
+            vec![85.0, 90.0, 95.0, 100.0, 105.0, 110.0, 115.0],
+            event.clone(),
+            entry_time,
+            timing,
+            timing_spec.clone(),
+        );
+        let sym_mx = tokio_test::block_on(sym_uc.execute_vehicle_matrix(&signal, &sym_vehicles))
+            .expect("symmetric 4-strike matrix succeeds");
+        assert_eq!(
+            sym_mx.results.len(),
+            6,
+            "unexpected drops: {:?}",
+            sym_mx.dropped_events
+        );
+        for res in &sym_mx.results {
+            assert_eq!(res.n_legs, 4, "{}", res.vehicle_id);
+            assert_eq!(res.center_strike, None, "{}", res.vehicle_id);
+            assert_eq!(
+                res.lower_strike,
+                Some(Strike::new(Decimal::from(90)).unwrap())
+            );
+            assert_eq!(
+                res.upper_strike,
+                Some(Strike::new(Decimal::from(110)).unwrap())
+            );
+            assert_eq!(res.wing_width_abs, Some(Decimal::from(5)));
+            assert!(!res.is_asymmetric_wings);
+            assert!(!res.has_static_arb_violation, "{}", res.vehicle_id);
+            assert!(res.theoretical_max_loss.is_some(), "{}", res.vehicle_id);
+            let cap = res.capital_required_val.expect("capital required");
+            let entry_bpr = res
+                .bpr_timeline
+                .as_ref()
+                .expect("bpr timeline")
+                .snapshots
+                .first()
+                .expect("entry snapshot")
+                .option_initial;
+            assert_eq!(entry_bpr, cap, "Reg-T BPR parity for {}", res.vehicle_id);
+        }
+
+        // 2. Asymmetric wings: [80, 95, 100, 105, 110] with body=5, wing=10 => 80/95/105/110
+        let asym_vehicles: Vec<VehicleSpec> = ids
+            .into_iter()
+            .map(|id| VehicleSpec::parse(id, abs10, Some(abs5)).unwrap())
+            .collect();
+        let asym_uc = make_custom_strike_use_case(
+            vec![80.0, 95.0, 100.0, 105.0, 110.0],
+            event.clone(),
+            entry_time,
+            timing,
+            timing_spec.clone(),
+        );
+        let asym_mx = tokio_test::block_on(asym_uc.execute_vehicle_matrix(&signal, &asym_vehicles))
+            .expect("asymmetric 4-strike matrix succeeds");
+        assert_eq!(
+            asym_mx.results.len(),
+            6,
+            "unexpected asymmetric drops: {:?}",
+            asym_mx.dropped_events
+        );
+        for res in &asym_mx.results {
+            assert_eq!(res.wing_width_abs, Some(Decimal::from(15)));
+            assert!(res.is_asymmetric_wings);
+            let cap = res.capital_required_val.expect("capital required");
+            let entry_bpr = res
+                .bpr_timeline
+                .as_ref()
+                .expect("bpr timeline")
+                .snapshots
+                .first()
+                .expect("entry snapshot")
+                .option_initial;
+            assert_eq!(
+                entry_bpr, cap,
+                "Asymmetric Reg-T BPR parity for {}",
+                res.vehicle_id
+            );
+        }
+
+        // 3. Collapsed strikes: [90, 100, 110] with body=5, wing=5 => all 6 dropped
+        let collapsed_uc = make_custom_strike_use_case(
+            vec![90.0, 100.0, 110.0],
+            event,
+            entry_time,
+            timing,
+            timing_spec,
+        );
+        let collapsed_mx =
+            tokio_test::block_on(collapsed_uc.execute_vehicle_matrix(&signal, &sym_vehicles))
+                .expect("collapsed matrix returns drops rather than panic");
+        assert!(collapsed_mx.results.is_empty());
+        assert_eq!(collapsed_mx.dropped_events.len(), 6);
+        for (vid, err) in &collapsed_mx.dropped_events {
+            assert_eq!(err.reason, "SELECTION_FAILED", "{vid}");
+            assert!(
+                err.details
+                    .as_deref()
+                    .is_some_and(|d| d.contains("Invalid strike order") || d.contains("collapsed")),
+                "{vid} unexpected details: {:?}",
+                err.details
+            );
+        }
     }
 }

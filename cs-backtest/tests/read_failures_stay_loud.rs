@@ -129,15 +129,15 @@ fn test_strategy() -> ComposedStrategy {
     let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
     ComposedStrategy::new(
         test_signal(),
-        VehicleSpec::parse("calendar-call", wing).unwrap(),
+        VehicleSpec::parse("calendar-call", wing, None).unwrap(),
     )
 }
 
 fn test_vehicles() -> Vec<VehicleSpec> {
     let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
     vec![
-        VehicleSpec::parse("straddle-long", wing).unwrap(),
-        VehicleSpec::parse("calendar-call", wing).unwrap(),
+        VehicleSpec::parse("straddle-long", wing, None).unwrap(),
+        VehicleSpec::parse("calendar-call", wing, None).unwrap(),
     ]
 }
 

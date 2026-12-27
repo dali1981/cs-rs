@@ -318,6 +318,27 @@ mod tests {
     }
 
     #[test]
+    fn test_iron_condor_margin() {
+        let calc = MarginCalculator::default();
+
+        // Symmetric wings ($5 / $5), $2.00 credit => $3.00
+        assert_eq!(
+            calc.iron_condor_margin(dec!(2.00), dec!(5.00), dec!(5.00)),
+            dec!(3.00)
+        );
+        // Asymmetric wings ($5 put / $10 call), $3.00 credit => $7.00
+        assert_eq!(
+            calc.iron_condor_margin(dec!(3.00), dec!(5.00), dec!(10.00)),
+            dec!(7.00)
+        );
+        // Credit exceeding wider wing clamps to 0
+        assert_eq!(
+            calc.iron_condor_margin(dec!(12.00), dec!(5.00), dec!(10.00)),
+            dec!(0)
+        );
+    }
+
+    #[test]
     fn test_stock_hedge_capital() {
         let calc = MarginCalculator::default();
 

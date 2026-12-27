@@ -243,6 +243,9 @@ impl StructuredTrade {
                 ));
             }
         }
+        if structure_kind.is_four_strike() {
+            validate_four_strike_legs(structure_kind, direction, option_type, &legs)?;
+        }
         Ok(Self {
             vehicle_id: vehicle_id.into(),
             structure_kind,
@@ -292,7 +295,10 @@ impl StructuredTrade {
                     .find(|(leg, _)| leg.expiration == front)
                     .map(|(leg, _)| leg.strike)
             }
-            StructureKind::Strangle | StructureKind::Vertical => None,
+            StructureKind::Strangle
+            | StructureKind::Vertical
+            | StructureKind::Condor
+            | StructureKind::IronCondor => None,
         }
     }
 
@@ -312,6 +318,8 @@ impl StructuredTrade {
             StructureKind::Strangle => TradeType::Strangle,
             StructureKind::Butterfly => TradeType::Butterfly,
             StructureKind::IronButterfly => TradeType::IronButterfly,
+            StructureKind::Condor => TradeType::Condor,
+            StructureKind::IronCondor => TradeType::IronCondor,
             StructureKind::Vertical => TradeType::VerticalSpread,
             StructureKind::Calendar => TradeType::CalendarSpread,
             StructureKind::CalendarStraddle => TradeType::CalendarStraddle,
@@ -357,6 +365,98 @@ impl CompositeTrade for StructuredTrade {
     fn legs(&self) -> Vec<(&OptionLeg, LegPosition)> {
         self.legs.iter().map(|(leg, pos)| (leg, *pos)).collect()
     }
+}
+
+fn validate_four_strike_legs(
+    kind: StructureKind,
+    direction: TradeDirection,
+    option_type: CallPut,
+    legs: &[(OptionLeg, LegPosition)],
+) -> Result<(), ValidationError> {
+    if legs.len() != 4 {
+        return Err(ValidationError::InvalidStrikeOrder(format!(
+            "{} requires exactly 4 legs, got {}",
+            kind.as_str(),
+            legs.len()
+        )));
+    }
+    let exp = legs[0].0.expiration;
+    for (leg, _) in &legs[1..] {
+        if leg.expiration != exp {
+            return Err(ValidationError::ExpirationMismatch {
+                short: exp,
+                long: leg.expiration,
+            });
+        }
+    }
+    let mut sorted: Vec<(&OptionLeg, LegPosition)> = legs.iter().map(|(l, p)| (l, *p)).collect();
+    sorted.sort_by_key(|(l, _)| l.strike);
+    if !(sorted[0].0.strike < sorted[1].0.strike
+        && sorted[1].0.strike < sorted[2].0.strike
+        && sorted[2].0.strike < sorted[3].0.strike)
+    {
+        return Err(ValidationError::InvalidStrikeOrder(format!(
+            "{} requires strictly ordered strikes K1 < K2 < K3 < K4, got {} / {} / {} / {}",
+            kind.as_str(),
+            sorted[0].0.strike.value(),
+            sorted[1].0.strike.value(),
+            sorted[2].0.strike.value(),
+            sorted[3].0.strike.value(),
+        )));
+    }
+
+    match kind {
+        StructureKind::Condor => {
+            for (leg, _) in &sorted {
+                if leg.option_type != option_type {
+                    return Err(ValidationError::OptionTypeMismatch {
+                        short: format!("{option_type:?}"),
+                        long: format!("{:?}", leg.option_type),
+                    });
+                }
+            }
+        }
+        StructureKind::IronCondor => {
+            let rights = [
+                sorted[0].0.option_type,
+                sorted[1].0.option_type,
+                sorted[2].0.option_type,
+                sorted[3].0.option_type,
+            ];
+            if rights != [CallPut::Put, CallPut::Put, CallPut::Call, CallPut::Call] {
+                return Err(ValidationError::InvalidOptionType(format!(
+                    "iron_condor requires sorted leg rights [Put, Put, Call, Call], got {rights:?}"
+                )));
+            }
+        }
+        _ => {}
+    }
+
+    let expected = match (kind, direction) {
+        (StructureKind::Condor, TradeDirection::Long)
+        | (StructureKind::IronCondor, TradeDirection::Short) => [
+            LegPosition::Long,
+            LegPosition::Short,
+            LegPosition::Short,
+            LegPosition::Long,
+        ],
+        (StructureKind::Condor, TradeDirection::Short)
+        | (StructureKind::IronCondor, TradeDirection::Long) => [
+            LegPosition::Short,
+            LegPosition::Long,
+            LegPosition::Long,
+            LegPosition::Short,
+        ],
+        _ => return Ok(()),
+    };
+    let actual = [sorted[0].1, sorted[1].1, sorted[2].1, sorted[3].1];
+    if actual != expected {
+        return Err(ValidationError::InvalidStrikeOrder(format!(
+            "{} ({direction:?}) requires sorted leg positions {expected:?}, got {actual:?}",
+            kind.as_str()
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -867,6 +967,290 @@ mod tests {
                 true,
             ),
             Err(ValidationError::OptionTypeMismatch { short, long }) if short == "Put" && long == "Call"
+        ));
+    }
+
+    #[test]
+    fn four_strike_condor_and_iron_condor_validation_and_payoff() {
+        let exp = ymd(2025, 3, 21);
+        let exp2 = ymd(2025, 4, 18);
+
+        // Valid symmetric long call condor supplied out of strike order
+        let long_call_condor = StructuredTrade::new(
+            "condor-call-long",
+            StructureKind::Condor,
+            TradeDirection::Long,
+            CallPut::Call,
+            vec![
+                (leg(dec!(105), exp, CallPut::Call), LegPosition::Short),
+                (leg(dec!(90), exp, CallPut::Call), LegPosition::Long),
+                (leg(dec!(110), exp, CallPut::Call), LegPosition::Long),
+                (leg(dec!(95), exp, CallPut::Call), LegPosition::Short),
+            ],
+            Some(dec!(5)),
+            false,
+        )
+        .unwrap();
+        assert_eq!(long_call_condor.center_strike(), None);
+        assert_eq!(
+            long_call_condor.lower_strike(),
+            Some(Strike::new(dec!(90)).unwrap())
+        );
+        assert_eq!(
+            long_call_condor.upper_strike(),
+            Some(Strike::new(dec!(110)).unwrap())
+        );
+        assert_eq!(long_call_condor.trade_type(), TradeType::Condor);
+        assert_eq!(
+            long_call_condor.theoretical_max_loss_per_share(dec!(2)),
+            Some(dec!(2))
+        );
+        assert_eq!(
+            long_call_condor.unclamped_max_terminal_pnl_per_share(dec!(2)),
+            Some(dec!(3))
+        );
+
+        // Asymmetric broken-wing long call condor (85/95/105/120), debit 3 => max loss 8
+        let asym_long_condor = structured(
+            "condor-call-long",
+            StructureKind::Condor,
+            TradeDirection::Long,
+            CallPut::Call,
+            vec![
+                (leg(dec!(85), exp, CallPut::Call), LegPosition::Long),
+                (leg(dec!(95), exp, CallPut::Call), LegPosition::Short),
+                (leg(dec!(105), exp, CallPut::Call), LegPosition::Short),
+                (leg(dec!(120), exp, CallPut::Call), LegPosition::Long),
+            ],
+        );
+        assert_eq!(
+            asym_long_condor.theoretical_max_loss_per_share(dec!(3)),
+            Some(dec!(8))
+        );
+        assert_eq!(
+            asym_long_condor.unclamped_min_terminal_pnl_per_share(dec!(3)),
+            Some(dec!(-8))
+        );
+
+        // Asymmetric short put condor (85/95/105/120), credit 3 => max loss 12
+        let asym_short_put_condor = structured(
+            "condor-put-short",
+            StructureKind::Condor,
+            TradeDirection::Short,
+            CallPut::Put,
+            vec![
+                (leg(dec!(85), exp, CallPut::Put), LegPosition::Short),
+                (leg(dec!(95), exp, CallPut::Put), LegPosition::Long),
+                (leg(dec!(105), exp, CallPut::Put), LegPosition::Long),
+                (leg(dec!(120), exp, CallPut::Put), LegPosition::Short),
+            ],
+        );
+        assert_eq!(
+            asym_short_put_condor.theoretical_max_loss_per_share(dec!(-3)),
+            Some(dec!(12))
+        );
+
+        // Asymmetric short iron condor (85P/95P/105C/120C), credit 3 => max loss 12
+        let short_ic = structured(
+            "iron-condor-short",
+            StructureKind::IronCondor,
+            TradeDirection::Short,
+            CallPut::Call,
+            vec![
+                (leg(dec!(85), exp, CallPut::Put), LegPosition::Long),
+                (leg(dec!(95), exp, CallPut::Put), LegPosition::Short),
+                (leg(dec!(105), exp, CallPut::Call), LegPosition::Short),
+                (leg(dec!(120), exp, CallPut::Call), LegPosition::Long),
+            ],
+        );
+        assert_eq!(short_ic.center_strike(), None);
+        assert_eq!(
+            short_ic.lower_strike(),
+            Some(Strike::new(dec!(85)).unwrap())
+        );
+        assert_eq!(
+            short_ic.upper_strike(),
+            Some(Strike::new(dec!(120)).unwrap())
+        );
+        assert_eq!(short_ic.trade_type(), TradeType::IronCondor);
+        assert_eq!(
+            short_ic.theoretical_max_loss_per_share(dec!(-3)),
+            Some(dec!(12))
+        );
+        assert_eq!(
+            short_ic.unclamped_max_terminal_pnl_per_share(dec!(-3)),
+            Some(dec!(3))
+        );
+
+        // Valid long iron condor (85P/95P/105C/120C), debit 3 => max loss 3
+        let long_ic = structured(
+            "iron-condor-long",
+            StructureKind::IronCondor,
+            TradeDirection::Long,
+            CallPut::Call,
+            vec![
+                (leg(dec!(85), exp, CallPut::Put), LegPosition::Short),
+                (leg(dec!(95), exp, CallPut::Put), LegPosition::Long),
+                (leg(dec!(105), exp, CallPut::Call), LegPosition::Long),
+                (leg(dec!(120), exp, CallPut::Call), LegPosition::Short),
+            ],
+        );
+        assert_eq!(
+            long_ic.theoretical_max_loss_per_share(dec!(3)),
+            Some(dec!(3))
+        );
+
+        // Rejections: 3 legs, 5 legs, mixed expiry, collapsed K2==K3 (legacy IB as Condor),
+        // mixed rights on Condor, wrong option_type on Condor, wrong right order on IronCondor,
+        // and wrong leg signs for both Condor and IronCondor.
+        assert!(StructuredTrade::new(
+            "bad-3",
+            StructureKind::Condor,
+            TradeDirection::Long,
+            CallPut::Call,
+            vec![
+                (leg(dec!(90), exp, CallPut::Call), LegPosition::Long),
+                (leg(dec!(95), exp, CallPut::Call), LegPosition::Short),
+                (leg(dec!(105), exp, CallPut::Call), LegPosition::Short),
+            ],
+            None,
+            false,
+        )
+        .is_err());
+        assert!(StructuredTrade::new(
+            "bad-5",
+            StructureKind::IronCondor,
+            TradeDirection::Short,
+            CallPut::Call,
+            vec![
+                (leg(dec!(85), exp, CallPut::Put), LegPosition::Long),
+                (leg(dec!(90), exp, CallPut::Put), LegPosition::Long),
+                (leg(dec!(95), exp, CallPut::Put), LegPosition::Short),
+                (leg(dec!(105), exp, CallPut::Call), LegPosition::Short),
+                (leg(dec!(110), exp, CallPut::Call), LegPosition::Long),
+            ],
+            None,
+            false,
+        )
+        .is_err());
+        assert!(matches!(
+            StructuredTrade::new(
+                "bad-exp",
+                StructureKind::Condor,
+                TradeDirection::Long,
+                CallPut::Call,
+                vec![
+                    (leg(dec!(90), exp, CallPut::Call), LegPosition::Long),
+                    (leg(dec!(95), exp, CallPut::Call), LegPosition::Short),
+                    (leg(dec!(105), exp, CallPut::Call), LegPosition::Short),
+                    (leg(dec!(110), exp2, CallPut::Call), LegPosition::Long),
+                ],
+                None,
+                false,
+            ),
+            Err(ValidationError::ExpirationMismatch { .. })
+        ));
+        assert!(matches!(
+            StructuredTrade::new(
+                "legacy-ib-as-condor",
+                StructureKind::Condor,
+                TradeDirection::Long,
+                CallPut::Call,
+                vec![
+                    (leg(dec!(90), exp, CallPut::Call), LegPosition::Long),
+                    (leg(dec!(100), exp, CallPut::Call), LegPosition::Short),
+                    (leg(dec!(100), exp, CallPut::Call), LegPosition::Short),
+                    (leg(dec!(110), exp, CallPut::Call), LegPosition::Long),
+                ],
+                None,
+                false,
+            ),
+            Err(ValidationError::InvalidStrikeOrder(_))
+        ));
+        assert!(matches!(
+            StructuredTrade::new(
+                "mixed-rights-condor",
+                StructureKind::Condor,
+                TradeDirection::Long,
+                CallPut::Call,
+                vec![
+                    (leg(dec!(90), exp, CallPut::Put), LegPosition::Long),
+                    (leg(dec!(95), exp, CallPut::Put), LegPosition::Short),
+                    (leg(dec!(105), exp, CallPut::Call), LegPosition::Short),
+                    (leg(dec!(110), exp, CallPut::Call), LegPosition::Long),
+                ],
+                None,
+                false,
+            ),
+            Err(ValidationError::OptionTypeMismatch { .. })
+        ));
+        assert!(matches!(
+            StructuredTrade::new(
+                "wrong-opt-type-condor",
+                StructureKind::Condor,
+                TradeDirection::Long,
+                CallPut::Call,
+                vec![
+                    (leg(dec!(90), exp, CallPut::Put), LegPosition::Long),
+                    (leg(dec!(95), exp, CallPut::Put), LegPosition::Short),
+                    (leg(dec!(105), exp, CallPut::Put), LegPosition::Short),
+                    (leg(dec!(110), exp, CallPut::Put), LegPosition::Long),
+                ],
+                None,
+                false,
+            ),
+            Err(ValidationError::OptionTypeMismatch { .. })
+        ));
+        assert!(matches!(
+            StructuredTrade::new(
+                "wrong-rights-ic",
+                StructureKind::IronCondor,
+                TradeDirection::Short,
+                CallPut::Call,
+                vec![
+                    (leg(dec!(90), exp, CallPut::Call), LegPosition::Long),
+                    (leg(dec!(95), exp, CallPut::Call), LegPosition::Short),
+                    (leg(dec!(105), exp, CallPut::Put), LegPosition::Short),
+                    (leg(dec!(110), exp, CallPut::Put), LegPosition::Long),
+                ],
+                None,
+                false,
+            ),
+            Err(ValidationError::InvalidOptionType(_))
+        ));
+        assert!(matches!(
+            StructuredTrade::new(
+                "wrong-signs-condor",
+                StructureKind::Condor,
+                TradeDirection::Long,
+                CallPut::Call,
+                vec![
+                    (leg(dec!(90), exp, CallPut::Call), LegPosition::Short),
+                    (leg(dec!(95), exp, CallPut::Call), LegPosition::Long),
+                    (leg(dec!(105), exp, CallPut::Call), LegPosition::Long),
+                    (leg(dec!(110), exp, CallPut::Call), LegPosition::Short),
+                ],
+                None,
+                false,
+            ),
+            Err(ValidationError::InvalidStrikeOrder(_))
+        ));
+        assert!(matches!(
+            StructuredTrade::new(
+                "wrong-signs-ic",
+                StructureKind::IronCondor,
+                TradeDirection::Short,
+                CallPut::Call,
+                vec![
+                    (leg(dec!(90), exp, CallPut::Put), LegPosition::Short),
+                    (leg(dec!(95), exp, CallPut::Put), LegPosition::Long),
+                    (leg(dec!(105), exp, CallPut::Call), LegPosition::Long),
+                    (leg(dec!(110), exp, CallPut::Call), LegPosition::Short),
+                ],
+                None,
+                false,
+            ),
+            Err(ValidationError::InvalidStrikeOrder(_))
         ));
     }
 }

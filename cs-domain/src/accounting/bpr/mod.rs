@@ -276,6 +276,14 @@ impl OptionMarginEngine for RegTOptionEngine {
             return (margin, margin);
         }
 
+        if let Some(margin) = self.condor_margin(&inputs.option_legs) {
+            return (margin, margin);
+        }
+
+        if let Some(margin) = self.iron_condor_margin(&inputs.option_legs) {
+            return (margin, margin);
+        }
+
         if let Some(margin) = self.calendar_spread_margin(&inputs.option_legs, spot) {
             return (margin, margin);
         }
@@ -530,6 +538,119 @@ impl RegTOptionEngine {
         let max_loss_per_share = (-min_pnl).max(Decimal::ZERO);
         let qty = Decimal::from(q.unsigned_abs());
         Some(max_loss_per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty)
+    }
+
+    fn condor_margin(&self, legs: &[OptionLegInput]) -> Option<Decimal> {
+        if legs.len() != 4 {
+            return None;
+        }
+
+        let first = &legs[0];
+        if !legs
+            .iter()
+            .all(|l| l.expiry == first.expiry && l.right == first.right)
+        {
+            return None;
+        }
+
+        let mut sorted: Vec<&OptionLegInput> = legs.iter().collect();
+        sorted.sort_by_key(|l| l.strike);
+        if !(sorted[0].strike < sorted[1].strike
+            && sorted[1].strike < sorted[2].strike
+            && sorted[2].strike < sorted[3].strike)
+        {
+            return None;
+        }
+
+        let q = sorted[0].qty;
+        if q == 0 || sorted[1].qty != -q || sorted[2].qty != -q || sorted[3].qty != q {
+            return None;
+        }
+
+        let net_cost_per_share = sorted.iter().fold(Decimal::ZERO, |acc, leg| {
+            acc + Decimal::from(leg.qty.signum()) * leg.mark_premium
+        });
+        let breakpoints = [
+            Decimal::ZERO,
+            sorted[0].strike,
+            sorted[1].strike,
+            sorted[2].strike,
+            sorted[3].strike,
+        ];
+        let min_pnl = breakpoints
+            .into_iter()
+            .map(|s| {
+                let terminal_value = sorted.iter().fold(Decimal::ZERO, |acc, leg| {
+                    let intrinsic = match leg.right {
+                        OptionRight::Call => (s - leg.strike).max(Decimal::ZERO),
+                        OptionRight::Put => (leg.strike - s).max(Decimal::ZERO),
+                    };
+                    acc + Decimal::from(leg.qty.signum()) * intrinsic
+                });
+                terminal_value - net_cost_per_share
+            })
+            .min()?;
+
+        let max_loss_per_share = (-min_pnl).max(Decimal::ZERO);
+        let qty = Decimal::from(q.unsigned_abs());
+        Some(max_loss_per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty)
+    }
+
+    fn iron_condor_margin(&self, legs: &[OptionLegInput]) -> Option<Decimal> {
+        if legs.len() != 4 {
+            return None;
+        }
+
+        let expiry = legs.first()?.expiry;
+        if !legs.iter().all(|l| l.expiry == expiry) {
+            return None;
+        }
+
+        let mut puts: Vec<&OptionLegInput> = legs
+            .iter()
+            .filter(|l| matches!(l.right, OptionRight::Put))
+            .collect();
+        let mut calls: Vec<&OptionLegInput> = legs
+            .iter()
+            .filter(|l| matches!(l.right, OptionRight::Call))
+            .collect();
+        if puts.len() != 2 || calls.len() != 2 {
+            return None;
+        }
+
+        puts.sort_by_key(|l| l.strike);
+        calls.sort_by_key(|l| l.strike);
+        let [p_low, p_high] = [puts[0], puts[1]];
+        let [c_low, c_high] = [calls[0], calls[1]];
+        if !(p_low.strike < p_high.strike
+            && p_high.strike < c_low.strike
+            && c_low.strike < c_high.strike)
+        {
+            return None;
+        }
+
+        let q = p_low.qty;
+        if q == 0 || p_high.qty != -q || c_low.qty != -q || c_high.qty != q {
+            return None;
+        }
+
+        let net_cost_per_share = legs.iter().fold(Decimal::ZERO, |acc, leg| {
+            acc + Decimal::from(leg.qty.signum()) * leg.mark_premium
+        });
+        let put_wing = p_high.strike - p_low.strike;
+        let call_wing = c_high.strike - c_low.strike;
+        let per_share = if q > 0 {
+            self.calc.iron_condor_margin(
+                (-net_cost_per_share).max(Decimal::ZERO),
+                put_wing,
+                call_wing,
+            )
+        } else {
+            self.calc
+                .debit_spread_margin(net_cost_per_share.max(Decimal::ZERO))
+        };
+
+        Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * Decimal::from(q.unsigned_abs()))
     }
 
     fn calendar_spread_margin(&self, legs: &[OptionLegInput], spot: Decimal) -> Option<Decimal> {
@@ -863,5 +984,212 @@ mod tests {
             ],
         );
         assert_eq!(engine.compute(&long_cal_straddle), (dec!(1000), dec!(1000)));
+    }
+
+    #[test]
+    fn reg_t_condor_symmetric_asymmetric_and_multi_contract() {
+        let engine = RegTOptionEngine::default();
+        let exp = ymd(2025, 3, 21);
+
+        // Symmetric long call condor (90/95/105/110), debit = 2 => $200 (qty=1), $400 (qty=2)
+        let sym_long_1 = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Call, dec!(90), exp, 1, dec!(12)),
+                opt_leg(OptionRight::Call, dec!(95), exp, -1, dec!(8)),
+                opt_leg(OptionRight::Call, dec!(105), exp, -1, dec!(3)),
+                opt_leg(OptionRight::Call, dec!(110), exp, 1, dec!(1)),
+            ],
+        );
+        assert_eq!(engine.compute(&sym_long_1), (dec!(200), dec!(200)));
+
+        let sym_long_2 = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Call, dec!(90), exp, 2, dec!(12)),
+                opt_leg(OptionRight::Call, dec!(95), exp, -2, dec!(8)),
+                opt_leg(OptionRight::Call, dec!(105), exp, -2, dec!(3)),
+                opt_leg(OptionRight::Call, dec!(110), exp, 2, dec!(1)),
+            ],
+        );
+        assert_eq!(engine.compute(&sym_long_2), (dec!(400), dec!(400)));
+
+        // Asymmetric broken-wing long call condor (85/95/105/120), debit = 3
+        // At S=120: (120-85) - (120-95) - (120-105) + 0 = 35 - 25 - 15 = -5 => min PnL = -8 => $800
+        let asym_long = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Call, dec!(85), exp, 1, dec!(16)),
+                opt_leg(OptionRight::Call, dec!(95), exp, -1, dec!(8)),
+                opt_leg(OptionRight::Call, dec!(105), exp, -1, dec!(6)),
+                opt_leg(OptionRight::Call, dec!(120), exp, 1, dec!(1)),
+            ],
+        );
+        assert_eq!(engine.compute(&asym_long), (dec!(800), dec!(800)));
+
+        // Asymmetric short call condor (85/95/105/120), credit = 3
+        // At S=95..105: -10 - (-3) = -7 => $700; at S=120: +5 - (-3) = +8
+        let asym_short_call_1 = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Call, dec!(85), exp, -1, dec!(16)),
+                opt_leg(OptionRight::Call, dec!(95), exp, 1, dec!(8)),
+                opt_leg(OptionRight::Call, dec!(105), exp, 1, dec!(6)),
+                opt_leg(OptionRight::Call, dec!(120), exp, -1, dec!(1)),
+            ],
+        );
+        assert_eq!(engine.compute(&asym_short_call_1), (dec!(700), dec!(700)));
+
+        // Asymmetric short call condor (80/95/105/115), credit = 3, qty = 2
+        // Lower wing = 15, upper wing = 10 => at S=95..105: -15 - (-3) = -12 => $2,400
+        let asym_short_call_2 = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Call, dec!(80), exp, -2, dec!(20)),
+                opt_leg(OptionRight::Call, dec!(95), exp, 2, dec!(10)),
+                opt_leg(OptionRight::Call, dec!(105), exp, 2, dec!(8)),
+                opt_leg(OptionRight::Call, dec!(115), exp, -2, dec!(1)),
+            ],
+        );
+        assert_eq!(engine.compute(&asym_short_call_2), (dec!(2400), dec!(2400)));
+
+        // Asymmetric short put condor (85/95/105/120), credit = 3
+        // At S=95..105: -15 - (-3) = -12 => $1,200
+        let asym_short_put = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Put, dec!(85), exp, -1, dec!(1)),
+                opt_leg(OptionRight::Put, dec!(95), exp, 1, dec!(6)),
+                opt_leg(OptionRight::Put, dec!(105), exp, 1, dec!(8)),
+                opt_leg(OptionRight::Put, dec!(120), exp, -1, dec!(16)),
+            ],
+        );
+        assert_eq!(engine.compute(&asym_short_put), (dec!(1200), dec!(1200)));
+    }
+
+    #[test]
+    fn reg_t_iron_condor_symmetric_asymmetric_and_multi_contract() {
+        let engine = RegTOptionEngine::default();
+        let exp = ymd(2025, 3, 21);
+
+        // Symmetric short iron condor (90P/95P/105C/110C), credit = 2 => $300 (qty=1), $600 (qty=2)
+        let sym_short_1 = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Put, dec!(90), exp, 1, dec!(1)),
+                opt_leg(OptionRight::Put, dec!(95), exp, -1, dec!(2)),
+                opt_leg(OptionRight::Call, dec!(105), exp, -1, dec!(2)),
+                opt_leg(OptionRight::Call, dec!(110), exp, 1, dec!(1)),
+            ],
+        );
+        assert_eq!(engine.compute(&sym_short_1), (dec!(300), dec!(300)));
+
+        let sym_short_2 = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Put, dec!(90), exp, 2, dec!(1)),
+                opt_leg(OptionRight::Put, dec!(95), exp, -2, dec!(2)),
+                opt_leg(OptionRight::Call, dec!(105), exp, -2, dec!(2)),
+                opt_leg(OptionRight::Call, dec!(110), exp, 2, dec!(1)),
+            ],
+        );
+        assert_eq!(engine.compute(&sym_short_2), (dec!(600), dec!(600)));
+
+        // Asymmetric short iron condor (85P/95P/105C/120C), put_wing=10, call_wing=15, credit=3
+        // Margin = (15 - 3) * 100 * qty => $1,200 (qty=1), $2,400 (qty=2)
+        let asym_short_1 = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Put, dec!(85), exp, 1, dec!(1)),
+                opt_leg(OptionRight::Put, dec!(95), exp, -1, dec!(3)),
+                opt_leg(OptionRight::Call, dec!(105), exp, -1, dec!(3)),
+                opt_leg(OptionRight::Call, dec!(120), exp, 1, dec!(2)),
+            ],
+        );
+        assert_eq!(engine.compute(&asym_short_1), (dec!(1200), dec!(1200)));
+
+        let asym_short_2 = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Put, dec!(85), exp, 2, dec!(1)),
+                opt_leg(OptionRight::Put, dec!(95), exp, -2, dec!(3)),
+                opt_leg(OptionRight::Call, dec!(105), exp, -2, dec!(3)),
+                opt_leg(OptionRight::Call, dec!(120), exp, 2, dec!(2)),
+            ],
+        );
+        assert_eq!(engine.compute(&asym_short_2), (dec!(2400), dec!(2400)));
+
+        // Asymmetric long iron condor (85P/95P/105C/120C), debit = 3 => $300 (qty=1), $600 (qty=2)
+        let asym_long_1 = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Put, dec!(85), exp, -1, dec!(1)),
+                opt_leg(OptionRight::Put, dec!(95), exp, 1, dec!(3)),
+                opt_leg(OptionRight::Call, dec!(105), exp, 1, dec!(3)),
+                opt_leg(OptionRight::Call, dec!(120), exp, -1, dec!(2)),
+            ],
+        );
+        assert_eq!(engine.compute(&asym_long_1), (dec!(300), dec!(300)));
+
+        let asym_long_2 = bpr_inputs(
+            dec!(100),
+            vec![
+                opt_leg(OptionRight::Put, dec!(85), exp, -2, dec!(1)),
+                opt_leg(OptionRight::Put, dec!(95), exp, 2, dec!(3)),
+                opt_leg(OptionRight::Call, dec!(105), exp, 2, dec!(3)),
+                opt_leg(OptionRight::Call, dec!(120), exp, -2, dec!(2)),
+            ],
+        );
+        assert_eq!(engine.compute(&asym_long_2), (dec!(600), dec!(600)));
+    }
+
+    #[test]
+    fn reg_t_condor_and_iron_condor_reject_malformed_legs() {
+        let engine = RegTOptionEngine::default();
+        let exp = ymd(2025, 3, 21);
+        let exp2 = ymd(2025, 4, 18);
+
+        // Collapsed inner strikes (K2 == K3) must not match condor_margin
+        let collapsed_condor = vec![
+            opt_leg(OptionRight::Call, dec!(90), exp, 1, dec!(12)),
+            opt_leg(OptionRight::Call, dec!(100), exp, -1, dec!(6)),
+            opt_leg(OptionRight::Call, dec!(100), exp, -1, dec!(6)),
+            opt_leg(OptionRight::Call, dec!(110), exp, 1, dec!(2)),
+        ];
+        assert_eq!(engine.condor_margin(&collapsed_condor), None);
+
+        // Legacy IB (p_high == c_low) must not match iron_condor_margin
+        let legacy_ib = vec![
+            opt_leg(OptionRight::Put, dec!(90), exp, 1, dec!(1)),
+            opt_leg(OptionRight::Put, dec!(100), exp, -1, dec!(4)),
+            opt_leg(OptionRight::Call, dec!(100), exp, -1, dec!(4)),
+            opt_leg(OptionRight::Call, dec!(110), exp, 1, dec!(1)),
+        ];
+        assert_eq!(engine.iron_condor_margin(&legacy_ib), None);
+
+        // Mixed expiries, mismatched quantities, and inverted call/put sides rejected
+        let mixed_exp = vec![
+            opt_leg(OptionRight::Call, dec!(90), exp, 1, dec!(12)),
+            opt_leg(OptionRight::Call, dec!(95), exp, -1, dec!(8)),
+            opt_leg(OptionRight::Call, dec!(105), exp, -1, dec!(3)),
+            opt_leg(OptionRight::Call, dec!(110), exp2, 1, dec!(1)),
+        ];
+        assert_eq!(engine.condor_margin(&mixed_exp), None);
+
+        let mismatched_qty = vec![
+            opt_leg(OptionRight::Put, dec!(90), exp, 1, dec!(1)),
+            opt_leg(OptionRight::Put, dec!(95), exp, -2, dec!(2)),
+            opt_leg(OptionRight::Call, dec!(105), exp, -1, dec!(2)),
+            opt_leg(OptionRight::Call, dec!(110), exp, 1, dec!(1)),
+        ];
+        assert_eq!(engine.iron_condor_margin(&mismatched_qty), None);
+
+        let inverted_ic = vec![
+            opt_leg(OptionRight::Call, dec!(90), exp, 1, dec!(1)),
+            opt_leg(OptionRight::Call, dec!(95), exp, -1, dec!(2)),
+            opt_leg(OptionRight::Put, dec!(105), exp, -1, dec!(2)),
+            opt_leg(OptionRight::Put, dec!(110), exp, 1, dec!(1)),
+        ];
+        assert_eq!(engine.iron_condor_margin(&inverted_ic), None);
     }
 }

@@ -230,4 +230,35 @@ mod tests {
             dec!(400)
         );
     }
+
+    #[test]
+    fn short_condor_and_iron_condor_are_bounded_risk_even_with_zero_spot() {
+        for kind in [StructureKind::Condor, StructureKind::IronCondor] {
+            let mut short_res = structured_result(
+                kind,
+                TradeDirection::Short,
+                dec!(-300),
+                dec!(-150),
+                Some(dec!(700)),
+                Some(dec!(700)),
+            );
+            short_res.spot_at_entry = 0.0;
+            assert_eq!(
+                short_res
+                    .try_capital_required()
+                    .unwrap()
+                    .initial_requirement,
+                dec!(700)
+            );
+            assert!(
+                (short_res
+                    .return_on_basis(ReturnBasis::CapitalRequired)
+                    .unwrap()
+                    - (150.0 / 700.0))
+                    .abs()
+                    < 1e-9
+            );
+            assert!((short_res.return_on_basis(ReturnBasis::Premium).unwrap() - 0.5).abs() < 1e-9);
+        }
+    }
 }
