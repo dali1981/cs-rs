@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-27
 - **Status:** Provisional — findings and recommendations only (not a normative spec; deferred until after [`trustworthy-results`](../../active/trustworthy-results/README.md)).
-- **Context:** Surfaced during [`S02`](../../active/trustworthy-results/sessions/S02-no-substitute-values.md) (`PRC-03`, `PRC-04`, `PRC-06`) and [`S03`](../../active/trustworthy-results/sessions/S03-selection-and-numerics.md) (`PRC-01`, `PRC-02`, `PRC-07`) in [`STATUS.md`](../../active/trustworthy-results/STATUS.md).
+- **Context:** Surfaced during [`S02`](../../active/trustworthy-results/sessions/S02-no-substitute-values.md) (`PRC-03`, `PRC-04`, `PRC-06`), [`S03`](../../active/trustworthy-results/sessions/S03-selection-and-numerics.md) (`PRC-01`, `PRC-02`, `PRC-07`), and [`S04`](../../active/trustworthy-results/sessions/S04-hedging-and-attribution.md) (`STR-01`, `STR-04`, `STR-10`) in [`STATUS.md`](../../active/trustworthy-results/STATUS.md).
 
 ## Findings
 
@@ -26,6 +26,12 @@ In particular, `leg_from_print` invokes Black-Scholes IV inversion and Greeks on
 5. **Cross-crate blast radius from bundled quote fills, model Greeks/IV, and raw BS calls (`PRC-07.3`, `PRC-07.4`):** Changing `bs_price`/`bs_greeks` and `CompositePricing::avg_iv` to `Option` rippled across 14 files in 6 crates (`cs-analytics`, `cs-pricing`, `cs-position`, `cs-studies`, `cs-backtest`, `cs-python`) because settlement, attribution (`GreeksComputer`, which also still carries `.unwrap_or(0.30)` surface IV fallbacks deferred to S04), and pricing call raw BS kernels directly and bundle fills with model outputs. Remaining unchecked sibling kernels: `bs_delta`, `SVIParams::iv`; CLI `target_delta` validation (`cs-cli/src/config/validation.rs:106`) still uses closed `[0.0, 1.0]`.
 6. **Calibration fit-quality diagnostics:** On the `2025-07-21..2025-07-25` real-data spot-check, `--vol-model svi` rejected 7 of 9 real smiles cleanly via generic `SELECTION_FAILED` / `NoIVSurface`; calibration failures should surface structured fit diagnostics rather than collapsing into a generic missing-surface error.
 
+### S04 additions (`STR-01`, `STR-04`, `STR-10`)
+
+1. **Hedging delta providers duplicate raw BS calls with hardcoded `r = 0.05` and omit gamma (`STR-01`, `STR-08`):** Only `GammaApproximationProvider` supplies gamma; the five BS-based delta providers (`EntryVolatilityProvider`, `CurrentHVProvider`, `CurrentMarketIVProvider`, `HistoricalAverageIVProvider`) call `cs_analytics::bs_delta` directly via `cs-position/src/hedging/delta_providers/common.rs` with hardcoded `0.05` risk-free rate (five sites in `cs-position/src/hedging/engine.rs`) and omit `compute_gamma`. S04 added `cs-domain::RehedgePolicy` to fail loudly whenever gamma is required and unavailable; implementing full BS gamma across providers belongs behind a unified pricing/Greeks service rather than duplicating `bs_gamma` alongside `bs_delta`.
+2. **Attribution rebuilds IV surfaces ad hoc and hardcodes pricing model and rate (`STR-04`, deferred `GreeksComputer` `0.30` fallback):** S04 introduced `SnapshotValuator` (`cs-position/src/attribution/valuation.rs`) and single-pass fallback-free `GreeksComputer::evaluate_with_surface`, removing the mutable `set_entry_vol` flow and the `0.30` surface IV fallbacks. However, `SnapshotValuator::CurrentMarketIV` still calls `build_iv_surface_minute_aligned` directly, hardcodes `PricingModel::StickyMoneyness` (ignoring the run's configured pricing model), hardcodes `risk_free_rate = 0.05` (`cs-position/src/attribution/mod.rs`), and calls raw `bs_greeks` outside `cs-pricing`.
+3. **Adjacent defect in legacy `LongIronButterfly::to_result` (`STR-10`, reinforcing `STR-05`):** In `cs-position/src/settlement/iron_butterfly_impl.rs:444-449`, breakevens are computed as `center ± (wing_width - debit)` instead of `center ± debit` (the formula for a *short* iron butterfly's max-loss side, inverted on the long debit side). Left untouched in S04 as out of scope; reinforces retiring the legacy per-structure stack (`STR-05`).
+
 ## Provisional Recommendations
 
 For later design (after `trustworthy-results`, not yet scoped or scheduled):
@@ -35,4 +41,6 @@ For later design (after `trustworthy-results`, not yet scoped or scheduled):
 - Replace `is_call: bool` across `cs-analytics` (and `OpportunityAnalyzer`) with a typed option-right enum / `CallPut` / typed pricing & selection requests so higher crates stop translating `CallPut` to `bool`.
 - Enforce fill/quote validity (`finite && > 0.0`, freshness, timestamp bounds) once at the pure quote/fill resolution boundary so `FixedWindow` and `Density` share one validated fill contract before calibration or model pricing runs.
 - Complete checked domain boundaries for remaining sibling kernels (`bs_delta`, `SVIParams::iv`) and align CLI `target_delta` validation to `(0.0, 1.0)` alongside `PRC-08`, `PRC-09`, `PRC-10`, `PRC-11`, and `PRC-13` after `trustworthy-results`.
+- Route hedging delta/gamma evaluation and attribution `SnapshotValuator` through the unified pricing/calibration service with injected `PricingConfig` (`risk_free_rate`, configured `PricingModel`, TTE convention) so BS kernels, surface construction, and `0.05` rates are not duplicated across `cs-position/src/hedging/` and `cs-position/src/attribution/`.
+- Retire the legacy per-structure settlement stack (`STR-05`), eliminating remaining legacy defects such as the `LongIronButterfly` breakeven formula bug (`iron_butterfly_impl.rs:444-449`).
 - Evaluate together with the existing pricing findings (`PRC-08`, `PRC-09`, `PRC-10`, `PRC-12`) in [`2026-12-26/03-analytics-and-pricing.md`](../2026-12-26/03-analytics-and-pricing.md) and [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md).

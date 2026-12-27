@@ -14,9 +14,9 @@
 | PRC-01 | S03 | Fixed in S03 (`ba902f1`) | Reproduced in red-phase tests; added typed `OptionDelta` and updated `VolSlice`, `DeltaVolSurface`, `SelectionIVProvider`, `OpportunityAnalyzer`, `DeltaStrategy`, `ATMStrategy`, `vehicle.rs`, and `matrix.rs` to map puts onto `1 + Δ_put` |
 | PRC-02 | S03 | Fixed in S03 (`ba902f1`) | Reproduced in 3 `cs-analytics` red-phase tests; `VolSlice` now solves SVI strikes via Brent root finding and dispatches `get_iv`, `get_iv_at_strike`, and `delta_to_strike` on `self.mode` |
 | PRC-07 | S03 | Fixed in S03 (`ba902f1`) | All 5 sub-items reproduced in red-phase tests: `FixedWindow` rejects `<= 0`/non-finite prints; `realized_volatility` returns `None` on invalid inputs; `bs_price`/`bs_greeks` return `Option<_>` with domain guards; `CompositePricing::avg_iv` is `Option<f64>`; `StickyDeltaPricing::get_iv` returns `None` on non-convergence |
-| STR-01 | S04 | Code present | only one provider implements `compute_gamma`; `hedging.rs:841` uses 0.0 |
-| STR-04 | S04 | Code present | `set_entry_vol` has no caller |
-| STR-10 | S04 | Code present | `iron_butterfly_impl.rs:112` uses the call wing |
+| STR-01 | S04 | Fixed in S04 (`71f6d5b`) | Reproduced in 4 red-phase tests; added `cs-domain::RehedgePolicy` / `HedgePolicyError`, removed `last_gamma.unwrap_or(0.0)`, and rejected gamma triggers paired with non-gamma delta modes in domain/engine/backtest/CLI |
+| STR-04 | S04 | Fixed in S04 (`71f6d5b`) | Reproduced in 6 red-phase tests (incl. deferred `GreeksComputer` `0.30` fallback); added `AttributionConfig::validate` (rejects `HistoricalAverageIV` and HV `window < 2`), `SnapshotValuator`, single-pass fallback-free `GreeksComputer::evaluate_with_surface`, and wired `entry_iv` into `compute_position_attribution` |
+| STR-10 | S04 | Fixed in S04 (`71f6d5b`) | Reproduced in 2 red-phase tests; extracted `cs-domain::payoff` (`wider_wing_width`, piecewise-linear terminal payoff) and reused across `StructuredTrade`, `StandardButterfly`, `IronButterfly`/`LongIronButterfly`, `cs-strategy`, and legacy iron butterfly settlement |
 | APP-07 | S05 | Code present | `demo_repos.rs:289` takes `timestamp <= target` |
 | APP-08 | S05 | Code present (IB only) | `ib_options_repo.rs` maps read errors to `NotFound` |
 | APP-11 | S05 | Code present | `atm_iv_use_case.rs:141,147` returns `Ok(None)` on any error |

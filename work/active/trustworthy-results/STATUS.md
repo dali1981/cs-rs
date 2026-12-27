@@ -8,7 +8,7 @@
 | S01 | Done | | `task` + `full` pass (882 passed, 0 failed, 16 ignored; 0 warnings in 14 crates) | Done |
 | S02 | Done | | `task` + `full` pass (894 passed, 0 failed, 16 ignored; 0 warnings in 14 crates; `guard: ok`) | Done |
 | S03 | Done | | `task` + `full` pass (909 passed, 0 failed, 16 ignored; 0 warnings in 14 crates; `guard: ok`) | Done |
-| S04 | | | | Proposed |
+| S04 | Done | | `task` + `full` pass (925 passed, 0 failed, 16 ignored; 0 warnings in 14 crates; `guard: ok`) | Done |
 | S05 | | | | Proposed |
 | S06 | | | | Proposed |
 
@@ -115,3 +115,43 @@
   - CLI `target_delta` validation in `cs-cli/src/config/validation.rs:106` still uses closed `[0.0, 1.0]` rather than open `(0.0, 1.0)`.
   - `cs-position/src/attribution/greeks_computer.rs:115, 162` `.unwrap_or(0.30)` fallbacks remain deferred to S04.
   - S03 findings (including `is_call: bool` propagation, fragmented smile/surface calibration, ad-hoc `cs-strategy` calibration, split quote validation, cross-crate BS/IV blast radius, and SVI fit-quality diagnostics) appended to [`pricing-data-calibration-decoupling.md`](../../review/2026-12-27/pricing-data-calibration-decoupling.md).
+
+## S04 notes
+
+- **Commit:** `71f6d5b` on `fix/trustworthy-results`.
+- **Logical fix breakdown:**
+  - **`STR-01` (dedicated `RehedgePolicy` module):** Split `cs-domain/src/hedging.rs` into `cs-domain/src/hedging/mod.rs` and `cs-domain/src/hedging/policy.rs` (`HedgePolicyError`, `RehedgePolicy`). Centralized `strategy_requires_gamma` (`GammaDrift | GammaDollar`) and `delta_mode_provides_gamma` (`GammaApproximation` only), removed silent `self.last_gamma.unwrap_or(0.0)` in `GenericHedgeState::update`, delegated `HedgeConfig::should_rehedge` to `RehedgePolicy`, and enforced `RehedgePolicy::for_config` in `HedgingEngine::simulate_hedge_path`, `BacktestConfig::validate_inner` (`ConfigError::InvalidHedging`), and `AppConfig::hedging_to_domain_config`.
+  - **`STR-04` (attribution validation & `SnapshotValuator`):** Added `AttributionConfig::validate` in `cs-domain/src/hedging/mod.rs` (rejects `HistoricalAverageIV` and HV `window < 2`), called from `BacktestConfig::validate_inner` (`ConfigError::InvalidAttribution`), and rejected `historical_average_iv` in `cs-cli/src/config/app.rs::parse_volatility_source`. Added `cs-position/src/attribution/valuation.rs` (`SnapshotValuator::resolve` + `evaluate`), refactored `SnapshotCollector` to take `SnapshotTimes` and pre-resolved `SnapshotValuator` (removing mutable `entry_vol` / `set_entry_vol`), added `entry_iv: Option<f64>` to `compute_position_attribution` (removing the `TODO`), and updated all 4 callers (`runner.rs`, `matrix.rs`, `trade_executor.rs`, `position_mechanics.rs`).
+  - **Deferred `GreeksComputer` `0.30` fallback (S02/S03 carryover):** Replaced `compute_with_surface` and `compute_position_avg_iv` in `cs-position/src/attribution/greeks_computer.rs` with single-pass fallback-free `evaluate_with_surface` returning `Option<SnapshotGreeks>` (returns `None` when no live legs exist or any live leg lacks finite `> 0.0` surface IV), and guarded `compute_with_flat_vol` against non-finite/`<= 0.0` volatility. Updated `cs-position/tests/position_mechanics.rs` mock where `MockEquityRepo` used `hour >= 14` (spot `104` at `14:35 UTC`) while `MockOptionsRepo` returned a `$2.50` call below `$4.00` intrinsic — silently leaning on the removed `0.30` fallback — to `hour >= 15` with arbitrage-valid quotes (`3.30`/`2.96` at `100`, `5.65`/`1.31` at `104`).
+  - **`STR-10` (reusable terminal payoff & wider-wing geometry):** Extracted `cs-domain/src/payoff.rs` (`wider_wing_width`, `unclamped_min_terminal_pnl_per_share`, `unclamped_max_terminal_pnl_per_share`, `theoretical_max_loss_per_share`) and re-exported in `cs-domain/src/lib.rs`. Delegated `StructuredTrade`, `StandardButterfly`, `IronButterfly`, `IronButterflyTrade`, `cs-strategy::vehicle::wing_geometry`, and legacy `IronButterfly` / `LongIronButterfly` settlement (`wing_width` and `max_loss`, aligning `HasAccounting::capital_required` margin with the wider wing) to `cs-domain::payoff`.
+- **Red-phase reproductions (all 12 failed before fixes):**
+  - `STR-01`:
+    - `cs_domain::hedging::tests::gamma_trigger_errors_when_provider_returns_no_gamma` — failed (`gamma trigger must error when provider returns None gamma: None`).
+    - `cs_position::hedging::engine::tests::gamma_trigger_rejects_delta_modes_without_gamma` — failed (returned `Ok(HedgePosition { hedges: [], ... })`).
+    - `cs_backtest::config::tests::gamma_trigger_rejected_with_non_gamma_delta_modes` — failed (`validate accepted GammaDrift { threshold: 0.1 } + EntryIV { _marker: () }`).
+    - `cs_cli::config::app::tests::gamma_strategy_rejects_non_gamma_delta_mode` — failed (`gamma strategy must reject non-gamma delta_mode: BacktestConfig { ... }`).
+  - `STR-04`:
+    - `cs_backtest::config::tests::unsupported_or_invalid_attribution_vol_sources_are_rejected` — failed (`validate accepted unsupported attribution vol_source HistoricalAverageIV { lookback_days: 30 }`).
+    - `cs_cli::config::app::tests::historical_average_iv_attribution_source_is_rejected` — failed (`HistoricalAverageIV is unsupported for attribution: HistoricalAverageIV { lookback_days: 30 }`).
+    - `cs_position::attribution::snapshot_collector::tests::entry_iv_and_entry_hv_attribution_resolve_entry_vol` — failed (`EntryIV mode requires set_entry_vol() to be called`).
+    - `cs_backtest::engine::runner::tests::entry_iv_attribution_runs_for_hedged_trade` — failed (`EntryIV attribution should run for hedged trade`).
+    - `cs_backtest::engine::matrix::tests::entry_iv_attribution_runs_for_unhedged_matrix_vehicle` — failed (`EntryIV attribution should populate for unhedged matrix vehicle`).
+  - Deferred `GreeksComputer` `0.30` fallback:
+    - `cs_position::attribution::greeks_computer::tests::surface_greeks_do_not_fall_back_to_30_pct_when_leg_iv_missing` — failed (`missing leg IV must not fall back to 0.30`).
+  - `STR-10`:
+    - `cs_domain::entities::tests::asymmetric_iron_butterfly_wing_width_uses_wider_wing` — failed (`left: 5`, `right: 10`).
+    - `cs_position::settlement::iron_butterfly_impl::tests::asymmetric_short_iron_butterfly_max_loss_and_margin_use_wider_wing` — failed (`left: 5`, `right: 10`).
+- **Reference run parity & CLI spot-checks (`configs/reference.toml`, 2025-07-21..2025-07-25, GOOGL,TSLA,IBM,INTC,TXN,NOW,SAP,KO,GE,GM, `--no-parallel`):**
+  - Exact match with S01–S03 baseline: 1 session, 9 opportunities, 8 trades entered, 1 dropped (`SELECTION_FAILED`), Win Rate `50.00%`, Option/Total P&L `$-94.96`, Avg P&L `$-11.87`, Mean Return `-13.77%`, Std Dev `91.69%`, Sharpe (per trade) `-0.15`, Daily-Normalized Sharpe `-1.86`, Mean Daily Return `-5.4642%`, Std Daily Return `46.7267%`.
+  - `--hedge --hedge-strategy gamma --hedge-delta-mode entry-iv`: exited non-zero upfront (`hedge strategy 'gamma (delta_drift)' requires gamma, but delta mode 'entry-iv' does not provide gamma; use delta_mode = "gamma" or switch strategy to "delta" or "time"`).
+  - `--attribution --attribution-vol-source entry_iv` and `entry_hv`: both completed 8/8 trades with exact baseline metrics (`$-94.96`) and zero attribution warnings (only the expected missing `GE` earnings warning).
+- **Verification (`CHECK_BASE=519f84f`):**
+  - `cargo fmt --check` across 14 crates: exit 0.
+  - `python3 scripts/test_check_dependencies.py`: 9/9 OK.
+  - `bash scripts/check_arch.sh`: `All architecture checks passed` (0 warnings across all 14 crates).
+  - `cargo clippy -q -p cs-domain --offline -- -D warnings`: exit 0.
+  - `CHECK_BASE=519f84f bash scripts/check.sh guard`: `guard: ok`.
+  - Workspace + `experimental-cli` (95 passed) + `demo_smoke` (2 passed, `fixtures/demo_golden.txt` unchanged): **39 suites, 925 passed, 0 failed, 16 ignored** (+16 tests vs S03's 909).
+- **Follow-up / out-of-scope observations:**
+  - `LongIronButterfly::to_result` (`cs-position/src/settlement/iron_butterfly_impl.rs:444-449`) computes breakevens as `center ± (wing_width - debit)` instead of `center ± debit` (left untouched, recorded in provisional note).
+  - S04 findings (hedging delta providers duplicating raw `bs_delta` with hardcoded `r = 0.05`, attribution `SnapshotValuator` hardcoding `StickyMoneyness` / `r = 0.05` / calling raw `bs_greeks`, and `LongIronButterfly` breakevens) appended to [`pricing-data-calibration-decoupling.md`](../../review/2026-12-27/pricing-data-calibration-decoupling.md).
