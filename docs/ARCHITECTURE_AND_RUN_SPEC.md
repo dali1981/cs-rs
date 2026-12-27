@@ -24,8 +24,7 @@ Code path:
 - `cs-cli/src/main.rs`
 - `cs-cli/src/commands/backtest.rs`
 - `cs-cli/src/config/builder.rs`
-- `cs-cli/src/mapping/backtest_command_mapper.rs`
-- `cs-cli/src/factory/` (removed in S05) -> `cs-app/src/use_case_factory.rs`
+- `cs-app/src/use_case_factory.rs`
 - `cs-backtest/src/engine/backtest_use_case.rs`
 - `cs-cli/src/output/backtest.rs`
 
@@ -52,9 +51,8 @@ The run lifecycle is intentionally split into four phases.
 ### 1) Init
 - Parse CLI and global args in `cs-cli/src/main.rs` and `cs-cli/src/cli.rs`.
 - Build `BacktestCommand` in `cs-cli/src/commands/backtest.rs`.
-- Build merged config in `BacktestConfigBuilder` (`cs-cli/src/config/builder.rs`), including layering from defaults/system/TOML/CLI.
-- Convert to typed application command `RunBacktestCommand` in `cs-cli/src/mapping/backtest_command_mapper.rs`.
-- Wire repositories via `UseCaseFactory` in `cs-app/src/use_case_factory.rs`.
+- Build and validate merged `BacktestConfig` alongside separate `DataSourceConfig` and `EarningsSourceConfig` in `BacktestConfigBuilder` (`cs-cli/src/config/builder.rs`), including layering from defaults/system/TOML/CLI.
+- Wire repositories via `UseCaseFactory::create_backtest` in `cs-app/src/use_case_factory.rs`.
 
 ### 2) Validate
 - Dates are parsed as `YYYY-MM-DD` and fail fast in `BacktestConfigBuilder::parse_date`.
@@ -76,13 +74,12 @@ The run lifecycle is intentionally split into four phases.
 
 ### 4) Emit
 - Terminal summary and metrics are emitted via `BacktestOutputHandler::display_with_accounting` (`cs-cli/src/output/backtest.rs`).
-- Optional persisted output is emitted with `BacktestOutputHandler::save` (`--output`).
-- Canonical summary contract is represented by `RunSummary` in `cs-backtest/src/engine/run_contract.rs`; `RunInput`, `RunOutput`, and `RecordedRunConfig` live in `cs-app/src/run_contract.rs`.
+- Optional persisted output is emitted with `BacktestOutputHandler::save` (`--output`), embedding `RecordedRunConfig` (`cs-app/src/run_contract.rs`) as `run_config`.
 
 ## Config Contract
 
 The runtime contract is a layered config that materializes into:
-- `RunBacktestCommand` (business intent)
+- `BacktestConfig` (business intent, zero infrastructure fields, in `cs-backtest/src/config/mod.rs`)
 - `DataSourceConfig` and `EarningsSourceConfig` (infrastructure, in `cs-app`)
 
 Required CLI fields for canonical `backtest` execution:
@@ -108,18 +105,20 @@ Risk/metrics fields:
 Reference structs:
 - `cs-cli/src/config/app.rs` (`AppConfig` and nested sections)
 - `cs-backtest/src/config/mod.rs` (`BacktestConfig`)
-- `cs-backtest/src/commands.rs` (`RunBacktestCommand`)
+- `cs-app/src/run_contract.rs` (`RecordedRunConfig`)
 
 ## Input / Output Contract
 
-Canonical explicit run contract types now exist in Rust:
-- `RunInput`
-- `RunOutput`
-- `RunSummary`
+The single application boundary and serialized metadata payload are:
+- `BacktestConfig` (execution input, zero infrastructure fields)
+- `DataSourceConfig` and `EarningsSourceConfig` (infrastructure inputs, passed separately)
+- `RecordedRunConfig` (serialized `run_config` metadata combining top-level infrastructure fields + flattened `BacktestConfig`)
+- `BacktestResult<StructuredTradeResult>` (execution output)
 
 Location:
-- `cs-app/src/run_contract.rs` (`RunInput`, `RunOutput`, `RecordedRunConfig`)
-- `cs-backtest/src/engine/run_contract.rs` (`RunSummary`, `StrategyFamily`)
+- `cs-backtest/src/config/mod.rs` (`BacktestConfig`)
+- `cs-app/src/run_contract.rs` (`RecordedRunConfig`)
+- `cs-backtest/src/engine/backtest_use_case.rs` (`BacktestResult`)
 
 Detailed field-level contract:
 - `docs/run_contract.md`
@@ -129,8 +128,8 @@ Detailed field-level contract:
 Each invariant is intentionally testable and tied to concrete code paths.
 
 1. Determinism envelope:
-- Invariant: same dataset + same `RunInput` values produce the same `RunSummary` fields (trade_count/opportunity_count/win_rate/total_pnl), assuming identical underlying data files and deterministic providers.
-- Verification point: use fixed fixtures and compare serialized `RunSummary`.
+- Invariant: same dataset + same `(BacktestConfig, DataSourceConfig, EarningsSourceConfig)` produce the same `BacktestResult<StructuredTradeResult>` metrics (`total_opportunities`, `successful_trades()`, `win_rate()`, `total_pnl()`), assuming identical underlying data files and deterministic providers.
+- Verification point: use fixed fixtures (`fixtures/demo_golden.txt`) and boundary tests (`cs-backtest/tests/run_contract_spec.rs`, `cs-cli/tests/backtest_config_boundary.rs`).
 
 2. Fast config failure:
 - Invariant: malformed dates, unknown timing strategy, or missing IB dir fail before event loading/execution.
@@ -138,7 +137,7 @@ Each invariant is intentionally testable and tied to concrete code paths.
 
 3. Completed run always emits summary metrics:
 - Invariant: every successful run yields a summary including strategy, date range, trade count, and PnL metrics.
-- Enforcement: `BacktestResult` + `BacktestOutputHandler::display_summary` + `RunSummary` contract.
+- Enforcement: `BacktestResult` + `BacktestOutputHandler::display_with_accounting`.
 
 4. Transaction cost model is explicit:
 - Invariant: costs are only applied through explicit `TradingCostConfig`; there is no implicit cost deduction.
@@ -160,5 +159,5 @@ Each invariant is intentionally testable and tied to concrete code paths.
 - `post-earnings-straddle`
 
 ### Experimental or non-canonical run surfaces
-- The legacy campaign / `SessionExecutor` path (`strangle`, `butterfly`, `condor`, `iron_condor`) was retired in `one-execution-path` S01 (real 4-strike `Condor`/`IronCondor` are planned for `StructureKind`/`cs matrix` in S03).
+- The legacy campaign / `SessionExecutor` path (`strangle`, `butterfly`, `condor`, `iron_condor`) was retired in `one-execution-path` S01. Real 4-strike single-right `Condor` and `IronCondor` are implemented on `StructureKind`/`VehicleBuilder` and exposed in `cs matrix` as of `one-execution-path` S03.
 - Legacy direct strategy wrapper methods in `BacktestUseCase` were removed in DAL-153; canonical execution routes through `execute`.

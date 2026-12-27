@@ -5,14 +5,7 @@ pub mod engine;
 pub mod investment;
 
 // Preserve flat module paths for internal and external callers
-pub use engine::{
-    backtest_use_case, batch, commands, matrix, run_contract, runner, trade_simulator, trade_view,
-};
-
-// Application commands (clean boundary between CLI/config and use cases)
-pub use commands::{
-    BacktestPeriod, ExecutionSpec, FilterSet, RiskConfig, RunBacktestCommand, StrategySpec,
-};
+pub use engine::{backtest_use_case, batch, matrix, runner, trade_simulator, trade_view};
 
 // Config
 pub use config::{
@@ -25,7 +18,6 @@ pub use backtest_use_case::{
     BacktestError, BacktestResult, BacktestUseCase, TradeGenerationError, TradeResultMethods,
 };
 pub use matrix::MatrixBacktestResult;
-pub use run_contract::{RunSummary, StrategyFamily};
 pub use trade_view::{LegExecutionView, TradeResultView};
 
 // Execution framework

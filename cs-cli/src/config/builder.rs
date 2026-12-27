@@ -8,9 +8,8 @@ use super::validation::validate_run_input;
 use crate::args::{BacktestArgs, GlobalArgs};
 use crate::cli_args::CliOverrides;
 use crate::config::{load_config_with_base, load_config_with_system_and_base, AppConfig};
-use crate::mapping::map_config_to_command;
 use cs_app::{DataSourceConfig, EarningsProvider, EarningsSourceConfig};
-use cs_backtest::{BacktestConfig, RunBacktestCommand};
+use cs_backtest::BacktestConfig;
 
 /// Builder for BacktestConfig from CLI args
 pub struct BacktestConfigBuilder {
@@ -74,9 +73,9 @@ impl BacktestConfigBuilder {
 
     /// Build and split business intent from infrastructure configuration.
     ///
-    /// Returns `(command, data_source, earnings_source)` separately so the
-    /// factory can wire each independently (ADR-0003).
-    pub fn build(self) -> Result<(RunBacktestCommand, DataSourceConfig, EarningsSourceConfig)> {
+    /// Returns `(config, data_source, earnings_source)` separately so the
+    /// factory can wire each independently (ADR-0003, SPEC-one-execution-path R5).
+    pub fn build(self) -> Result<(BacktestConfig, DataSourceConfig, EarningsSourceConfig)> {
         let (config, data_source, earnings_source) = self.build_raw_config()?;
         config
             .timing_spec()
@@ -87,10 +86,9 @@ impl BacktestConfigBuilder {
         config
             .validate()
             .context("Invalid backtest configuration")?;
-        let command = map_config_to_command(&config);
-        validate_run_input(&command, &data_source, &earnings_source)
+        validate_run_input(&config, &data_source, &earnings_source)
             .context("Backtest input validation failed")?;
-        Ok((command, data_source, earnings_source))
+        Ok((config, data_source, earnings_source))
     }
 
     /// Build the intermediate `BacktestConfig` (TOML DTO) alongside the
@@ -440,7 +438,7 @@ impl BacktestConfigBuilder {
                     overrides.symbols = Some(symbols.clone());
                 }
             }
-            // --min-market-cap parses into SelectionArgs but is a FilterSet field,
+            // --min-market-cap parses into SelectionArgs but is a top-level BacktestConfig field,
             // so it is not carried by the CliSelection block above. Without this
             // the flag is accepted, logged as "Market cap filter: NOT CONFIGURED"
             // and silently ignored. Threshold is in DOLLARS (cs-domain

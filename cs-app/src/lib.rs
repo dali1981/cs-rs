@@ -14,5 +14,5 @@ pub use cs_data::demo_fixtures_dir;
 pub use data_source::DataSourceConfig;
 pub use earnings_source::{EarningsProvider, EarningsSourceConfig};
 pub use repository_factory::RepositoryFactory;
-pub use run_contract::{RecordedRunConfig, RunInput, RunOutput};
+pub use run_contract::RecordedRunConfig;
 pub use use_case_factory::UseCaseFactory;

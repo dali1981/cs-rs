@@ -4,6 +4,5 @@ pub mod cli_args;
 pub mod commands;
 pub mod config;
 pub mod display;
-pub mod mapping;
 pub mod output;
 pub mod parsing;

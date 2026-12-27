@@ -2,10 +2,10 @@
 
 use anyhow::Result;
 
-use cs_backtest::{BacktestConfig, BacktestDependencies, BacktestUseCase, RunBacktestCommand};
+use cs_backtest::{BacktestConfig, BacktestDependencies, BacktestUseCase};
 use cs_studies::{GenerateIvTimeSeriesUseCase, MinuteAlignedIvUseCase};
 
-use crate::{DataSourceConfig, EarningsSourceConfig, RecordedRunConfig, RepositoryFactory};
+use crate::{DataSourceConfig, EarningsSourceConfig, RepositoryFactory};
 
 /// The option bar age bound for use cases without a setting for it.
 fn default_max_bar_age() -> chrono::Duration {
@@ -16,31 +16,8 @@ fn default_max_bar_age() -> chrono::Duration {
 pub struct UseCaseFactory;
 
 impl UseCaseFactory {
-    /// Build a [`RecordedRunConfig`] preserving `data_source` and `earnings_source` at the top level.
-    pub fn recorded_run_config(
-        command: RunBacktestCommand,
-        data_source: DataSourceConfig,
-        earnings_source: EarningsSourceConfig,
-    ) -> RecordedRunConfig {
-        RecordedRunConfig {
-            data_source,
-            earnings_source,
-            config: Self::command_to_config(command),
-        }
-    }
-
-    /// Create a backtest use case with explicit command and infrastructure config.
+    /// Create a backtest use case from a `BacktestConfig`, `DataSourceConfig`, and `EarningsSourceConfig`.
     pub fn create_backtest(
-        command: RunBacktestCommand,
-        data_source: &DataSourceConfig,
-        earnings_source: &EarningsSourceConfig,
-    ) -> Result<BacktestUseCase> {
-        let config = Self::command_to_config(command);
-        Self::create_backtest_from_config(config, data_source, earnings_source)
-    }
-
-    /// Create a backtest use case directly from a `BacktestConfig`, `DataSourceConfig`, and `EarningsSourceConfig`.
-    pub fn create_backtest_from_config(
         config: BacktestConfig,
         data_source: &DataSourceConfig,
         earnings_source: &EarningsSourceConfig,
@@ -52,77 +29,12 @@ impl UseCaseFactory {
 
     /// Create a backtest use case configured for `cs matrix` (allows unhedged daily attribution).
     pub fn create_matrix_backtest(
-        command: RunBacktestCommand,
+        config: BacktestConfig,
         data_source: &DataSourceConfig,
         earnings_source: &EarningsSourceConfig,
     ) -> Result<BacktestUseCase> {
-        let config = Self::command_to_config(command);
         let deps = cs_backtest::compose_matrix_dependencies(&config, earnings_source.to_string())?;
         Self::wire_backtest_use_case(data_source, earnings_source, &config, deps)
-    }
-
-    /// Reconstruct a `BacktestConfig` from an explicit command.
-    ///
-    /// Temporary shim until `BacktestUseCase` accepts `RunBacktestCommand` directly.
-    /// Saved results carry it so a run can be reproduced from its output (RS-6.7).
-    pub fn command_to_config(cmd: RunBacktestCommand) -> BacktestConfig {
-        BacktestConfig {
-            // Infrastructure (not in command)
-            data_dir: None,
-
-            // Period
-            start_date: cmd.period.start_date,
-            end_date: cmd.period.end_date,
-
-            // Strategy
-            spread: cmd.strategy.spread,
-            selection_strategy: cmd.strategy.selection_strategy,
-            selection: cmd.strategy.selection,
-            option_type: cmd.strategy.option_type,
-            timing: cmd.strategy.timing,
-            timing_strategy: cmd.strategy.timing_strategy,
-            entry_days_before: cmd.strategy.entry_days_before,
-            exit_days_before: cmd.strategy.exit_days_before,
-            entry_offset: cmd.strategy.entry_offset,
-            holding_days: cmd.strategy.holding_days,
-            exit_days_after: cmd.strategy.exit_days_after,
-            wing_width: cmd.strategy.wing_width,
-            straddle_entry_days: cmd.strategy.straddle_entry_days,
-            straddle_exit_days: cmd.strategy.straddle_exit_days,
-            expiries: cmd.strategy.expiries,
-            post_earnings_holding_days: cmd.strategy.post_earnings_holding_days,
-
-            // Execution
-            parallel: cmd.execution.parallel,
-            pricing_model: cmd.execution.pricing_model,
-            fill_policy: cmd.execution.fill_policy,
-            condition_pricing: cmd.execution.condition_pricing,
-            vol_model: cmd.execution.vol_model,
-            target_delta: cmd.execution.target_delta,
-            delta_range: cmd.execution.delta_range,
-            delta_scan_steps: cmd.execution.delta_scan_steps,
-            strike_match_mode: cmd.execution.strike_match_mode,
-
-            // Filters
-            symbols: cmd.filters.symbols,
-            min_market_cap: cmd.filters.min_market_cap,
-            max_entry_iv: cmd.filters.max_entry_iv,
-            max_leg_iv: cmd.filters.max_leg_iv,
-            min_notional: cmd.filters.min_notional,
-            max_option_bar_age_minutes: cmd.filters.max_option_bar_age_minutes,
-            min_entry_price: cmd.filters.min_entry_price,
-            max_entry_price: cmd.filters.max_entry_price,
-            entry_checks: cmd.filters.entry_checks,
-            rules: cmd.filters.rules,
-
-            // Risk
-            return_basis: cmd.risk.return_basis,
-            margin: cmd.risk.margin,
-            hedge_config: cmd.risk.hedge_config,
-            attribution_config: cmd.risk.attribution_config,
-            trading_costs: cmd.risk.trading_costs,
-            capture_daily_marks: cmd.risk.capture_daily_marks,
-        }
     }
 
     fn wire_backtest_use_case(

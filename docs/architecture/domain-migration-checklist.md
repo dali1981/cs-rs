@@ -22,7 +22,7 @@ See the vocabulary doc for what "canonical" means per concept.
 | `TradeIntent` | ❌ Does not exist | N/A | N/A | N/A | Deferred | Legacy `TradeOpportunity` deleted in `one-execution-path` S02 |
 | `ExecutedTrade` | ❌ Does not exist | N/A | N/A | N/A | Deferred | Sole completed-trade record: `StructuredTradeResult` (legacy `*Result` types deleted in `one-execution-path` S02) |
 | `TradeAccounting` | ✅ Yes | ❌ No | ✅ Factory methods | N/A | Low | Well-designed — factory pattern already in place |
-| `BacktestCommand` | ⚠️ Partial | `data_dir` deprecated in `BacktestConfig` | ✅ `BacktestConfigBuilder` | ❌ No — `BacktestConfig` is DTO/domain hybrid | **High** | ADR-0003 target |
+| `BacktestCommand` | ✅ Yes | ❌ No | ✅ `BacktestConfigBuilder` | ✅ Single boundary (`one-execution-path` S04) | Low | `BacktestConfig` (zero infra fields) + `cs_app::{DataSourceConfig, EarningsSourceConfig, RecordedRunConfig}` |
 | `CampaignCommand` | 🗑️ Retired | ❌ No | — | — | — | Deleted in `one-execution-path` S01 (`APP-01`, `APP-02`) |
 
 ---
@@ -48,19 +48,9 @@ and the infrastructure adapter mapping function.
 
 ---
 
-#### 2. Split `BacktestConfig` into DTO + application command
+#### 2. ~~Split `BacktestConfig` into DTO + application command~~ *(Collapsed in `one-execution-path` S04)*
 
-**Scope:** Separate the parsing/IO concerns from the domain intent.
-
-**Files to touch:**
-- `cs-backtest/src/config/mod.rs` — extract domain fields into `RunBacktestCommand`
-- `cs-cli/src/config/builder.rs` — produce `RunBacktestCommand` from CLI args
-- `cs-backtest/src/backtest_use_case.rs` — consume `RunBacktestCommand` instead of `BacktestConfig`
-
-**Acceptance:** `BacktestConfig` contains only serialization fields (TOML-parseable).
-`RunBacktestCommand` contains no `PathBuf`, no `Option<String>` timing fields.
-
-**Linked ADR:** ADR-0003
+Per `SPEC-one-execution-path.md` R5, the separate command shim was removed instead of duplicating `BacktestConfig`. `BacktestConfig` (zero infrastructure fields) is the sole application boundary; `DataSourceConfig`, `EarningsSourceConfig`, and `RecordedRunConfig` live in `cs-app`.
 
 ---
 
@@ -78,11 +68,9 @@ and the infrastructure adapter mapping function.
 
 ---
 
-#### 5. Remove `BacktestConfig.data_dir` deprecated field
+#### 5. ~~Remove `BacktestConfig.data_dir` deprecated field~~ *(Completed in `one-execution-path` S04)*
 
-**Scope:** Remove after confirming no config files in production use the old key.
-
-**Prerequisite:** Step 2 above completed. Verify with `rg "data_dir" configs/`.
+Removed from `cs-backtest/src/config/mod.rs` and `cs-cli/src/config/app.rs` in `one-execution-path` S04 (`APP-04`, R5). Legacy JSON payloads containing `"data_dir"` still deserialize cleanly.
 
 **Acceptance:** `#[serde(skip_serializing_if = "Option::is_none")] pub data_dir` removed.
 

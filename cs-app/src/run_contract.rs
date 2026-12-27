@@ -1,46 +1,9 @@
-//! Canonical run input/output and serialized run-config contracts.
+//! Serialized run-config metadata payload written beside backtest results.
 
-use cs_backtest::{BacktestConfig, BacktestResult, RunBacktestCommand, RunSummary, StrategyFamily};
-use cs_domain::StructuredTradeResult;
+use cs_backtest::BacktestConfig;
 use serde::{Deserialize, Serialize};
 
 use crate::{DataSourceConfig, EarningsSourceConfig};
-
-/// Explicit run input contract for a canonical backtest execution.
-#[derive(Debug, Clone)]
-pub struct RunInput {
-    pub command: RunBacktestCommand,
-    pub data_source: DataSourceConfig,
-    pub earnings_source: EarningsSourceConfig,
-}
-
-/// Explicit run output contract for a completed canonical backtest.
-#[derive(Debug, Clone)]
-pub struct RunOutput {
-    pub input: RunInput,
-    pub summary: RunSummary,
-}
-
-impl RunOutput {
-    pub fn from_result(input: RunInput, result: &BacktestResult<StructuredTradeResult>) -> Self {
-        let strategy = input.command.strategy.spread;
-        let strategy_family = StrategyFamily::from_spread(strategy);
-        let selection_strategy = input.command.strategy.selection_strategy;
-        let period = &input.command.period;
-        let return_basis = input.command.risk.return_basis;
-
-        let summary = RunSummary::from_backtest_result(
-            strategy_family,
-            strategy,
-            selection_strategy,
-            period,
-            return_basis,
-            result,
-        );
-
-        Self { input, summary }
-    }
-}
 
 /// Serialized `run_config` payload written beside backtest results, keeping
 /// `data_source` and `earnings_source` at the top level alongside the
@@ -71,10 +34,45 @@ mod tests {
         assert_eq!(value["earnings_source"]["type"], "provider");
         assert_eq!(value["earnings_source"]["source"], "nasdaq");
         assert!(value.get("config").is_none());
+        assert!(value.get("data_dir").is_none());
         assert!(value.get("start_date").is_some());
         assert!(value.get("earnings_source").is_some());
         let round_trip: RecordedRunConfig = serde_json::from_value(value).unwrap();
         assert_eq!(round_trip.data_source, recorded.data_source);
         assert_eq!(round_trip.earnings_source, recorded.earnings_source);
+    }
+
+    #[test]
+    fn recorded_run_config_round_trips_demo_sources() {
+        let recorded = RecordedRunConfig {
+            data_source: DataSourceConfig::Demo,
+            earnings_source: EarningsSourceConfig::Demo,
+            config: BacktestConfig::default(),
+        };
+        let value = serde_json::to_value(&recorded).unwrap();
+        assert_eq!(value["data_source"]["provider"], "demo");
+        assert_eq!(value["earnings_source"]["type"], "demo");
+        assert!(value.get("data_dir").is_none());
+        let round_trip: RecordedRunConfig = serde_json::from_value(value).unwrap();
+        assert_eq!(round_trip.data_source, DataSourceConfig::Demo);
+        assert_eq!(round_trip.earnings_source, EarningsSourceConfig::Demo);
+    }
+
+    #[test]
+    fn recorded_run_config_deserializes_legacy_json_with_top_level_data_dir() {
+        let recorded = RecordedRunConfig {
+            data_source: DataSourceConfig::Demo,
+            earnings_source: EarningsSourceConfig::Demo,
+            config: BacktestConfig::default(),
+        };
+        let mut value = serde_json::to_value(&recorded).unwrap();
+        value
+            .as_object_mut()
+            .unwrap()
+            .insert("data_dir".into(), serde_json::json!("/tmp/legacy"));
+        let round_trip: RecordedRunConfig = serde_json::from_value(value).unwrap();
+        assert_eq!(round_trip.data_source, DataSourceConfig::Demo);
+        assert_eq!(round_trip.earnings_source, EarningsSourceConfig::Demo);
+        assert_eq!(round_trip.config.start_date, recorded.config.start_date);
     }
 }

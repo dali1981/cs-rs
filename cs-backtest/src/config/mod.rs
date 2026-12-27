@@ -7,7 +7,6 @@ use cs_domain::{
     TradingCostConfig, TradingPeriodSpec, TradingRange,
 };
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 use thiserror::Error;
 
 // Infrastructure config types
@@ -112,9 +111,6 @@ pub enum TimingSpecError {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BacktestConfig {
-    /// DEPRECATED: Retained for backward compatibility with serialized run configs.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub data_dir: Option<PathBuf>,
     /// Backtest start date
     pub start_date: NaiveDate,
     /// Backtest end date
@@ -313,7 +309,6 @@ pub enum SelectionType {
 impl Default for BacktestConfig {
     fn default() -> Self {
         Self {
-            data_dir: None,
             // Default to 2020-01-01 to 2020-12-31 (will be overridden by CLI)
             start_date: NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
             end_date: NaiveDate::from_ymd_opt(2020, 12, 31).unwrap(),

@@ -319,24 +319,16 @@ pub struct BacktestCommand {
 
 **Rules:**
 - `BacktestCommand` is a CLI handler, not an application command in the DDD sense. It wraps
-  parsed CLI args and delegates to `BacktestConfigBuilder` and then to the use case.
-- The _application command_ that carries business intent does not yet exist as a distinct type.
-  Per ADR-0003, it will be a struct like:
-  ```rust
-  pub struct RunBacktestCommand {
-      pub period: BacktestPeriod,
-      pub strategy: StrategySpec,
-      pub filters: FilterSet,
-      pub output: OutputOptions,
-  }
-  ```
-  Until that type exists, `BacktestConfig` (in `cs-backtest/src/config/`) is the effective
-  handoff object between Application and Execution.
-- `BacktestConfig.data_dir` is **deprecated**. Use `BacktestConfig.data_source` instead.
-  The field exists only for TOML backward compatibility with old config files.
+  parsed CLI args and delegates to `BacktestConfigBuilder` and then to `cs_app::UseCaseFactory::create_backtest`.
+- `BacktestConfig` (in `cs-backtest/src/config/mod.rs`) is the **sole** application boundary
+  between entrypoints (`cs-cli`, `cs-python`) and the execution layer (`BacktestUseCase`). It
+  carries zero infrastructure fields (`data_dir` removed in `one-execution-path` S04).
+- Infrastructure adapter configurations (`DataSourceConfig`, `EarningsSourceConfig`) live in
+  `cs-app` and are passed separately into `UseCaseFactory`. Serialized run output combines
+  them with the flattened `BacktestConfig` via `cs_app::RecordedRunConfig`.
 
 **Deprecated synonyms:**
-- `BacktestConfig.data_dir` → `BacktestConfig.data_source`
+- `BacktestConfig.data_dir` (removed in `one-execution-path` S04) → `DataSourceConfig` (in `cs-app`)
 
 ---
 

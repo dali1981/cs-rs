@@ -1,6 +1,6 @@
 # ADR-0003: CLI and config types are DTOs, not domain entities
 
-Status: Accepted
+Status: Accepted (amended 2026-12-27 by `SPEC-one-execution-path.md` R5: the separate backtest command-mapping shim was collapsed so `BacktestConfig` — with zero infrastructure fields — is the sole application boundary, while `DataSourceConfig`, `EarningsSourceConfig`, and `RecordedRunConfig` live in `cs-app`)
 Date: 2026-04-07
 
 ## Context

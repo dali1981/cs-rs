@@ -192,6 +192,12 @@ strip_comments_check "no SymmetricMultiLegSelector in cs-strategy" '\bSymmetricM
 strip_comments_check "no HasBprTimeline or HasDailyMarks in cs-position" '\b(HasBprTimeline|HasDailyMarks)\b' cs-position/src/
 strip_comments_check "no HasBprTimeline or HasDailyMarks in cs-cli"      '\b(HasBprTimeline|HasDailyMarks)\b' cs-cli/src/
 
+strip_comments_check "no retired run-contract types in cs-backtest" '\b(RunInput|RunOutput|RunSummary|StrategyFamily|RunBacktestCommand|BacktestPeriod|StrategySpec|ExecutionSpec|FilterSet|RiskConfig)\b' cs-backtest/src/
+strip_comments_check "no retired run-contract types in cs-app" '\b(RunInput|RunOutput|RunSummary|StrategyFamily|RunBacktestCommand|BacktestPeriod|StrategySpec|ExecutionSpec|FilterSet|RiskConfig|command_to_config|create_backtest_from_config)\b' cs-app/src/
+strip_comments_check "no retired run-contract types or command mapper in cs-cli" '\b(RunInput|RunOutput|RunSummary|StrategyFamily|RunBacktestCommand|BacktestPeriod|StrategySpec|ExecutionSpec|FilterSet|RiskConfig|command_to_config|map_config_to_command|create_backtest_from_config)\b' cs-cli/src/
+strip_comments_check "no retired run-contract types in cs-python" '\b(RunInput|RunOutput|RunSummary|StrategyFamily|RunBacktestCommand|command_to_config|create_backtest_from_config)\b' cs-python/src/
+strip_comments_check "no data_dir field on BacktestConfig" '\bpub\s+data_dir\b' cs-backtest/src/config/mod.rs
+
 helper_files=$(find cs-*/src -type f \( -name '*_helpers.rs' -o -name 'helpers.rs' \) 2>/dev/null || true)
 if [ -n "$helper_files" ]; then
   echo "  FAIL [no *helpers*.rs modules]:"

@@ -301,14 +301,10 @@ impl PyBacktestUseCase {
         };
 
         // Wire repositories and build the use case through cs-app.
-        let backtest = UseCaseFactory::create_backtest_from_config(
-            rust_config,
-            &data_source,
-            &earnings_source,
-        )
-        .map_err(|e| {
-            PyErr::new::<pyo3::exceptions::PyValueError, _>(format!("Invalid config: {}", e))
-        })?;
+        let backtest = UseCaseFactory::create_backtest(rust_config, &data_source, &earnings_source)
+            .map_err(|e| {
+                PyErr::new::<pyo3::exceptions::PyValueError, _>(format!("Invalid config: {}", e))
+            })?;
 
         // Run backtest (release GIL during async execution)
         let runtime = tokio::runtime::Runtime::new().map_err(|e| {

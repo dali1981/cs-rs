@@ -15,7 +15,6 @@ use tabled::{Table, Tabled};
 use super::CommandHandler;
 use crate::args::{GlobalArgs, MatrixArgs};
 use crate::config::{validate_run_input, BacktestConfigBuilder};
-use crate::mapping::map_config_to_command;
 use crate::output;
 use cs_app::UseCaseFactory;
 
@@ -248,14 +247,10 @@ impl CommandHandler for MatrixCommand {
             RuleEvaluator::new(rules_cfg),
         );
 
-        let command = map_config_to_command(&config);
-        validate_run_input(&command, &data_source, &earnings_source)
+        validate_run_input(&config, &data_source, &earnings_source)
             .context("Matrix input validation failed")?;
 
-        println!(
-            "  Period: {} to {}",
-            command.period.start_date, command.period.end_date
-        );
+        println!("  Period: {} to {}", config.start_date, config.end_date);
         println!("  Signal: {}", style(&signal.name).cyan());
         println!("  Vehicles ({}): {}", vehicles.len(), self.args.vehicles);
         println!(
@@ -265,15 +260,12 @@ impl CommandHandler for MatrixCommand {
         if let Some(bw) = vehicles.iter().find_map(|v| v.body_width) {
             println!("  Body sizing: {:?}", bw);
         }
-        println!(
-            "  Min exit DTE: {}",
-            command.strategy.selection.min_exit_dte
-        );
+        println!("  Min exit DTE: {}", config.selection.min_exit_dte);
         println!("  Earnings source: {}", style(&earnings_source).cyan());
         println!();
 
         let use_case =
-            UseCaseFactory::create_matrix_backtest(command, &data_source, &earnings_source)?;
+            UseCaseFactory::create_matrix_backtest(config, &data_source, &earnings_source)?;
 
         let result = use_case
             .execute_vehicle_matrix(&signal, &vehicles)

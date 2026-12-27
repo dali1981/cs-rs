@@ -565,7 +565,6 @@ impl AppConfig {
             .map_err(|reason| anyhow::anyhow!("[timing] {reason}"))?;
 
         Ok(cs_backtest::BacktestConfig {
-            data_dir: Some(self.paths.data_dir.clone()),
             start_date: NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
             end_date: NaiveDate::from_ymd_opt(2020, 12, 31).unwrap(),
             timing,
@@ -1105,6 +1104,24 @@ mod tests {
                 || err.to_lowercase().contains("unsupported")
                 || err.to_lowercase().contains("not supported"),
             "{err}"
+        );
+    }
+
+    #[test]
+    fn to_backtest_config_serializes_zero_infrastructure_fields() {
+        let bt = AppConfig::default().to_backtest_config().unwrap();
+        let value = serde_json::to_value(&bt).unwrap();
+        assert!(
+            value.get("data_dir").is_none(),
+            "BacktestConfig must not serialize data_dir: {value}"
+        );
+        assert!(
+            value.get("data_source").is_none(),
+            "BacktestConfig must not serialize data_source: {value}"
+        );
+        assert!(
+            value.get("earnings_source").is_none(),
+            "BacktestConfig must not serialize earnings_source: {value}"
         );
     }
 }
