@@ -6,7 +6,7 @@
 - **Status:** Planned
 
 ## Why This Follow-Up Exists
-Rounds S01–S04 completed and verified the 3-stage pipeline and ran Q3 2025 + full-year 2025 empirical audits on the unfiltered earnings universe. Four concrete gaps remain untested before drawing deployment or signal-selection conclusions (and item 1 directly feeds the upcoming [`hypothesis-mechanism-first-validation`](../../../archived/hypothesis-mechanism-first-validation/README.md) mini-plan).
+Rounds S01–S04 completed and verified the 3-stage pipeline and ran Q3 2025 + full-year 2025 empirical audits on the unfiltered earnings universe. Four concrete gaps remain untested before drawing deployment or signal-selection conclusions (and item 1 directly feeds the upcoming [`hypothesis-mechanism-first-validation`](../../../active/hypothesis-mechanism-first-validation/README.md) mini-plan).
 
 ## Scope
 1. **Explicit Win/Loss Breakdown & Opportunity Conversion in Stage 1 (`cs-domain`, `cs-analytics`, `cs-backtest`, `cs-cli`):**

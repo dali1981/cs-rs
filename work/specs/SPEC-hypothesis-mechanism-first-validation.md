@@ -1,6 +1,6 @@
 # SPEC: Hypothesis-First Mechanism & Payoff Validation
 
-- **Status:** Implemented; initiative in [`work/archived/hypothesis-mechanism-first-validation/`](../archived/hypothesis-mechanism-first-validation/README.md)
+- **Status:** Active in [`work/active/hypothesis-mechanism-first-validation/`](../active/hypothesis-mechanism-first-validation/README.md)
 - **Date:** 2026-12-23
 - **Prerequisite Specs:**
   - [`SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md`](SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md)

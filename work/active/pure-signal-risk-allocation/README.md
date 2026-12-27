@@ -2,7 +2,7 @@
 
 - **State:** `active` (in `work/active/` on branch `feat/pure-signal-risk-allocation`)
 - **Implements Spec:** [`SPEC-pure-signal-risk-targeting-and-capital-allocation.md`](../../specs/SPEC-pure-signal-risk-targeting-and-capital-allocation.md)
-- **Prerequisite Milestone:** [`work/archived/signal-structure-decoupling/`](../../archived/signal-structure-decoupling/README.md) (`refactor/signal-structure-decoupling` @ `b48e653`)
+- **Prerequisite Milestone:** [`work/active/signal-structure-decoupling/`](../../active/signal-structure-decoupling/README.md) (`refactor/signal-structure-decoupling` @ `b48e653`)
 - **Actionable Plan:** [`PLAN.md`](PLAN.md)
 - **Status Tracker:** [`STATUS.md`](STATUS.md)
 - **Empirical Audit Report:** [`audits/AUDIT-pure-signal-risk-allocation.md`](audits/AUDIT-pure-signal-risk-allocation.md)

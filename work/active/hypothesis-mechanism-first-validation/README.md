@@ -1,9 +1,9 @@
 # Initiative: Hypothesis-First Mechanism & Payoff Validation
 
-- **State:** Completed & Archived 2026-12-27 (merge pending)
+- **State:** `active` (promoted to `work/active/`; executed via Rust `cs_rust` PyO3 FFI + `# %%` Python explorer)
 - **Implements Spec:** [`SPEC-hypothesis-mechanism-first-validation.md`](../../specs/SPEC-hypothesis-mechanism-first-validation.md)
 - **Prerequisite Initiatives:**
-  - [`work/archived/signal-structure-decoupling/`](../../archived/signal-structure-decoupling/README.md) (`Done`)
+  - [`work/active/signal-structure-decoupling/`](../../active/signal-structure-decoupling/README.md) (`Done`)
   - [`work/active/pure-signal-risk-allocation/`](../../active/pure-signal-risk-allocation/README.md) (`S01`–`S04 Done`, `S05 Planned`)
 - **Actionable Mini-Plan:** [`PLAN.md`](PLAN.md)
 - **Status Tracker:** [`STATUS.md`](STATUS.md)
