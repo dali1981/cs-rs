@@ -1,14 +1,14 @@
 //! Trade lifecycle runner for pure `OptionsStrategy` implementations.
 
-use crate::backtest_use_case::{TradeGenerationError, TradeResultMethods};
+use crate::backtest_use_case::TradeGenerationError;
+use crate::engine::enrichment;
 use crate::trade_simulator::TradeSimulator;
 use chrono::{DateTime, Utc};
 use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::*;
 use cs_position::{
-    build_bpr_timeline, collect_daily_marks, simulate_with_hedging_prepriced, BprPricingContext,
-    DailyMarksInput, EntryPricingContext, ExecutableTrade, ExecutionConfig, HasBprTimeline,
-    HasDailyMarks, HedgedSimulationOutput,
+    simulate_with_hedging_prepriced, BprPricingContext, EntryPricingContext, ExecutableTrade,
+    ExecutionConfig, HedgedSimulationOutput,
 };
 use cs_pricing::composite_pricer::CompositePricing;
 use cs_pricing::TradePricer;
@@ -125,131 +125,8 @@ fn build_bpr_contexts(
     contexts
 }
 
-async fn maybe_attach_bpr_timeline<T, Pr, R>(
-    result: &mut R,
-    trade: &T,
-    pricer: &Pr,
-    options_repo: &dyn OptionsDataRepository,
-    equity_repo: &dyn EquityDataRepository,
-    entry_time: DateTime<Utc>,
-    exit_time: DateTime<Utc>,
-    hedge_position: Option<&HedgePosition>,
-    pricing_contexts: Option<&[BprPricingContext]>,
-    exec_config: &ExecutionConfig,
-) where
-    T: ExecutableTrade<Pricer = Pr> + CompositeTrade + Clone + Send + Sync,
-    Pr: TradePricer<Trade = T, Pricing = CompositePricing>,
-    R: HasBprTimeline,
-{
-    if matches!(exec_config.margin_config.mode, MarginMode::Off) {
-        return;
-    }
-
-    match build_bpr_timeline(
-        trade,
-        pricer,
-        options_repo,
-        equity_repo,
-        entry_time,
-        exit_time,
-        hedge_position,
-        pricing_contexts,
-        &exec_config.margin_config,
-    )
-    .await
-    {
-        Ok(Some(timeline)) => {
-            result.set_bpr_timeline(Some(timeline));
-        }
-        Ok(None) => {}
-        Err(err) => {
-            tracing::debug!(error = %err, "BPR timeline build failed");
-        }
-    }
-}
-
-async fn maybe_attach_daily_marks<T, Pr, R>(
-    result: &mut R,
-    trade: &T,
-    pricer: &Pr,
-    options_repo: &dyn OptionsDataRepository,
-    equity_repo: &dyn EquityDataRepository,
-    entry_time: DateTime<Utc>,
-    exit_time: DateTime<Utc>,
-    entry_spot: f64,
-    exit_spot: f64,
-    exec_config: &ExecutionConfig,
-) where
-    T: ExecutableTrade<Pricer = Pr> + CompositeTrade + Send + Sync,
-    Pr: TradePricer<Trade = T, Pricing = CompositePricing>,
-    R: TradeResult + HasBprTimeline + HasDailyMarks,
-{
-    if !exec_config.capture_daily_marks {
-        return;
-    }
-    if !result.supports_daily_marks() {
-        tracing::warn!(
-            symbol = %result.symbol(),
-            "capture_daily_marks enabled on result type that does not store daily marks"
-        );
-        return;
-    }
-
-    let (close_hour, close_minute) = exec_config
-        .attribution_config
-        .as_ref()
-        .and_then(|cfg| cfg.snapshot_times.eastern_times().ok())
-        .map(|(_, close)| {
-            use chrono::Timelike;
-            (close.hour(), close.minute())
-        })
-        .unwrap_or((
-            SnapshotTimes::DEFAULT_CLOSE_HOUR,
-            SnapshotTimes::DEFAULT_CLOSE_MINUTE,
-        ));
-
-    let entry_net_cost = result.entry_cost();
-    let exit_net_cost = result.exit_value();
-    let trading_costs = (exit_net_cost - entry_net_cost) - TradeResult::pnl(result);
-    let input = DailyMarksInput {
-        symbol: result.symbol(),
-        entry_time,
-        exit_time,
-        entry_spot,
-        exit_spot,
-        entry_net_cost,
-        exit_net_cost,
-        trading_costs,
-        hedge_position: result.hedge_position(),
-        bpr_timeline: result.bpr_timeline(),
-        contract_multiplier: CONTRACT_MULTIPLIER,
-        close_hour,
-        close_minute,
-    };
-
-    match collect_daily_marks(trade, pricer, options_repo, equity_repo, input).await {
-        Ok(output) => {
-            if !output.missing_dates.is_empty() {
-                tracing::warn!(
-                    symbol = %result.symbol(),
-                    missing_days = output.missing_dates.len(),
-                    "Daily MTM mark collection skipped missing intermediate trading day(s)"
-                );
-            }
-            result.set_daily_marks(Some(output.snapshots));
-        }
-        Err(err) => {
-            tracing::warn!(
-                symbol = %result.symbol(),
-                error = %err,
-                "Daily MTM mark collection failed"
-            );
-        }
-    }
-}
-
 /// Execute one trade lifecycle for any pure `OptionsStrategy` and `TradePricer`.
-pub async fn execute_trade_lifecycle<S, Pr, R>(
+pub async fn execute_trade_lifecycle<S, Pr>(
     strategy: &S,
     pricer: &Pr,
     options_repo: Arc<dyn OptionsDataRepository>,
@@ -260,16 +137,15 @@ pub async fn execute_trade_lifecycle<S, Pr, R>(
     event: &EarningsEvent,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
-) -> TradeExecutionOutcome<R>
+) -> TradeExecutionOutcome<StructuredTradeResult>
 where
     S: OptionsStrategy,
-    S::Trade: ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = R>
+    S::Trade: ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = StructuredTradeResult>
         + CompositeTrade
         + Clone
         + Send
         + Sync,
     Pr: TradePricer<Trade = S::Trade, Pricing = CompositePricing> + Send + Sync,
-    R: TradeResultMethods + TradeResult + ApplyCosts + HasBprTimeline + HasDailyMarks + Send,
 {
     let simulator = TradeSimulator::new(
         options_repo.as_ref(),
@@ -412,7 +288,7 @@ where
     Ok((entry_pricing, pricing_surface.map(|s| s.as_of_time())))
 }
 
-pub(crate) async fn simulate_and_finalize_trade<T, Pr, R>(
+pub(crate) async fn simulate_and_finalize_trade<T, Pr>(
     trade: T,
     pricer: &Pr,
     entry_pricing: CompositePricing,
@@ -425,15 +301,14 @@ pub(crate) async fn simulate_and_finalize_trade<T, Pr, R>(
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
     trade_type: TradeType,
-) -> TradeExecutionOutcome<R>
+) -> TradeExecutionOutcome<StructuredTradeResult>
 where
-    T: ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = R>
+    T: ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = StructuredTradeResult>
         + CompositeTrade
         + Clone
         + Send
         + Sync,
     Pr: TradePricer<Trade = T, Pricing = CompositePricing> + Send + Sync,
-    R: TradeResultMethods + TradeResult + ApplyCosts + HasBprTimeline + HasDailyMarks + Send,
 {
     let bpr_entry_context = BprPricingContext {
         ts: entry_time,
@@ -501,27 +376,8 @@ where
         );
     }
 
-    let entry_time_sim = sim.entry_time;
-    let exit_time_sim = sim.exit_time;
-    let entry_spot_sim = sim.entry_spot;
-    let exit_spot_sim = sim.exit_spot;
-
-    maybe_attach_bpr_timeline(
-        &mut result,
-        &trade,
-        pricer,
-        options_repo.as_ref(),
-        equity_repo.as_ref(),
-        entry_time_sim,
-        exit_time_sim,
-        sim.hedge_position.as_ref(),
-        Some(&bpr_contexts),
-        exec_config,
-    )
-    .await;
-
     if let Some(pos) = sim.hedge_position {
-        let hedge_pnl = match pos.try_calculate_pnl(exit_spot_sim) {
+        let hedge_pnl = match pos.try_calculate_pnl(sim.exit_spot) {
             Ok(pnl) => pnl,
             Err(reason) => {
                 return TradeExecutionOutcome::Dropped(drop_error(
@@ -533,50 +389,24 @@ where
             }
         };
         let total_pnl = TradeResult::pnl(&result) + hedge_pnl - pos.total_cost;
-
-        let attribution = match exec_config.attribution_config.as_ref() {
-            Some(attr_config) if attr_config.enabled => {
-                match cs_position::compute_position_attribution(
-                    trade.clone(),
-                    &pos,
-                    entry_time,
-                    exit_time,
-                    total_pnl,
-                    attr_config,
-                    sim.entry_pricing.avg_iv,
-                    options_repo.clone(),
-                    equity_repo.clone(),
-                    CONTRACT_MULTIPLIER,
-                )
-                .await
-                {
-                    Ok(attr) => Some(attr),
-                    Err(err) => {
-                        tracing::warn!(
-                            symbol = %event.symbol,
-                            error = %err,
-                            "Attribution computation failed"
-                        );
-                        None
-                    }
-                }
-            }
-            _ => None,
-        };
-
-        result.apply_hedge_results(pos, hedge_pnl, total_pnl, attribution);
+        result.apply_hedge_results(pos, hedge_pnl, total_pnl, None);
     }
 
-    maybe_attach_daily_marks(
+    enrichment::attach_post_trade_enrichments(
         &mut result,
         &trade,
         pricer,
-        options_repo.as_ref(),
-        equity_repo.as_ref(),
-        entry_time_sim,
-        exit_time_sim,
-        entry_spot_sim,
-        exit_spot_sim,
+        options_repo,
+        equity_repo,
+        enrichment::PostTradeEnrichmentContext {
+            bpr_contexts: &bpr_contexts,
+            scheduled_entry_time: entry_time,
+            scheduled_exit_time: exit_time,
+            sim_entry_time: sim.entry_time,
+            sim_exit_time: sim.exit_time,
+            sim_entry_spot: sim.entry_spot,
+            sim_exit_spot: sim.exit_spot,
+        },
         exec_config,
     )
     .await;
@@ -585,7 +415,7 @@ where
 }
 
 /// Price entry, validate entry, simulate with hedging, apply costs/BPR/attribution.
-pub async fn execute_priced_trade<T, Pr, R>(
+pub async fn execute_priced_trade<T, Pr>(
     trade: T,
     pricer: &Pr,
     data: &PreparedData,
@@ -596,15 +426,14 @@ pub async fn execute_priced_trade<T, Pr, R>(
     event: &EarningsEvent,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
-) -> TradeExecutionOutcome<R>
+) -> TradeExecutionOutcome<StructuredTradeResult>
 where
-    T: ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = R>
+    T: ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = StructuredTradeResult>
         + CompositeTrade
         + Clone
         + Send
         + Sync,
     Pr: TradePricer<Trade = T, Pricing = CompositePricing> + Send + Sync,
-    R: TradeResultMethods + TradeResult + ApplyCosts + HasBprTimeline + HasDailyMarks + Send,
 {
     let density_window = match prepare_density_entry_window(
         ExecutableTrade::symbol(&trade),
@@ -1589,5 +1418,378 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn app13_degraded_bpr_attribution_and_daily_marks_are_recorded_on_result() {
+        use cs_domain::testing::{StubEquityRepo, StubOptionsRepo};
+
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let exit = ymd(2025, 1, 30).and_hms_opt(20, 45, 0).unwrap().and_utc();
+        let short_exp = ymd(2025, 2, 7);
+        let long_exp = ymd(2025, 2, 21);
+        let leg = |expiration| {
+            OptionLeg::new(
+                "TEST".into(),
+                Strike::new(Decimal::new(100, 0)).unwrap(),
+                expiration,
+                cs_domain::CallPut::Call,
+            )
+        };
+        let trade = StructuredTrade::new(
+            "calendar-call",
+            StructureKind::Calendar,
+            TradeDirection::Long,
+            cs_domain::CallPut::Call,
+            vec![
+                (leg(short_exp), LegPosition::Short),
+                (leg(long_exp), LegPosition::Long),
+            ],
+            None,
+            false,
+        )
+        .unwrap();
+        let bars = chain(entry, &[(short_exp, 2.00), (long_exp, 3.00)]);
+        let pricer =
+            cs_pricing::composite_pricer::StructuredTradePricer(CompositePricer::default());
+        let entry_pricing = pricer
+            .price_with_surface(&trade, &bars, 100.0, entry, None)
+            .unwrap();
+        let data = PreparedData {
+            spot: SpotPrice::new(Decimal::new(100, 0), entry),
+            surface: cs_analytics::IVSurface::new(
+                Vec::new(),
+                "TEST".into(),
+                entry,
+                Decimal::new(100, 0),
+            ),
+            entry_chain: bars.clone(),
+        };
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 1, 28),
+            EarningsTime::BeforeMarketOpen,
+        );
+        let exec_config = ExecutionConfig::for_calendar_spread(None)
+            .with_margin_config(MarginConfig {
+                mode: MarginMode::RegT,
+                ..MarginConfig::default()
+            })
+            .with_hedging(HedgeConfig {
+                strategy: HedgeStrategy::DeltaThreshold { threshold: 100.0 },
+                delta_computation: DeltaComputation::GammaApproximation,
+                ..HedgeConfig::default()
+            })
+            .with_attribution(AttributionConfig {
+                enabled: true,
+                vol_source: cs_domain::VolatilitySource::CurrentMarketIV,
+                snapshot_times: cs_domain::SnapshotTimes::OpenClose,
+            })
+            .with_capture_daily_marks(true);
+        let equity: Arc<dyn EquityDataRepository> =
+            Arc::new(StubEquityRepo::constant_spot(Decimal::new(100, 0)));
+
+        // Case 1: Intermediate day missing -> DailyMarksPartial + AttributionPartial
+        let partial_bars = bars.clone();
+        let partial_after = bars.clone();
+        let missing_day = ymd(2025, 1, 28);
+        let options_partial = Arc::new(
+            StubOptionsRepo::new()
+                .with_at_time(move |_, time| {
+                    if time.date_naive() == missing_day {
+                        not_found()
+                    } else {
+                        Ok(partial_bars.clone())
+                    }
+                })
+                .with_at_or_after(move |_, time, _| Ok((partial_after.clone(), time))),
+        );
+        let outcome = tokio_test::block_on(simulate_and_finalize_trade(
+            trade.clone(),
+            &pricer,
+            entry_pricing.clone(),
+            Some(entry),
+            &data,
+            options_partial,
+            Arc::clone(&equity),
+            &exec_config,
+            &event,
+            entry,
+            exit,
+            TradeType::CalendarSpread,
+        ));
+        let TradeExecutionOutcome::Executed(res) = outcome else {
+            let TradeExecutionOutcome::Dropped(err) = outcome else {
+                unreachable!()
+            };
+            panic!(
+                "expected executed trade (case 1), got drop: {} {:?}",
+                err.reason, err.details
+            );
+        };
+        assert!(
+            res.degraded_enrichments
+                .contains(&EnrichmentDegradation::AttributionPartial),
+            "expected AttributionPartial in {:?}",
+            res.degraded_enrichments
+        );
+        assert!(
+            res.degraded_enrichments
+                .contains(&EnrichmentDegradation::DailyMarksPartial),
+            "expected DailyMarksPartial in {:?}",
+            res.degraded_enrichments
+        );
+        let json = serde_json::to_value(&res).unwrap();
+        let tags: Vec<String> = json["degraded_enrichments"]
+            .as_array()
+            .expect("degraded_enrichments must be serialized when non-empty")
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        assert!(
+            tags.contains(&"attribution_partial".to_string()),
+            "{tags:?}"
+        );
+        assert!(
+            tags.contains(&"daily_marks_partial".to_string()),
+            "{tags:?}"
+        );
+
+        // Case 2: All non-entry/exit option fetches fail -> AttributionFailed
+        let failed_bars = bars.clone();
+        let failed_after = bars.clone();
+        let options_failed = Arc::new(
+            StubOptionsRepo::new()
+                .with_at_time(move |_, time| {
+                    if time != entry && time != exit {
+                        Err(RepositoryError::NotFound("no intermediate chain".into()))
+                    } else {
+                        Ok(failed_bars.clone())
+                    }
+                })
+                .with_at_or_after(move |_, time, _| Ok((failed_after.clone(), time))),
+        );
+        let outcome2 = tokio_test::block_on(simulate_and_finalize_trade(
+            trade.clone(),
+            &pricer,
+            entry_pricing.clone(),
+            Some(entry),
+            &data,
+            options_failed,
+            equity,
+            &exec_config,
+            &event,
+            entry,
+            exit,
+            TradeType::CalendarSpread,
+        ));
+        let TradeExecutionOutcome::Executed(res2) = outcome2 else {
+            let TradeExecutionOutcome::Dropped(err) = outcome2 else {
+                unreachable!()
+            };
+            panic!(
+                "expected executed trade (case 2), got drop: {} {:?}",
+                err.reason, err.details
+            );
+        };
+        assert!(
+            res2.degraded_enrichments
+                .contains(&EnrichmentDegradation::AttributionFailed),
+            "expected AttributionFailed in {:?}",
+            res2.degraded_enrichments
+        );
+        let json2 = serde_json::to_value(&res2).unwrap();
+        let tags2: Vec<String> = json2["degraded_enrichments"]
+            .as_array()
+            .expect("degraded_enrichments must be serialized when attribution fails")
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        assert!(
+            tags2.contains(&"attribution_failed".to_string()),
+            "{tags2:?}"
+        );
+
+        // Case 3: BPR build skips a hedge timestamp where options fail -> BprTimelinePartial
+        let hedge_ts = ymd(2025, 1, 28).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let bpr_bars = bars.clone();
+        let bpr_after = bars;
+        let bpr_options = StubOptionsRepo::new()
+            .with_at_time(move |_, time| {
+                if time == hedge_ts {
+                    Err(RepositoryError::Storage("bpr options failure".into()))
+                } else {
+                    Ok(bpr_bars.clone())
+                }
+            })
+            .with_at_or_after(move |_, time, _| Ok((bpr_after.clone(), time)));
+        let bpr_equity = StubEquityRepo::new().with_spot(move |_, time| {
+            let spot = if time == hedge_ts {
+                Decimal::new(115, 0)
+            } else {
+                Decimal::new(100, 0)
+            };
+            Ok(SpotPrice::new(spot, time))
+        });
+        let mut hedge = HedgePosition::new();
+        hedge.add_hedge(HedgeAction {
+            timestamp: hedge_ts,
+            shares: -10,
+            spot_price: 115.0,
+            delta_before: 0.1,
+            delta_after: 0.0,
+            cost: Decimal::ZERO,
+        });
+        let mut bpr_res = res;
+        bpr_res.degraded_enrichments.clear();
+        bpr_res.hedge_position = Some(hedge);
+        tokio_test::block_on(enrichment::attach_bpr_timeline(
+            &mut bpr_res,
+            &trade,
+            &pricer,
+            &bpr_options,
+            &bpr_equity,
+            entry,
+            exit,
+            None,
+            &exec_config,
+        ));
+        assert!(
+            bpr_res
+                .degraded_enrichments
+                .contains(&EnrichmentDegradation::BprTimelinePartial),
+            "expected BprTimelinePartial in {:?}",
+            bpr_res.degraded_enrichments
+        );
+    }
+
+    #[test]
+    fn unhedged_simulate_and_finalize_runs_attribution_and_records_failure() {
+        use cs_domain::testing::{StubEquityRepo, StubOptionsRepo};
+
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let exit = ymd(2025, 1, 30).and_hms_opt(20, 45, 0).unwrap().and_utc();
+        let short_exp = ymd(2025, 2, 7);
+        let long_exp = ymd(2025, 2, 21);
+        let leg = |expiration| {
+            OptionLeg::new(
+                "TEST".into(),
+                Strike::new(Decimal::new(100, 0)).unwrap(),
+                expiration,
+                cs_domain::CallPut::Call,
+            )
+        };
+        let trade = StructuredTrade::new(
+            "calendar-call",
+            StructureKind::Calendar,
+            TradeDirection::Long,
+            cs_domain::CallPut::Call,
+            vec![
+                (leg(short_exp), LegPosition::Short),
+                (leg(long_exp), LegPosition::Long),
+            ],
+            None,
+            false,
+        )
+        .unwrap();
+        let bars = chain(entry, &[(short_exp, 2.00), (long_exp, 3.00)]);
+        let pricer =
+            cs_pricing::composite_pricer::StructuredTradePricer(CompositePricer::default());
+        let entry_pricing = pricer
+            .price_with_surface(&trade, &bars, 100.0, entry, None)
+            .unwrap();
+        let data = PreparedData {
+            spot: SpotPrice::new(Decimal::new(100, 0), entry),
+            surface: cs_analytics::IVSurface::new(
+                Vec::new(),
+                "TEST".into(),
+                entry,
+                Decimal::new(100, 0),
+            ),
+            entry_chain: bars.clone(),
+        };
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 1, 28),
+            EarningsTime::BeforeMarketOpen,
+        );
+        let exec_config = ExecutionConfig::for_calendar_spread(None)
+            .with_margin_config(MarginConfig {
+                mode: MarginMode::Off,
+                ..MarginConfig::default()
+            })
+            .with_attribution(AttributionConfig {
+                enabled: true,
+                vol_source: cs_domain::VolatilitySource::CurrentMarketIV,
+                snapshot_times: cs_domain::SnapshotTimes::OpenClose,
+            });
+        let equity: Arc<dyn EquityDataRepository> =
+            Arc::new(StubEquityRepo::constant_spot(Decimal::new(100, 0)));
+
+        // Healthy unhedged attribution populates position_attribution.
+        let ok_bars = bars.clone();
+        let ok_after = bars.clone();
+        let ok_options = Arc::new(
+            StubOptionsRepo::new()
+                .with_at_time(move |_, _| Ok(ok_bars.clone()))
+                .with_at_or_after(move |_, time, _| Ok((ok_after.clone(), time))),
+        );
+        let TradeExecutionOutcome::Executed(ok_res) =
+            tokio_test::block_on(simulate_and_finalize_trade(
+                trade.clone(),
+                &pricer,
+                entry_pricing.clone(),
+                Some(entry),
+                &data,
+                ok_options,
+                Arc::clone(&equity),
+                &exec_config,
+                &event,
+                entry,
+                exit,
+                TradeType::CalendarSpread,
+            ))
+        else {
+            panic!("expected executed unhedged trade with attribution");
+        };
+        assert!(ok_res.hedge_position.is_none());
+        let attr = ok_res
+            .position_attribution
+            .as_ref()
+            .expect("unhedged attribution should populate directly in runner");
+        assert!(!attr.daily.is_empty());
+        assert!(ok_res.degraded_enrichments.is_empty());
+
+        // Storage failure during attribution records AttributionFailed on unhedged result.
+        let fail_after = bars;
+        let fail_options = Arc::new(
+            StubOptionsRepo::new()
+                .with_at_time(move |_, _| Err(RepositoryError::Storage("corrupt options".into())))
+                .with_at_or_after(move |_, time, _| Ok((fail_after.clone(), time))),
+        );
+        let TradeExecutionOutcome::Executed(fail_res) =
+            tokio_test::block_on(simulate_and_finalize_trade(
+                trade,
+                &pricer,
+                entry_pricing,
+                Some(entry),
+                &data,
+                fail_options,
+                equity,
+                &exec_config,
+                &event,
+                entry,
+                exit,
+                TradeType::CalendarSpread,
+            ))
+        else {
+            panic!("expected executed unhedged trade with degraded attribution");
+        };
+        assert!(fail_res.hedge_position.is_none());
+        assert!(fail_res.position_attribution.is_none());
+        assert_eq!(
+            fail_res.degraded_enrichments,
+            std::collections::BTreeSet::from([EnrichmentDegradation::AttributionFailed])
+        );
     }
 }

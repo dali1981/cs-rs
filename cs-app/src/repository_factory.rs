@@ -116,16 +116,21 @@ impl RepositoryFactory {
     /// Create demo options repository (loads from fixtures/).
     pub fn create_options_repo(
         _data_source: &DataSourceConfig,
-        _max_bar_age: Duration,
+        max_bar_age: Duration,
     ) -> Result<Arc<dyn OptionsDataRepository>> {
-        Ok(Arc::new(DemoOptionsRepository::default()))
+        let repo = DemoOptionsRepository::new()
+            .map_err(|e| anyhow::anyhow!("Failed to create demo options repository: {e}"))?
+            .with_max_bar_age(max_bar_age);
+        Ok(Arc::new(repo))
     }
 
     /// Create demo equity repository (loads from fixtures/).
     pub fn create_equity_repo(
         _data_source: &DataSourceConfig,
     ) -> Result<Arc<dyn EquityDataRepository>> {
-        Ok(Arc::new(DemoEquityRepository::default()))
+        let repo = DemoEquityRepository::new()
+            .map_err(|e| anyhow::anyhow!("Failed to create demo equity repository: {e}"))?;
+        Ok(Arc::new(repo))
     }
 
     /// Create demo options and equity repositories (loads from fixtures/).
@@ -146,7 +151,9 @@ impl RepositoryFactory {
     pub fn create_earnings_repo(
         _earnings_source: &EarningsSourceConfig,
     ) -> Result<Box<dyn EarningsRepository>> {
-        Ok(Box::new(DemoEarningsRepository::default()))
+        let repo = DemoEarningsRepository::new()
+            .map_err(|e| anyhow::anyhow!("Failed to create demo earnings repository: {e}"))?;
+        Ok(Box::new(repo))
     }
 }
 

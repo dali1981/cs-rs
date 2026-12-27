@@ -5,8 +5,8 @@ use std::path::Path;
 use anyhow::{bail, Result};
 use cs_backtest::{MatrixBacktestResult, TradeGenerationError};
 use cs_domain::{
-    EarningsTime, HasAccounting, HedgeCapitalBasis, PricingConditionTag, ReturnBasis,
-    StructuredTradeResult, TradeDirection, CONTRACT_MULTIPLIER,
+    EarningsTime, EnrichmentDegradation, HasAccounting, HedgeCapitalBasis, PricingConditionTag,
+    ReturnBasis, StructuredTradeResult, TradeDirection, CONTRACT_MULTIPLIER,
 };
 use cs_position::sizing::{
     compute_entry_min_capital_floor, compute_expected_move_100x, compute_min_capital_floor,
@@ -130,6 +130,7 @@ pub struct StructuredMatrixRow {
     pub vega_pnl: Option<f64>,
     pub unexplained_pnl: Option<f64>,
     pub has_daily_attr: bool,
+    pub degraded_enrichments: Option<String>,
     pub success: bool,
 }
 
@@ -184,6 +185,21 @@ fn join_pricing_conditions(tags: &[PricingConditionTag]) -> Option<String> {
         Some(
             tags.iter()
                 .map(|tag| pricing_condition_tag_str(*tag))
+                .collect::<Vec<_>>()
+                .join(","),
+        )
+    }
+}
+
+fn join_degraded_enrichments(
+    tags: &std::collections::BTreeSet<EnrichmentDegradation>,
+) -> Option<String> {
+    if tags.is_empty() {
+        None
+    } else {
+        Some(
+            tags.iter()
+                .map(EnrichmentDegradation::as_str)
                 .collect::<Vec<_>>()
                 .join(","),
         )
@@ -421,6 +437,7 @@ impl StructuredMatrixRow {
             vega_pnl,
             unexplained_pnl,
             has_daily_attr,
+            degraded_enrichments: join_degraded_enrichments(&r.degraded_enrichments),
             success: r.success,
         })
     }
@@ -874,6 +891,12 @@ pub fn rows_to_dataframe(rows: &[StructuredMatrixRow]) -> Result<DataFrame> {
             rows.iter().map(|r| r.has_daily_attr).collect::<Vec<_>>(),
         ),
         Series::new(
+            "degraded_enrichments",
+            rows.iter()
+                .map(|r| r.degraded_enrichments.as_deref())
+                .collect::<Vec<_>>(),
+        ),
+        Series::new(
             "success",
             rows.iter().map(|r| r.success).collect::<Vec<_>>(),
         ),
@@ -1208,6 +1231,7 @@ mod tests {
         "vega_pnl",
         "unexplained_pnl",
         "has_daily_attr",
+        "degraded_enrichments",
         "success",
     ];
 
@@ -1397,6 +1421,7 @@ mod tests {
             theta_pnl: Some(Decimal::from(77)),
             vega_pnl: Some(Decimal::from(66)),
             unexplained_pnl: Some(Decimal::from(55)),
+            degraded_enrichments: std::collections::BTreeSet::new(),
             success: true,
             failure_reason: None,
         }
@@ -1528,6 +1553,14 @@ mod tests {
         assert_eq!(
             df.column("any_surface").unwrap().bool().unwrap().get(1),
             Some(true)
+        );
+        assert_eq!(
+            df.column("degraded_enrichments")
+                .unwrap()
+                .str()
+                .unwrap()
+                .get(0),
+            None
         );
         assert_eq!(
             df.column("rehedge_count").unwrap().u32().unwrap().get(0),

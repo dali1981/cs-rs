@@ -6,17 +6,20 @@
 //! around the November 2024 earnings.
 
 use async_trait::async_trait;
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use polars::prelude::*;
 use rust_decimal::Decimal;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use super::option_bar_conversions::{dataframe_to_equity_bars, dataframe_to_option_bars};
 use cs_domain::entities::EarningsEvent;
 use cs_domain::repositories::{
+    first_after_within, latest_closed_within, session_spot_bar, snapshot_time, sort_option_bars,
     EarningsRepository, EquityDataRepository, OptionsDataRepository, RepositoryError,
+    DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
 };
+use cs_domain::timing::TradingCalendar;
 use cs_domain::value_objects::{EarningsTime, EquityBar, OptionBar, SpotPrice, Strike};
 
 /// Get the fixtures directory path
@@ -32,6 +35,7 @@ fn fixtures_dir() -> PathBuf {
 /// Demo options repository that loads from fixtures/nvda_options.parquet
 pub struct DemoOptionsRepository {
     options_df: DataFrame,
+    max_bar_age: Duration,
 }
 
 impl DemoOptionsRepository {
@@ -41,14 +45,28 @@ impl DemoOptionsRepository {
 
     pub fn from_dir(dir: &std::path::Path) -> Result<Self, RepositoryError> {
         let path = dir.join("nvda_options.parquet");
+        if !path.exists() {
+            return Err(RepositoryError::NotFound(format!(
+                "Demo options file not found at {path:?}. Make sure fixtures/nvda_options.parquet exists."
+            )));
+        }
         tracing::debug!("Loading demo options from {:?}", path);
         let options_df = LazyFrame::scan_parquet(&path, Default::default())
-            .map_err(|e| RepositoryError::NotFound(format!("Failed to load demo options: {}. Make sure fixtures/nvda_options.parquet exists.", e)))?
+            .map_err(|e| RepositoryError::Polars(e.to_string()))?
             .collect()
             .map_err(|e| RepositoryError::Polars(e.to_string()))?;
 
         tracing::info!("Demo options loaded: {} rows", options_df.height());
-        Ok(Self { options_df })
+        Ok(Self {
+            options_df,
+            max_bar_age: Duration::minutes(DEFAULT_MAX_OPTION_BAR_AGE_MINUTES.into()),
+        })
+    }
+
+    /// The oldest bar an as-of lookup accepts, from the bar's close to the target time.
+    pub fn with_max_bar_age(mut self, max_bar_age: Duration) -> Self {
+        self.max_bar_age = max_bar_age;
+        self
     }
 }
 
@@ -105,7 +123,9 @@ impl OptionsDataRepository for DemoOptionsRepository {
             )));
         }
 
-        dataframe_to_option_bars(&filtered)
+        let mut bars = dataframe_to_option_bars(&filtered)?;
+        sort_option_bars(&mut bars);
+        Ok(bars)
     }
 
     async fn get_option_minute_bars(
@@ -124,35 +144,19 @@ impl OptionsDataRepository for DemoOptionsRepository {
     ) -> Result<Vec<OptionBar>, RepositoryError> {
         let date = target_time.date_naive();
         let bars = self.get_option_bars(underlying, date).await?;
+        let out = latest_closed_within(&bars, target_time, self.max_bar_age);
 
-        // For each (strike, expiration, option_type), find the most recent bar closed by target_time
-        let mut latest: HashMap<(u64, NaiveDate, bool), (DateTime<Utc>, OptionBar)> =
-            HashMap::new();
-
-        for bar in bars {
-            let ts = match bar.timestamp {
-                Some(ts) if ts + chrono::Duration::minutes(1) <= target_time => ts,
-                _ => continue,
-            };
-            let key = (
-                bar.strike.to_bits(),
-                bar.expiration,
-                matches!(bar.option_type, cs_domain::value_objects::CallPut::Call),
-            );
-            let should_update = latest.get(&key).is_none_or(|(prev_ts, _)| ts > *prev_ts);
-            if should_update {
-                latest.insert(key, (ts, bar));
-            }
-        }
-
-        if latest.is_empty() {
+        if out.is_empty() {
             return Err(RepositoryError::NotFound(format!(
-                "No demo option bars closed at or before {} for {} on {}",
-                target_time, underlying, date
+                "No option bars closed within {} minutes before {} for {} on {}",
+                self.max_bar_age.num_minutes(),
+                target_time,
+                underlying,
+                date
             )));
         }
 
-        Ok(latest.into_values().map(|(_, bar)| bar).collect())
+        Ok(out)
     }
 
     async fn get_option_bars_at_or_after_time(
@@ -163,50 +167,32 @@ impl OptionsDataRepository for DemoOptionsRepository {
     ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
         // First try at target time (backward lookup)
         // The snapshot time is the latest bar's, not the target (RS-6.6)
-        if let Ok(bars) = self.get_option_bars_at_time(underlying, target_time).await {
-            let snapshot = cs_domain::repositories::snapshot_time(&bars, target_time);
-            return Ok((bars, snapshot));
+        match self.get_option_bars_at_time(underlying, target_time).await {
+            Ok(bars) => {
+                let snapshot = snapshot_time(&bars, target_time);
+                return Ok((bars, snapshot));
+            }
+            Err(RepositoryError::NotFound(_)) => {}
+            Err(e) => return Err(e),
         }
 
-        // Forward lookup: find earliest bar per contract strictly after target_time
+        // Forward lookup: earliest bar per contract still open at target or later
         let date = target_time.date_naive();
         let bars = self.get_option_bars(underlying, date).await?;
-        let max_forward_time = target_time + chrono::Duration::minutes(max_forward_minutes as i64);
+        let result = first_after_within(
+            &bars,
+            target_time,
+            Duration::minutes(max_forward_minutes as i64),
+        );
 
-        let mut earliest: HashMap<(u64, NaiveDate, bool), (DateTime<Utc>, OptionBar)> =
-            HashMap::new();
-
-        for bar in bars {
-            let ts = match bar.timestamp {
-                Some(ts) if ts > target_time && ts <= max_forward_time => ts,
-                _ => continue,
-            };
-            let key = (
-                bar.strike.to_bits(),
-                bar.expiration,
-                matches!(bar.option_type, cs_domain::value_objects::CallPut::Call),
-            );
-            let should_update = earliest.get(&key).is_none_or(|(prev_ts, _)| ts < *prev_ts);
-            if should_update {
-                earliest.insert(key, (ts, bar));
-            }
-        }
-
-        if earliest.is_empty() {
+        if result.is_empty() {
             return Err(RepositoryError::NotFound(format!(
-                "No demo option bars within {} minutes of {} for {} on {}",
+                "No option bars within {} minutes of {} for {} on {}",
                 max_forward_minutes, target_time, underlying, date
             )));
         }
 
-        // actual_snapshot_time = latest of the per-contract earliest timestamps
-        let actual_snapshot_time = earliest
-            .values()
-            .map(|(ts, _)| *ts)
-            .max()
-            .unwrap_or(target_time);
-
-        let result = earliest.into_values().map(|(_, bar)| bar).collect();
+        let actual_snapshot_time = snapshot_time(&result, target_time);
         Ok((result, actual_snapshot_time))
     }
 
@@ -257,9 +243,18 @@ pub struct DemoEquityRepository {
 
 impl DemoEquityRepository {
     pub fn new() -> Result<Self, RepositoryError> {
-        let path = fixtures_dir().join("nvda_equity.parquet");
+        Self::from_dir(&fixtures_dir())
+    }
+
+    pub fn from_dir(dir: &std::path::Path) -> Result<Self, RepositoryError> {
+        let path = dir.join("nvda_equity.parquet");
+        if !path.exists() {
+            return Err(RepositoryError::NotFound(format!(
+                "Demo equity file not found at {path:?}. Make sure fixtures/nvda_equity.parquet exists."
+            )));
+        }
         let equity_df = LazyFrame::scan_parquet(&path, Default::default())
-            .map_err(|e| RepositoryError::NotFound(format!("Failed to load demo equity: {}. Make sure fixtures/nvda_equity.parquet exists.", e)))?
+            .map_err(|e| RepositoryError::Polars(e.to_string()))?
             .collect()
             .map_err(|e| RepositoryError::Polars(e.to_string()))?;
 
@@ -284,16 +279,15 @@ impl EquityDataRepository for DemoEquityRepository {
         let date = target_time.date_naive();
         let bars = self.get_bars(symbol, date).await?;
 
-        let bar = bars
-            .iter()
-            .filter(|b| b.timestamp <= target_time)
-            .max_by_key(|b| b.timestamp)
-            .ok_or_else(|| {
-                RepositoryError::NotFound(format!(
-                    "No demo spot price for {} at {} (no bars before this time)",
-                    symbol, target_time
-                ))
-            })?;
+        if bars.is_empty() {
+            return Err(RepositoryError::NotFound(format!(
+                "No bars found for {} on {}",
+                symbol, date
+            )));
+        }
+
+        let bar = session_spot_bar(&bars, target_time)
+            .map_err(|e| RepositoryError::NotFound(format!("{symbol}: {e}")))?;
 
         Ok(SpotPrice {
             value: Decimal::try_from(bar.close)
@@ -326,7 +320,11 @@ impl EquityDataRepository for DemoEquityRepository {
             )));
         }
 
-        dataframe_to_equity_bars(&filtered)
+        // Regular session only: extended-hours prints are not spot (RS-6.3)
+        Ok(dataframe_to_equity_bars(&filtered)?
+            .into_iter()
+            .filter(|b| TradingCalendar::in_regular_session(b.timestamp))
+            .collect())
     }
 }
 
@@ -337,18 +335,22 @@ pub struct DemoEarningsRepository {
 
 impl DemoEarningsRepository {
     pub fn new() -> Result<Self, RepositoryError> {
-        let path = fixtures_dir().join("earnings.csv");
+        Self::from_dir(&fixtures_dir())
+    }
+
+    pub fn from_dir(dir: &std::path::Path) -> Result<Self, RepositoryError> {
+        let path = dir.join("earnings.csv");
+        if !path.exists() {
+            return Err(RepositoryError::NotFound(format!(
+                "Demo earnings file not found at {path:?}. Make sure fixtures/earnings.csv exists."
+            )));
+        }
 
         // Use LazyCsvReader for Polars 0.41+ API
         let df = LazyCsvReader::new(&path)
             .with_has_header(true)
             .finish()
-            .map_err(|e| {
-                RepositoryError::NotFound(format!(
-                    "Failed to load demo earnings: {}. Make sure fixtures/earnings.csv exists.",
-                    e
-                ))
-            })?
+            .map_err(|e| RepositoryError::Polars(e.to_string()))?
             .collect()
             .map_err(|e| RepositoryError::Polars(e.to_string()))?;
 
@@ -517,6 +519,135 @@ mod tests {
             bars[0].close,
             Some(5.0),
             "must return the 18:29 bar (closed at 18:30), not the still-open 18:30 bar"
+        );
+    }
+
+    #[tokio::test]
+    async fn app16_demo_options_returns_sorted_canonical_order() {
+        use chrono::TimeZone;
+        let dir = tempfile::tempdir().unwrap();
+        let target = Utc.with_ymd_and_hms(2024, 8, 20, 18, 30, 0).unwrap();
+        let closed_ts = (target - chrono::Duration::minutes(2)).timestamp_millis();
+        let forward_ts = (target + chrono::Duration::minutes(2)).timestamp_millis();
+        let exp1 = cs_domain::datetime::TradingDate::from_naive_date(
+            NaiveDate::from_ymd_opt(2024, 8, 30).unwrap(),
+        )
+        .to_polars_date();
+        let exp2 = cs_domain::datetime::TradingDate::from_naive_date(
+            NaiveDate::from_ymd_opt(2024, 9, 20).unwrap(),
+        )
+        .to_polars_date();
+
+        let strikes_in = [120.0_f64, 95.0, 110.0, 100.0, 105.0];
+        let mut underlyings = Vec::new();
+        let mut strikes = Vec::new();
+        let mut exps = Vec::new();
+        let mut opt_types = Vec::new();
+        let mut closes = Vec::new();
+        let mut timestamps = Vec::new();
+        for &exp in &[exp2, exp1] {
+            for &opt in &["put", "call"] {
+                for &strike in &strikes_in {
+                    underlyings.push("NVDA");
+                    strikes.push(strike);
+                    exps.push(exp);
+                    opt_types.push(opt);
+                    closes.push(5.0_f64);
+                    timestamps.push(closed_ts);
+                }
+            }
+        }
+        // Also write a second symbol with only forward bars (ts > target) for at_or_after forward branch
+        for &exp in &[exp2, exp1] {
+            for &opt in &["put", "call"] {
+                for &strike in &strikes_in {
+                    underlyings.push("NVDA_FWD");
+                    strikes.push(strike);
+                    exps.push(exp);
+                    opt_types.push(opt);
+                    closes.push(5.0_f64);
+                    timestamps.push(forward_ts);
+                }
+            }
+        }
+
+        let mut df = DataFrame::new(vec![
+            Series::new("underlying".into(), underlyings),
+            Series::new("strike".into(), strikes),
+            Series::new("expiration".into(), exps)
+                .cast(&DataType::Date)
+                .unwrap(),
+            Series::new("option_type".into(), opt_types),
+            Series::new("close".into(), closes),
+            Series::new("timestamp".into(), timestamps)
+                .cast(&DataType::Datetime(
+                    TimeUnit::Milliseconds,
+                    Some("UTC".into()),
+                ))
+                .unwrap(),
+        ])
+        .unwrap();
+        let file = std::fs::File::create(dir.path().join("nvda_options.parquet")).unwrap();
+        ParquetWriter::new(file).finish(&mut df).unwrap();
+
+        let repo = DemoOptionsRepository::from_dir(dir.path()).unwrap();
+        let key = |b: &OptionBar| (b.expiration, b.strike.to_bits(), !b.option_type.is_call());
+
+        let at_time = repo.get_option_bars_at_time("NVDA", target).await.unwrap();
+        assert_eq!(at_time.len(), 20);
+        let actual: Vec<_> = at_time.iter().map(key).collect();
+        let mut expected = actual.clone();
+        expected.sort();
+        assert_eq!(actual, expected, "get_option_bars_at_time must be sorted");
+
+        let (fwd, _) = repo
+            .get_option_bars_at_or_after_time("NVDA_FWD", target, 10)
+            .await
+            .unwrap();
+        assert_eq!(fwd.len(), 20);
+        let actual_fwd: Vec<_> = fwd.iter().map(key).collect();
+        assert_eq!(
+            actual_fwd, expected,
+            "get_option_bars_at_or_after_time forward branch must be sorted"
+        );
+    }
+
+    #[test]
+    fn app08_demo_corrupt_files_are_not_reported_as_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        // Absent files -> NotFound
+        assert!(matches!(
+            DemoOptionsRepository::from_dir(dir.path()),
+            Err(RepositoryError::NotFound(_))
+        ));
+        assert!(matches!(
+            DemoEquityRepository::from_dir(dir.path()),
+            Err(RepositoryError::NotFound(_))
+        ));
+        assert!(matches!(
+            DemoEarningsRepository::from_dir(dir.path()),
+            Err(RepositoryError::NotFound(_))
+        ));
+
+        // Corrupt existing files -> NOT NotFound
+        std::fs::write(dir.path().join("nvda_options.parquet"), b"not parquet").unwrap();
+        std::fs::write(dir.path().join("nvda_equity.parquet"), b"not parquet").unwrap();
+        std::fs::write(dir.path().join("earnings.csv"), b"not,valid\ncsv").unwrap();
+
+        let opt_err = DemoOptionsRepository::from_dir(dir.path()).err().unwrap();
+        assert!(
+            !matches!(opt_err, RepositoryError::NotFound(_)),
+            "corrupt demo options must not be NotFound: {opt_err:?}"
+        );
+        let eq_err = DemoEquityRepository::from_dir(dir.path()).err().unwrap();
+        assert!(
+            !matches!(eq_err, RepositoryError::NotFound(_)),
+            "corrupt demo equity must not be NotFound: {eq_err:?}"
+        );
+        let earn_err = DemoEarningsRepository::from_dir(dir.path()).err().unwrap();
+        assert!(
+            !matches!(earn_err, RepositoryError::NotFound(_)),
+            "corrupt demo earnings must not be NotFound: {earn_err:?}"
         );
     }
 }

@@ -369,4 +369,32 @@ mod tests {
             .iter()
             .all(|e| e.symbol == "AAPL" || e.symbol == "GOOGL"));
     }
+
+    #[tokio::test]
+    async fn app08_corrupt_custom_earnings_files_are_not_reported_as_not_found() {
+        let start = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+        let end = NaiveDate::from_ymd_opt(2025, 1, 31).unwrap();
+
+        let bad_pq = NamedTempFile::with_suffix(".parquet").unwrap();
+        std::fs::write(bad_pq.path(), b"not parquet").unwrap();
+        let pq_reader = CustomFileEarningsReader::from_file(bad_pq.path().to_path_buf()).unwrap();
+        let pq_err = pq_reader.load_earnings(start, end, None).await.unwrap_err();
+        assert!(
+            !matches!(pq_err, RepositoryError::NotFound(_)),
+            "corrupt parquet must not be NotFound: {pq_err:?}"
+        );
+
+        let bad_json = NamedTempFile::with_suffix(".json").unwrap();
+        std::fs::write(bad_json.path(), b"{not json").unwrap();
+        let json_reader =
+            CustomFileEarningsReader::from_file(bad_json.path().to_path_buf()).unwrap();
+        let json_err = json_reader
+            .load_earnings(start, end, None)
+            .await
+            .unwrap_err();
+        assert!(
+            !matches!(json_err, RepositoryError::NotFound(_)),
+            "corrupt json must not be NotFound: {json_err:?}"
+        );
+    }
 }

@@ -9,3 +9,7 @@ ib-data-collector = { workspace = true }
 rust_decimal = { workspace = true }
 chrono = { workspace = true }
 async-trait = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+tempfile = "3.10"

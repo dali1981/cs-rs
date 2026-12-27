@@ -27,6 +27,7 @@ impl BacktestOutputHandler {
         Self::display_summary(result);
         Self::display_sample_trades(result);
         Self::display_dropped_events(result);
+        Self::display_degraded_enrichments(result);
     }
 
     /// Display backtest results with capital-weighted metrics and trading costs
@@ -46,6 +47,7 @@ impl BacktestOutputHandler {
         Self::display_trading_costs(result);
         Self::display_sample_trades(result);
         Self::display_dropped_events(result);
+        Self::display_degraded_enrichments(result);
     }
 
     /// Display summary statistics
@@ -588,6 +590,22 @@ impl BacktestOutputHandler {
         }
     }
 
+    /// Display summary of degraded optional enrichments (only when non-empty).
+    fn display_degraded_enrichments<R>(result: &BacktestResult<R>)
+    where
+        R: TradeResultTrait + TradeResultMethods,
+    {
+        let counts = result.degraded_enrichment_counts();
+        if counts.is_empty() {
+            return;
+        }
+        println!("{}", style("Degraded Enrichments:").bold().yellow());
+        for (tag, count) in counts {
+            println!("  {} ({})", tag, count);
+        }
+        println!();
+    }
+
     /// `--output` must name a .json file: any other extension used to get
     /// JSON anyway, reported as "(JSON format)" (RS-6.7). Checked before the
     /// run as well as at the save.
@@ -642,10 +660,12 @@ impl BacktestOutputHandler {
             }
         });
 
+        let degraded_enrichments = result.degraded_enrichment_counts();
         let payload = BacktestJsonOutput {
             run_config,
             total_opportunities: result.total_opportunities,
             dropped_events: &result.dropped_events,
+            degraded_enrichments,
             results: &result.results,
             bpr_portfolio,
         };
@@ -695,6 +715,8 @@ struct BacktestJsonOutput<'a, R> {
     run_config: &'a serde_json::Value,
     total_opportunities: usize,
     dropped_events: &'a [cs_backtest::TradeGenerationError],
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    degraded_enrichments: std::collections::BTreeMap<cs_domain::EnrichmentDegradation, usize>,
     results: &'a [R],
     #[serde(skip_serializing_if = "Option::is_none")]
     bpr_portfolio: Option<BprPortfolioOutput>,
@@ -872,6 +894,7 @@ mod save_tests {
         assert_eq!(saved["run_config"], config);
         assert_eq!(saved["total_opportunities"], 1);
         assert_eq!(saved["dropped_events"][0]["reason"], "PRICING_FAILED");
+        assert!(saved.get("degraded_enrichments").is_none());
         assert_eq!(saved["results"], serde_json::json!([]));
         let _ = std::fs::remove_dir_all(output.parent().unwrap());
     }
@@ -954,6 +977,7 @@ mod save_tests {
             theta_pnl: None,
             vega_pnl: None,
             unexplained_pnl: None,
+            degraded_enrichments: std::collections::BTreeSet::new(),
             success: true,
             failure_reason: None,
         };
@@ -995,5 +1019,98 @@ mod save_tests {
             super::super::or_na(bpr_missing.return_on_basis, 2, "%"),
             "n/a"
         );
+    }
+
+    #[test]
+    fn saved_json_includes_degraded_enrichment_counts_when_non_empty() {
+        let mut degraded_trade = {
+            use cs_domain::{
+                CallPut, LegSources, Strike, StructureKind, SurfaceFeatureSnapshot, TradeDirection,
+            };
+            StructuredTradeResult {
+                signal_name: "s".into(),
+                vehicle_id: "calendar-call".into(),
+                structure_kind: StructureKind::Calendar,
+                direction: TradeDirection::Long,
+                option_type: CallPut::Call,
+                symbol: "TEST".into(),
+                earnings_date: None,
+                earnings_time: None,
+                entry_time: chrono::Utc::now(),
+                exit_time: chrono::Utc::now() + chrono::Duration::days(5),
+                n_legs: 2,
+                center_strike: Some(Strike::new(Decimal::from(100)).unwrap()),
+                lower_strike: None,
+                upper_strike: None,
+                front_expiry: None,
+                back_expiry: None,
+                wing_width_abs: None,
+                wing_width_pct_spot: None,
+                is_asymmetric_wings: false,
+                surface_features: SurfaceFeatureSnapshot::default(),
+                iv_entry: None,
+                iv_exit: None,
+                iv_change: None,
+                spot_at_entry: 100.0,
+                spot_at_exit: 100.0,
+                spot_ret_pct: Some(0.0),
+                is_0dte_exit: false,
+                entry_net_cost: Decimal::from(100),
+                exit_net_cost: Decimal::from(125),
+                capital_required_val: Some(Decimal::from(100)),
+                theoretical_max_loss: None,
+                has_static_arb_violation: false,
+                entry_leg_sources: LegSources::default(),
+                exit_leg_sources: LegSources::default(),
+                entry_pricing_conditions: Vec::new(),
+                exit_pricing_conditions: Vec::new(),
+                entry_surface_time: None,
+                exit_surface_time: None,
+                legs: Vec::new(),
+                net_delta: None,
+                net_gamma: None,
+                net_theta: None,
+                net_vega: None,
+                front_vega: None,
+                back_vega: None,
+                weighted_vega: None,
+                gamma_1pct_delta_drift: None,
+                vega_pct_spot: None,
+                theta_pct_spot: None,
+                gross_pnl: Decimal::from(25),
+                trading_costs: Decimal::ZERO,
+                pnl: Decimal::from(25),
+                pnl_pct: Decimal::from(25),
+                ret_on_max_loss_pct: None,
+                hedge_position: None,
+                hedge_pnl: None,
+                total_pnl_with_hedge: None,
+                cost_summary: None,
+                position_attribution: None,
+                bpr_timeline: None,
+                daily_marks: None,
+                delta_pnl: None,
+                gamma_pnl: None,
+                theta_pnl: None,
+                vega_pnl: None,
+                unexplained_pnl: None,
+                degraded_enrichments: std::collections::BTreeSet::new(),
+                success: true,
+                failure_reason: None,
+            }
+        };
+        degraded_trade
+            .record_degraded_enrichment(cs_domain::EnrichmentDegradation::DailyMarksPartial);
+        let mut res = result_with_one_drop();
+        res.total_entries = 1;
+        res.results.push(degraded_trade);
+
+        assert_eq!(res.degraded_trade_count(), 1);
+        let output = scratch("degraded.json");
+        BacktestOutputHandler::save(&res, &output, &serde_json::json!({})).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&output).unwrap()).unwrap();
+        assert_eq!(saved["degraded_enrichments"]["daily_marks_partial"], 1);
+        let _ = std::fs::remove_dir_all(output.parent().unwrap());
     }
 }

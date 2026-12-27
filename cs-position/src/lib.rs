@@ -20,7 +20,7 @@ pub use hedging::{
     HasGamma, HasIV, HedgePathInput, HedgedSimulationOutput, HedgingComparison, HedgingEngine,
     HedgingStats, RehedgeSchedule,
 };
-pub use margin::{build_bpr_timeline, BprPricingContext, HasBprTimeline};
+pub use margin::{build_bpr_timeline, BprPricingContext, BprTimelineOutput, HasBprTimeline};
 pub use settlement::{
     validate_structured_entry, EntryChecks, ExecutableTrade, ExecutionConfig, ExecutionError,
     MinEntryCost, SimulationOutput,

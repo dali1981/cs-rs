@@ -61,6 +61,12 @@ pub trait TradeResultMethods {
     fn entry_price(&self) -> Option<f64> {
         None
     }
+    /// Optional enrichment degradation tags recorded on this trade result.
+    fn degraded_enrichments(&self) -> &std::collections::BTreeSet<EnrichmentDegradation> {
+        static EMPTY: std::collections::BTreeSet<EnrichmentDegradation> =
+            std::collections::BTreeSet::new();
+        &EMPTY
+    }
 }
 
 impl TradeResultMethods for StructuredTradeResult {
@@ -91,6 +97,9 @@ impl TradeResultMethods for StructuredTradeResult {
     fn entry_price(&self) -> Option<f64> {
         use rust_decimal::prelude::ToPrimitive;
         self.entry_net_cost.abs().to_f64()
+    }
+    fn degraded_enrichments(&self) -> &std::collections::BTreeSet<EnrichmentDegradation> {
+        &self.degraded_enrichments
     }
 }
 
@@ -203,6 +212,18 @@ impl<R: TradeResultMethods> BacktestResult<R> {
     /// Average losing trade (in percent, hedge included)
     pub fn avg_loser_pct(&self) -> f64 {
         average_pnl_pct(&self.losers())
+    }
+
+    /// Count how many executed trades recorded each enrichment degradation tag.
+    pub fn degraded_enrichment_counts(
+        &self,
+    ) -> std::collections::BTreeMap<EnrichmentDegradation, usize> {
+        count_degraded_enrichments(self.results.iter().map(|r| r.degraded_enrichments()))
+    }
+
+    /// Number of executed trades with at least one degraded optional enrichment.
+    pub fn degraded_trade_count(&self) -> usize {
+        count_degraded_trades(self.results.iter().map(|r| r.degraded_enrichments()))
     }
 }
 

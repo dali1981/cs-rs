@@ -4,6 +4,7 @@ use ib_data_collector::database::{DatabaseRepository, ParquetDatabase};
 use rust_decimal::Decimal;
 use std::path::Path;
 
+use super::ib_error::map_ib_error;
 use cs_domain::repositories::{session_spot_bar, EquityDataRepository, RepositoryError};
 use cs_domain::timing::TradingCalendar;
 use cs_domain::value_objects::{EquityBar, SpotPrice};
@@ -14,12 +15,8 @@ pub struct IbEquityRepository {
 
 impl IbEquityRepository {
     pub fn new(data_dir: &Path) -> Result<Self, RepositoryError> {
-        let db = ParquetDatabase::open(data_dir).map_err(|e| {
-            RepositoryError::NotFound(format!(
-                "Failed to open IB database at {:?}: {}",
-                data_dir, e
-            ))
-        })?;
+        let db = ParquetDatabase::open(data_dir)
+            .map_err(|e| map_ib_error(e, &format!("Failed to open IB database at {data_dir:?}")))?;
         Ok(Self { db })
     }
 }
@@ -48,9 +45,10 @@ impl EquityDataRepository for IbEquityRepository {
         symbol: &str,
         date: NaiveDate,
     ) -> Result<Vec<EquityBar>, RepositoryError> {
-        let bars = self.db.read_equity_bars(symbol).map_err(|e| {
-            RepositoryError::NotFound(format!("Failed to read equity bars for {}: {}", symbol, e))
-        })?;
+        let bars = self
+            .db
+            .read_equity_bars(symbol)
+            .map_err(|e| map_ib_error(e, &format!("Failed to read equity bars for {symbol}")))?;
 
         let result: Vec<EquityBar> = bars
             .into_iter()

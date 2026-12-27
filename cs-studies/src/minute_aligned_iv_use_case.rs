@@ -13,12 +13,24 @@ use cs_analytics::{
     StraddlePriceComputer,
 };
 use cs_domain::{
-    repositories::{EquityDataRepository, OptionsDataRepository},
+    repositories::{EquityDataRepository, OptionsDataRepository, RepositoryError},
     value_objects::{
         AtmIvConfig, AtmIvObservation, CallPut, HvConfig, IvInterpolationMethod, OptionBar,
     },
-    MarketTime, TradingDate,
+    MarketTime, TradingCalendar, TradingDate,
 };
+
+/// Counts of days and contracts skipped during minute-aligned IV generation, by reason.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct MinuteAlignedSkipCounts {
+    pub days_missing_options: usize,
+    pub days_no_valid_options: usize,
+    pub days_missing_spot: usize,
+    pub contracts_missing_spot: usize,
+    pub contracts_expired: usize,
+    pub contracts_iv_solve_failed: usize,
+    pub contracts_iv_out_of_bounds: usize,
+}
 
 /// Result of IV time series generation
 #[derive(Debug)]
@@ -28,6 +40,7 @@ pub struct MinuteAlignedIvResult {
     pub date_range: (NaiveDate, NaiveDate),
     pub total_days: usize,
     pub successful_days: usize,
+    pub skip_counts: MinuteAlignedSkipCounts,
 }
 
 /// Errors during IV time series generation
@@ -37,6 +50,8 @@ pub enum MinuteAlignedIvError {
     NoSpotPrice { symbol: String, time: DateTime<Utc> },
     #[error("No options data for {symbol} on {date}")]
     NoOptionsData { symbol: String, date: NaiveDate },
+    #[error("Repository error: {0}")]
+    Repository(#[from] RepositoryError),
     #[error("DataFrame column error: {0}")]
     DataFrameError(String),
     #[error("IO error: {0}")]
@@ -104,23 +119,21 @@ impl MinuteAlignedIvUseCase {
         let mut observations = Vec::new();
         let mut successful_days = 0;
         let mut total_days = 0;
+        let mut skip_counts = MinuteAlignedSkipCounts::default();
 
-        // Iterate through date range
+        // Iterate through trading days in date range
         let mut current_date = start_date;
         while current_date <= end_date {
-            total_days += 1;
+            if TradingCalendar::is_trading_day(current_date) {
+                total_days += 1;
 
-            // Attempt to compute observation for this date
-            match self.compute_observation(symbol, current_date, config).await {
-                Ok(Some(obs)) => {
+                // Non-NotFound repository errors stop the run loudly
+                if let Some(obs) = self
+                    .compute_observation(symbol, current_date, config, &mut skip_counts)
+                    .await?
+                {
                     observations.push(obs);
                     successful_days += 1;
-                }
-                Ok(None) => {
-                    // No data available for this date, skip silently
-                }
-                Err(e) => {
-                    eprintln!("Warning: Error on {}: {:?}", current_date, e);
                 }
             }
 
@@ -145,6 +158,7 @@ impl MinuteAlignedIvUseCase {
             date_range: (start_date, end_date),
             total_days,
             successful_days,
+            skip_counts,
         })
     }
 
@@ -155,14 +169,20 @@ impl MinuteAlignedIvUseCase {
         symbol: &str,
         date: NaiveDate,
         config: &AtmIvConfig,
+        skip_counts: &mut MinuteAlignedSkipCounts,
     ) -> Result<Option<AtmIvObservation>, MinuteAlignedIvError> {
         // Get minute-level option bars for the day
         let chain = match self.options_repo.get_option_minute_bars(symbol, date).await {
             Ok(bars) => bars,
-            Err(_) => return Ok(None), // No options data
+            Err(RepositoryError::NotFound(_)) => {
+                skip_counts.days_missing_options += 1;
+                return Ok(None);
+            }
+            Err(e) => return Err(e.into()),
         };
 
         if chain.is_empty() {
+            skip_counts.days_missing_options += 1;
             return Ok(None);
         }
 
@@ -170,8 +190,20 @@ impl MinuteAlignedIvUseCase {
         let options_with_timestamps = self.extract_timestamped_options(&chain)?;
 
         if options_with_timestamps.is_empty() {
+            skip_counts.days_no_valid_options += 1;
             return Ok(None);
         }
+
+        // Fetch representative EOD spot before contract-level work so missing days
+        // are counted as missing spot days and corrupt equity files fail immediately.
+        let representative_spot = match self.get_representative_spot(symbol, date).await {
+            Ok(spot) => spot,
+            Err(MinuteAlignedIvError::Repository(RepositoryError::NotFound(_))) => {
+                skip_counts.days_missing_spot += 1;
+                return Ok(None);
+            }
+            Err(e) => return Err(e),
+        };
 
         // Compute IV for each contract with time-aligned spot price
         let mut iv_results: HashMap<(i64, NaiveDate), Vec<(f64, f64, bool)>> = HashMap::new();
@@ -180,13 +212,18 @@ impl MinuteAlignedIvUseCase {
             // Get spot price at the option's trade timestamp
             let spot_price = match self.equity_repo.get_spot_price(symbol, opt.timestamp).await {
                 Ok(sp) => sp,
-                Err(_) => continue, // Skip if no spot price available
+                Err(RepositoryError::NotFound(_)) => {
+                    skip_counts.contracts_missing_spot += 1;
+                    continue;
+                }
+                Err(e) => return Err(e.into()),
             };
 
             // Calculate time to maturity
             let pricing_date = opt.timestamp.date_naive();
             let dte = (opt.expiration - pricing_date).num_days();
             if dte <= 0 {
+                skip_counts.contracts_expired += 1;
                 continue; // Skip expired
             }
             let ttm = dte as f64 / cs_analytics::YEAR_DAYS;
@@ -214,6 +251,7 @@ impl MinuteAlignedIvUseCase {
             if let Some(iv_value) = iv {
                 // Skip unreasonable IVs
                 if iv_value < config.iv_min_bound || iv_value > config.iv_max_bound {
+                    skip_counts.contracts_iv_out_of_bounds += 1;
                     continue;
                 }
 
@@ -223,16 +261,13 @@ impl MinuteAlignedIvUseCase {
                     iv_value,
                     opt.is_call,
                 ));
+            } else {
+                skip_counts.contracts_iv_solve_failed += 1;
             }
         }
 
         // Select ATM strikes for each maturity and compute average IV
-        let mut obs = AtmIvObservation::new(
-            symbol.to_string(),
-            date,
-            // Use a representative spot (last available for the day)
-            self.get_representative_spot(symbol, date).await?,
-        );
+        let mut obs = AtmIvObservation::new(symbol.to_string(), date, representative_spot);
 
         // Convert ATM method
         let atm_method = match config.atm_strike_method {
@@ -367,14 +402,7 @@ impl MinuteAlignedIvUseCase {
             .with_time(&MarketTime::new(16, 0))
             .to_datetime_utc();
 
-        let spot = self
-            .equity_repo
-            .get_spot_price(symbol, eod_time)
-            .await
-            .map_err(|_| MinuteAlignedIvError::NoSpotPrice {
-                symbol: symbol.to_string(),
-                time: eod_time,
-            })?;
+        let spot = self.equity_repo.get_spot_price(symbol, eod_time).await?;
 
         Ok(spot.value)
     }
@@ -628,74 +656,55 @@ impl MinuteAlignedIvUseCase {
         }
     }
 
-    /// Save observations to Parquet file (removed: moved to cs-cli)
-    /// Collect daily close prices for the date range covered by observations
-    async fn collect_daily_closes(
-        &self,
-        symbol: &str,
-        observations: &[AtmIvObservation],
-        lookback_days: usize,
-    ) -> Result<HashMap<NaiveDate, f64>, MinuteAlignedIvError> {
-        if observations.is_empty() {
-            return Ok(HashMap::new());
-        }
-
-        // Determine date range with lookback buffer
-        let first_date = observations.first().unwrap().date;
-        let last_date = observations.last().unwrap().date;
-
-        // Add lookback buffer to start date
-        let start_with_buffer = first_date - chrono::Duration::days(lookback_days as i64);
-
-        let mut closes = HashMap::new();
-        let mut current_date = start_with_buffer;
-
-        while current_date <= last_date {
-            // Get bars for this date
-            if let Ok(bars) = self.equity_repo.get_bars(symbol, current_date).await {
-                if let Some(last_close) = bars.last().map(|b| b.close) {
-                    closes.insert(current_date, last_close);
-                }
-            }
-
-            // Move to next day
-            current_date = current_date.succ_opt().ok_or_else(|| {
-                MinuteAlignedIvError::IoError(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    "Date overflow",
-                ))
-            })?;
-        }
-
-        Ok(closes)
-    }
-
-    /// Enrich observations with historical volatility calculations
+    /// Enrich observations with historical volatility calculations using trading-day closes.
     async fn enrich_with_hv(
         &self,
         symbol: &str,
         observations: &mut [AtmIvObservation],
         hv_config: &HvConfig,
     ) -> Result<(), MinuteAlignedIvError> {
-        // Determine maximum lookback needed
-        let max_window = hv_config.windows.iter().max().copied().unwrap_or(60);
+        if observations.is_empty() {
+            return Ok(());
+        }
 
-        // Collect all daily close prices with lookback buffer
-        let daily_closes = self
-            .collect_daily_closes(symbol, observations, max_window + 10)
+        let first_date = observations.iter().map(|o| o.date).min().unwrap();
+        let last_date = observations.iter().map(|o| o.date).max().unwrap();
+        let max_window = hv_config
+            .windows
+            .iter()
+            .max()
+            .copied()
+            .unwrap_or(60)
+            .max(hv_config.min_data_points);
+        let after_last = last_date.succ_opt().ok_or_else(|| {
+            MinuteAlignedIvError::IoError(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Date overflow",
+            ))
+        })?;
+        let span_trading_days = TradingCalendar::trading_days_between(first_date, last_date)
+            .count()
+            .max(1);
+
+        let bars = self
+            .equity_repo
+            .get_daily_closes(symbol, after_last, span_trading_days + max_window + 1)
             .await?;
 
-        // Build sorted price history
-        let mut dates: Vec<NaiveDate> = daily_closes.keys().copied().collect();
-        dates.sort();
+        let mut daily_closes = std::collections::BTreeMap::new();
+        for bar in bars {
+            let date = bar
+                .timestamp
+                .with_timezone(&cs_domain::datetime::EASTERN)
+                .date_naive();
+            daily_closes.insert(date, bar.close);
+        }
 
-        // For each observation, compute HV
+        // For each observation, compute HV from trading-day closes up to and including obs.date
         for obs in observations.iter_mut() {
-            // Find all dates up to and including this observation's date
-            let prices: Vec<f64> = dates
-                .iter()
-                .filter(|&&d| d <= obs.date)
-                .filter_map(|d| daily_closes.get(d).copied())
+            let prices: Vec<f64> = daily_closes
+                .range(..=obs.date)
+                .map(|(_, &close)| close)
                 .collect();
 
             // Skip if not enough data
@@ -732,5 +741,195 @@ impl MinuteAlignedIvUseCase {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+    use cs_domain::{
+        repositories::RepositoryError,
+        testing::{StubEquityRepo, StubOptionsRepo},
+        value_objects::SpotPrice,
+    };
+    use rust_decimal::Decimal;
+
+    fn option_bar(date: NaiveDate) -> OptionBar {
+        OptionBar {
+            strike: 100.0,
+            expiration: date + chrono::Duration::days(30),
+            option_type: CallPut::Call,
+            close: Some(5.0),
+            timestamp: Some(Utc.with_ymd_and_hms(2025, 2, 25, 16, 0, 0).unwrap()),
+        }
+    }
+
+    #[tokio::test]
+    async fn app11_minute_aligned_iv_fails_loudly_on_non_not_found_repo_errors() {
+        let d = NaiveDate::from_ymd_opt(2025, 2, 25).unwrap();
+        let cfg = AtmIvConfig::default();
+
+        // 1. Corrupt option minute bars
+        let uc_opts = MinuteAlignedIvUseCase::new(
+            StubEquityRepo::constant_spot(Decimal::from(100)),
+            StubOptionsRepo::failing(|| RepositoryError::Polars("corrupt options".into())),
+        );
+        assert!(
+            uc_opts.execute("AAPL", d, d, &cfg, None).await.is_err(),
+            "corrupt option bars must return Err, not Ok with 0 observations"
+        );
+
+        // 2. Corrupt per-contract spot read
+        let opt_ts = Utc.with_ymd_and_hms(2025, 2, 25, 16, 0, 0).unwrap();
+        let uc_spot = MinuteAlignedIvUseCase::new(
+            StubEquityRepo::new().with_spot(move |_, time| {
+                if time == opt_ts {
+                    Err(RepositoryError::Storage("corrupt equity".into()))
+                } else {
+                    Ok(SpotPrice::new(Decimal::from(100), time))
+                }
+            }),
+            StubOptionsRepo::new().with_static_bars(vec![option_bar(d)]),
+        );
+        assert!(
+            uc_spot.execute("AAPL", d, d, &cfg, None).await.is_err(),
+            "corrupt per-contract spot must return Err"
+        );
+
+        // 3. Corrupt HV bars read
+        let hv_cfg = HvConfig {
+            windows: vec![20],
+            ..Default::default()
+        };
+        let uc_hv = MinuteAlignedIvUseCase::new(
+            StubEquityRepo::constant_spot(Decimal::from(100))
+                .with_bars(|_, _| Err(RepositoryError::Storage("corrupt hv bars".into()))),
+            StubOptionsRepo::new().with_static_bars(vec![option_bar(d)]),
+        );
+        assert!(
+            uc_hv
+                .execute("AAPL", d, d, &cfg, Some(&hv_cfg))
+                .await
+                .is_err(),
+            "corrupt HV bars must return Err"
+        );
+    }
+
+    #[tokio::test]
+    async fn app11_minute_aligned_iv_counts_skips_by_reason() {
+        let d = NaiveDate::from_ymd_opt(2025, 2, 25).unwrap();
+        let ts_ok = Utc.with_ymd_and_hms(2025, 2, 25, 16, 0, 0).unwrap();
+        let ts_miss = Utc.with_ymd_and_hms(2025, 2, 25, 16, 1, 0).unwrap();
+        let bars = vec![
+            // missing spot
+            OptionBar {
+                strike: 102.0,
+                expiration: d + chrono::Duration::days(30),
+                option_type: CallPut::Call,
+                close: Some(5.0),
+                timestamp: Some(ts_miss),
+            },
+            // expired (dte <= 0)
+            OptionBar {
+                strike: 101.0,
+                expiration: d,
+                option_type: CallPut::Call,
+                close: Some(1.0),
+                timestamp: Some(ts_ok),
+            },
+            // IV solve fails (price below intrinsic: call strike 50 with spot 100, close 1.0)
+            OptionBar {
+                strike: 50.0,
+                expiration: d + chrono::Duration::days(30),
+                option_type: CallPut::Call,
+                close: Some(1.0),
+                timestamp: Some(ts_ok),
+            },
+            // valid option
+            OptionBar {
+                strike: 100.0,
+                expiration: d + chrono::Duration::days(30),
+                option_type: CallPut::Call,
+                close: Some(5.0),
+                timestamp: Some(ts_ok),
+            },
+        ];
+        let cfg = AtmIvConfig::default();
+        let uc = MinuteAlignedIvUseCase::new(
+            StubEquityRepo::new().with_spot(move |_, time| {
+                if time == ts_miss {
+                    Err(RepositoryError::NotFound("no spot".into()))
+                } else {
+                    Ok(SpotPrice::new(Decimal::from(100), time))
+                }
+            }),
+            StubOptionsRepo::new().with_static_bars(bars),
+        );
+        let res = uc.execute("AAPL", d, d, &cfg, None).await.unwrap();
+        assert_eq!(res.total_days, 1);
+        assert_eq!(res.successful_days, 1);
+        assert_eq!(res.skip_counts.contracts_missing_spot, 1);
+        assert_eq!(res.skip_counts.contracts_expired, 1);
+        assert_eq!(res.skip_counts.contracts_iv_solve_failed, 1);
+    }
+
+    #[tokio::test]
+    async fn app12_hv_60d_lookback_counts_trading_days_not_calendar_days() {
+        let obs_date = NaiveDate::from_ymd_opt(2025, 4, 1).unwrap();
+        let step = 0.25_f64 / 252.0_f64.sqrt();
+        let mut trading_days = vec![obs_date];
+        let mut d = obs_date;
+        for _ in 0..64 {
+            d = TradingCalendar::previous_trading_day(d);
+            trading_days.push(d);
+        }
+        trading_days.reverse(); // oldest first, 65 trading days ending on obs_date
+
+        let mut closes_by_day = HashMap::new();
+        let mut ordered_closes = Vec::new();
+        let mut log_px = 100.0_f64.ln();
+        for (i, day) in trading_days.iter().enumerate() {
+            let px = log_px.exp();
+            closes_by_day.insert(*day, px);
+            ordered_closes.push(px);
+            log_px += if i % 2 == 0 { step } else { -step };
+        }
+
+        let ts = cs_domain::datetime::eastern_to_utc(
+            obs_date,
+            chrono::NaiveTime::from_hms_opt(12, 0, 0).unwrap(),
+        );
+        let opt = OptionBar {
+            strike: ordered_closes.last().unwrap().round(),
+            expiration: obs_date + chrono::Duration::days(30),
+            option_type: CallPut::Call,
+            close: Some(5.0),
+            timestamp: Some(ts),
+        };
+        let cfg = AtmIvConfig::default();
+        let hv_cfg = HvConfig {
+            windows: vec![10, 20, 30, 60],
+            ..Default::default()
+        };
+        let uc = MinuteAlignedIvUseCase::new(
+            StubEquityRepo::new().with_daily_closes(closes_by_day),
+            StubOptionsRepo::new().with_static_bars(vec![opt]),
+        );
+        let res = uc
+            .execute("AAPL", obs_date, obs_date, &cfg, Some(&hv_cfg))
+            .await
+            .unwrap();
+        assert_eq!(res.observations.len(), 1);
+        let expected_60 =
+            cs_analytics::realized_volatility(&ordered_closes, 60, hv_cfg.annualization_factor)
+                .unwrap();
+        let actual_60 = res.observations[0]
+            .hv_60d
+            .expect("hv_60d must be populated when 65 prior trading days exist");
+        assert!(
+            (actual_60 - expected_60).abs() < 1e-12,
+            "hv_60d mismatch: actual={actual_60} expected={expected_60}"
+        );
     }
 }

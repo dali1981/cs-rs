@@ -12,6 +12,13 @@ use cs_domain::{
     OptionsDataRepository, StraddleResult, StructuredTradeResult, TradeResult,
 };
 
+/// Result of attaching optional BPR timeline snapshots, including any skipped timestamps.
+#[derive(Debug, Clone, Default)]
+pub struct BprTimelineOutput {
+    pub timeline: Option<BprTimeline>,
+    pub failed_timestamps: Vec<(DateTime<Utc>, String)>,
+}
+
 use crate::settlement::{ExecutableTrade, ExecutionError};
 use cs_pricing::composite_pricer::CompositePricing;
 use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
@@ -97,17 +104,17 @@ pub async fn build_bpr_timeline<T, Pr>(
     hedge_position: Option<&HedgePosition>,
     pricing_contexts: Option<&[BprPricingContext]>,
     margin_config: &MarginConfig,
-) -> Result<Option<BprTimeline>, ExecutionError>
+) -> Result<BprTimelineOutput, ExecutionError>
 where
     T: ExecutableTrade<Pricer = Pr> + CompositeTrade + Clone + Send + Sync,
     Pr: TradePricer<Trade = T, Pricing = CompositePricing>,
 {
     if matches!(margin_config.mode, MarginMode::Off) {
-        return Ok(None);
+        return Ok(BprTimelineOutput::default());
     }
 
     let Some(engine) = margin_engine_for_config(margin_config) else {
-        return Ok(None);
+        return Ok(BprTimelineOutput::default());
     };
 
     let mut times = Vec::new();
@@ -124,16 +131,23 @@ where
     times.dedup();
 
     let mut snapshots = Vec::new();
+    let mut failed_timestamps = Vec::new();
     let symbol = ExecutableTrade::symbol(trade).to_string();
     let build_snapshot = |ts: DateTime<Utc>, spot: Decimal, pricing: &CompositePricing| {
         let trade_legs = trade.legs();
         if trade_legs.len() != pricing.legs.len() {
-            tracing::debug!(
+            tracing::warn!(
                 symbol = %symbol,
+                time = %ts,
                 trade_legs = trade_legs.len(),
                 pricing_legs = pricing.legs.len(),
                 "BPR leg count mismatch"
             );
+            return Err(format!(
+                "leg count mismatch: trade has {}, pricing has {}",
+                trade_legs.len(),
+                pricing.legs.len()
+            ));
         }
 
         let mut option_legs = Vec::new();
@@ -160,7 +174,7 @@ where
         }
 
         if option_legs.is_empty() {
-            return None;
+            return Err("no option legs for BPR snapshot".to_string());
         }
 
         let hedge = hedge_position.and_then(|pos| {
@@ -184,14 +198,15 @@ where
             hedge,
         };
 
-        Some(engine.compute_snapshot(&inputs, margin_config))
+        Ok(engine.compute_snapshot(&inputs, margin_config))
     };
 
     for ts in times {
         if let Some(contexts) = pricing_contexts {
             if let Some(context) = contexts.iter().find(|ctx| ctx.ts == ts) {
-                if let Some(snapshot) = build_snapshot(ts, context.spot, &context.pricing) {
-                    snapshots.push(snapshot);
+                match build_snapshot(ts, context.spot, &context.pricing) {
+                    Ok(snapshot) => snapshots.push(snapshot),
+                    Err(reason) => failed_timestamps.push((ts, reason)),
                 }
                 continue;
             }
@@ -200,7 +215,9 @@ where
         let spot = match equity_repo.get_spot_price(&symbol, ts).await {
             Ok(s) => s.value,
             Err(e) => {
-                tracing::debug!(symbol = %symbol, time = %ts, error = %e, "BPR spot fetch failed");
+                let reason = format!("spot fetch failed: {e}");
+                tracing::warn!(symbol = %symbol, time = %ts, error = %e, "BPR spot fetch failed");
+                failed_timestamps.push((ts, reason));
                 continue;
             }
         };
@@ -208,7 +225,9 @@ where
         let chain = match options_repo.get_option_bars_at_time(&symbol, ts).await {
             Ok(c) => c,
             Err(e) => {
-                tracing::debug!(symbol = %symbol, time = %ts, error = %e, "BPR option bars fetch failed");
+                let reason = format!("option bars fetch failed: {e}");
+                tracing::warn!(symbol = %symbol, time = %ts, error = %e, "BPR option bars fetch failed");
+                failed_timestamps.push((ts, reason));
                 continue;
             }
         };
@@ -219,20 +238,23 @@ where
         {
             Ok(p) => p,
             Err(e) => {
-                tracing::debug!(symbol = %symbol, time = %ts, error = %e, "BPR pricing failed");
+                let reason = format!("pricing failed: {e}");
+                tracing::warn!(symbol = %symbol, time = %ts, error = %e, "BPR pricing failed");
+                failed_timestamps.push((ts, reason));
                 continue;
             }
         };
-        if let Some(snapshot) = build_snapshot(ts, spot, &pricing) {
-            snapshots.push(snapshot);
+        match build_snapshot(ts, spot, &pricing) {
+            Ok(snapshot) => snapshots.push(snapshot),
+            Err(reason) => failed_timestamps.push((ts, reason)),
         }
     }
 
-    if snapshots.is_empty() {
-        return Ok(None);
-    }
-
-    Ok(Some(BprTimeline::new(snapshots)))
+    let timeline = (!snapshots.is_empty()).then(|| BprTimeline::new(snapshots));
+    Ok(BprTimelineOutput {
+        timeline,
+        failed_timestamps,
+    })
 }
 
 fn latest_snapshot_at_or_before<'a>(

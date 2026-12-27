@@ -162,6 +162,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn app08_corrupt_year_file_is_not_reported_as_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("earnings_2024.parquet"), b"not parquet").unwrap();
+        let repo = ParquetEarningsRepository::new(dir.path().to_path_buf());
+        let start = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+        let end = NaiveDate::from_ymd_opt(2024, 1, 31).unwrap();
+
+        let err = repo.load_earnings(start, end, None).await.unwrap_err();
+        assert!(
+            !matches!(err, RepositoryError::NotFound(_)),
+            "corrupt earnings parquet must not be NotFound: {err:?}"
+        );
+    }
+
+    #[tokio::test]
     #[ignore] // Requires actual earnings data
     async fn test_parquet_earnings_repository() {
         let data_dir = PathBuf::from(

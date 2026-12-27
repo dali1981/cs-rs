@@ -967,6 +967,7 @@ mod tests {
             theta_pnl: None,
             vega_pnl: None,
             unexplained_pnl: None,
+            degraded_enrichments: std::collections::BTreeSet::new(),
             success: true,
             failure_reason: None,
         };

@@ -15,6 +15,22 @@ pub enum EarningsRsProvider {
     Yahoo,
 }
 
+/// Map an `earnings_rs::Error` to a domain `RepositoryError`, preserving
+/// missing-data vs IO, storage, and parse failures (R6, APP-08).
+fn map_earnings_rs_error(err: earnings_rs::Error) -> RepositoryError {
+    match err {
+        earnings_rs::Error::NotFound(msg) => RepositoryError::NotFound(msg),
+        earnings_rs::Error::FileNotFound(path) => {
+            RepositoryError::NotFound(format!("file not found: {}", path.display()))
+        }
+        earnings_rs::Error::Io(io_err) => RepositoryError::Io(io_err),
+        earnings_rs::Error::Parquet(msg) => {
+            RepositoryError::Storage(format!("parquet error: {msg}"))
+        }
+        other => RepositoryError::Parse(format!("earnings-rs error: {other}")),
+    }
+}
+
 /// Convert an [`EarningsRsProvider`] to an `earnings_rs::DataSource`
 pub fn provider_to_earnings_rs(provider: EarningsRsProvider) -> earnings_rs::DataSource {
     match provider {
@@ -78,7 +94,7 @@ impl EarningsRepository for EarningsReaderAdapter {
         let events = self
             .reader
             .load_range(start_date, end_date, Some(options))
-            .map_err(|e| RepositoryError::Parse(format!("earnings-rs error: {}", e)))?;
+            .map_err(map_earnings_rs_error)?;
 
         debug!("earnings-rs returned {} events", events.len());
 
@@ -94,3 +110,24 @@ impl EarningsRepository for EarningsReaderAdapter {
 }
 
 // Conversion logic is tested in cs_data_earnings::mapper
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn app08_corrupt_earnings_parquet_is_not_reported_as_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let snap_dir = dir.path().join("tradingview").join("snapshots");
+        std::fs::create_dir_all(&snap_dir).unwrap();
+        std::fs::write(snap_dir.join("2025-01-15_tv.parquet"), b"not parquet").unwrap();
+
+        let adapter = EarningsReaderAdapter::new(dir.path().to_path_buf());
+        let date = NaiveDate::from_ymd_opt(2025, 1, 15).unwrap();
+        let err = adapter.load_earnings(date, date, None).await.unwrap_err();
+        assert!(
+            matches!(err, RepositoryError::Storage(_)),
+            "corrupt parquet must report Storage: {err:?}"
+        );
+    }
+}

@@ -7,9 +7,11 @@ use rust_decimal::Decimal;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use super::ib_error::map_ib_error;
 use cs_domain::datetime::EASTERN;
 use cs_domain::repositories::{
-    snapshot_time, OptionsDataRepository, RepositoryError, DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
+    snapshot_time, sort_option_bars, OptionsDataRepository, RepositoryError,
+    DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
 };
 use cs_domain::value_objects::{CallPut, OptionBar, Strike};
 
@@ -23,12 +25,8 @@ pub struct IbOptionsRepository {
 
 impl IbOptionsRepository {
     pub fn new(data_dir: &Path) -> Result<Self, RepositoryError> {
-        let db = ParquetDatabase::open(data_dir).map_err(|e| {
-            RepositoryError::NotFound(format!(
-                "Failed to open IB database at {:?}: {}",
-                data_dir, e
-            ))
-        })?;
+        let db = ParquetDatabase::open(data_dir)
+            .map_err(|e| map_ib_error(e, &format!("Failed to open IB database at {data_dir:?}")))?;
         Ok(Self {
             db,
             max_bar_age: Duration::minutes(DEFAULT_MAX_OPTION_BAR_AGE_MINUTES.into()),
@@ -59,12 +57,14 @@ impl IbOptionsRepository {
 
             if let (Some(bid_c), Some(ask_c)) = (bid_contract, ask_contract) {
                 // Read bars
-                let bid_bars = self.db.read_bars(bid_c).map_err(|e| {
-                    RepositoryError::NotFound(format!("Failed to read bid bars: {}", e))
-                })?;
-                let ask_bars = self.db.read_bars(ask_c).map_err(|e| {
-                    RepositoryError::NotFound(format!("Failed to read ask bars: {}", e))
-                })?;
+                let bid_bars = self
+                    .db
+                    .read_bars(bid_c)
+                    .map_err(|e| map_ib_error(e, "Failed to read bid bars"))?;
+                let ask_bars = self
+                    .db
+                    .read_bars(ask_c)
+                    .map_err(|e| map_ib_error(e, "Failed to read ask bars"))?;
 
                 if let Some((timestamp, mid)) =
                     Self::latest_mid(&bid_bars, &ask_bars, target_time, max_age)
@@ -92,9 +92,10 @@ impl IbOptionsRepository {
 
     /// Group contracts by (expiration, strike, option_type)
     fn group_contracts(&self, symbol: &str) -> Result<ContractGroups, RepositoryError> {
-        let contracts = self.db.get_symbol_contracts(symbol).map_err(|e| {
-            RepositoryError::NotFound(format!("Failed to get contracts for {}: {}", symbol, e))
-        })?;
+        let contracts = self
+            .db
+            .get_symbol_contracts(symbol)
+            .map_err(|e| map_ib_error(e, &format!("Failed to get contracts for {symbol}")))?;
 
         let mut grouped: HashMap<(NaiveDate, Decimal, IbOptionType), Vec<Contract>> =
             HashMap::new();
@@ -162,7 +163,7 @@ struct OptionSnapshot {
 }
 
 fn snapshots_to_option_bars(snapshots: Vec<OptionSnapshot>) -> Vec<OptionBar> {
-    snapshots
+    let mut bars: Vec<OptionBar> = snapshots
         .into_iter()
         .filter(|s| s.close > 0.0)
         .map(|s| OptionBar {
@@ -175,7 +176,9 @@ fn snapshots_to_option_bars(snapshots: Vec<OptionSnapshot>) -> Vec<OptionBar> {
             close: Some(s.close),
             timestamp: Some(s.timestamp),
         })
-        .collect()
+        .collect();
+    sort_option_bars(&mut bars);
+    bars
 }
 
 #[async_trait]
@@ -186,7 +189,7 @@ impl OptionsDataRepository for IbOptionsRepository {
         _date: NaiveDate,
     ) -> Result<Vec<OptionBar>, RepositoryError> {
         // Not implemented for IB - daily bars not typically used in backtests
-        Err(RepositoryError::NotFound(
+        Err(RepositoryError::Unsupported(
             "Daily option bars not implemented for IB data source".to_string(),
         ))
     }
@@ -197,7 +200,7 @@ impl OptionsDataRepository for IbOptionsRepository {
         _date: NaiveDate,
     ) -> Result<Vec<OptionBar>, RepositoryError> {
         // Not implemented for IB - use get_option_bars_at_time instead
-        Err(RepositoryError::NotFound(
+        Err(RepositoryError::Unsupported(
             "Minute option bars not implemented for IB data source".to_string(),
         ))
     }
@@ -229,9 +232,13 @@ impl OptionsDataRepository for IbOptionsRepository {
     ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
         // Try backward lookup first
         // The snapshot time is the latest bar's, not the target (RS-6.6)
-        if let Ok(bars) = self.get_option_bars_at_time(underlying, target_time).await {
-            let snapshot = snapshot_time(&bars, target_time);
-            return Ok((bars, snapshot));
+        match self.get_option_bars_at_time(underlying, target_time).await {
+            Ok(bars) => {
+                let snapshot = snapshot_time(&bars, target_time);
+                return Ok((bars, snapshot));
+            }
+            Err(RepositoryError::NotFound(_)) => {}
+            Err(e) => return Err(e),
         }
 
         // Forward lookup - try each minute up to max_forward_minutes
@@ -242,9 +249,13 @@ impl OptionsDataRepository for IbOptionsRepository {
         while current_time <= max_time {
             current_time += chrono::Duration::minutes(1);
 
-            if let Ok(bars) = self.get_option_bars_at_time(underlying, current_time).await {
-                let snapshot = snapshot_time(&bars, current_time);
-                return Ok((bars, snapshot));
+            match self.get_option_bars_at_time(underlying, current_time).await {
+                Ok(bars) => {
+                    let snapshot = snapshot_time(&bars, current_time);
+                    return Ok((bars, snapshot));
+                }
+                Err(RepositoryError::NotFound(_)) => continue,
+                Err(e) => return Err(e),
             }
         }
 
@@ -259,9 +270,15 @@ impl OptionsDataRepository for IbOptionsRepository {
         underlying: &str,
         as_of_date: NaiveDate,
     ) -> Result<Vec<NaiveDate>, RepositoryError> {
-        let contracts = self.db.get_symbol_contracts(underlying).map_err(|e| {
-            RepositoryError::NotFound(format!("Failed to get contracts for {}: {}", underlying, e))
-        })?;
+        let contracts = self
+            .db
+            .get_symbol_contracts(underlying)
+            .map_err(|e| map_ib_error(e, &format!("Failed to get contracts for {underlying}")))?;
+        if contracts.is_empty() {
+            return Err(RepositoryError::NotFound(format!(
+                "No contracts found for {underlying}"
+            )));
+        }
 
         let expirations: HashSet<NaiveDate> = contracts
             .iter()
@@ -280,9 +297,15 @@ impl OptionsDataRepository for IbOptionsRepository {
         expiration: NaiveDate,
         _as_of_date: NaiveDate,
     ) -> Result<Vec<Strike>, RepositoryError> {
-        let contracts = self.db.get_symbol_contracts(underlying).map_err(|e| {
-            RepositoryError::NotFound(format!("Failed to get contracts for {}: {}", underlying, e))
-        })?;
+        let contracts = self
+            .db
+            .get_symbol_contracts(underlying)
+            .map_err(|e| map_ib_error(e, &format!("Failed to get contracts for {underlying}")))?;
+        if contracts.is_empty() {
+            return Err(RepositoryError::NotFound(format!(
+                "No contracts found for {underlying}"
+            )));
+        }
 
         let strikes: HashSet<Decimal> = contracts
             .iter()

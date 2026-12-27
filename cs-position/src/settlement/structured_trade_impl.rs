@@ -524,6 +524,7 @@ impl ExecutableTrade for StructuredTrade {
             theta_pnl,
             vega_pnl,
             unexplained_pnl,
+            degraded_enrichments: std::collections::BTreeSet::new(),
             success: true,
             failure_reason: None,
         }
@@ -602,6 +603,7 @@ impl ExecutableTrade for StructuredTrade {
             theta_pnl: None,
             vega_pnl: None,
             unexplained_pnl: None,
+            degraded_enrichments: std::collections::BTreeSet::new(),
             success: false,
             failure_reason: Some(FailureReason::from(&error)),
         }

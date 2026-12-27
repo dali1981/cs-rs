@@ -3,6 +3,8 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+mod enrichment;
+pub use enrichment::*;
 mod fill;
 pub use fill::*;
 mod pricing_conditions;
@@ -153,7 +155,7 @@ impl EarningsTime {
 ///
 /// Domain enum for option type with canonical string representation.
 /// Use `as_str()` for DataFrame column values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CallPut {
     Call,

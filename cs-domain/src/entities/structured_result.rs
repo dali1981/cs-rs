@@ -1,5 +1,7 @@
 //! Unified completed-trade result record for all decoupled payoff vehicles.
 
+use std::collections::BTreeSet;
+
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -9,8 +11,8 @@ use crate::hedging::HedgePosition;
 use crate::position::{DailyMarkSnapshot, PositionAttribution};
 use crate::trade::{CompositeIV, LegPosition, TradeResult};
 use crate::value_objects::{
-    CallPut, EarningsTime, FailureReason, LegSources, PriceSource, PricingConditionTag, Strike,
-    StructureKind, SurfaceFeatureSnapshot, TradeDirection,
+    CallPut, EarningsTime, EnrichmentDegradation, FailureReason, LegSources, PriceSource,
+    PricingConditionTag, Strike, StructureKind, SurfaceFeatureSnapshot, TradeDirection,
 };
 use crate::BprTimeline;
 
@@ -138,6 +140,8 @@ pub struct StructuredTradeResult {
     pub theta_pnl: Option<Decimal>,
     pub vega_pnl: Option<Decimal>,
     pub unexplained_pnl: Option<Decimal>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub degraded_enrichments: BTreeSet<EnrichmentDegradation>,
     pub success: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure_reason: Option<FailureReason>,
@@ -146,6 +150,16 @@ pub struct StructuredTradeResult {
 impl StructuredTradeResult {
     pub fn is_winner(&self) -> bool {
         self.success && self.pnl > Decimal::ZERO
+    }
+
+    /// Record a degraded optional enrichment in sorted, deduplicated order.
+    pub fn record_degraded_enrichment(&mut self, tag: EnrichmentDegradation) {
+        self.degraded_enrichments.insert(tag);
+    }
+
+    /// Whether any optional enrichment failed or skipped part of the holding period.
+    pub fn has_degraded_enrichments(&self) -> bool {
+        !self.degraded_enrichments.is_empty()
     }
 
     fn mean_leg_iv<F>(&self, expiry: NaiveDate, get_iv: F) -> Option<f64>
@@ -380,6 +394,7 @@ mod tests {
             theta_pnl: None,
             vega_pnl: None,
             unexplained_pnl: None,
+            degraded_enrichments: BTreeSet::new(),
             success: true,
             failure_reason: None,
         }

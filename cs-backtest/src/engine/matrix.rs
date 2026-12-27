@@ -1,12 +1,13 @@
 //! Shared-snapshot multi-vehicle matrix backtest runner.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use chrono::NaiveDate;
 use cs_domain::{
-    HedgeCapitalBasis, HedgePosition, MarginConfig, ReturnBasis, StructuredTrade,
-    StructuredTradeResult, SurfaceFeatureSnapshot, TradableEvent, CONTRACT_MULTIPLIER,
+    count_degraded_enrichments, count_degraded_trades, EnrichmentDegradation, HedgeCapitalBasis,
+    MarginConfig, ReturnBasis, StructuredTrade, StructuredTradeResult, SurfaceFeatureSnapshot,
+    TradableEvent,
 };
 use cs_position::validate_structured_entry;
 use cs_pricing::composite_pricer::{CompositePricing, StructuredTradePricer};
@@ -38,6 +39,18 @@ pub struct MatrixBacktestResult {
     pub margin_config: MarginConfig,
     pub hedge_capital_basis: HedgeCapitalBasis,
     pub hedge_margin_rate: f64,
+}
+
+impl MatrixBacktestResult {
+    /// Count how many executed trades recorded each enrichment degradation tag.
+    pub fn degraded_enrichment_counts(&self) -> BTreeMap<EnrichmentDegradation, usize> {
+        count_degraded_enrichments(self.results.iter().map(|r| &r.degraded_enrichments))
+    }
+
+    /// Number of executed trades with at least one degraded optional enrichment.
+    pub fn degraded_trade_count(&self) -> usize {
+        count_degraded_trades(self.results.iter().map(|r| &r.degraded_enrichments))
+    }
 }
 
 fn entry_iv_ratio_from_pricing(trade: &StructuredTrade, pricing: &CompositePricing) -> Option<f64> {
@@ -379,43 +392,6 @@ impl BacktestUseCase {
 
                         let outcome = match outcome {
                             TradeExecutionOutcome::Executed(mut result) => {
-                                // Populate daily PositionAttribution for unhedged trades too when enabled.
-                                if result.hedge_position.is_none()
-                                    && result.position_attribution.is_none()
-                                {
-                                    if let Some(attr_config) =
-                                        exec_config.attribution_config.as_ref()
-                                    {
-                                        if attr_config.enabled {
-                                            match cs_position::compute_position_attribution(
-                                                trade,
-                                                &HedgePosition::new(),
-                                                entry_time,
-                                                exit_time,
-                                                result.pnl,
-                                                attr_config,
-                                                result.iv_entry,
-                                                Arc::clone(&options_repo),
-                                                Arc::clone(&equity_repo),
-                                                CONTRACT_MULTIPLIER,
-                                            )
-                                            .await
-                                            {
-                                                Ok(attr) => {
-                                                    result.position_attribution = Some(attr);
-                                                }
-                                                Err(err) => {
-                                                    tracing::warn!(
-                                                        symbol = %event.symbol,
-                                                        vehicle = %vehicle.id,
-                                                        error = %err,
-                                                        "Unhedged attribution computation failed"
-                                                    );
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
                                 result.signal_name = signal.name.clone();
                                 result.surface_features = surface_features;
                                 TradeExecutionOutcome::Executed(result)
@@ -1847,5 +1823,116 @@ mod tests {
             .expect("EntryIV attribution should populate for unhedged matrix vehicle");
         assert!(!attr.daily.is_empty());
         assert_eq!(attr.daily[0].vega_pnl, 0.0);
+    }
+
+    #[test]
+    fn app13_unhedged_matrix_attribution_degradation_is_recorded() {
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 2, 11),
+            EarningsTime::AfterMarketClose,
+        );
+        let timing = TimingConfig::default();
+        let timing_spec = test_timing_spec(timing);
+        let tradable = TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28))
+            .discover_tradable_events(&[event.clone()], &timing_spec)
+            .pop()
+            .unwrap();
+        let entry_time = tradable.entry_datetime();
+        let market = SyntheticMarket {
+            spot: Decimal::from(100),
+            exit_spot: Decimal::from(100),
+            front_exp: ymd(2025, 2, 25),
+            back_exp: ymd(2025, 3, 25),
+            front_vol: 0.40,
+            back_vol: 0.30,
+            extra_expiry: None,
+            entry_time,
+            entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_within_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
+        };
+        let options_repo = cs_domain::testing::FaultInjectingOptionsRepo::new(market.clone())
+            .fail_at_time(move |_, t| {
+                (t != entry_time).then(|| RepositoryError::Storage("corrupt attr options".into()))
+            });
+        let exec_config = ExecutionConfig::for_iron_butterfly(Some(2.0))
+            .with_min_entry_cost(Decimal::new(5, 2))
+            .with_margin_config(MarginConfig {
+                mode: MarginMode::Off,
+                ..MarginConfig::default()
+            })
+            .with_attribution(AttributionConfig {
+                enabled: true,
+                vol_source: cs_domain::VolatilitySource::CurrentMarketIV,
+                ..AttributionConfig::default()
+            });
+        let criteria = ExpirationCriteria::new(3, 45, 14, 90);
+        let deps = BacktestDependencies {
+            strategy: ComposedStrategy::new(
+                SignalSpec::new(
+                    "attr_deg",
+                    TimingStrategy::for_earnings(timing),
+                    RuleEvaluator::new(RulesConfig::default()),
+                ),
+                VehicleSpec::parse("straddle-long", WingWidthSpec::pct_of_spot(0.05).unwrap())
+                    .unwrap(),
+            ),
+            selector: Box::new(ATMStrategy::default()),
+            exec_config,
+            pricing_model: PricingModel::default(),
+            fill_policy: FillPolicy::FixedWindow,
+            condition_pricing: ConditionPricingConfig::default(),
+            max_option_bar_age_minutes: cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
+            trading_range: TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28)),
+            timing_spec,
+            filter_criteria: FilterCriteria::default(),
+            criteria,
+            expiries: cs_domain::ExpirySchedule::from_legacy_criteria(&criteria),
+            parallel: false,
+            return_basis: ReturnBasis::Premium,
+            hedge_capital_basis: HedgeCapitalBasis::default(),
+            hedge_margin_rate: DEFAULT_HEDGE_MARGIN_RATE,
+            earnings_source_label: "synthetic".to_string(),
+        };
+        let use_case = BacktestUseCase::new(
+            Box::new(SingleEventEarnings(vec![event])),
+            options_repo,
+            market,
+            deps,
+        );
+        let signal = SignalSpec::new(
+            "attr_deg",
+            TimingStrategy::for_earnings(timing),
+            RuleEvaluator::new(RulesConfig::default()),
+        );
+        let vehicle =
+            VehicleSpec::parse("straddle-long", WingWidthSpec::pct_of_spot(0.05).unwrap()).unwrap();
+        let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &[vehicle]))
+            .expect("matrix run succeeds");
+        assert_eq!(matrix.results.len(), 1);
+        assert_eq!(
+            matrix.results[0].degraded_enrichments,
+            std::collections::BTreeSet::from([EnrichmentDegradation::AttributionFailed])
+        );
+        assert_eq!(matrix.degraded_trade_count(), 1);
+        assert_eq!(
+            matrix
+                .degraded_enrichment_counts()
+                .get(&EnrichmentDegradation::AttributionFailed)
+                .copied(),
+            Some(1)
+        );
+        let json = serde_json::to_value(&matrix.results[0]).unwrap();
+        let tags: Vec<String> = json["degraded_enrichments"]
+            .as_array()
+            .expect("degraded_enrichments must be serialized when unhedged attribution fails")
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        assert!(
+            tags.contains(&"attribution_failed".to_string()),
+            "expected attribution_failed in {tags:?}"
+        );
     }
 }

@@ -17,6 +17,10 @@ pub enum RepositoryError {
     Parse(String),
     #[error("Polars error: {0}")]
     Polars(String),
+    #[error("Storage error: {0}")]
+    Storage(String),
+    #[error("Unsupported operation: {0}")]
+    Unsupported(String),
 }
 
 /// Earnings data repository
@@ -45,6 +49,83 @@ pub fn snapshot_time(bars: &[OptionBar], fallback: DateTime<Utc>) -> DateTime<Ut
         .unwrap_or(fallback)
 }
 
+/// Sort option bars into deterministic canonical order:
+/// `(expiration, strike, option_type, timestamp)` ascending (`Call` before `Put`).
+pub fn sort_option_bars(bars: &mut [OptionBar]) {
+    bars.sort_by(|a, b| {
+        a.expiration
+            .cmp(&b.expiration)
+            .then_with(|| a.strike.total_cmp(&b.strike))
+            .then_with(|| a.option_type.cmp(&b.option_type))
+            .then_with(|| a.timestamp.cmp(&b.timestamp))
+    });
+}
+
+fn pick_per_contract<F, P>(bars: &[OptionBar], accept: F, prefer_candidate: P) -> Vec<OptionBar>
+where
+    F: Fn(&OptionBar) -> bool,
+    P: Fn(&OptionBar, &OptionBar) -> bool,
+{
+    let mut picked: std::collections::HashMap<(u64, NaiveDate, CallPut), &OptionBar> =
+        std::collections::HashMap::new();
+    for bar in bars {
+        if !accept(bar) {
+            continue;
+        }
+        let key = (bar.strike.to_bits(), bar.expiration, bar.option_type);
+        if picked
+            .get(&key)
+            .is_none_or(|prev| prefer_candidate(prev, bar))
+        {
+            picked.insert(key, bar);
+        }
+    }
+    let mut out: Vec<OptionBar> = picked.into_values().cloned().collect();
+    sort_option_bars(&mut out);
+    out
+}
+
+/// Each contract's last bar that had closed by `target` and closed at most `max_age`
+/// before it, regardless of whether its close is populated (the legacy as-of rule).
+/// A bar stamped 09:34 closes at 09:35. Results are sorted canonically.
+pub fn latest_closed_within(
+    bars: &[OptionBar],
+    target: DateTime<Utc>,
+    max_age: Duration,
+) -> Vec<OptionBar> {
+    pick_per_contract(
+        bars,
+        |bar| {
+            let Some(start) = bar.timestamp else {
+                return false;
+            };
+            let closed = start + Duration::minutes(1);
+            closed <= target && target - closed <= max_age
+        },
+        |prev, bar| prev.timestamp < bar.timestamp,
+    )
+}
+
+/// Each contract's earliest bar that was still open at `target` or started later,
+/// up to `target + max_forward` (`start > target - 1 min && start <= target + max_forward`).
+/// Results are sorted canonically.
+pub fn first_after_within(
+    bars: &[OptionBar],
+    target: DateTime<Utc>,
+    max_forward: Duration,
+) -> Vec<OptionBar> {
+    let lower = target - Duration::minutes(1);
+    let upper = target + max_forward;
+    pick_per_contract(
+        bars,
+        |bar| {
+            bar.timestamp
+                .is_some_and(|start| start > lower && start <= upper)
+        },
+        |prev, bar| bar.timestamp < prev.timestamp,
+    )
+}
+
 /// Each contract's last bar that had closed by `target` and closed at most `max_age`
 /// before it. A bar stamped 09:34 closes at 09:35; bars without a timestamp or a
 /// positive close (null, zero, negative, NaN) are skipped first, so an older valid print
@@ -55,30 +136,18 @@ pub fn last_prints_within(
     target: DateTime<Utc>,
     max_age: Duration,
 ) -> Vec<OptionBar> {
-    let mut last: std::collections::HashMap<(u64, NaiveDate, bool), &OptionBar> =
-        std::collections::HashMap::new();
-    for bar in bars {
-        let (Some(start), Some(close)) = (bar.timestamp, bar.close) else {
-            continue;
-        };
-        let closed = start + Duration::minutes(1);
-        // `close <= 0.0` alone lets NaN through
-        if close.is_nan() || close <= 0.0 || closed > target || target - closed > max_age {
-            continue;
-        }
-        let key = (
-            bar.strike.to_bits(),
-            bar.expiration,
-            matches!(bar.option_type, CallPut::Call),
-        );
-        if last
-            .get(&key)
-            .is_none_or(|prev| prev.timestamp < bar.timestamp)
-        {
-            last.insert(key, bar);
-        }
-    }
-    last.into_values().cloned().collect()
+    pick_per_contract(
+        bars,
+        |bar| {
+            let (Some(start), Some(close)) = (bar.timestamp, bar.close) else {
+                return false;
+            };
+            let closed = start + Duration::minutes(1);
+            // `close <= 0.0` alone lets NaN through
+            !close.is_nan() && close > 0.0 && closed <= target && target - closed <= max_age
+        },
+        |prev, bar| prev.timestamp < bar.timestamp,
+    )
 }
 
 /// The `within` chain for an adapter whose storage is the day's minute bars:
@@ -464,5 +533,107 @@ mod tests {
         assert_eq!((chain[0].strike, chain[0].close), (100.0, Some(3.0)));
         let wide = last_prints_within(&bars, target, Duration::minutes(60));
         assert_eq!(wide.len(), 2, "the 110 strike comes back with a wider age");
+    }
+
+    #[test]
+    fn app16_last_prints_within_returns_sorted_canonical_order() {
+        let target = Utc.with_ymd_and_hms(2025, 3, 3, 18, 0, 0).unwrap();
+        let exp1 = NaiveDate::from_ymd_opt(2025, 4, 18).unwrap();
+        let exp2 = NaiveDate::from_ymd_opt(2025, 5, 16).unwrap();
+        let strikes = [120.0, 95.0, 110.0, 100.0, 105.0];
+        let mut bars = Vec::new();
+        // Push 20 contracts in intentionally scrambled order (exp2/put/high strike first)
+        for &exp in &[exp2, exp1] {
+            for &opt in &[CallPut::Put, CallPut::Call] {
+                for &strike in &strikes {
+                    bars.push(OptionBar {
+                        strike,
+                        expiration: exp,
+                        option_type: opt,
+                        close: Some(2.5),
+                        timestamp: Some(target - Duration::minutes(2)),
+                    });
+                }
+            }
+        }
+        let chain = last_prints_within(&bars, target, Duration::minutes(30));
+        assert_eq!(chain.len(), 20);
+        let actual: Vec<_> = chain
+            .iter()
+            .map(|b| (b.expiration, b.strike.to_bits(), !b.option_type.is_call()))
+            .collect();
+        let mut expected = actual.clone();
+        expected.sort();
+        assert_eq!(
+            actual, expected,
+            "last_prints_within must return bars sorted by (expiration, strike, option_type)"
+        );
+    }
+
+    #[test]
+    fn latest_closed_within_and_first_after_within_enforce_bounds_and_order() {
+        let target = Utc.with_ymd_and_hms(2025, 3, 3, 18, 0, 0).unwrap();
+        let exp = NaiveDate::from_ymd_opt(2025, 4, 18).unwrap();
+        let bars = vec![
+            // Stale (closes t-29m, outside 15m)
+            OptionBar {
+                strike: 110.0,
+                expiration: exp,
+                option_type: CallPut::Call,
+                close: Some(4.0),
+                timestamp: Some(target - Duration::minutes(30)),
+            },
+            // Latest closed bar has None close (legacy as-of keeps None)
+            OptionBar {
+                strike: 105.0,
+                expiration: exp,
+                option_type: CallPut::Put,
+                close: Some(1.5),
+                timestamp: Some(target - Duration::minutes(5)),
+            },
+            OptionBar {
+                strike: 105.0,
+                expiration: exp,
+                option_type: CallPut::Put,
+                close: None,
+                timestamp: Some(target - Duration::minutes(2)),
+            },
+            // Still open at target (ts == target): excluded from latest_closed_within, included in first_after_within
+            OptionBar {
+                strike: 100.0,
+                expiration: exp,
+                option_type: CallPut::Call,
+                close: Some(3.0),
+                timestamp: Some(target),
+            },
+            // Closed bar before target
+            OptionBar {
+                strike: 100.0,
+                expiration: exp,
+                option_type: CallPut::Call,
+                close: Some(2.5),
+                timestamp: Some(target - Duration::minutes(1)),
+            },
+            // Beyond forward window
+            OptionBar {
+                strike: 115.0,
+                expiration: exp,
+                option_type: CallPut::Call,
+                close: Some(5.0),
+                timestamp: Some(target + Duration::minutes(20)),
+            },
+        ];
+
+        let closed = latest_closed_within(&bars, target, Duration::minutes(15));
+        assert_eq!(closed.len(), 2);
+        assert_eq!(closed[0].strike, 100.0);
+        assert_eq!(closed[0].close, Some(2.5));
+        assert_eq!(closed[1].strike, 105.0);
+        assert_eq!(closed[1].close, None);
+
+        let after = first_after_within(&bars, target, Duration::minutes(10));
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].strike, 100.0);
+        assert_eq!(after[0].timestamp, Some(target));
     }
 }

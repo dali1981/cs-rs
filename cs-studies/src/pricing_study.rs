@@ -720,4 +720,23 @@ mod tests {
             .iter()
             .all(|r| r.prints_15m == 2 && r.valid_iv_15m == 2));
     }
+
+    #[tokio::test]
+    async fn app11_pricing_study_fails_loudly_on_corrupt_files() {
+        use cs_domain::testing::{StubEquityRepo, StubOptionsRepo};
+
+        let bad_opts =
+            StubOptionsRepo::failing(|| RepositoryError::Storage("corrupt options".into()));
+        let bad_eq = StubEquityRepo::failing(|| RepositoryError::Storage("corrupt equity".into()));
+        assert!(matches!(
+            run(&cfg(), &bad_opts, &bad_eq).await,
+            Err(StudyError::Repository(RepositoryError::Storage(_)))
+        ));
+        let ok_opts = StubOptionsRepo::failing(|| RepositoryError::Storage("corrupt".into()))
+            .with_minute_bars(|_, _| Ok(vec![]));
+        assert!(matches!(
+            run(&cfg(), &ok_opts, &bad_eq).await,
+            Err(StudyError::Repository(RepositoryError::Storage(_)))
+        ));
+    }
 }

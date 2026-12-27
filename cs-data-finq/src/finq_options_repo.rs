@@ -9,7 +9,8 @@ use super::finq_error::map_finq_error;
 use cs_data::option_bar_conversions::dataframe_to_option_bars;
 use cs_domain::datetime::TradingTimestamp;
 use cs_domain::repositories::{
-    snapshot_time, OptionsDataRepository, RepositoryError, DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
+    snapshot_time, sort_option_bars, OptionsDataRepository, RepositoryError,
+    DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
 };
 use cs_domain::value_objects::{OptionBar, Strike};
 
@@ -97,7 +98,9 @@ impl OptionsDataRepository for FinqOptionsRepository {
                     &format!("Failed to load option bars for {underlying} on {date}"),
                 )
             })?;
-        dataframe_to_option_bars(&df)
+        let mut bars = dataframe_to_option_bars(&df)?;
+        sort_option_bars(&mut bars);
+        Ok(bars)
     }
 
     async fn get_option_minute_bars(
@@ -116,7 +119,9 @@ impl OptionsDataRepository for FinqOptionsRepository {
                     &format!("Failed to load minute option bars for {underlying} on {date}"),
                 )
             })?;
-        dataframe_to_option_bars(&df)
+        let mut bars = dataframe_to_option_bars(&df)?;
+        sort_option_bars(&mut bars);
+        Ok(bars)
     }
 
     /// Returns each contract's latest 1-minute bar closed by `target_time`
@@ -177,7 +182,9 @@ impl OptionsDataRepository for FinqOptionsRepository {
             )));
         }
 
-        dataframe_to_option_bars(&filtered)
+        let mut bars = dataframe_to_option_bars(&filtered)?;
+        sort_option_bars(&mut bars);
+        Ok(bars)
     }
 
     async fn get_option_bars_at_or_after_time(
@@ -227,7 +234,8 @@ impl OptionsDataRepository for FinqOptionsRepository {
             .map_err(|e| RepositoryError::Polars(e.to_string()))?;
 
         if !backward.is_empty() {
-            let bars = dataframe_to_option_bars(&backward)?;
+            let mut bars = dataframe_to_option_bars(&backward)?;
+            sort_option_bars(&mut bars);
             let snapshot = snapshot_time(&bars, target_time);
             return Ok((bars, snapshot));
         }
@@ -268,7 +276,8 @@ impl OptionsDataRepository for FinqOptionsRepository {
         // column's unit. Reading it a second time here is what made the previous version
         // wrong -- it called `.i64()` on a `datetime[ms]` column (a dtype error, so every
         // forward fill failed) and then read the physical value as nanoseconds.
-        let bars = dataframe_to_option_bars(&forward)?;
+        let mut bars = dataframe_to_option_bars(&forward)?;
+        sort_option_bars(&mut bars);
 
         let actual_snapshot_time = bars
             .iter()

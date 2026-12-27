@@ -118,6 +118,26 @@ impl CommandHandler for AtmIvCommand {
                     "  {} trading days processed, {} successful observations",
                     result.total_days, result.successful_days
                 );
+                let sc = &result.skip_counts;
+                if sc.days_missing_options > 0
+                    || sc.days_no_valid_options > 0
+                    || sc.days_missing_spot > 0
+                    || sc.contracts_missing_spot > 0
+                    || sc.contracts_expired > 0
+                    || sc.contracts_iv_solve_failed > 0
+                    || sc.contracts_iv_out_of_bounds > 0
+                {
+                    println!(
+                        "  Skips: days(missing_options={}, no_valid_options={}, missing_spot={}), contracts(missing_spot={}, expired={}, iv_solve_failed={}, iv_out_of_bounds={})",
+                        sc.days_missing_options,
+                        sc.days_no_valid_options,
+                        sc.days_missing_spot,
+                        sc.contracts_missing_spot,
+                        sc.contracts_expired,
+                        sc.contracts_iv_solve_failed,
+                        sc.contracts_iv_out_of_bounds
+                    );
+                }
 
                 if result.observations.is_empty() {
                     println!("{}", style("  Warning: No observations generated").yellow());
@@ -161,6 +181,16 @@ impl CommandHandler for AtmIvCommand {
                     "  {} trading days processed, {} successful observations",
                     result.total_days, result.successful_days
                 );
+                let sc = &result.skip_counts;
+                if sc.days_missing_spot > 0
+                    || sc.days_missing_options > 0
+                    || sc.days_no_valid_options > 0
+                {
+                    println!(
+                        "  Skips: days(missing_spot={}, missing_options={}, no_valid_options={})",
+                        sc.days_missing_spot, sc.days_missing_options, sc.days_no_valid_options
+                    );
+                }
 
                 if result.observations.is_empty() {
                     println!("{}", style("  Warning: No observations generated").yellow());

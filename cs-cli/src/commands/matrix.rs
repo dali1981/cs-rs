@@ -172,6 +172,22 @@ fn print_summary_table(result: &MatrixBacktestResult) {
         result.results.len(),
         result.dropped_events.len()
     );
+    let degraded = result.degraded_enrichment_counts();
+    if !degraded.is_empty() {
+        let summary = degraded
+            .iter()
+            .map(|(tag, count)| format!("{tag}={count}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!(
+            "  {}",
+            style(format!(
+                "Degraded enrichments ({} trade(s)): {summary}",
+                result.degraded_trade_count()
+            ))
+            .yellow()
+        );
+    }
     println!("{}", Table::new(rows));
 }
 

@@ -7,10 +7,18 @@ use std::sync::Arc;
 
 use cs_analytics::{AtmIvComputer, AtmMethod, BSConfig, ConstantMaturityInterpolator, OptionPoint};
 use cs_domain::{
-    repositories::{EquityDataRepository, OptionsDataRepository},
+    repositories::{EquityDataRepository, OptionsDataRepository, RepositoryError},
     value_objects::{AtmIvConfig, AtmIvObservation, CallPut, IvInterpolationMethod, OptionBar},
-    MarketTime, TradingDate,
+    MarketTime, TradingCalendar, TradingDate,
 };
+
+/// Counts of days skipped during EOD ATM IV generation, grouped by reason.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct IvSkipCounts {
+    pub days_missing_spot: usize,
+    pub days_missing_options: usize,
+    pub days_no_valid_options: usize,
+}
 
 /// Result of IV time series generation
 #[derive(Debug)]
@@ -20,6 +28,7 @@ pub struct IvTimeSeriesResult {
     pub date_range: (NaiveDate, NaiveDate),
     pub total_days: usize,
     pub successful_days: usize,
+    pub skip_counts: IvSkipCounts,
 }
 
 /// Errors during IV time series generation
@@ -29,6 +38,8 @@ pub enum IvTimeSeriesError {
     NoSpotPrice { symbol: String, date: NaiveDate },
     #[error("No options data for {symbol} on {date}")]
     NoOptionsData { symbol: String, date: NaiveDate },
+    #[error("Repository error: {0}")]
+    Repository(#[from] RepositoryError),
     #[error("IO error: {0}")]
     IoError(#[from] std::io::Error),
 }
@@ -86,23 +97,21 @@ impl GenerateIvTimeSeriesUseCase {
         let mut observations = Vec::new();
         let mut successful_days = 0;
         let mut total_days = 0;
+        let mut skip_counts = IvSkipCounts::default();
 
         // Iterate through date range (trading days only)
         let mut current_date = start_date;
         while current_date <= end_date {
-            total_days += 1;
+            if TradingCalendar::is_trading_day(current_date) {
+                total_days += 1;
 
-            // Attempt to compute observation for this date
-            match self.compute_observation(symbol, current_date, config).await {
-                Ok(Some(obs)) => {
+                // Attempt to compute observation for this date; non-NotFound errors stop the run
+                if let Some(obs) = self
+                    .compute_observation(symbol, current_date, config, &mut skip_counts)
+                    .await?
+                {
                     observations.push(obs);
                     successful_days += 1;
-                }
-                Ok(None) => {
-                    // No data available for this date, skip silently
-                }
-                Err(e) => {
-                    eprintln!("Warning: Error on {}: {:?}", current_date, e);
                 }
             }
 
@@ -121,6 +130,7 @@ impl GenerateIvTimeSeriesUseCase {
             date_range: (start_date, end_date),
             total_days,
             successful_days,
+            skip_counts,
         })
     }
 
@@ -130,6 +140,7 @@ impl GenerateIvTimeSeriesUseCase {
         symbol: &str,
         date: NaiveDate,
         config: &AtmIvConfig,
+        skip_counts: &mut IvSkipCounts,
     ) -> Result<Option<AtmIvObservation>, IvTimeSeriesError> {
         // Build pricing time (EOD = 16:00 Eastern)
         let pricing_timestamp = TradingDate::from_naive_date(date).with_time(&self.market_close);
@@ -138,16 +149,25 @@ impl GenerateIvTimeSeriesUseCase {
         // Get spot price at EOD
         let spot_price = match self.equity_repo.get_spot_price(symbol, pricing_time).await {
             Ok(sp) => sp,
-            Err(_) => return Ok(None), // No data for this date
+            Err(RepositoryError::NotFound(_)) => {
+                skip_counts.days_missing_spot += 1;
+                return Ok(None);
+            }
+            Err(e) => return Err(e.into()),
         };
 
         // Get option chain for this date
         let chain = match self.options_repo.get_option_bars(symbol, date).await {
             Ok(bars) => bars,
-            Err(_) => return Ok(None), // No options data
+            Err(RepositoryError::NotFound(_)) => {
+                skip_counts.days_missing_options += 1;
+                return Ok(None);
+            }
+            Err(e) => return Err(e.into()),
         };
 
         if chain.is_empty() {
+            skip_counts.days_missing_options += 1;
             return Ok(None);
         }
 
@@ -155,6 +175,7 @@ impl GenerateIvTimeSeriesUseCase {
         let options = self.option_bars_to_points(&chain)?;
 
         if options.is_empty() {
+            skip_counts.days_no_valid_options += 1;
             return Ok(None);
         }
 
@@ -375,101 +396,74 @@ impl GenerateIvTimeSeriesUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use async_trait::async_trait;
-    use chrono::{DateTime, Utc};
-    use cs_domain::{repositories::RepositoryError, value_objects::SpotPrice};
+    use cs_domain::{
+        repositories::RepositoryError,
+        testing::{StubEquityRepo, StubOptionsRepo},
+    };
     use rust_decimal::Decimal;
 
-    // Mock repositories for testing
-    struct MockEquityRepo;
-    #[async_trait]
-    impl EquityDataRepository for MockEquityRepo {
-        async fn get_spot_price(
-            &self,
-            _symbol: &str,
-            _time: DateTime<Utc>,
-        ) -> Result<SpotPrice, RepositoryError> {
-            Ok(SpotPrice::new(Decimal::new(10000, 2), Utc::now())) // 100.00
-        }
-
-        async fn get_bars(
-            &self,
-            _symbol: &str,
-            _date: NaiveDate,
-        ) -> Result<Vec<cs_domain::EquityBar>, RepositoryError> {
-            Ok(vec![])
-        }
-    }
-
-    struct MockOptionsRepo;
-    #[async_trait]
-    impl OptionsDataRepository for MockOptionsRepo {
-        async fn get_option_bars_at_time_within(
-            &self,
-            _: &str,
-            _: chrono::DateTime<chrono::Utc>,
-            _: chrono::Duration,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            Err(RepositoryError::NotFound("mock".into()))
-        }
-
-        async fn get_option_bars(
-            &self,
-            _symbol: &str,
-            _date: NaiveDate,
-        ) -> Result<Vec<cs_domain::OptionBar>, RepositoryError> {
-            Ok(vec![])
-        }
-
-        async fn get_option_minute_bars(
-            &self,
-            _symbol: &str,
-            _date: NaiveDate,
-        ) -> Result<Vec<cs_domain::OptionBar>, RepositoryError> {
-            Ok(vec![])
-        }
-
-        async fn get_option_bars_at_time(
-            &self,
-            _symbol: &str,
-            _time: chrono::DateTime<chrono::Utc>,
-        ) -> Result<Vec<cs_domain::OptionBar>, RepositoryError> {
-            Ok(vec![])
-        }
-
-        async fn get_option_bars_at_or_after_time(
-            &self,
-            _symbol: &str,
-            _time: chrono::DateTime<chrono::Utc>,
-            _max_forward_minutes: u32,
-        ) -> Result<(Vec<cs_domain::OptionBar>, chrono::DateTime<chrono::Utc>), RepositoryError>
-        {
-            Err(RepositoryError::NotFound("mock".to_string()))
-        }
-
-        async fn get_available_expirations(
-            &self,
-            _underlying: &str,
-            _as_of_date: NaiveDate,
-        ) -> Result<Vec<NaiveDate>, RepositoryError> {
-            Ok(vec![])
-        }
-
-        async fn get_available_strikes(
-            &self,
-            _underlying: &str,
-            _expiration: NaiveDate,
-            _as_of_date: NaiveDate,
-        ) -> Result<Vec<cs_domain::value_objects::Strike>, RepositoryError> {
-            Ok(vec![])
-        }
+    fn mock_equity_repo() -> StubEquityRepo {
+        StubEquityRepo::constant_spot(Decimal::new(10000, 2)).with_bars(|_, _| Ok(vec![]))
     }
 
     #[test]
     fn test_use_case_creation() {
-        let equity_repo = MockEquityRepo;
-        let options_repo = MockOptionsRepo;
-        let use_case = GenerateIvTimeSeriesUseCase::new(equity_repo, options_repo);
+        let use_case =
+            GenerateIvTimeSeriesUseCase::new(mock_equity_repo(), StubOptionsRepo::empty());
         assert_eq!(use_case.market_close.hour, 16);
+    }
+
+    #[tokio::test]
+    async fn app11_atm_iv_fails_loudly_on_non_not_found_repo_errors() {
+        let d = NaiveDate::from_ymd_opt(2025, 2, 25).unwrap();
+        let cfg = AtmIvConfig::default();
+
+        let bad_spot = GenerateIvTimeSeriesUseCase::new(
+            StubEquityRepo::failing(|| RepositoryError::Storage("corrupt equity".into())),
+            StubOptionsRepo::empty(),
+        );
+        assert!(
+            bad_spot.execute("AAPL", d, d, &cfg).await.is_err(),
+            "corrupt equity must return Err, not Ok with 0 observations"
+        );
+
+        let bad_opts = GenerateIvTimeSeriesUseCase::new(
+            mock_equity_repo(),
+            StubOptionsRepo::failing(|| RepositoryError::Polars("corrupt options".into())),
+        );
+        assert!(
+            matches!(
+                bad_opts.execute("AAPL", d, d, &cfg).await,
+                Err(IvTimeSeriesError::Repository(RepositoryError::Polars(_)))
+            ),
+            "corrupt options must return Err, not Ok with 0 observations"
+        );
+    }
+
+    #[tokio::test]
+    async fn app11_atm_iv_counts_skips_by_reason_and_skips_weekends() {
+        // Sat 2025-02-22 through Tue 2025-02-25 -> 2 trading days (Mon, Tue)
+        let start = NaiveDate::from_ymd_opt(2025, 2, 22).unwrap();
+        let end = NaiveDate::from_ymd_opt(2025, 2, 25).unwrap();
+        let cfg = AtmIvConfig::default();
+
+        let miss_spot = GenerateIvTimeSeriesUseCase::new(
+            StubEquityRepo::failing(|| RepositoryError::NotFound("no spot".into())),
+            StubOptionsRepo::empty(),
+        )
+        .execute("AAPL", start, end, &cfg)
+        .await
+        .unwrap();
+        assert_eq!(miss_spot.total_days, 2);
+        assert_eq!(miss_spot.skip_counts.days_missing_spot, 2);
+        assert_eq!(miss_spot.skip_counts.days_missing_options, 0);
+
+        let empty_opts =
+            GenerateIvTimeSeriesUseCase::new(mock_equity_repo(), StubOptionsRepo::empty())
+                .execute("AAPL", start, end, &cfg)
+                .await
+                .unwrap();
+        assert_eq!(empty_opts.total_days, 2);
+        assert_eq!(empty_opts.skip_counts.days_missing_options, 2);
     }
 }
