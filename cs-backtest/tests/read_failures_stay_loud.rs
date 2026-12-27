@@ -28,7 +28,7 @@ use cs_domain::{
     DEFAULT_HEDGE_MARGIN_RATE, DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
 };
 use cs_position::ExecutionConfig;
-use cs_pricing::{CompositePricer, StructuredTradePricer};
+use cs_pricing::CompositePricer;
 use cs_strategy::selection::ATMStrategy;
 use cs_strategy::{
     ComposedStrategy, OptionsStrategy, RuleEvaluator, SignalSpec, StrategyContext, TimingStrategy,
@@ -336,9 +336,8 @@ fn storage_error_on_entry_pricing_aborts_runner_and_matrix() {
     );
 
     let (data, trade) = prepare_healthy_trade(&event, entry, exit);
-    let density_pricer = StructuredTradePricer(
-        CompositePricer::default().with_fill_policy(FillPolicy::Density(DensityFill::default())),
-    );
+    let density_pricer =
+        CompositePricer::default().with_fill_policy(FillPolicy::Density(DensityFill::default()));
     let err = match tokio_test::block_on(execute_priced_trade(
         trade,
         &density_pricer,
@@ -412,7 +411,7 @@ fn storage_error_on_exit_pricing_aborts_runner_and_matrix() {
     );
 
     let (data, trade) = prepare_healthy_trade(&event, entry, exit);
-    let pricer = StructuredTradePricer(CompositePricer::default());
+    let pricer = CompositePricer::default();
     let err = match tokio_test::block_on(execute_priced_trade(
         trade,
         &pricer,
@@ -713,7 +712,7 @@ fn not_found_drops_event_and_continues_runner_and_matrix() {
     );
 
     // Direct execute_priced_trade on exit NotFound returns Ok(Dropped)
-    let pricer = StructuredTradePricer(CompositePricer::default());
+    let pricer = CompositePricer::default();
     let (bad_data, bad_trade) = prepare_healthy_trade(&bad, entry, exit);
     let bad_outcome = tokio_test::block_on(execute_priced_trade(
         bad_trade,

@@ -8,14 +8,9 @@ pub mod condition_pricer;
 pub mod historical_volatility;
 pub mod iv_surface_builder;
 pub mod iv_validation;
-pub mod multi_leg_pricer;
 pub mod spread_pricer;
 
-pub use composite_pricer::{
-    CalendarSpreadPricer, CalendarStraddleCompositePricer, CompositePricer, CompositePricing,
-    IronButterflyCompositePricer, LongIronButterflyCompositePricer, ShortStraddlePricer,
-    StructuredTradePricer,
-};
+pub use composite_pricer::{CompositePricer, CompositePricing};
 pub use condition_pricer::{
     price_trade_with_same_day_fallback, SameDayPricingInput, DEEP_ITM_DELTA_THRESHOLD,
 };
@@ -26,13 +21,7 @@ pub use iv_surface_builder::{
 pub use iv_validation::{
     validate_entry_iv, validate_iv_for_surface, IVValidationError, IVValidator,
 };
-pub use multi_leg_pricer::{
-    ButterflyPricer, ButterflyPricing, CondorPricer, CondorPricing, IronCondorPricer,
-    IronCondorPricing, StranglePricer, StranglePricing,
-};
-pub use spread_pricer::{
-    LegPricing, PricingError, SpreadPricer, SpreadPricing, ToTradingContext, TradePricer,
-};
+pub use spread_pricer::{LegPricing, PricingError, SpreadPricer};
 
 #[cfg(test)]
 mod year_days_tests {

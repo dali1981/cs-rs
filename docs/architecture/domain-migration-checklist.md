@@ -19,8 +19,8 @@ See the vocabulary doc for what "canonical" means per concept.
 | `TradingCampaign` | 🗑️ Retired | ❌ No | — | — | — | Deleted in `one-execution-path` S01 (`DOM-01`, `DOM-10`, `DOM-15`) |
 | `TradeDirection` | ✅ Yes | ❌ No | N/A | N/A | Low | Stable — 2 clean variants |
 | `Greeks` | ✅ Yes | ❌ No | N/A | N/A | Low | Clean; `PositionGreeks` wrapper is correct |
-| `TradeIntent` | ❌ Does not exist | N/A | N/A | N/A | Deferred | Closest current equivalent: `TradeOpportunity` |
-| `ExecutedTrade` | ❌ Does not exist | N/A | N/A | N/A | Deferred | Closest: `CalendarSpreadResult` etc. in `entities.rs` |
+| `TradeIntent` | ❌ Does not exist | N/A | N/A | N/A | Deferred | Legacy `TradeOpportunity` deleted in `one-execution-path` S02 |
+| `ExecutedTrade` | ❌ Does not exist | N/A | N/A | N/A | Deferred | Sole completed-trade record: `StructuredTradeResult` (legacy `*Result` types deleted in `one-execution-path` S02) |
 | `TradeAccounting` | ✅ Yes | ❌ No | ✅ Factory methods | N/A | Low | Well-designed — factory pattern already in place |
 | `BacktestCommand` | ⚠️ Partial | `data_dir` deprecated in `BacktestConfig` | ✅ `BacktestConfigBuilder` | ❌ No — `BacktestConfig` is DTO/domain hybrid | **High** | ADR-0003 target |
 | `CampaignCommand` | 🗑️ Retired | ❌ No | — | — | — | Deleted in `one-execution-path` S01 (`APP-01`, `APP-02`) |
@@ -92,29 +92,17 @@ and the infrastructure adapter mapping function.
 
 #### 6. Define `TradeIntent`
 
-**Decision needed:** Does `TradeOpportunity` become `TradeIntent`, or is `TradeIntent` a
-new type that wraps or replaces it?
-
-**Current state:** `TradeOpportunity` in `cs-domain/src/entities.rs` carries market data
-fields used for strike selection. It is not yet a clean "intent to trade" object.
-
-**Approach when ready:** Create `TradeIntent` in Execution context, deprecate `TradeOpportunity`
-if it fully replaces it, or keep `TradeOpportunity` as the Market Data input and `TradeIntent`
-as the Execution decision.
+**Current state:** Legacy `TradeOpportunity` was deleted alongside the legacy trade structs in
+`one-execution-path` S02. Any future `TradeIntent` design starts from `StructuredTrade` /
+`VehicleSpec`.
 
 ---
 
 #### 7. Define `ExecutedTrade`
 
-**Decision needed:** Should the `*Result` types (`CalendarSpreadResult`, etc.) be split into
-an execution record and an accounting record, or does `ExecutedTrade` simply wrap them?
-
-**Current state:** `CalendarSpreadResult` in `entities.rs` contains both execution fields
-(entry/exit prices, leg details) and PnL fields. It crosses the Execution/Accounting boundary.
-
-**Approach when ready:** Introduce `ExecutedTrade` as an Execution output. Pass it to
-Accounting, which computes `TradePnlRecord` from it. The `*Result` types become aliases or
-are renamed.
+**Current state:** The 8 legacy `*Result` structs were deleted in `one-execution-path` S02;
+flat `StructuredTradeResult` (Model A) is now the sole completed-trade result type. Decomposition
+into an execution envelope + accounting record (Models B/C) remains deferred.
 
 ---
 

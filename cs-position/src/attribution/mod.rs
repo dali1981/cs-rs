@@ -9,7 +9,7 @@ mod leg_attribution;
 mod snapshot_collector;
 mod valuation;
 
-pub use daily_marks::{collect_daily_marks, DailyMarksInput, DailyMarksOutput, HasDailyMarks};
+pub use daily_marks::{collect_daily_marks, DailyMarksInput, DailyMarksOutput};
 pub use greeks_computer::{GreeksComputer, SnapshotGreeks};
 pub use leg_attribution::LegAttributionCalculator;
 pub use snapshot_collector::SnapshotCollector;

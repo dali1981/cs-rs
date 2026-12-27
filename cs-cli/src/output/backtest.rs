@@ -7,10 +7,10 @@ use tabled::{Table, Tabled};
 
 use cs_backtest::{BacktestResult, TradeResultMethods};
 use cs_domain::{
-    per_trade_sharpe, sample_std, HasAccounting, HasTradingCost, ReturnBasis, ToPnlRecord,
+    per_trade_sharpe, sample_std, ReturnBasis, StructuredTradeResult,
     TradeResult as TradeResultTrait,
 };
-use cs_position::margin::bpr::{build_portfolio_bpr_timeline, HasBprTimeline};
+use cs_position::margin::bpr::build_portfolio_bpr_timeline;
 use rust_decimal::Decimal;
 
 use crate::display::ResultRow;
@@ -19,11 +19,8 @@ use crate::display::ResultRow;
 pub struct BacktestOutputHandler;
 
 impl BacktestOutputHandler {
-    /// Display backtest results for any trade type
-    pub fn display<R>(result: &BacktestResult<R>)
-    where
-        R: TradeResultTrait + TradeResultMethods,
-    {
+    /// Display backtest results
+    pub fn display(result: &BacktestResult<StructuredTradeResult>) {
         Self::display_summary(result);
         Self::display_sample_trades(result);
         Self::display_dropped_events(result);
@@ -31,15 +28,7 @@ impl BacktestOutputHandler {
     }
 
     /// Display backtest results with capital-weighted metrics and trading costs
-    pub fn display_with_accounting<R>(result: &BacktestResult<R>)
-    where
-        R: TradeResultTrait
-            + TradeResultMethods
-            + HasAccounting
-            + HasTradingCost
-            + ToPnlRecord
-            + HasBprTimeline,
-    {
+    pub fn display_with_accounting(result: &BacktestResult<StructuredTradeResult>) {
         Self::display_summary(result);
         Self::display_capital_weighted(result);
         Self::display_bpr_metrics(result);
@@ -51,10 +40,7 @@ impl BacktestOutputHandler {
     }
 
     /// Display summary statistics
-    fn display_summary<R>(result: &BacktestResult<R>)
-    where
-        R: TradeResultTrait + TradeResultMethods,
-    {
+    fn display_summary(result: &BacktestResult<StructuredTradeResult>) {
         println!("{}", style("Results:").bold().green());
 
         let win_rate = result.win_rate() * 100.0;
@@ -178,10 +164,7 @@ impl BacktestOutputHandler {
     }
 
     /// Display capital-weighted metrics (more accurate for varying position sizes)
-    fn display_capital_weighted<R>(result: &BacktestResult<R>)
-    where
-        R: TradeResultTrait + TradeResultMethods + HasAccounting + HasBprTimeline,
-    {
+    fn display_capital_weighted(result: &BacktestResult<StructuredTradeResult>) {
         println!("{}", style("Basis Metrics:").bold().cyan());
 
         let configured_basis = result.return_basis.label();
@@ -263,10 +246,7 @@ impl BacktestOutputHandler {
     }
 
     /// Display normalized PnL statistics (time-adjusted metrics from spec)
-    fn display_pnl_statistics<R>(result: &BacktestResult<R>)
-    where
-        R: TradeResultTrait + TradeResultMethods + ToPnlRecord,
-    {
+    fn display_pnl_statistics(result: &BacktestResult<StructuredTradeResult>) {
         let Some(stats) = result.pnl_statistics() else {
             return;
         };
@@ -350,10 +330,7 @@ impl BacktestOutputHandler {
     }
 
     /// Display trading costs breakdown (only if costs were applied)
-    fn display_trading_costs<R>(result: &BacktestResult<R>)
-    where
-        R: TradeResultTrait + TradeResultMethods + HasTradingCost,
-    {
+    fn display_trading_costs(result: &BacktestResult<StructuredTradeResult>) {
         // Only display if costs were actually applied
         if !result.has_trading_costs() {
             return;
@@ -415,10 +392,7 @@ impl BacktestOutputHandler {
     }
 
     /// Display sample trades
-    fn display_sample_trades<R>(result: &BacktestResult<R>)
-    where
-        R: TradeResultTrait + TradeResultMethods,
-    {
+    fn display_sample_trades(result: &BacktestResult<StructuredTradeResult>) {
         if !result.results.is_empty() {
             println!("{}", style("Sample Trades:").bold());
             for (i, trade) in result.results.iter().take(5).enumerate() {
@@ -437,10 +411,7 @@ impl BacktestOutputHandler {
         }
     }
 
-    fn display_bpr_metrics<R>(result: &BacktestResult<R>)
-    where
-        R: TradeResultTrait + TradeResultMethods + HasBprTimeline,
-    {
+    fn display_bpr_metrics(result: &BacktestResult<StructuredTradeResult>) {
         use rust_decimal::prelude::ToPrimitive;
 
         let Some(portfolio) = build_portfolio_bpr_timeline(&result.results) else {
@@ -482,7 +453,7 @@ impl BacktestOutputHandler {
         let mut trade_rocs = Vec::new();
         let mut covered = 0usize;
         for trade in &result.results {
-            let Some(timeline) = trade.bpr_timeline() else {
+            let Some(timeline) = trade.bpr_timeline.as_ref() else {
                 continue;
             };
             covered += 1;
@@ -573,10 +544,7 @@ impl BacktestOutputHandler {
     }
 
     /// Display dropped events summary
-    fn display_dropped_events<R>(result: &BacktestResult<R>)
-    where
-        R: TradeResultTrait + TradeResultMethods,
-    {
+    fn display_dropped_events(result: &BacktestResult<StructuredTradeResult>) {
         if !result.dropped_events.is_empty() {
             println!("{}", style("Dropped Events:").bold().yellow());
 
@@ -598,10 +566,7 @@ impl BacktestOutputHandler {
     }
 
     /// Display summary of degraded optional enrichments (only when non-empty).
-    fn display_degraded_enrichments<R>(result: &BacktestResult<R>)
-    where
-        R: TradeResultTrait + TradeResultMethods,
-    {
+    fn display_degraded_enrichments(result: &BacktestResult<StructuredTradeResult>) {
         let counts = result.degraded_enrichment_counts();
         if counts.is_empty() {
             return;
@@ -629,14 +594,11 @@ impl BacktestOutputHandler {
 
     /// Save results to a JSON file, with the resolved configuration, the
     /// opportunity count and the dropped events beside the trades
-    pub fn save<R>(
-        result: &BacktestResult<R>,
+    pub fn save(
+        result: &BacktestResult<StructuredTradeResult>,
         output: &PathBuf,
         run_config: &serde_json::Value,
-    ) -> Result<()>
-    where
-        R: TradeResultTrait + TradeResultMethods + HasBprTimeline + serde::Serialize,
-    {
+    ) -> Result<()> {
         use anyhow::Context;
 
         Self::check_output_path(output)?;
@@ -851,7 +813,6 @@ mod save_tests {
             unexplained_pnl: None,
             degraded_enrichments: std::collections::BTreeSet::new(),
             success: true,
-            failure_reason: None,
         };
 
         let make_result = |basis| BacktestResult {
@@ -961,7 +922,6 @@ mod save_tests {
                 unexplained_pnl: None,
                 degraded_enrichments: std::collections::BTreeSet::new(),
                 success: true,
-                failure_reason: None,
             }
         };
         degraded_trade

@@ -1,15 +1,14 @@
-use super::StrikeSelector;
+use super::{build_calendar_structured_trade, StrikeSelector};
 use chrono::NaiveDate;
 use cs_analytics::{
     linspace, DeltaVolSurface, IVSurface, InterpolationMode, OpportunityAnalyzer,
     OpportunityAnalyzerConfig, OptionDelta,
 };
-use cs_domain::entities::{CalendarSpread, OptionLeg};
+use cs_domain::entities::{OptionLeg, StructuredTrade};
 use cs_domain::strike_selection::{
-    find_closest_strike, select_expirations, ExpirationCriteria, SelectionError, StrikeMatchMode,
-    TradeSelectionCriteria,
+    find_closest_strike, SelectionError, StrikeMatchMode, TradeSelectionCriteria,
 };
-use cs_domain::value_objects::SpotPrice;
+use cs_domain::value_objects::{SpotPrice, TradeDirection};
 use cs_domain::CallPut;
 use serde::{Deserialize, Serialize};
 
@@ -111,39 +110,16 @@ impl StrikeSelector for DeltaStrategy {
         true
     }
 
-    fn select_calendar_spread(
-        &self,
-        spot: &SpotPrice,
-        surface: &IVSurface,
-        option_type: CallPut,
-        criteria: &ExpirationCriteria,
-    ) -> Result<CalendarSpread, SelectionError> {
-        let expirations = surface.expirations();
-
-        let (short_exp, long_exp) = select_expirations(
-            &expirations,
-            surface.as_of_time().date_naive(),
-            criteria.min_short_dte,
-            criteria.max_short_dte,
-            criteria.min_long_dte,
-            criteria.max_long_dte,
-        )
-        .map_err(|e| {
-            tracing::warn!(symbol = surface.underlying(), error = %e, "Delta selection: expiration selection failed");
-            e
-        })?;
-
-        self.select_calendar_spread_for_expiries(spot, surface, option_type, short_exp, long_exp)
-    }
-
     fn select_calendar_spread_for_expiries(
         &self,
+        vehicle_id: &str,
+        direction: TradeDirection,
         _spot: &SpotPrice,
         surface: &IVSurface,
         option_type: CallPut,
         short_exp: NaiveDate,
         long_exp: NaiveDate,
-    ) -> Result<CalendarSpread, SelectionError> {
+    ) -> Result<StructuredTrade, SelectionError> {
         tracing::debug!(
             symbol = surface.underlying(),
             surface_points = surface.points().len(),
@@ -215,7 +191,7 @@ impl StrikeSelector for DeltaStrategy {
         let short_leg = OptionLeg::new(symbol.clone(), short_strike, short_exp, option_type);
         let long_leg = OptionLeg::new(symbol, long_strike, long_exp, option_type);
 
-        CalendarSpread::new(short_leg, long_leg).map_err(Into::into)
+        build_calendar_structured_trade(vehicle_id, direction, short_leg, long_leg)
     }
 }
 
@@ -255,16 +231,19 @@ mod tests {
     fn select(
         vol_model: InterpolationMode,
         strikes: &[i64],
-    ) -> Result<CalendarSpread, SelectionError> {
+    ) -> Result<StructuredTrade, SelectionError> {
         let as_of = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
         let spot = SpotPrice::new(Decimal::new(100, 0), as_of);
         DeltaStrategy::fixed(0.50, TradeSelectionCriteria::default())
             .with_vol_model(vol_model)
-            .select_calendar_spread(
+            .select_calendar_spread_for_expiries(
+                "calendar-call",
+                TradeDirection::Long,
                 &spot,
                 &surface(as_of, strikes),
                 CallPut::Call,
-                &ExpirationCriteria::new(3, 45, 14, 90),
+                ymd(2025, 1, 31),
+                ymd(2025, 2, 14),
             )
     }
 
@@ -283,25 +262,8 @@ mod tests {
     fn svi_vol_model_selects_on_a_full_smile() {
         let full = [80, 85, 90, 95, 100, 105, 110, 115, 120];
         let spread = select(InterpolationMode::SVI, &full).unwrap();
-        assert_eq!(spread.short_leg.expiration, ymd(2025, 1, 31));
-        assert_eq!(spread.long_leg.expiration, ymd(2025, 2, 14));
-    }
-
-    #[test]
-    fn delta_strategy_rejects_non_calendar_methods() {
-        let as_of = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
-        let spot = SpotPrice::new(Decimal::new(100, 0), as_of);
-        let surf = surface(as_of, &[90, 95, 100, 105, 110]);
-        let strat = DeltaStrategy::fixed(0.30, TradeSelectionCriteria::default());
-        let criteria = ExpirationCriteria::new(3, 45, 14, 90);
-        assert!(matches!(
-            strat.select_long_straddle(&spot, &surf, ymd(2025, 1, 30)),
-            Err(SelectionError::UnsupportedStrategy(_))
-        ));
-        assert!(matches!(
-            strat.select_calendar_straddle(&spot, &surf, &criteria),
-            Err(SelectionError::UnsupportedStrategy(_))
-        ));
+        assert_eq!(spread.legs[0].0.expiration, ymd(2025, 1, 31));
+        assert_eq!(spread.legs[1].0.expiration, ymd(2025, 2, 14));
     }
 
     #[test]
@@ -318,30 +280,55 @@ mod tests {
                 85, 90, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 110, 115,
             ],
         );
-        let criteria = ExpirationCriteria::new(3, 45, 14, 90);
+        let short_exp = ymd(2025, 1, 31);
+        let long_exp = ymd(2025, 2, 14);
 
         let put_25 = DeltaStrategy::fixed(0.25, TradeSelectionCriteria::default())
-            .select_calendar_spread(&spot, &surf, CallPut::Put, &criteria)
+            .select_calendar_spread_for_expiries(
+                "calendar-put",
+                TradeDirection::Long,
+                &spot,
+                &surf,
+                CallPut::Put,
+                short_exp,
+                long_exp,
+            )
             .expect("0.25 put delta should select a strike");
         let put_50 = DeltaStrategy::fixed(0.50, TradeSelectionCriteria::default())
-            .select_calendar_spread(&spot, &surf, CallPut::Put, &criteria)
+            .select_calendar_spread_for_expiries(
+                "calendar-put",
+                TradeDirection::Long,
+                &spot,
+                &surf,
+                CallPut::Put,
+                short_exp,
+                long_exp,
+            )
             .expect("0.50 put delta should select a strike");
         let scan_criteria = TradeSelectionCriteria {
             min_iv_ratio: Some(0.5),
             ..TradeSelectionCriteria::default()
         };
         let put_scan = DeltaStrategy::scanning((0.15, 0.30), 4, scan_criteria)
-            .select_calendar_spread(&spot, &surf, CallPut::Put, &criteria)
+            .select_calendar_spread_for_expiries(
+                "calendar-put",
+                TradeDirection::Long,
+                &spot,
+                &surf,
+                CallPut::Put,
+                short_exp,
+                long_exp,
+            )
             .expect("put delta scan should select a strike");
 
         assert!(
-            put_25.short_leg.strike < put_50.short_leg.strike,
+            put_25.legs[0].0.strike < put_50.legs[0].0.strike,
             "put_25={:?} put_50={:?}",
-            put_25.short_leg.strike,
-            put_50.short_leg.strike
+            put_25.legs[0].0.strike,
+            put_50.legs[0].0.strike
         );
-        assert!(f64::from(put_25.short_leg.strike) < 100.0);
-        assert!(f64::from(put_scan.short_leg.strike) < 100.0);
+        assert!(f64::from(put_25.legs[0].0.strike) < 100.0);
+        assert!(f64::from(put_scan.legs[0].0.strike) < 100.0);
     }
 
     #[test]
@@ -403,18 +390,33 @@ mod tests {
             "expected SVI scan ratios to differ from linear: lin={opps_lin:?} svi={opps_svi:?}"
         );
 
-        let criteria = ExpirationCriteria::new(15, 45, 45, 90);
         let sel_criteria = TradeSelectionCriteria {
             min_iv_ratio: Some(0.0),
             ..TradeSelectionCriteria::default()
         };
         let _lin_spread = DeltaStrategy::scanning((0.25, 0.75), 5, sel_criteria.clone())
             .with_vol_model(InterpolationMode::Linear)
-            .select_calendar_spread(&spot, &iv_surface, CallPut::Call, &criteria)
+            .select_calendar_spread_for_expiries(
+                "calendar-call",
+                TradeDirection::Long,
+                &spot,
+                &iv_surface,
+                CallPut::Call,
+                exp_s,
+                exp_l,
+            )
             .expect("linear scan succeeds");
         let _svi_spread = DeltaStrategy::scanning((0.25, 0.75), 5, sel_criteria)
             .with_vol_model(InterpolationMode::SVI)
-            .select_calendar_spread(&spot, &iv_surface, CallPut::Call, &criteria)
+            .select_calendar_spread_for_expiries(
+                "calendar-call",
+                TradeDirection::Long,
+                &spot,
+                &iv_surface,
+                CallPut::Call,
+                exp_s,
+                exp_l,
+            )
             .expect("svi scan succeeds");
     }
 }

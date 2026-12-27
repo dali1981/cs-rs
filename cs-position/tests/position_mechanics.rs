@@ -1,11 +1,11 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use cs_domain::datetime::eastern_to_utc;
-use cs_domain::entities::{LongStraddle, OptionLeg};
+use cs_domain::entities::{OptionLeg, StructuredTrade};
 use cs_domain::{
     AttributionConfig, CallPut, DeltaComputation, EquityBar, EquityDataRepository, HedgeConfig,
-    HedgeStrategy, OptionBar, OptionsDataRepository, RepositoryError, SpotPrice, Strike,
-    TradeResult, TradeType, TradingCostConfig,
+    HedgeStrategy, LegPosition, OptionBar, OptionsDataRepository, RepositoryError, SpotPrice,
+    Strike, StructureKind, TradeDirection, TradeResult, TradeType, TradingCostConfig,
 };
 use cs_position::{
     compute_position_attribution, ExecutableTrade, ExecutionConfig, HedgePathInput, HedgingEngine,
@@ -137,19 +137,33 @@ async fn position_settlement_hedging_and_attribution_run_without_backtest() {
     let exit_time = eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(15, 55, 0).unwrap());
     let exp = NaiveDate::from_ymd_opt(2025, 2, 21).unwrap();
 
-    let straddle = LongStraddle::new(
-        OptionLeg::new(
-            "TEST".into(),
-            cs_domain::Strike::new(Decimal::new(100, 0)).unwrap(),
-            exp,
-            CallPut::Call,
-        ),
-        OptionLeg::new(
-            "TEST".into(),
-            cs_domain::Strike::new(Decimal::new(100, 0)).unwrap(),
-            exp,
-            CallPut::Put,
-        ),
+    let straddle = StructuredTrade::new(
+        "straddle-long",
+        StructureKind::Straddle,
+        TradeDirection::Long,
+        CallPut::Call,
+        vec![
+            (
+                OptionLeg::new(
+                    "TEST".into(),
+                    cs_domain::Strike::new(Decimal::new(100, 0)).unwrap(),
+                    exp,
+                    CallPut::Call,
+                ),
+                LegPosition::Long,
+            ),
+            (
+                OptionLeg::new(
+                    "TEST".into(),
+                    cs_domain::Strike::new(Decimal::new(100, 0)).unwrap(),
+                    exp,
+                    CallPut::Put,
+                ),
+                LegPosition::Long,
+            ),
+        ],
+        None,
+        false,
     )
     .unwrap();
 

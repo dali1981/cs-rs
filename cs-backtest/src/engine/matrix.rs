@@ -10,8 +10,7 @@ use cs_domain::{
     SurfaceFeatureSnapshot, TradableEvent,
 };
 use cs_position::validate_structured_entry;
-use cs_pricing::composite_pricer::{CompositePricing, StructuredTradePricer};
-use cs_pricing::TradePricer;
+use cs_pricing::composite_pricer::CompositePricing;
 use cs_strategy::{
     extract_surface_features, ComposedStrategy, EntryMetrics, OptionsStrategy, SignalSpec,
     StrategyContext, VehicleBuilder, VehicleSpec,
@@ -132,7 +131,7 @@ impl BacktestUseCase {
             }
         }
 
-        let pricer = StructuredTradePricer(self.base_pricer());
+        let pricer = self.base_pricer();
         let exec_config = &self.deps.exec_config;
         let selector = self.deps.selector.as_ref();
         let criteria = &self.deps.criteria;
@@ -197,7 +196,7 @@ impl BacktestUseCase {
                     // 3. Precompute optional FillPolicy::Density long-window snapshot ONCE per event.
                     let density_window = match prepare_density_entry_window(
                         &event.symbol,
-                        pricer.fill_policy(),
+                        pricer.inner().fill_policy(),
                         options_repo.as_ref(),
                         equity_repo.as_ref(),
                         event,

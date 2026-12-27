@@ -6,10 +6,9 @@ use rust_decimal::Decimal;
 use std::collections::BTreeSet;
 
 use cs_domain::{
-    margin_engine_for_config, BprInputs, BprSnapshot, BprTimeline, CalendarSpreadResult,
-    CalendarStraddleResult, CompositeTrade, EquityDataRepository, HedgeInput, HedgePosition,
-    IronButterflyResult, MarginConfig, MarginMode, OptionLegInput, OptionRight,
-    OptionsDataRepository, StraddleResult, StructuredTradeResult, TradeResult,
+    margin_engine_for_config, BprInputs, BprSnapshot, BprTimeline, CompositeTrade,
+    EquityDataRepository, HedgeInput, HedgePosition, MarginConfig, MarginMode, OptionLegInput,
+    OptionRight, OptionsDataRepository, StructuredTradeResult, TradeResult,
 };
 
 /// Result of attaching optional BPR timeline snapshots, including any skipped timestamps.
@@ -19,65 +18,9 @@ pub struct BprTimelineOutput {
     pub failed_timestamps: Vec<(DateTime<Utc>, String)>,
 }
 
-use crate::settlement::{ExecutableTrade, ExecutionError};
-use cs_pricing::composite_pricer::CompositePricing;
+use crate::settlement::ExecutionError;
+use cs_pricing::composite_pricer::{CompositePricer, CompositePricing};
 use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
-use cs_pricing::TradePricer;
-
-pub trait HasBprTimeline {
-    fn bpr_timeline(&self) -> Option<&BprTimeline>;
-    fn set_bpr_timeline(&mut self, timeline: Option<BprTimeline>);
-}
-
-impl HasBprTimeline for CalendarSpreadResult {
-    fn bpr_timeline(&self) -> Option<&BprTimeline> {
-        self.bpr_timeline.as_ref()
-    }
-
-    fn set_bpr_timeline(&mut self, timeline: Option<BprTimeline>) {
-        self.bpr_timeline = timeline;
-    }
-}
-
-impl HasBprTimeline for IronButterflyResult {
-    fn bpr_timeline(&self) -> Option<&BprTimeline> {
-        self.bpr_timeline.as_ref()
-    }
-
-    fn set_bpr_timeline(&mut self, timeline: Option<BprTimeline>) {
-        self.bpr_timeline = timeline;
-    }
-}
-
-impl HasBprTimeline for StraddleResult {
-    fn bpr_timeline(&self) -> Option<&BprTimeline> {
-        self.bpr_timeline.as_ref()
-    }
-
-    fn set_bpr_timeline(&mut self, timeline: Option<BprTimeline>) {
-        self.bpr_timeline = timeline;
-    }
-}
-
-impl HasBprTimeline for CalendarStraddleResult {
-    fn bpr_timeline(&self) -> Option<&BprTimeline> {
-        self.bpr_timeline.as_ref()
-    }
-
-    fn set_bpr_timeline(&mut self, timeline: Option<BprTimeline>) {
-        self.bpr_timeline = timeline;
-    }
-}
-
-impl HasBprTimeline for StructuredTradeResult {
-    fn bpr_timeline(&self) -> Option<&BprTimeline> {
-        self.bpr_timeline.as_ref()
-    }
-
-    fn set_bpr_timeline(&mut self, timeline: Option<BprTimeline>) {
-        self.bpr_timeline = timeline;
-    }
-}
 
 #[derive(Debug, Clone)]
 pub struct BprPricingContext {
@@ -94,9 +37,9 @@ fn hedge_shares_at(pos: &HedgePosition, ts: DateTime<Utc>) -> i32 {
         .sum()
 }
 
-pub async fn build_bpr_timeline<T, Pr>(
+pub async fn build_bpr_timeline<T>(
     trade: &T,
-    pricer: &Pr,
+    pricer: &CompositePricer,
     options_repo: &dyn OptionsDataRepository,
     equity_repo: &dyn EquityDataRepository,
     entry_time: DateTime<Utc>,
@@ -106,8 +49,7 @@ pub async fn build_bpr_timeline<T, Pr>(
     margin_config: &MarginConfig,
 ) -> Result<BprTimelineOutput, ExecutionError>
 where
-    T: ExecutableTrade<Pricer = Pr> + CompositeTrade + Clone + Send + Sync,
-    Pr: TradePricer<Trade = T, Pricing = CompositePricing>,
+    T: CompositeTrade + Clone + Send + Sync,
 {
     if matches!(margin_config.mode, MarginMode::Off) {
         return Ok(BprTimelineOutput::default());
@@ -132,7 +74,7 @@ where
 
     let mut snapshots = Vec::new();
     let mut failed_timestamps = Vec::new();
-    let Some(symbol) = ExecutableTrade::symbol(trade).map(str::to_string) else {
+    let Some(symbol) = trade.symbol().map(str::to_string) else {
         return Ok(BprTimelineOutput {
             timeline: None,
             failed_timestamps: vec![(entry_time, "trade has no legs (missing symbol)".into())],
@@ -247,8 +189,7 @@ where
             }
         };
         let spot_f64 = spot.to_f64().unwrap_or(0.0);
-        let pricing = match pricer.price_with_surface(trade, &chain, spot_f64, ts, surface.as_ref())
-        {
+        let pricing = match pricer.price(trade, &chain, spot_f64, ts, surface.as_ref()) {
             Ok(p) => p,
             Err(e) => {
                 let reason = format!("pricing failed: {e}");
@@ -285,15 +226,12 @@ fn latest_snapshot_at_or_before<'a>(
     latest
 }
 
-pub fn build_portfolio_bpr_timeline<R>(results: &[R]) -> Option<BprTimeline>
-where
-    R: TradeResult + HasBprTimeline,
-{
+pub fn build_portfolio_bpr_timeline(results: &[StructuredTradeResult]) -> Option<BprTimeline> {
     let mut times = BTreeSet::new();
     let mut trades = Vec::new();
 
     for result in results {
-        if let Some(timeline) = result.bpr_timeline() {
+        if let Some(timeline) = result.bpr_timeline.as_ref() {
             for snap in &timeline.snapshots {
                 times.insert(snap.ts);
             }

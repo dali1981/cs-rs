@@ -14,9 +14,7 @@ pub mod vehicle;
 
 pub use market_snapshot::{MarketSnapshot, PreparedData};
 pub use rules::RuleEvaluator;
-pub use selection::{
-    ATMStrategy, DeltaScanMode, DeltaStrategy, StrikeSelector, SymmetricMultiLegSelector,
-};
+pub use selection::{ATMStrategy, DeltaScanMode, DeltaStrategy, StrikeSelector};
 pub use signal::SignalSpec;
 pub use strategy::{EntryMetrics, OptionsStrategy, StrategyContext, StrategyRejection};
 pub use surface_features::{extract_surface_features, DEFAULT_RISK_FREE_RATE};

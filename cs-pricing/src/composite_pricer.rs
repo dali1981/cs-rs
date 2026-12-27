@@ -9,7 +9,7 @@ use cs_domain::{
 use rust_decimal::Decimal;
 
 use crate::condition_pricer::{apply_calendar_arb_to_composite, normalize_conditions};
-use crate::spread_pricer::{LegPricing, PricingError, SpreadPricer, TradePricer};
+use crate::spread_pricer::{LegPricing, PricingError, SpreadPricer};
 
 /// Pricing result for a composite trade
 #[derive(Debug, Clone)]
@@ -224,18 +224,6 @@ impl CompositePricing {
     }
 }
 
-impl crate::spread_pricer::ToTradingContext for CompositePricing {
-    fn to_trading_context(
-        &self,
-        symbol: &str,
-        spot: f64,
-        time: DateTime<Utc>,
-        trade_type: TradeType,
-    ) -> TradingContext {
-        CompositePricing::to_trading_context(self, symbol, spot, time, trade_type)
-    }
-}
-
 /// Generic pricer for any composite trade
 pub struct CompositePricer {
     inner: SpreadPricer,
@@ -360,371 +348,6 @@ impl CompositePricer {
 impl Default for CompositePricer {
     fn default() -> Self {
         Self::new(SpreadPricer::new())
-    }
-}
-
-// ============================================================================
-// TradePricer implementations for each CompositeTrade type
-// These enable CompositePricer to be used with the generic execute_trade()
-// ============================================================================
-
-use cs_domain::{
-    CalendarSpread, CalendarStraddle, IronButterfly, LongIronButterfly, LongStraddle,
-    ShortStraddle, StructuredTrade,
-};
-
-impl TradePricer for CompositePricer {
-    type Trade = LongStraddle;
-    type Pricing = CompositePricing;
-
-    fn fill_policy(&self) -> cs_domain::FillPolicy {
-        self.inner.fill_policy()
-    }
-
-    fn condition_pricing(&self) -> ConditionPricingConfig {
-        self.inner.condition_pricing()
-    }
-
-    fn price_with_surface(
-        &self,
-        trade: &LongStraddle,
-        chain: &[cs_domain::OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-    ) -> Result<CompositePricing, PricingError> {
-        self.price(trade, chain, spot, timestamp, iv_surface)
-    }
-
-    fn price_with_same_day_fallback(
-        &self,
-        trade: &LongStraddle,
-        chain: &[cs_domain::OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-        _same_day_chain: &[cs_domain::OptionBar],
-        same_day_surface: Option<&IVSurface>,
-    ) -> Result<CompositePricing, PricingError> {
-        self.price_with_same_day(trade, chain, spot, timestamp, iv_surface, same_day_surface)
-    }
-}
-
-/// Newtype wrapper to enable TradePricer impl for ShortStraddle
-pub struct ShortStraddlePricer(pub CompositePricer);
-
-impl ShortStraddlePricer {
-    pub fn new() -> Self {
-        Self(CompositePricer::default())
-    }
-}
-
-impl Default for ShortStraddlePricer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl TradePricer for ShortStraddlePricer {
-    type Trade = ShortStraddle;
-    type Pricing = CompositePricing;
-
-    fn fill_policy(&self) -> cs_domain::FillPolicy {
-        self.0.inner().fill_policy()
-    }
-
-    fn condition_pricing(&self) -> ConditionPricingConfig {
-        self.0.inner().condition_pricing()
-    }
-
-    fn price_with_surface(
-        &self,
-        trade: &ShortStraddle,
-        chain: &[cs_domain::OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-    ) -> Result<CompositePricing, PricingError> {
-        self.0.price(trade, chain, spot, timestamp, iv_surface)
-    }
-
-    fn price_with_same_day_fallback(
-        &self,
-        trade: &ShortStraddle,
-        chain: &[cs_domain::OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-        _same_day_chain: &[cs_domain::OptionBar],
-        same_day_surface: Option<&IVSurface>,
-    ) -> Result<CompositePricing, PricingError> {
-        self.0
-            .price_with_same_day(trade, chain, spot, timestamp, iv_surface, same_day_surface)
-    }
-}
-
-/// Newtype wrapper to enable TradePricer impl for CalendarSpread
-pub struct CalendarSpreadPricer(pub CompositePricer);
-
-impl CalendarSpreadPricer {
-    pub fn new() -> Self {
-        Self(CompositePricer::default())
-    }
-}
-
-impl Default for CalendarSpreadPricer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl TradePricer for CalendarSpreadPricer {
-    type Trade = CalendarSpread;
-    type Pricing = CompositePricing;
-
-    fn fill_policy(&self) -> cs_domain::FillPolicy {
-        self.0.inner().fill_policy()
-    }
-
-    fn condition_pricing(&self) -> ConditionPricingConfig {
-        self.0.inner().condition_pricing()
-    }
-
-    fn price_with_surface(
-        &self,
-        trade: &CalendarSpread,
-        chain: &[cs_domain::OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-    ) -> Result<CompositePricing, PricingError> {
-        self.0.price(trade, chain, spot, timestamp, iv_surface)
-    }
-
-    fn price_with_same_day_fallback(
-        &self,
-        trade: &CalendarSpread,
-        chain: &[cs_domain::OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-        _same_day_chain: &[cs_domain::OptionBar],
-        same_day_surface: Option<&IVSurface>,
-    ) -> Result<CompositePricing, PricingError> {
-        self.0
-            .price_with_same_day(trade, chain, spot, timestamp, iv_surface, same_day_surface)
-    }
-}
-
-/// Newtype wrapper to enable TradePricer impl for IronButterfly
-pub struct IronButterflyCompositePricer(pub CompositePricer);
-
-impl IronButterflyCompositePricer {
-    pub fn new() -> Self {
-        Self(CompositePricer::default())
-    }
-}
-
-impl Default for IronButterflyCompositePricer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl TradePricer for IronButterflyCompositePricer {
-    type Trade = IronButterfly;
-    type Pricing = CompositePricing;
-
-    fn fill_policy(&self) -> cs_domain::FillPolicy {
-        self.0.inner().fill_policy()
-    }
-
-    fn condition_pricing(&self) -> ConditionPricingConfig {
-        self.0.inner().condition_pricing()
-    }
-
-    fn price_with_surface(
-        &self,
-        trade: &IronButterfly,
-        chain: &[cs_domain::OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-    ) -> Result<CompositePricing, PricingError> {
-        self.0.price(trade, chain, spot, timestamp, iv_surface)
-    }
-
-    fn price_with_same_day_fallback(
-        &self,
-        trade: &IronButterfly,
-        chain: &[cs_domain::OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-        _same_day_chain: &[cs_domain::OptionBar],
-        same_day_surface: Option<&IVSurface>,
-    ) -> Result<CompositePricing, PricingError> {
-        self.0
-            .price_with_same_day(trade, chain, spot, timestamp, iv_surface, same_day_surface)
-    }
-}
-
-/// Newtype wrapper to enable TradePricer impl for LongIronButterfly
-pub struct LongIronButterflyCompositePricer(pub CompositePricer);
-
-impl LongIronButterflyCompositePricer {
-    pub fn new() -> Self {
-        Self(CompositePricer::default())
-    }
-}
-
-impl Default for LongIronButterflyCompositePricer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl TradePricer for LongIronButterflyCompositePricer {
-    type Trade = LongIronButterfly;
-    type Pricing = CompositePricing;
-
-    fn fill_policy(&self) -> cs_domain::FillPolicy {
-        self.0.inner().fill_policy()
-    }
-
-    fn condition_pricing(&self) -> ConditionPricingConfig {
-        self.0.inner().condition_pricing()
-    }
-
-    fn price_with_surface(
-        &self,
-        trade: &LongIronButterfly,
-        chain: &[cs_domain::OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-    ) -> Result<CompositePricing, PricingError> {
-        self.0.price(trade, chain, spot, timestamp, iv_surface)
-    }
-
-    fn price_with_same_day_fallback(
-        &self,
-        trade: &LongIronButterfly,
-        chain: &[cs_domain::OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-        _same_day_chain: &[cs_domain::OptionBar],
-        same_day_surface: Option<&IVSurface>,
-    ) -> Result<CompositePricing, PricingError> {
-        self.0
-            .price_with_same_day(trade, chain, spot, timestamp, iv_surface, same_day_surface)
-    }
-}
-
-/// Newtype wrapper to enable TradePricer impl for CalendarStraddle
-pub struct CalendarStraddleCompositePricer(pub CompositePricer);
-
-impl CalendarStraddleCompositePricer {
-    pub fn new() -> Self {
-        Self(CompositePricer::default())
-    }
-}
-
-impl Default for CalendarStraddleCompositePricer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl TradePricer for CalendarStraddleCompositePricer {
-    type Trade = CalendarStraddle;
-    type Pricing = CompositePricing;
-
-    fn fill_policy(&self) -> cs_domain::FillPolicy {
-        self.0.inner().fill_policy()
-    }
-
-    fn condition_pricing(&self) -> ConditionPricingConfig {
-        self.0.inner().condition_pricing()
-    }
-
-    fn price_with_surface(
-        &self,
-        trade: &CalendarStraddle,
-        chain: &[cs_domain::OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-    ) -> Result<CompositePricing, PricingError> {
-        self.0.price(trade, chain, spot, timestamp, iv_surface)
-    }
-
-    fn price_with_same_day_fallback(
-        &self,
-        trade: &CalendarStraddle,
-        chain: &[cs_domain::OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-        _same_day_chain: &[cs_domain::OptionBar],
-        same_day_surface: Option<&IVSurface>,
-    ) -> Result<CompositePricing, PricingError> {
-        self.0
-            .price_with_same_day(trade, chain, spot, timestamp, iv_surface, same_day_surface)
-    }
-}
-
-/// Newtype wrapper to enable TradePricer impl for StructuredTrade
-pub struct StructuredTradePricer(pub CompositePricer);
-
-impl StructuredTradePricer {
-    pub fn new() -> Self {
-        Self(CompositePricer::default())
-    }
-}
-
-impl Default for StructuredTradePricer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl TradePricer for StructuredTradePricer {
-    type Trade = StructuredTrade;
-    type Pricing = CompositePricing;
-
-    fn fill_policy(&self) -> cs_domain::FillPolicy {
-        self.0.inner().fill_policy()
-    }
-
-    fn condition_pricing(&self) -> ConditionPricingConfig {
-        self.0.inner().condition_pricing()
-    }
-
-    fn price_with_surface(
-        &self,
-        trade: &StructuredTrade,
-        chain: &[cs_domain::OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-    ) -> Result<CompositePricing, PricingError> {
-        self.0.price(trade, chain, spot, timestamp, iv_surface)
-    }
-
-    fn price_with_same_day_fallback(
-        &self,
-        trade: &StructuredTrade,
-        chain: &[cs_domain::OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-        _same_day_chain: &[cs_domain::OptionBar],
-        same_day_surface: Option<&IVSurface>,
-    ) -> Result<CompositePricing, PricingError> {
-        self.0
-            .price_with_same_day(trade, chain, spot, timestamp, iv_surface, same_day_surface)
     }
 }
 
@@ -881,12 +504,12 @@ mod tests {
     }
 
     #[test]
-    fn structured_trade_pricer_forwards_policies_and_satisfies_put_call_parity() {
+    fn composite_pricer_forwards_policies_and_satisfies_put_call_parity() {
         use chrono::NaiveDate;
         use cs_analytics::bs_price;
         use cs_domain::{
             CallPut, MarketTime, OptionBar, OptionLeg, StandardButterfly, Strike, StructureKind,
-            TradeDirection,
+            StructuredTrade, TradeDirection,
         };
         use rust_decimal::prelude::ToPrimitive;
 
@@ -965,30 +588,20 @@ mod tests {
 
         let fill_policy = cs_domain::FillPolicy::FixedWindow;
         let condition_pricing = ConditionPricingConfig::default();
-        let pricer = StructuredTradePricer(
-            CompositePricer::default()
-                .with_fill_policy(fill_policy)
-                .with_condition_pricing(condition_pricing),
-        );
-        assert_eq!(pricer.fill_policy(), fill_policy);
-        assert_eq!(pricer.condition_pricing(), condition_pricing);
+        let pricer = CompositePricer::default()
+            .with_fill_policy(fill_policy)
+            .with_condition_pricing(condition_pricing);
+        assert_eq!(pricer.inner().fill_policy(), fill_policy);
+        assert_eq!(pricer.inner().condition_pricing(), condition_pricing);
 
         let bfly_px = pricer
-            .price_with_surface(&long_call_butterfly, &chain, spot, pricing_time, None)
+            .price(&long_call_butterfly, &chain, spot, pricing_time, None)
             .unwrap();
         let ib_px = pricer
-            .price_with_surface(&short_iron_butterfly, &chain, spot, pricing_time, None)
+            .price(&short_iron_butterfly, &chain, spot, pricing_time, None)
             .unwrap();
         let bfly_fallback = pricer
-            .price_with_same_day_fallback(
-                &long_call_butterfly,
-                &chain,
-                spot,
-                pricing_time,
-                None,
-                &[],
-                None,
-            )
+            .price_with_same_day(&long_call_butterfly, &chain, spot, pricing_time, None, None)
             .unwrap();
         assert_eq!(bfly_fallback.net_cost, bfly_px.net_cost);
 

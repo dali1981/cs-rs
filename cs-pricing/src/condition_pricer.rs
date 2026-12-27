@@ -17,8 +17,9 @@ use cs_domain::{
 use rust_decimal::Decimal;
 use tracing::debug;
 
+use crate::composite_pricer::{CompositePricer, CompositePricing};
 use crate::iv_surface_builder::build_iv_surface_minute_aligned;
-use crate::spread_pricer::{LegPricing, PricingError, TradePricer};
+use crate::spread_pricer::{LegPricing, PricingError};
 
 /// Minimum absolute reference delta (`|N(d1)|` for calls, `|N(d1) - 1|` for puts)
 /// required to classify an ITM option as delta-1 / intrinsic-dominated under
@@ -371,7 +372,7 @@ pub fn apply_calendar_arb_pair(
 }
 
 /// Apply [`CalendarArbPolicy`] to every same-strike, same-type short/long calendar pair in a
-/// composite trade (covers `CalendarSpread` and `CalendarStraddle` uniformly).
+/// composite trade (covers calendar spreads and calendar straddles uniformly).
 pub fn apply_calendar_arb_to_composite(
     policy: CalendarArbPolicy,
     symbol: &str,
@@ -427,17 +428,14 @@ pub fn apply_calendar_arb_to_composite(
 ///
 /// Zero extra repository I/O occurs when `missing_quote_policy` is `Error` or `OppositeTypeParity`,
 /// or when the primary window succeeds.
-pub async fn price_trade_with_same_day_fallback<Pr>(
-    pricer: &Pr,
-    trade: &Pr::Trade,
+pub async fn price_trade_with_same_day_fallback<T: cs_domain::trade::CompositeTrade>(
+    pricer: &CompositePricer,
+    trade: &T,
     input: SameDayPricingInput<'_>,
     options_repo: &dyn OptionsDataRepository,
     equity_repo: &dyn EquityDataRepository,
-) -> Result<Pr::Pricing, PricingError>
-where
-    Pr: TradePricer + ?Sized,
-{
-    match pricer.price_with_surface(
+) -> Result<CompositePricing, PricingError> {
+    match pricer.price(
         trade,
         input.chain,
         input.spot,
@@ -446,7 +444,7 @@ where
     ) {
         Ok(pricing) => Ok(pricing),
         Err(PricingError::InvalidIV(orig_err))
-            if pricer.condition_pricing().missing_quote_policy
+            if pricer.inner().condition_pricing().missing_quote_policy
                 == MissingQuotePolicy::SameDaySameTypePrint =>
         {
             let lookback = same_day_session_lookback(input.timestamp);
@@ -468,13 +466,12 @@ where
             };
             let same_day_surface =
                 build_iv_surface_minute_aligned(&same_day_chain, equity_repo, input.symbol).await?;
-            pricer.price_with_same_day_fallback(
+            pricer.price_with_same_day(
                 trade,
                 input.chain,
                 input.spot,
                 input.timestamp,
                 input.iv_surface,
-                &same_day_chain,
                 same_day_surface.as_ref(),
             )
         }
@@ -485,11 +482,12 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::composite_pricer::{CalendarSpreadPricer, CompositePricer};
     use crate::spread_pricer::SpreadPricer;
     use chrono::TimeZone;
     use cs_analytics::IVPoint;
-    use cs_domain::{CalendarSpread, ConditionPricingConfig, OptionLeg};
+    use cs_domain::{
+        ConditionPricingConfig, OptionLeg, StructureKind, StructuredTrade, TradeDirection,
+    };
     use rust_decimal::prelude::ToPrimitive;
 
     fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
@@ -520,13 +518,36 @@ mod tests {
         }
     }
 
-    fn barrick_calendar() -> CalendarSpread {
-        let strike = Strike::try_from(21.5).unwrap();
-        CalendarSpread::new(
-            OptionLeg::new("B".to_string(), strike, ymd(2025, 8, 8), CallPut::Call),
-            OptionLeg::new("B".to_string(), strike, ymd(2025, 8, 15), CallPut::Call),
+    fn make_calendar(
+        symbol: &str,
+        strike: f64,
+        short_exp: NaiveDate,
+        long_exp: NaiveDate,
+    ) -> StructuredTrade {
+        let strike = Strike::try_from(strike).unwrap();
+        StructuredTrade::new(
+            "calendar-call",
+            StructureKind::Calendar,
+            TradeDirection::Long,
+            CallPut::Call,
+            vec![
+                (
+                    OptionLeg::new(symbol.to_string(), strike, short_exp, CallPut::Call),
+                    LegPosition::Short,
+                ),
+                (
+                    OptionLeg::new(symbol.to_string(), strike, long_exp, CallPut::Call),
+                    LegPosition::Long,
+                ),
+            ],
+            None,
+            false,
         )
         .unwrap()
+    }
+
+    fn barrick_calendar() -> StructuredTrade {
+        make_calendar("B", 21.5, ymd(2025, 8, 8), ymd(2025, 8, 15))
     }
 
     /// Surface matching the Barrick Gold (`B`) 2025-08-07 19:55Z exit anomaly:
@@ -655,42 +676,25 @@ mod tests {
             earlier,
             Decimal::try_from(spot).unwrap(),
         );
-        let spread = CalendarSpread::new(
-            OptionLeg::new(
-                "HCA".into(),
-                Strike::try_from(360.0).unwrap(),
-                short_exp,
-                CallPut::Call,
-            ),
-            OptionLeg::new(
-                "HCA".into(),
-                Strike::try_from(360.0).unwrap(),
-                long_exp,
-                CallPut::Call,
-            ),
-        )
-        .unwrap();
+        let spread = make_calendar("HCA", 360.0, short_exp, long_exp);
 
-        let pricer = CalendarSpreadPricer(CompositePricer::default().with_condition_pricing(
-            ConditionPricingConfig {
-                missing_quote_policy: MissingQuotePolicy::SameDaySameTypePrint,
-                ..ConditionPricingConfig::default()
-            },
-        ));
+        let pricer = CompositePricer::default().with_condition_pricing(ConditionPricingConfig {
+            missing_quote_policy: MissingQuotePolicy::SameDaySameTypePrint,
+            ..ConditionPricingConfig::default()
+        });
         // Primary pass fails loudly so caller fetches same-day surface on demand
         assert!(pricer
-            .price_with_surface(&spread, &[], spot, ts, Some(&primary_surface))
+            .price(&spread, &[], spot, ts, Some(&primary_surface))
             .is_err());
 
         // Fallback pass succeeds using same-day same-type calls and emits exact tag
         let priced = pricer
-            .price_with_same_day_fallback(
+            .price_with_same_day(
                 &spread,
                 &[],
                 spot,
                 ts,
                 Some(&primary_surface),
-                &[],
                 Some(&same_day_surface),
             )
             .unwrap();
@@ -709,9 +713,9 @@ mod tests {
         let surface = barrick_corrupted_surface(ts, spot);
 
         // Default config: DeepItmPolicy::Off, CalendarArbPolicy::Allow
-        let pricer = CalendarSpreadPricer(CompositePricer::default());
+        let pricer = CompositePricer::default();
         let priced = pricer
-            .price_with_surface(&spread, &[], spot, ts, Some(&surface))
+            .price(&spread, &[], spot, ts, Some(&surface))
             .unwrap();
 
         // Short leg keeps corrupted 131.54% IV -> inverted negative net_cost (zero price mutation)
@@ -732,14 +736,12 @@ mod tests {
         let spread = barrick_calendar();
         let surface = barrick_corrupted_surface(ts, spot);
 
-        let pricer = CalendarSpreadPricer(CompositePricer::default().with_condition_pricing(
-            ConditionPricingConfig {
-                deep_itm_policy: DeepItmPolicy::IntrinsicDeltaOne,
-                ..ConditionPricingConfig::default()
-            },
-        ));
+        let pricer = CompositePricer::default().with_condition_pricing(ConditionPricingConfig {
+            deep_itm_policy: DeepItmPolicy::IntrinsicDeltaOne,
+            ..ConditionPricingConfig::default()
+        });
         let priced = pricer
-            .price_with_surface(&spread, &[], spot, ts, Some(&surface))
+            .price(&spread, &[], spot, ts, Some(&surface))
             .unwrap();
 
         let short = &priced.legs[0].0;
@@ -779,14 +781,12 @@ mod tests {
         let spread = barrick_calendar();
         let surface = barrick_corrupted_surface(ts, spot);
 
-        let pricer = CalendarSpreadPricer(CompositePricer::default().with_condition_pricing(
-            ConditionPricingConfig {
-                calendar_arb_policy: CalendarArbPolicy::Reject,
-                ..ConditionPricingConfig::default()
-            },
-        ));
+        let pricer = CompositePricer::default().with_condition_pricing(ConditionPricingConfig {
+            calendar_arb_policy: CalendarArbPolicy::Reject,
+            ..ConditionPricingConfig::default()
+        });
         let err = pricer
-            .price_with_surface(&spread, &[], spot, ts, Some(&surface))
+            .price(&spread, &[], spot, ts, Some(&surface))
             .unwrap_err();
         assert!(matches!(err, PricingError::CalendarStaticArbitrage { .. }));
     }
@@ -798,14 +798,12 @@ mod tests {
         let spread = barrick_calendar();
         let surface = barrick_corrupted_surface(ts, spot);
 
-        let pricer = CalendarSpreadPricer(CompositePricer::default().with_condition_pricing(
-            ConditionPricingConfig {
-                calendar_arb_policy: CalendarArbPolicy::Clamp,
-                ..ConditionPricingConfig::default()
-            },
-        ));
+        let pricer = CompositePricer::default().with_condition_pricing(ConditionPricingConfig {
+            calendar_arb_policy: CalendarArbPolicy::Clamp,
+            ..ConditionPricingConfig::default()
+        });
         let priced = pricer
-            .price_with_surface(&spread, &[], spot, ts, Some(&surface))
+            .price(&spread, &[], spot, ts, Some(&surface))
             .unwrap();
 
         assert!(
@@ -901,27 +899,11 @@ mod tests {
             ts,
             Decimal::try_from(spot).unwrap(),
         );
-        let spread = CalendarSpread::new(
-            OptionLeg::new(
-                "HCA".into(),
-                Strike::try_from(360.0).unwrap(),
-                short_exp,
-                CallPut::Call,
-            ),
-            OptionLeg::new(
-                "HCA".into(),
-                Strike::try_from(360.0).unwrap(),
-                long_exp,
-                CallPut::Call,
-            ),
-        )
-        .unwrap();
-        let pricer = CalendarSpreadPricer(CompositePricer::default().with_condition_pricing(
-            ConditionPricingConfig {
-                missing_quote_policy: MissingQuotePolicy::SameDaySameTypePrint,
-                ..ConditionPricingConfig::default()
-            },
-        ));
+        let spread = make_calendar("HCA", 360.0, short_exp, long_exp);
+        let pricer = CompositePricer::default().with_condition_pricing(ConditionPricingConfig {
+            missing_quote_policy: MissingQuotePolicy::SameDaySameTypePrint,
+            ..ConditionPricingConfig::default()
+        });
         let options_repo = FaultInjectingOptionsRepo::new(StubOptionsRepo::new())
             .fail_at_time_within(|_, _, _| {
                 Some(RepositoryError::Storage("corrupt same-day".into()))

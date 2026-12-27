@@ -6,7 +6,7 @@ use cs_domain::{
     ApplyCosts, AttributionConfig, FailureReason, HedgeConfig, MarginConfig, ReadFailure,
     RepositoryError, TradeType, TradingCostCalculator, TradingCostConfig,
 };
-use cs_pricing::{PricingError, ToTradingContext};
+use cs_pricing::{CompositePricing, PricingError};
 use rust_decimal::Decimal;
 use thiserror::Error;
 
@@ -220,11 +220,11 @@ impl ExecutionConfig {
     }
 
     /// Calculate entry and exit trading costs and apply them to `result`.
-    pub fn apply_trading_costs<R, P>(
+    pub fn apply_trading_costs<R>(
         &self,
         result: &mut R,
-        entry_pricing: &P,
-        exit_pricing: &P,
+        entry_pricing: &CompositePricing,
+        exit_pricing: &CompositePricing,
         symbol: &str,
         entry_spot: f64,
         exit_spot: f64,
@@ -233,7 +233,6 @@ impl ExecutionConfig {
         trade_type: TradeType,
     ) where
         R: ApplyCosts,
-        P: ToTradingContext,
     {
         let entry_ctx =
             entry_pricing.to_trading_context(symbol, entry_spot, entry_time, trade_type);

@@ -129,9 +129,12 @@ mod tests {
     use chrono::NaiveDate;
     use cs_analytics::bs_price;
     use cs_domain::eastern_to_utc;
-    use cs_domain::entities::{CalendarSpread, OptionLeg};
+    use cs_domain::entities::{OptionLeg, StructuredTrade};
     use cs_domain::repositories::RepositoryError;
-    use cs_domain::value_objects::{CallPut, EquityBar, OptionBar, SpotPrice, Strike};
+    use cs_domain::trade::LegPosition;
+    use cs_domain::value_objects::{
+        CallPut, EquityBar, OptionBar, SpotPrice, Strike, StructureKind, TradeDirection,
+    };
     use rust_decimal::Decimal;
 
     fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
@@ -241,7 +244,7 @@ mod tests {
         }
     }
 
-    fn calendar() -> CalendarSpread {
+    fn calendar() -> StructuredTrade {
         let leg = |expiration| {
             OptionLeg::new(
                 "TEST".into(),
@@ -250,7 +253,19 @@ mod tests {
                 cs_domain::CallPut::Call,
             )
         };
-        CalendarSpread::new(leg(ymd(2025, 1, 31)), leg(ymd(2025, 2, 14))).unwrap()
+        StructuredTrade::new(
+            "calendar-call",
+            StructureKind::Calendar,
+            TradeDirection::Long,
+            CallPut::Call,
+            vec![
+                (leg(ymd(2025, 1, 31)), LegPosition::Short),
+                (leg(ymd(2025, 2, 14)), LegPosition::Long),
+            ],
+            None,
+            false,
+        )
+        .unwrap()
     }
 
     /// The delta comes from the snapshot at the check time, not from the

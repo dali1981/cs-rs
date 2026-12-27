@@ -19,15 +19,14 @@ Exactly one trade execution engine, one trade and result model, one composite pr
 
 2. **R2 — Single trade and result model (`STR-05`, `DOM-03`, `F4`, S05/S06 legacy cleanup).**
    - `StructuredTrade` and flat `StructuredTradeResult` (Model A) are the sole trade and completed-trade result types.
-   - All 10 legacy trade structs in `cs-domain/src/entities.rs` are deleted (including `CalendarSpread`, after updating `StrikeSelector::select_calendar_spread_for_expiries` to return lightweight selected legs/strikes or `StructuredTrade`). The 7 unused legacy `StrikeSelector` methods and `SymmetricMultiLegSelector` (`cs-strategy/src/selection/multi_leg.rs`) are deleted.
+   - All 10 legacy trade structs in `cs-domain/src/entities.rs` (plus coupled `TradeOpportunity`, `StraddleDirection`, `StraddleTrade`, `IronButterflyDirection`, `IronButterflyTrade`, and `PricingSource`) are deleted. `StrikeSelector::select_calendar_spread_for_expiries` takes `(vehicle_id, direction, ...)` and returns `Result<StructuredTrade, SelectionError>` directly (preserving symbol, option-type, and strict `short_exp < long_exp` validation). The 7 unused legacy `StrikeSelector` methods, `select_calendar_spread`, `select_multi_leg`, and `SymmetricMultiLegSelector` (`cs-strategy/src/selection/multi_leg.rs`) are deleted.
    - All 8 legacy `cs-position/src/settlement/*_impl.rs` files are deleted (eliminating `F4`, the `LongIronButterfly` breakeven formula bug, and all positional leg indexing).
-   - All 8 legacy `*Result` structs in `cs-domain/src/entities/results.rs`, legacy `cost_impls`/`accounting_impls` impls, and legacy `HasBprTimeline`/`HasDailyMarks` impls are deleted.
-   - `StructuredTradeResult::{success, failure_reason}` and `to_failed_result` are inspected and retired if zero callers remain (or documented explicitly if still required by an external/serde contract).
+   - All 8 legacy `*Result` structs in `cs-domain/src/entities/results.rs`, legacy `cost_impls`/`accounting_impls`/`ToPnlRecord` impls, `HasBprTimeline`/`HasDailyMarks`, and `cs-position/src/hedging/analytics.rs` `StraddleResult` coupling (migrated to `StructuredTradeResult`) are deleted.
+   - `ExecutableTrade::to_failed_result` and `StructuredTradeResult::failure_reason` are deleted (`FailureReason` enum remains for `ExecutionError`/`FailedTrade`). `StructuredTradeResult::success` stays (Model A) because it is emitted as the Parquet `"success"` column in `cs-cli/src/output/structured_df.rs` and read by 5 research notebooks.
 
-3. **R3 — Single composite pricer contract (`PRC-10`).**
-   - `CompositePricer` is the sole `TradePricer` implementation.
-   - `cs-pricing/src/multi_leg_pricer.rs` (4 LSP-breaking multi-leg pricers), all 6 `CompositePricer` newtype wrappers in `cs-pricing/src/composite_pricer.rs`, and `SpreadPricer`'s `TradePricer` impl are deleted.
-   - `TradePricer` removes default method bodies for `fill_policy`, `condition_pricing`, and `price_with_same_day_fallback`, so omitting any contract method is a compile error.
+3. **R3 — Single composite pricer, no `TradePricer` trait (`PRC-10`).**
+   - `CompositePricer` is the sole trade pricer used directly across `cs-pricing`, `cs-position`, and `cs-backtest`.
+   - `cs-pricing/src/multi_leg_pricer.rs` (4 LSP-breaking multi-leg pricers), all 6 `CompositePricer` newtype wrappers in `cs-pricing/src/composite_pricer.rs`, `SpreadPricing`, `SpreadPricer::{price_spread, price_spread_with_surface, price_spread_internal}`, `impl TradePricer for SpreadPricer`, `pub trait TradePricer`, and `pub trait ToTradingContext` are all deleted (per owner decision 2026-12-27: remove `TradePricer` altogether rather than tightening trait defaults).
 
 4. **R4 — 4-strike `Condor` and `IronCondor` on `StructureKind` & `VehicleBuilder`.**
    - Both real 4-strike single-right **`Condor`** (`K1 < K2 < K3 < K4`, all calls or all puts — replacing the misnamed legacy `struct Condor` that enforced `near_call == near_put`) and **`IronCondor`** (`K1 P < K2 P < K3 C < K4 C`) are added to `StructureKind`, `StructuredTrade`, `VehicleSpec`/`VehicleBuilder`, `structured_trade_impl.rs` (`capital_required_per_contract`, `has_static_arb_violation`, exact piecewise-linear max loss), `RegTOptionEngine`, and `cs-cli` (`MatrixArgs` + `investment_io.rs`).

@@ -11,8 +11,8 @@ use crate::hedging::HedgePosition;
 use crate::position::{DailyMarkSnapshot, PositionAttribution};
 use crate::trade::{CompositeIV, LegPosition, TradeResult};
 use crate::value_objects::{
-    CallPut, EarningsTime, EnrichmentDegradation, FailureReason, LegSources, PriceSource,
-    PricingConditionTag, Strike, StructureKind, SurfaceFeatureSnapshot, TradeDirection,
+    CallPut, EarningsTime, EnrichmentDegradation, LegSources, PriceSource, PricingConditionTag,
+    Strike, StructureKind, SurfaceFeatureSnapshot, TradeDirection,
 };
 use crate::BprTimeline;
 
@@ -155,8 +155,6 @@ pub struct StructuredTradeResult {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub degraded_enrichments: BTreeSet<EnrichmentDegradation>,
     pub success: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub failure_reason: Option<FailureReason>,
 }
 
 impl StructuredTradeResult {
@@ -408,7 +406,6 @@ mod tests {
             unexplained_pnl: None,
             degraded_enrichments: BTreeSet::new(),
             success: true,
-            failure_reason: None,
         }
     }
 
@@ -671,5 +668,46 @@ mod tests {
         assert!(acct.capital_required.is_none());
         assert_eq!(acct.return_on_capital, None);
         assert_eq!(acct.return_on_basis(ReturnBasis::Premium), Some(0.375));
+    }
+
+    #[test]
+    fn trade_result_gross_identity_for_long_and_short_structured_results() {
+        let assert_gross = |label: &str, r: &dyn TradeResult, expected_entry_sign: i8| {
+            if expected_entry_sign > 0 {
+                assert!(
+                    r.entry_cost() > Decimal::ZERO,
+                    "{label}: entry_cost must be > 0"
+                );
+            } else {
+                assert!(
+                    r.entry_cost() < Decimal::ZERO,
+                    "{label}: entry_cost must be < 0"
+                );
+            }
+            assert_eq!(
+                r.exit_value() - r.entry_cost(),
+                r.pnl(),
+                "{label}: gross identity exit_value - entry_cost == pnl"
+            );
+        };
+
+        let long_res = sample_result(
+            StructureKind::Straddle,
+            TradeDirection::Long,
+            dec!(400),
+            dec!(550),
+            Some(dec!(400)),
+            Some(dec!(400)),
+        );
+        let short_res = sample_result(
+            StructureKind::Straddle,
+            TradeDirection::Short,
+            dec!(-400),
+            dec!(-250),
+            Some(dec!(2500)),
+            None,
+        );
+        assert_gross("structured long", &long_res, 1);
+        assert_gross("structured short", &short_res, -1);
     }
 }

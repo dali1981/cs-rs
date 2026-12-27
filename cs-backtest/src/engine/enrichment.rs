@@ -9,17 +9,16 @@ use cs_domain::{
 };
 use cs_position::{
     build_bpr_timeline, collect_daily_marks, compute_position_attribution, BprPricingContext,
-    DailyMarksInput, ExecutableTrade, ExecutionConfig,
+    DailyMarksInput, ExecutionConfig,
 };
-use cs_pricing::composite_pricer::CompositePricing;
-use cs_pricing::TradePricer;
+use cs_pricing::composite_pricer::CompositePricer;
 
 /// Attach the optional BPR timeline onto `result`, recording degradation tags on
 /// partial or failed builds.
-pub(crate) async fn attach_bpr_timeline<T, Pr>(
+pub(crate) async fn attach_bpr_timeline<T>(
     result: &mut StructuredTradeResult,
     trade: &T,
-    pricer: &Pr,
+    pricer: &CompositePricer,
     options_repo: &dyn OptionsDataRepository,
     equity_repo: &dyn EquityDataRepository,
     entry_time: DateTime<Utc>,
@@ -27,8 +26,7 @@ pub(crate) async fn attach_bpr_timeline<T, Pr>(
     pricing_contexts: Option<&[BprPricingContext]>,
     exec_config: &ExecutionConfig,
 ) where
-    T: ExecutableTrade<Pricer = Pr> + CompositeTrade + Clone + Send + Sync,
-    Pr: TradePricer<Trade = T, Pricing = CompositePricing>,
+    T: CompositeTrade + Clone + Send + Sync,
 {
     if matches!(exec_config.margin_config.mode, MarginMode::Off) {
         return;
@@ -128,10 +126,10 @@ async fn attach_position_attribution<T>(
     }
 }
 
-async fn attach_daily_marks<T, Pr>(
+async fn attach_daily_marks<T>(
     result: &mut StructuredTradeResult,
     trade: &T,
-    pricer: &Pr,
+    pricer: &CompositePricer,
     options_repo: &dyn OptionsDataRepository,
     equity_repo: &dyn EquityDataRepository,
     entry_time: DateTime<Utc>,
@@ -140,8 +138,7 @@ async fn attach_daily_marks<T, Pr>(
     exit_spot: f64,
     exec_config: &ExecutionConfig,
 ) where
-    T: ExecutableTrade<Pricer = Pr> + CompositeTrade + Send + Sync,
-    Pr: TradePricer<Trade = T, Pricing = CompositePricing>,
+    T: CompositeTrade + Send + Sync,
 {
     if !exec_config.capture_daily_marks {
         return;
@@ -215,17 +212,16 @@ pub(crate) struct PostTradeEnrichmentContext<'a> {
 /// Precondition: `result.hedge_position` and `result.total_pnl_with_hedge` (if hedged)
 /// are already finalized. `daily_marks` runs last because it consumes `bpr_timeline`
 /// and `hedge_position`.
-pub(crate) async fn attach_post_trade_enrichments<T, Pr>(
+pub(crate) async fn attach_post_trade_enrichments<T>(
     result: &mut StructuredTradeResult,
     trade: &T,
-    pricer: &Pr,
+    pricer: &CompositePricer,
     options_repo: Arc<dyn OptionsDataRepository>,
     equity_repo: Arc<dyn EquityDataRepository>,
     ctx: PostTradeEnrichmentContext<'_>,
     exec_config: &ExecutionConfig,
 ) where
-    T: ExecutableTrade<Pricer = Pr> + CompositeTrade + Clone + Send + Sync,
-    Pr: TradePricer<Trade = T, Pricing = CompositePricing>,
+    T: CompositeTrade + Clone + Send + Sync,
 {
     attach_bpr_timeline(
         result,

@@ -9,8 +9,7 @@ use crate::PositionAttribution;
 
 /// Common interface for trade execution results
 ///
-/// Implemented by `StructuredTradeResult` and remaining legacy result types
-/// until they are retired in S02.
+/// Implemented by `StructuredTradeResult`.
 pub trait TradeResult: Send + Sync {
     /// Symbol being traded
     fn symbol(&self) -> &str;

@@ -8,8 +8,7 @@ use cs_position::{
     simulate_with_hedging_prepriced, BprPricingContext, EntryPricingContext, ExecutableTrade,
     ExecutionConfig, HedgedSimulationOutput,
 };
-use cs_pricing::composite_pricer::CompositePricing;
-use cs_pricing::TradePricer;
+use cs_pricing::composite_pricer::{CompositePricer, CompositePricing};
 use cs_strategy::market_snapshot::PreparedData;
 use cs_strategy::rules::RuleEvaluator;
 use rust_decimal::prelude::ToPrimitive;
@@ -170,9 +169,9 @@ pub(crate) async fn prepare_density_entry_window(
     }
 }
 
-pub(crate) async fn price_entry_with_fill_policy<T, Pr>(
+pub(crate) async fn price_entry_with_fill_policy<T>(
     trade: &T,
-    pricer: &Pr,
+    pricer: &CompositePricer,
     data: &PreparedData,
     long_window: Option<&(Vec<OptionBar>, Option<cs_analytics::IVSurface>)>,
     options_repo: &dyn OptionsDataRepository,
@@ -181,8 +180,7 @@ pub(crate) async fn price_entry_with_fill_policy<T, Pr>(
     entry_time: DateTime<Utc>,
 ) -> Result<(CompositePricing, Option<DateTime<Utc>>), StepError>
 where
-    T: ExecutableTrade<Pricer = Pr, Pricing = CompositePricing>,
-    Pr: TradePricer<Trade = T, Pricing = CompositePricing>,
+    T: ExecutableTrade<Pricing = CompositePricing> + CompositeTrade,
 {
     let (pricing_chain, pricing_surface) = match long_window {
         Some((chain, surface)) => (chain.as_slice(), surface.as_ref()),
@@ -220,9 +218,9 @@ where
     Ok((entry_pricing, pricing_surface.map(|s| s.as_of_time())))
 }
 
-pub(crate) async fn simulate_and_finalize_trade<T, Pr>(
+pub(crate) async fn simulate_and_finalize_trade<T>(
     trade: T,
-    pricer: &Pr,
+    pricer: &CompositePricer,
     entry_pricing: CompositePricing,
     entry_surface_time: Option<DateTime<Utc>>,
     data: &PreparedData,
@@ -235,12 +233,11 @@ pub(crate) async fn simulate_and_finalize_trade<T, Pr>(
     trade_type: TradeType,
 ) -> Result<TradeExecutionOutcome<StructuredTradeResult>, ReadFailure>
 where
-    T: ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = StructuredTradeResult>
+    T: ExecutableTrade<Pricing = CompositePricing, Result = StructuredTradeResult>
         + CompositeTrade
         + Clone
         + Send
         + Sync,
-    Pr: TradePricer<Trade = T, Pricing = CompositePricing> + Send + Sync,
 {
     let bpr_entry_context = BprPricingContext {
         ts: entry_time,
@@ -355,9 +352,9 @@ where
 }
 
 /// Price entry, validate entry, simulate with hedging, apply costs/BPR/attribution.
-pub async fn execute_priced_trade<T, Pr>(
+pub async fn execute_priced_trade<T>(
     trade: T,
-    pricer: &Pr,
+    pricer: &CompositePricer,
     data: &PreparedData,
     rule_evaluator: &RuleEvaluator,
     options_repo: Arc<dyn OptionsDataRepository>,
@@ -368,16 +365,15 @@ pub async fn execute_priced_trade<T, Pr>(
     exit_time: DateTime<Utc>,
 ) -> Result<TradeExecutionOutcome<StructuredTradeResult>, ReadFailure>
 where
-    T: ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = StructuredTradeResult>
+    T: ExecutableTrade<Pricing = CompositePricing, Result = StructuredTradeResult>
         + CompositeTrade
         + Clone
         + Send
         + Sync,
-    Pr: TradePricer<Trade = T, Pricing = CompositePricing> + Send + Sync,
 {
     let density_window = match prepare_density_entry_window(
         ExecutableTrade::symbol(&trade).unwrap_or(&event.symbol),
-        pricer.fill_policy(),
+        pricer.inner().fill_policy(),
         options_repo.as_ref(),
         equity_repo.as_ref(),
         event,
@@ -450,9 +446,7 @@ mod tests {
     use chrono::NaiveDate;
     use cs_analytics::PricingModel;
     use cs_domain::strike_selection::ExpirationCriteria;
-    use cs_pricing::composite_pricer::{
-        CalendarSpreadPricer, CompositePricer, IronButterflyCompositePricer, ShortStraddlePricer,
-    };
+    use cs_pricing::composite_pricer::CompositePricer;
     use cs_strategy::{
         ComposedStrategy, EntryMetrics, OptionsStrategy, RuleEvaluator, SignalSpec,
         StrategyContext, TimingStrategy, VehicleSpec,
@@ -976,7 +970,7 @@ mod tests {
         let outcome: TradeExecutionOutcome<StructuredTradeResult> =
             tokio_test::block_on(execute_priced_trade(
                 trade,
-                &cs_pricing::composite_pricer::StructuredTradePricer(CompositePricer::default()),
+                &CompositePricer::default(),
                 &data,
                 &RuleEvaluator::new(RulesConfig::default()),
                 market.clone(),
@@ -1020,7 +1014,19 @@ mod tests {
                 CallPut::Call,
             )
         };
-        let trade = CalendarSpread::new(leg(ymd(2025, 1, 31)), leg(ymd(2025, 2, 14))).unwrap();
+        let trade = StructuredTrade::new(
+            "calendar-call",
+            StructureKind::Calendar,
+            TradeDirection::Long,
+            CallPut::Call,
+            vec![
+                (leg(ymd(2025, 1, 31)), LegPosition::Short),
+                (leg(ymd(2025, 2, 14)), LegPosition::Long),
+            ],
+            None,
+            false,
+        )
+        .unwrap();
         let no_iv = |cents, expiration| LegPricing {
             price: Decimal::new(cents, 2),
             iv: None,
@@ -1044,7 +1050,7 @@ mod tests {
 
         let sim = tokio_test::block_on(simulate_with_hedging_prepriced(
             &trade,
-            &CalendarSpreadPricer::new(),
+            &CompositePricer::default(),
             market.clone(),
             market,
             at,
@@ -1101,25 +1107,6 @@ mod tests {
             .with_fill_policy(deps.fill_policy)
             .with_max_bar_age_minutes(deps.max_option_bar_age_minutes);
         assert_eq!(composite.inner().pricing_model(), PricingModel::StickyDelta);
-
-        let calendar = CalendarSpreadPricer(
-            CompositePricer::with_pricing_model(deps.pricing_model)
-                .with_fill_policy(deps.fill_policy),
-        );
-        assert_eq!(
-            calendar.0.inner().pricing_model(),
-            PricingModel::StickyDelta
-        );
-        let short = ShortStraddlePricer(
-            CompositePricer::with_pricing_model(deps.pricing_model)
-                .with_fill_policy(deps.fill_policy),
-        );
-        assert_eq!(short.0.inner().pricing_model(), PricingModel::StickyDelta);
-        let butterfly = IronButterflyCompositePricer(composite);
-        assert_eq!(
-            butterfly.0.inner().pricing_model(),
-            PricingModel::StickyDelta
-        );
     }
 
     #[test]
@@ -1302,7 +1289,7 @@ mod tests {
 
         let outcome = tokio_test::block_on(simulate_and_finalize_trade(
             trade,
-            &cs_pricing::composite_pricer::StructuredTradePricer(CompositePricer::default()),
+            &CompositePricer::default(),
             entry_pricing,
             Some(entry),
             &data,
@@ -1395,11 +1382,8 @@ mod tests {
         )
         .unwrap();
         let bars = chain(entry, &[(short_exp, 2.00), (long_exp, 3.00)]);
-        let pricer =
-            cs_pricing::composite_pricer::StructuredTradePricer(CompositePricer::default());
-        let entry_pricing = pricer
-            .price_with_surface(&trade, &bars, 100.0, entry, None)
-            .unwrap();
+        let pricer = CompositePricer::default();
+        let entry_pricing = pricer.price(&trade, &bars, 100.0, entry, None).unwrap();
         let data = PreparedData {
             spot: SpotPrice::new(Decimal::new(100, 0), entry),
             surface: cs_analytics::IVSurface::new(
@@ -1640,11 +1624,8 @@ mod tests {
         )
         .unwrap();
         let bars = chain(entry, &[(short_exp, 2.00), (long_exp, 3.00)]);
-        let pricer =
-            cs_pricing::composite_pricer::StructuredTradePricer(CompositePricer::default());
-        let entry_pricing = pricer
-            .price_with_surface(&trade, &bars, 100.0, entry, None)
-            .unwrap();
+        let pricer = CompositePricer::default();
+        let entry_pricing = pricer.price(&trade, &bars, 100.0, entry, None).unwrap();
         let data = PreparedData {
             spot: SpotPrice::new(Decimal::new(100, 0), entry),
             surface: cs_analytics::IVSurface::new(

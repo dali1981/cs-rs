@@ -4,11 +4,10 @@ use chrono::NaiveDate;
 use cs_domain::entities::cost_impls::pnl_pct_on;
 use cs_domain::trade::{CompositeTrade, LegPosition};
 use cs_domain::{
-    CallPut, EarningsEvent, FailureReason, LegExecutionRecord, LegSources, MarginCalculator,
-    StructureKind, StructuredTrade, StructuredTradeResult, SurfaceFeatureSnapshot, TradeDirection,
-    TradeType, CONTRACT_MULTIPLIER,
+    CallPut, EarningsEvent, LegExecutionRecord, MarginCalculator, StructureKind, StructuredTrade,
+    StructuredTradeResult, SurfaceFeatureSnapshot, TradeDirection, TradeType, CONTRACT_MULTIPLIER,
 };
-use cs_pricing::composite_pricer::{CompositePricing, StructuredTradePricer};
+use cs_pricing::composite_pricer::CompositePricing;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 
@@ -286,7 +285,6 @@ fn vega_breakdown(
 }
 
 impl ExecutableTrade for StructuredTrade {
-    type Pricer = StructuredTradePricer;
     type Pricing = CompositePricing;
     type Result = StructuredTradeResult;
 
@@ -540,89 +538,6 @@ impl ExecutableTrade for StructuredTrade {
             unexplained_pnl,
             degraded_enrichments: std::collections::BTreeSet::new(),
             success: true,
-            failure_reason: None,
-        }
-    }
-
-    fn to_failed_result(
-        &self,
-        output: &SimulationOutput,
-        event: Option<&EarningsEvent>,
-        error: ExecutionError,
-    ) -> StructuredTradeResult {
-        StructuredTradeResult {
-            signal_name: String::new(),
-            vehicle_id: self.vehicle_id.clone(),
-            structure_kind: self.structure_kind,
-            direction: self.direction,
-            option_type: self.option_type,
-            symbol: CompositeTrade::symbol(self)
-                .or_else(|| event.map(|e| e.symbol.as_str()))
-                .unwrap_or_default()
-                .to_string(),
-            earnings_date: event.map(|e| e.earnings_date),
-            earnings_time: event.map(|e| e.earnings_time),
-            entry_time: output.entry_time,
-            exit_time: output.exit_time,
-            n_legs: self.legs.len(),
-            center_strike: self.center_strike(),
-            lower_strike: self.lower_strike(),
-            upper_strike: self.upper_strike(),
-            front_expiry: self.front_expiry(),
-            back_expiry: self.back_expiry(),
-            wing_width_abs: self.wing_width_abs,
-            wing_width_pct_spot: None,
-            is_asymmetric_wings: self.is_asymmetric_wings,
-            surface_features: SurfaceFeatureSnapshot::default(),
-            iv_entry: None,
-            iv_exit: None,
-            iv_change: None,
-            spot_at_entry: 0.0,
-            spot_at_exit: 0.0,
-            spot_ret_pct: None,
-            is_0dte_exit: false,
-            entry_net_cost: Decimal::ZERO,
-            exit_net_cost: Decimal::ZERO,
-            capital_required_val: None,
-            theoretical_max_loss: None,
-            has_static_arb_violation: false,
-            entry_leg_sources: LegSources::default(),
-            exit_leg_sources: LegSources::default(),
-            entry_pricing_conditions: Vec::new(),
-            exit_pricing_conditions: Vec::new(),
-            entry_surface_time: None,
-            exit_surface_time: None,
-            legs: Vec::new(),
-            net_delta: None,
-            net_gamma: None,
-            net_theta: None,
-            net_vega: None,
-            front_vega: None,
-            back_vega: None,
-            weighted_vega: None,
-            gamma_1pct_delta_drift: None,
-            vega_pct_spot: None,
-            theta_pct_spot: None,
-            gross_pnl: Decimal::ZERO,
-            trading_costs: Decimal::ZERO,
-            pnl: Decimal::ZERO,
-            pnl_pct: Decimal::ZERO,
-            ret_on_max_loss_pct: None,
-            hedge_position: None,
-            hedge_pnl: None,
-            total_pnl_with_hedge: None,
-            cost_summary: None,
-            position_attribution: None,
-            bpr_timeline: None,
-            daily_marks: None,
-            delta_pnl: None,
-            gamma_pnl: None,
-            theta_pnl: None,
-            vega_pnl: None,
-            unexplained_pnl: None,
-            degraded_enrichments: std::collections::BTreeSet::new(),
-            success: false,
-            failure_reason: Some(FailureReason::from(&error)),
         }
     }
 }
@@ -1238,9 +1153,9 @@ mod tests {
     }
 
     #[test]
-    fn dom02_short_straddle_capital_and_roc_match_across_structured_and_legacy() {
+    fn dom02_short_straddle_capital_and_roc_use_cboe_margin_and_premium_basis() {
         use chrono::Utc;
-        use cs_domain::{HasAccounting, ReturnBasis, ShortStraddle};
+        use cs_domain::{HasAccounting, ReturnBasis};
 
         let entry = Utc.with_ymd_and_hms(2025, 2, 10, 15, 0, 0).unwrap();
         let exit = Utc.with_ymd_and_hms(2025, 2, 12, 15, 0, 0).unwrap();
@@ -1275,36 +1190,18 @@ mod tests {
             StructureKind::Straddle,
             TradeDirection::Short,
             CallPut::Call,
-            vec![
-                (call.clone(), LegPosition::Short),
-                (put.clone(), LegPosition::Short),
-            ],
+            vec![(call, LegPosition::Short), (put, LegPosition::Short)],
             None,
             false,
         )
         .unwrap();
-        let legacy = ShortStraddle::new(call, put).unwrap();
 
-        let s_res = structured.to_result(entry_pricing.clone(), exit_pricing.clone(), &out, None);
-        let l_res = legacy.to_result(entry_pricing, exit_pricing, &out, None);
+        let s_res = structured.to_result(entry_pricing, exit_pricing, &out, None);
 
         assert_eq!(s_res.pnl, Decimal::from(200));
-        assert_eq!(l_res.pnl, Decimal::from(200));
         assert_eq!(
             s_res.try_capital_required().unwrap().initial_requirement,
             Decimal::new(290420, 2)
-        );
-        assert_eq!(
-            s_res.try_capital_required().unwrap().initial_requirement,
-            l_res.try_capital_required().unwrap().initial_requirement
-        );
-        assert_eq!(
-            s_res.return_on_basis(ReturnBasis::CapitalRequired),
-            l_res.return_on_basis(ReturnBasis::CapitalRequired)
-        );
-        assert_eq!(
-            s_res.return_on_basis(ReturnBasis::Premium),
-            l_res.return_on_basis(ReturnBasis::Premium)
         );
         assert!(
             (s_res.return_on_basis(ReturnBasis::CapitalRequired).unwrap() - (200.0 / 2904.20))
@@ -1314,6 +1211,62 @@ mod tests {
         assert!(
             (s_res.return_on_basis(ReturnBasis::Premium).unwrap() - (200.0 / 915.0)).abs() < 1e-12
         );
+    }
+
+    #[test]
+    fn asymmetric_short_iron_butterfly_and_partial_greeks_on_structured_trade() {
+        use chrono::Utc;
+        use cs_domain::HasAccounting;
+
+        let entry = Utc.with_ymd_and_hms(2025, 2, 10, 15, 0, 0).unwrap();
+        let exit = Utc.with_ymd_and_hms(2025, 2, 11, 15, 0, 0).unwrap();
+        let exp = ymd(2025, 3, 21);
+
+        // Put wing = 100 - 90 = 10, call wing = 105 - 100 = 5 => wider wing = 10.
+        let trade = StructuredTrade::new(
+            "iron-butterfly-short",
+            StructureKind::IronButterfly,
+            TradeDirection::Short,
+            CallPut::Call,
+            vec![
+                (leg(dec(100), exp, CallPut::Call), LegPosition::Short),
+                (leg(dec(100), exp, CallPut::Put), LegPosition::Short),
+                (leg(dec(105), exp, CallPut::Call), LegPosition::Long),
+                (leg(dec(90), exp, CallPut::Put), LegPosition::Long),
+            ],
+            Some(dec(10)),
+            true,
+        )
+        .unwrap();
+
+        // Net credit = (2.50 + 2.50) - (1.00 + 1.00) = 3.00/sh ($300/contract).
+        // One leg missing Greeks => all net Greeks must be None.
+        let pricing = CompositePricing::from_legs(vec![
+            (
+                lp(
+                    dec2(250),
+                    Some(0.30),
+                    exp,
+                    Some(greeks(0.5, 0.02, -0.05, 0.1)),
+                ),
+                LegPosition::Short,
+            ),
+            (lp(dec2(250), Some(0.30), exp, None), LegPosition::Short),
+            (lp(dec2(100), Some(0.30), exp, None), LegPosition::Long),
+            (lp(dec2(100), Some(0.30), exp, None), LegPosition::Long),
+        ]);
+        let out = SimulationOutput::new(entry, exit, 100.0, 100.0, None, exit);
+        let res = trade.to_result(pricing.clone(), pricing, &out, None);
+
+        assert_eq!(res.theoretical_max_loss, Some(dec(700)));
+        assert_eq!(
+            res.try_capital_required().unwrap().initial_requirement,
+            dec(700)
+        );
+        assert_eq!(res.net_delta, None);
+        assert_eq!(res.net_gamma, None);
+        assert_eq!(res.net_theta, None);
+        assert_eq!(res.net_vega, None);
     }
 
     #[test]

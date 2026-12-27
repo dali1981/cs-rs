@@ -3,19 +3,13 @@
 use super::types::ExecutionError;
 use super::types::{ExecutionConfig, SimulationOutput};
 use cs_domain::{ApplyCosts, EarningsEvent, TradeResult, TradeType};
-use cs_pricing::{ToTradingContext, TradePricer};
 
 /// Generic execution interface for trade types
 ///
-/// Trades that implement this trait can be executed using the generic execute_trade() function.
-/// This trait ties together trade → pricer → pricing → result with validation.
+/// This trait ties together trade → pricing → result with validation.
 pub trait ExecutableTrade: Sized + Send + Sync {
-    /// The pricer type for this trade
-    type Pricer: TradePricer<Trade = Self, Pricing = Self::Pricing>;
-
-    /// Pricing output from the pricer (must match Pricer::Pricing)
-    /// Clone is needed for cost calculation (we clone pricing to keep original for costs)
-    type Pricing: Clone + ToTradingContext;
+    /// Pricing output from the pricer
+    type Pricing: Clone;
 
     /// Final execution result type
     /// ApplyCosts is needed for post-processing cost application
@@ -57,17 +51,5 @@ pub trait ExecutableTrade: Sized + Send + Sync {
         exit_pricing: Self::Pricing,
         output: &SimulationOutput,
         event: Option<&EarningsEvent>,
-    ) -> Self::Result;
-
-    /// Construct failure result
-    ///
-    /// Called when execution fails at any point.
-    ///
-    /// `event` is optional to support non-earnings scenarios like rolling trades.
-    fn to_failed_result(
-        &self,
-        output: &SimulationOutput,
-        event: Option<&EarningsEvent>,
-        error: ExecutionError,
     ) -> Self::Result;
 }

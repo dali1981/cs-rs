@@ -7,7 +7,7 @@ use chrono::NaiveDate;
 use cs_analytics::{delta_to_strike_with_iv, DeltaVolSurface, IVSurface, OptionDelta};
 use cs_domain::entities::{OptionLeg, StructuredTrade};
 use cs_domain::strike_selection::{find_closest_strike, ExpirySchedule, SelectionError};
-use cs_domain::trade::{CompositeTrade, LegPosition};
+use cs_domain::trade::LegPosition;
 use cs_domain::value_objects::{
     CallPut, LegSpec, LegStrikeSpec, SpotPrice, Strike, StructureKind, TradeDirection,
     ValidationError, WingSide, WingWidthSpec,
@@ -637,31 +637,15 @@ fn build_calendar_trade(
         std::cmp::Ordering::Greater => (second_exp, first_exp),
         std::cmp::Ordering::Equal => return Err(SelectionError::NoExpirations),
     };
-    let spread = selector.select_calendar_spread_for_expiries(
+    selector.select_calendar_spread_for_expiries(
+        &spec.id,
+        spec.direction,
         ctx.spot,
         ctx.surface,
         spec.option_type,
         near_exp,
         far_exp,
-    )?;
-    let legs = flip_if_short(
-        spread
-            .legs()
-            .into_iter()
-            .map(|(l, p)| (l.clone(), p))
-            .collect(),
-        spec.direction,
-    );
-    StructuredTrade::new(
-        &spec.id,
-        spec.kind,
-        spec.direction,
-        spec.option_type,
-        legs,
-        None,
-        false,
     )
-    .map_err(Into::into)
 }
 
 /// Adapter pairing a structure-blind [`SignalSpec`] with a [`VehicleSpec`].
@@ -749,19 +733,6 @@ impl OptionsStrategy for ComposedStrategy {
                 phase: "filter",
             }),
         }
-    }
-}
-
-fn flip_if_short(
-    legs: Vec<(OptionLeg, LegPosition)>,
-    direction: TradeDirection,
-) -> Vec<(OptionLeg, LegPosition)> {
-    match direction {
-        TradeDirection::Long => legs,
-        TradeDirection::Short => legs
-            .into_iter()
-            .map(|(leg, pos)| (leg, flip_position(pos)))
-            .collect(),
     }
 }
 
@@ -887,6 +858,7 @@ mod tests {
     use cs_analytics::IVPoint;
     use cs_domain::entities::EarningsEvent;
     use cs_domain::strike_selection::{ExpirationCriteria, ExpiryRule, TradeSelectionCriteria};
+    use cs_domain::trade::CompositeTrade;
     use cs_domain::value_objects::EarningsTime;
 
     fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {

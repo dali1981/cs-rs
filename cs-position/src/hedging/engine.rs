@@ -48,10 +48,10 @@ use super::delta_providers::{
     GammaApproximationProvider, HistoricalAverageIVProvider,
 };
 use super::schedule::RehedgeSchedule;
-use crate::settlement::{ExecutableTrade, ExecutionError};
+use crate::settlement::ExecutionError;
 use cs_pricing::historical_volatility::{historical_volatility, HistoricalVolatilityError};
 use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
-use cs_pricing::TradePricer;
+use cs_pricing::{CompositePricer, CompositePricing};
 use std::sync::Arc;
 
 /// Inputs for simulating a pure delta-hedging trajectory over `[entry_time, exit_time]`.
@@ -257,12 +257,11 @@ impl<P> HedgedSimulationOutput<P> {
 /// 3. EXIT: Get spot, build surface, price exit, finalize hedge
 ///
 /// # Type Parameters
-/// * `T` - Trade type implementing ExecutableTrade and CompositeTrade
-/// * `Pr` - Pricer type implementing TradePricer
+/// * `T` - Trade type implementing CompositeTrade
 ///
 /// # Arguments
 /// * `trade` - The trade to simulate
-/// * `pricer` - Pricer for the trade type
+/// * `pricer` - Composite pricer for the trade
 /// * `options_repo` - Options data repository
 /// * `equity_repo` - Equity data repository
 /// * `entry_time` - Entry timestamp
@@ -272,21 +271,19 @@ impl<P> HedgedSimulationOutput<P> {
 ///
 /// # Returns
 /// `HedgedSimulationOutput` with pricing and hedge position
-pub async fn simulate_with_hedging<T, Pr>(
+pub async fn simulate_with_hedging<T>(
     trade: &T,
-    pricer: &Pr,
+    pricer: &CompositePricer,
     options: Arc<dyn OptionsDataRepository>,
     equity: Arc<dyn EquityDataRepository>,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
     hedge_config: Option<&HedgeConfig>,
-) -> Result<HedgedSimulationOutput<Pr::Pricing>, ExecutionError>
+) -> Result<HedgedSimulationOutput<CompositePricing>, ExecutionError>
 where
-    T: ExecutableTrade<Pricer = Pr> + CompositeTrade + Clone + Send + Sync,
-    Pr: TradePricer<Trade = T>,
-    Pr::Pricing: HasDelta + HasGamma + HasIV + Clone,
+    T: CompositeTrade + Clone + Send + Sync,
 {
-    let symbol = ExecutableTrade::symbol(trade).ok_or_else(|| {
+    let symbol = trade.symbol().ok_or_else(|| {
         ExecutionError::InvalidSpread("trade has no legs (missing symbol)".into())
     })?;
     let options_repo = options.as_ref();
@@ -304,7 +301,7 @@ where
     let entry_surface = build_iv_surface_minute_aligned(&entry_chain, equity_repo, symbol).await?;
     let entry_surface_time = entry_surface.as_ref().map(|s| s.as_of_time());
 
-    let entry_pricing = pricer.price_with_surface(
+    let entry_pricing = pricer.price(
         trade,
         &entry_chain,
         entry_spot_f64,
@@ -331,22 +328,20 @@ where
 }
 
 /// Simulate with precomputed entry pricing (skips entry pricing pass).
-pub async fn simulate_with_hedging_prepriced<T, Pr>(
+pub async fn simulate_with_hedging_prepriced<T>(
     trade: &T,
-    pricer: &Pr,
+    pricer: &CompositePricer,
     options: Arc<dyn OptionsDataRepository>,
     equity: Arc<dyn EquityDataRepository>,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
     hedge_config: Option<&HedgeConfig>,
-    entry: EntryPricingContext<Pr::Pricing>,
-) -> Result<HedgedSimulationOutput<Pr::Pricing>, ExecutionError>
+    entry: EntryPricingContext<CompositePricing>,
+) -> Result<HedgedSimulationOutput<CompositePricing>, ExecutionError>
 where
-    T: ExecutableTrade<Pricer = Pr> + CompositeTrade + Clone + Send + Sync,
-    Pr: TradePricer<Trade = T>,
-    Pr::Pricing: HasDelta + HasGamma + HasIV + Clone,
+    T: CompositeTrade + Clone + Send + Sync,
 {
-    let symbol = ExecutableTrade::symbol(trade).ok_or_else(|| {
+    let symbol = trade.symbol().ok_or_else(|| {
         ExecutionError::InvalidSpread("trade has no legs (missing symbol)".into())
     })?;
     let options_repo = options.as_ref();
@@ -420,7 +415,7 @@ where
     let exit_spot_f64 = exit_spot.to_f64();
 
     // Get option chain at exit (with tolerance for timing)
-    let (exit_chain, exit_surface_time) = match pricer.fill_policy() {
+    let (exit_chain, exit_surface_time) = match pricer.inner().fill_policy() {
         cs_domain::FillPolicy::FixedWindow => options_repo
             .get_option_bars_at_or_after_time(symbol, exit_time, 30)
             .await
@@ -618,7 +613,6 @@ pub trait HasIV {
 }
 
 // Implement for common pricing types
-use cs_pricing::composite_pricer::CompositePricing;
 
 impl HasDelta for CompositePricing {
     fn net_delta(&self) -> Option<f64> {
@@ -755,9 +749,10 @@ mod tests {
     async fn gamma_approximation_hedging_fails_on_partial_greeks() {
         use cs_analytics::Greeks;
         use cs_domain::{
-            CalendarSpread, CallPut, DeltaComputation, LegPosition, OptionBar, OptionLeg, Strike,
+            CallPut, DeltaComputation, LegPosition, OptionBar, OptionLeg, Strike, StructureKind,
+            StructuredTrade, TradeDirection,
         };
-        use cs_pricing::{CalendarSpreadPricer, LegPricing};
+        use cs_pricing::LegPricing;
 
         struct DummyOptions;
         #[async_trait]
@@ -828,7 +823,19 @@ mod tests {
         };
         let short_exp = NaiveDate::from_ymd_opt(2025, 1, 31).unwrap();
         let long_exp = NaiveDate::from_ymd_opt(2025, 2, 14).unwrap();
-        let trade = CalendarSpread::new(leg(short_exp), leg(long_exp)).unwrap();
+        let trade = StructuredTrade::new(
+            "calendar-call",
+            StructureKind::Calendar,
+            TradeDirection::Long,
+            CallPut::Call,
+            vec![
+                (leg(short_exp), LegPosition::Short),
+                (leg(long_exp), LegPosition::Long),
+            ],
+            None,
+            false,
+        )
+        .unwrap();
         let pricing = CompositePricing::from_legs(vec![
             (
                 LegPricing {
@@ -871,7 +878,7 @@ mod tests {
 
         let sim = simulate_with_hedging_prepriced(
             &trade,
-            &CalendarSpreadPricer::new(),
+            &CompositePricer::default(),
             options,
             equity,
             at,
@@ -1022,8 +1029,10 @@ mod tests {
     #[tokio::test]
     async fn rehedge_spot_storage_error_aborts_simulation() {
         use cs_domain::testing::{FaultInjectingEquityRepo, StubOptionsRepo};
-        use cs_domain::{CallPut, DeltaComputation, LegPosition, OptionLeg, Strike};
-        use cs_pricing::CalendarSpreadPricer;
+        use cs_domain::{
+            CallPut, DeltaComputation, LegPosition, OptionLeg, Strike, StructureKind,
+            StructuredTrade, TradeDirection,
+        };
 
         let day = NaiveDate::from_ymd_opt(2025, 1, 27).unwrap();
         let entry = eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(10, 0, 0).unwrap());
@@ -1039,7 +1048,19 @@ mod tests {
         };
         let short_exp = NaiveDate::from_ymd_opt(2025, 1, 31).unwrap();
         let long_exp = NaiveDate::from_ymd_opt(2025, 2, 14).unwrap();
-        let trade = cs_domain::CalendarSpread::new(leg(short_exp), leg(long_exp)).unwrap();
+        let trade = StructuredTrade::new(
+            "calendar-call",
+            StructureKind::Calendar,
+            TradeDirection::Long,
+            CallPut::Call,
+            vec![
+                (leg(short_exp), LegPosition::Short),
+                (leg(long_exp), LegPosition::Long),
+            ],
+            None,
+            false,
+        )
+        .unwrap();
         let pricing = CompositePricing::from_legs(vec![
             (
                 cs_pricing::LegPricing {
@@ -1096,7 +1117,7 @@ mod tests {
 
         let err = simulate_with_hedging_prepriced(
             &trade,
-            &CalendarSpreadPricer::new(),
+            &CompositePricer::default(),
             options,
             equity,
             entry,

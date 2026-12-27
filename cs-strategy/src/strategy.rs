@@ -101,7 +101,7 @@ pub struct StrategyRejection {
 /// Completely independent of pricing assumptions, fill policies, hedging,
 /// transaction costs, margin/BPR, and backtest execution loops.
 pub trait OptionsStrategy: Send + Sync {
-    /// The concrete option structure produced (e.g., CalendarSpread, LongStraddle).
+    /// The concrete option structure produced (`StructuredTrade`).
     type Trade: CompositeTrade + Clone + Send + Sync;
 
     /// Strategy identity (e.g. "calendar_spread", "long_straddle").

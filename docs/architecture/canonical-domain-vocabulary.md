@@ -250,11 +250,12 @@ use `Greeks::spread()` factory method or sum via `Add`.
 - `ExecutedTrade` is the handoff from Execution to Accounting. It carries entry price, legs,
   and execution metadata — but not PnL (that is computed by Accounting).
 - `TradePnlRecord` (in `cs-domain/src/pnl/record.rs`) is the current closest equivalent for
-  the Accounting view. `CalendarSpreadResult` / `StraddleResult` etc. in `entities.rs`
-  combine execution output and PnL fields — they are the current de facto `ExecutedTrade`.
+  the Accounting view. `StructuredTradeResult` (in `cs-domain/src/entities/structured_result.rs`)
+  combines execution output and PnL fields — it is the sole completed-trade result type after
+  `one-execution-path` S02 retired the 8 legacy per-structure `*Result` structs.
 
 **Current closest equivalents:**
-- `CalendarSpreadResult`, `StraddleResult`, `IronButterflyResult` in `cs-domain/src/entities.rs`
+- `StructuredTradeResult` in `cs-domain/src/entities/structured_result.rs`
 - `TradePnlRecord` in `cs-domain/src/pnl/record.rs`
 
 ---

@@ -7,81 +7,11 @@ use cs_analytics::{
     PricingIVProvider, PricingModel,
 };
 use cs_domain::{
-    CalendarSpread, CallPut, ConditionPricingConfig, DensityFill, FillPolicy, MarketTime,
-    MissingQuotePolicy, OptionBar, PriceSource, PricingConditionTag, Strike, TradeType,
-    TradingContext, TradingDate, TradingTimestamp,
+    CallPut, ConditionPricingConfig, DensityFill, FillPolicy, MarketTime, MissingQuotePolicy,
+    OptionBar, PriceSource, PricingConditionTag, Strike, TradingDate, TradingTimestamp,
 };
 
-use crate::condition_pricer::{
-    apply_calendar_arb_pair, normalize_conditions, try_opposite_type_iv_fallback,
-    try_price_deep_itm, CalendarArbPair, DeepItmContract,
-};
-
-/// Trait for pricing outputs that can produce a `TradingContext` for cost calculation.
-pub trait ToTradingContext {
-    fn to_trading_context(
-        &self,
-        symbol: &str,
-        spot: f64,
-        time: DateTime<Utc>,
-        trade_type: TradeType,
-    ) -> TradingContext;
-}
-
-/// Generic pricing interface for trade pricers
-///
-/// All trade-specific pricers (SpreadPricer, CompositePricer, etc.) implement this trait
-/// to enable generic execution.
-pub trait TradePricer: Send + Sync {
-    /// The trade type this pricer handles
-    type Trade;
-
-    /// The pricing result type (contains leg prices, IVs, greeks)
-    type Pricing;
-
-    /// Price a trade using pre-built IV surface
-    ///
-    /// # Arguments
-    /// * `trade` - The trade to price
-    /// * `chain` - Option chain data at pricing time
-    /// * `spot` - Underlying spot price
-    /// * `timestamp` - Pricing timestamp
-    /// * `iv_surface` - Pre-built IV surface for interpolation
-    fn price_with_surface(
-        &self,
-        trade: &Self::Trade,
-        chain: &[OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-    ) -> Result<Self::Pricing, PricingError>;
-
-    /// How this pricer takes a leg's price from the chain. Callers that choose the chain
-    /// to price from read it: the density policy prices from a longer window.
-    fn fill_policy(&self) -> FillPolicy {
-        FillPolicy::FixedWindow
-    }
-
-    /// Condition-pricing policies configured on this pricer (default: all OFF / `Allow`).
-    fn condition_pricing(&self) -> ConditionPricingConfig {
-        ConditionPricingConfig::default()
-    }
-
-    /// Re-price using a same-day fallback chain/surface ONLY for legs that fail primary IV lookup
-    /// under `MissingQuotePolicy::SameDaySameTypePrint`.
-    fn price_with_same_day_fallback(
-        &self,
-        trade: &Self::Trade,
-        chain: &[OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-        _same_day_chain: &[OptionBar],
-        _same_day_surface: Option<&IVSurface>,
-    ) -> Result<Self::Pricing, PricingError> {
-        self.price_with_surface(trade, chain, spot, timestamp, iv_surface)
-    }
-}
+use crate::condition_pricer::{try_opposite_type_iv_fallback, try_price_deep_itm, DeepItmContract};
 
 /// Error type for pricing operations
 #[derive(Debug, thiserror::Error)]
@@ -174,15 +104,6 @@ pub struct LegPricing {
     pub conditions: Vec<PricingConditionTag>,
 }
 
-/// Pricing result for a calendar spread
-#[derive(Debug, Clone)]
-pub struct SpreadPricing {
-    pub short_leg: LegPricing,
-    pub long_leg: LegPricing,
-    pub net_cost: Decimal, // Long - Short (for calendar spread)
-    pub conditions: Vec<PricingConditionTag>,
-}
-
 /// Service for pricing options using Black-Scholes
 pub struct SpreadPricer {
     bs_config: BSConfig,
@@ -260,114 +181,7 @@ impl SpreadPricer {
         self.bs_config.risk_free_rate
     }
 
-    /// Price a calendar spread using option chain data
-    pub fn price_spread(
-        &self,
-        spread: &CalendarSpread,
-        chain: &[OptionBar],
-        spot_price: f64,
-        pricing_time: DateTime<Utc>,
-    ) -> Result<SpreadPricing, PricingError> {
-        // Build IV surface for fallback interpolation
-        let iv_surface = self.build_iv_surface(chain, spot_price, pricing_time, spread.symbol());
-
-        self.price_spread_with_surface(spread, chain, spot_price, pricing_time, iv_surface.as_ref())
-    }
-
-    /// Price a calendar spread using a pre-built IV surface
-    ///
-    /// Use this when you have a minute-aligned IV surface built with per-option spot prices.
-    pub fn price_spread_with_surface(
-        &self,
-        spread: &CalendarSpread,
-        chain: &[OptionBar],
-        spot_price: f64,
-        pricing_time: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-    ) -> Result<SpreadPricing, PricingError> {
-        self.price_spread_internal(spread, chain, spot_price, pricing_time, iv_surface, None)
-    }
-
-    pub(crate) fn price_spread_internal(
-        &self,
-        spread: &CalendarSpread,
-        chain: &[OptionBar],
-        spot_price: f64,
-        pricing_time: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-        same_day_surface: Option<&IVSurface>,
-    ) -> Result<SpreadPricing, PricingError> {
-        // Create pricing provider based on configured pricing model
-        let pricing_provider = self
-            .pricing_model
-            .to_provider_with_rate(self.bs_config.risk_free_rate);
-
-        let mut short_pricing = self.price_leg_with_same_day(
-            spread.symbol(),
-            &spread.short_leg.strike,
-            spread.short_leg.expiration,
-            spread.short_leg.option_type,
-            chain,
-            spot_price,
-            pricing_time,
-            iv_surface,
-            same_day_surface,
-            pricing_provider.as_ref(),
-        )?;
-
-        let long_pricing = self.price_leg_with_same_day(
-            spread.symbol(),
-            &spread.long_leg.strike,
-            spread.long_leg.expiration,
-            spread.long_leg.option_type,
-            chain,
-            spot_price,
-            pricing_time,
-            iv_surface,
-            same_day_surface,
-            pricing_provider.as_ref(),
-        )?;
-
-        let mut conditions = Vec::new();
-        conditions.extend_from_slice(&short_pricing.conditions);
-        conditions.extend_from_slice(&long_pricing.conditions);
-
-        // Apply calendar static no-arbitrage policy for same-strike, same-type calendars
-        if spread.short_leg.strike == spread.long_leg.strike
-            && spread.short_leg.option_type == spread.long_leg.option_type
-        {
-            let pair = CalendarArbPair {
-                symbol: spread.symbol(),
-                strike: spread.short_leg.strike.into(),
-                option_type: spread.short_leg.option_type,
-                spot: spot_price,
-                short_ttm: self.calculate_ttm(pricing_time, spread.short_leg.expiration),
-                long_ttm: self.calculate_ttm(pricing_time, spread.long_leg.expiration),
-                risk_free_rate: self.bs_config.risk_free_rate,
-            };
-            apply_calendar_arb_pair(
-                self.condition_pricing.calendar_arb_policy,
-                &pair,
-                &mut short_pricing,
-                &long_pricing,
-                &mut conditions,
-            )?;
-        }
-
-        normalize_conditions(&mut conditions);
-
-        // Calendar spread: pay (long - short)
-        let net_cost = long_pricing.price - short_pricing.price;
-
-        Ok(SpreadPricing {
-            short_leg: short_pricing,
-            long_leg: long_pricing,
-            net_cost,
-            conditions,
-        })
-    }
-
-    /// Price a single option leg (public for use by composite & multi-leg pricers)
+    /// Price a single option leg (public for use by composite pricer)
     pub fn price_leg(
         &self,
         symbol: &str,
@@ -962,43 +776,6 @@ impl SpreadPricer {
 impl Default for SpreadPricer {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-impl TradePricer for SpreadPricer {
-    type Trade = CalendarSpread;
-    type Pricing = SpreadPricing;
-
-    fn fill_policy(&self) -> FillPolicy {
-        self.fill_policy
-    }
-
-    fn condition_pricing(&self) -> ConditionPricingConfig {
-        self.condition_pricing
-    }
-
-    fn price_with_surface(
-        &self,
-        trade: &CalendarSpread,
-        chain: &[OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-    ) -> Result<SpreadPricing, PricingError> {
-        self.price_spread_with_surface(trade, chain, spot, timestamp, iv_surface)
-    }
-
-    fn price_with_same_day_fallback(
-        &self,
-        trade: &CalendarSpread,
-        chain: &[OptionBar],
-        spot: f64,
-        timestamp: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-        _same_day_chain: &[OptionBar],
-        same_day_surface: Option<&IVSurface>,
-    ) -> Result<SpreadPricing, PricingError> {
-        self.price_spread_internal(trade, chain, spot, timestamp, iv_surface, same_day_surface)
     }
 }
 

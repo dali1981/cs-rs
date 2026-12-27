@@ -1423,7 +1423,6 @@ mod tests {
             unexplained_pnl: Some(Decimal::from(55)),
             degraded_enrichments: std::collections::BTreeSet::new(),
             success: true,
-            failure_reason: None,
         }
     }
 

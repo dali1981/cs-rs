@@ -1,4 +1,4 @@
-use cs_domain::{per_trade_sharpe, StraddleResult};
+use cs_domain::{per_trade_sharpe, StructuredTradeResult};
 use rust_decimal::Decimal;
 
 /// Compare hedged vs unhedged performance for a single trade
@@ -13,8 +13,8 @@ pub struct HedgingComparison {
 }
 
 impl HedgingComparison {
-    /// Create comparison from a StraddleResult with hedging data
-    pub fn from_result(result: &StraddleResult) -> Option<Self> {
+    /// Create comparison from a StructuredTradeResult with hedging data
+    pub fn from_result(result: &StructuredTradeResult) -> Option<Self> {
         let hedge_pos = result.hedge_position.as_ref()?;
         let _hedge_pnl = result.hedge_pnl?;
         let total_pnl = result.total_pnl_with_hedge?;
@@ -55,7 +55,7 @@ pub struct HedgingStats {
 
 impl HedgingStats {
     /// Compute aggregate statistics from a collection of results
-    pub fn from_results(results: &[StraddleResult]) -> Self {
+    pub fn from_results(results: &[StructuredTradeResult]) -> Self {
         let total_trades = results.len();
         let mut hedged_trades = 0;
         let mut total_rehedges = 0;

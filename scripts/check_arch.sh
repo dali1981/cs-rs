@@ -180,6 +180,18 @@ strip_comments_check "no pub enum PeriodPolicy in cs-domain"      '\bpub\s+enum\
 strip_comments_check "no pub enum RollPolicy in cs-domain"        '\bpub\s+enum\s+RollPolicy\b'        cs-domain/src/
 strip_comments_check "no pub enum ExpirationPolicy in cs-domain"  '\bpub\s+enum\s+ExpirationPolicy\b'  cs-domain/src/
 
+strip_comments_check "no legacy trade structs in cs-domain" '\bpub\s+struct\s+(CalendarSpread|LongStraddle|ShortStraddle|CalendarStraddle|IronButterfly|LongIronButterfly|Strangle|Butterfly|Condor|IronCondor|TradeOpportunity)\b' cs-domain/src/
+strip_comments_check "no legacy Result structs in cs-domain"   '\b(CalendarSpreadResult|IronButterflyResult|StraddleResult|CalendarStraddleResult|StrangleResult|ButterflyResult|CondorResult|IronCondorResult)\b' cs-domain/src/
+strip_comments_check "no legacy Result structs in cs-position" '\b(CalendarSpreadResult|IronButterflyResult|StraddleResult|CalendarStraddleResult|StrangleResult|ButterflyResult|CondorResult|IronCondorResult)\b' cs-position/src/
+strip_comments_check "no legacy Result structs in cs-backtest" '\b(CalendarSpreadResult|IronButterflyResult|StraddleResult|CalendarStraddleResult|StrangleResult|ButterflyResult|CondorResult|IronCondorResult)\b' cs-backtest/src/
+strip_comments_check "no legacy Result structs in cs-cli"      '\b(CalendarSpreadResult|IronButterflyResult|StraddleResult|CalendarStraddleResult|StrangleResult|ButterflyResult|CondorResult|IronCondorResult)\b' cs-cli/src/
+strip_comments_check "no retired pricer traits or newtypes in cs-pricing"  '\b(TradePricer|ToTradingContext|SpreadPricing|StranglePricer|ButterflyPricer|CondorPricer|IronCondorPricer|ShortStraddlePricer|CalendarSpreadPricer|IronButterflyCompositePricer|LongIronButterflyCompositePricer|CalendarStraddleCompositePricer|StructuredTradePricer)\b' cs-pricing/src/
+strip_comments_check "no retired pricer traits or newtypes in cs-position" '\b(TradePricer|ToTradingContext|SpreadPricing|StranglePricer|ButterflyPricer|CondorPricer|IronCondorPricer|ShortStraddlePricer|CalendarSpreadPricer|IronButterflyCompositePricer|LongIronButterflyCompositePricer|CalendarStraddleCompositePricer|StructuredTradePricer)\b' cs-position/src/
+strip_comments_check "no retired pricer traits or newtypes in cs-backtest" '\b(TradePricer|ToTradingContext|SpreadPricing|StranglePricer|ButterflyPricer|CondorPricer|IronCondorPricer|ShortStraddlePricer|CalendarSpreadPricer|IronButterflyCompositePricer|LongIronButterflyCompositePricer|CalendarStraddleCompositePricer|StructuredTradePricer)\b' cs-backtest/src/
+strip_comments_check "no SymmetricMultiLegSelector in cs-strategy" '\bSymmetricMultiLegSelector\b' cs-strategy/src/
+strip_comments_check "no HasBprTimeline or HasDailyMarks in cs-position" '\b(HasBprTimeline|HasDailyMarks)\b' cs-position/src/
+strip_comments_check "no HasBprTimeline or HasDailyMarks in cs-cli"      '\b(HasBprTimeline|HasDailyMarks)\b' cs-cli/src/
+
 helper_files=$(find cs-*/src -type f \( -name '*_helpers.rs' -o -name 'helpers.rs' \) 2>/dev/null || true)
 if [ -n "$helper_files" ]; then
   echo "  FAIL [no *helpers*.rs modules]:"

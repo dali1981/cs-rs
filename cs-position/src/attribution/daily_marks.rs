@@ -3,44 +3,12 @@
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use cs_domain::datetime::EASTERN;
 use cs_domain::{
-    BprTimeline, CalendarSpreadResult, CalendarStraddleResult, CompositeTrade, DailyMarkSnapshot,
-    EquityDataRepository, HedgePosition, IronButterflyResult, OptionsDataRepository,
-    StraddleResult, StructuredTradeResult, TradingCalendar,
+    BprTimeline, CompositeTrade, DailyMarkSnapshot, EquityDataRepository, HedgePosition,
+    OptionsDataRepository, TradingCalendar,
 };
-use cs_pricing::composite_pricer::CompositePricing;
+use cs_pricing::composite_pricer::CompositePricer;
 use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
-use cs_pricing::TradePricer;
 use rust_decimal::Decimal;
-
-/// Accessor trait for attaching daily mark-to-market snapshots to trade results.
-pub trait HasDailyMarks {
-    fn supports_daily_marks(&self) -> bool {
-        false
-    }
-    fn daily_marks(&self) -> Option<&[DailyMarkSnapshot]> {
-        None
-    }
-    fn set_daily_marks(&mut self, _marks: Option<Vec<DailyMarkSnapshot>>) {}
-}
-
-impl HasDailyMarks for CalendarSpreadResult {}
-impl HasDailyMarks for IronButterflyResult {}
-impl HasDailyMarks for StraddleResult {}
-impl HasDailyMarks for CalendarStraddleResult {}
-
-impl HasDailyMarks for StructuredTradeResult {
-    fn supports_daily_marks(&self) -> bool {
-        true
-    }
-
-    fn daily_marks(&self) -> Option<&[DailyMarkSnapshot]> {
-        self.daily_marks.as_deref()
-    }
-
-    fn set_daily_marks(&mut self, marks: Option<Vec<DailyMarkSnapshot>>) {
-        self.daily_marks = marks;
-    }
-}
 
 /// Inputs required to construct a conserved daily mark-to-market path for one 1-contract trade.
 #[derive(Debug, Clone, Copy)]
@@ -123,16 +91,15 @@ fn bpr_at_date(timeline: Option<&BprTimeline>, date: NaiveDate) -> Option<Decima
 ///   `exit_date`), guaranteeing:
 ///   - `sum(s.daily_mtm_pnl) == (exit_net_cost - entry_net_cost) - trading_costs + hedge_pnl - hedge_total_cost`
 ///   - `sum(s.option_daily_mtm_pnl) == (exit_net_cost - entry_net_cost) - trading_costs`
-pub async fn collect_daily_marks<T, Pr>(
+pub async fn collect_daily_marks<T>(
     trade: &T,
-    pricer: &Pr,
+    pricer: &CompositePricer,
     options_repo: &dyn OptionsDataRepository,
     equity_repo: &dyn EquityDataRepository,
     input: DailyMarksInput<'_>,
 ) -> Result<DailyMarksOutput, String>
 where
     T: CompositeTrade + Send + Sync,
-    Pr: TradePricer<Trade = T, Pricing = CompositePricing>,
 {
     if input.exit_time < input.entry_time {
         return Err(format!(
@@ -263,13 +230,7 @@ where
                 continue;
             }
         };
-        let pricing = match pricer.price_with_surface(
-            trade,
-            &chain,
-            spot,
-            close_ts,
-            surface.as_ref(),
-        ) {
+        let pricing = match pricer.price(trade, &chain, spot, close_ts, surface.as_ref()) {
             Ok(p) => p,
             Err(e) => {
                 let reason = format!("option pricing failed at {close_ts}: {e}");
@@ -328,10 +289,9 @@ mod tests {
     use async_trait::async_trait;
     use chrono::TimeZone;
     use cs_domain::{
-        BprSnapshot, CallPut, EquityBar, FillPolicy, HedgeAction, LegPosition, OptionBar,
-        OptionLeg, RepositoryError, SpotPrice, Strike,
+        BprSnapshot, CallPut, EquityBar, HedgeAction, LegPosition, OptionBar, OptionLeg,
+        RepositoryError, SpotPrice, Strike,
     };
-    use cs_pricing::{LegPricing, PricingError};
     use rust_decimal::prelude::ToPrimitive;
     use std::collections::BTreeMap;
 
@@ -346,53 +306,9 @@ mod tests {
         }
     }
 
-    struct StubPricer {
-        marks_by_date: BTreeMap<NaiveDate, Decimal>,
-    }
-
-    impl TradePricer for StubPricer {
-        type Trade = MockTrade;
-        type Pricing = CompositePricing;
-
-        fn fill_policy(&self) -> FillPolicy {
-            FillPolicy::FixedWindow
-        }
-
-        fn price_with_surface(
-            &self,
-            trade: &Self::Trade,
-            _chain: &[OptionBar],
-            _spot: f64,
-            timestamp: DateTime<Utc>,
-            _iv_surface: Option<&cs_analytics::IVSurface>,
-        ) -> Result<Self::Pricing, PricingError> {
-            let date = timestamp.date_naive();
-            let px =
-                self.marks_by_date
-                    .get(&date)
-                    .copied()
-                    .ok_or_else(|| PricingError::NoData {
-                        symbol: "TEST".to_string(),
-                        date: date.to_string(),
-                    })?;
-            let exp = trade.legs[0].0.expiration;
-            Ok(CompositePricing::from_legs(vec![(
-                LegPricing {
-                    price: px,
-                    iv: Some(0.30),
-                    greeks: None,
-                    expiration: exp,
-                    source: cs_domain::PriceSource::Print,
-                    conditions: Vec::new(),
-                },
-                trade.legs[0].1,
-            )]))
-        }
-    }
-
     struct StubRepo {
         spots: BTreeMap<NaiveDate, f64>,
-        bars_present: Vec<NaiveDate>,
+        bars_by_date: BTreeMap<NaiveDate, Vec<(f64, NaiveDate, CallPut, f64)>>,
     }
 
     #[async_trait]
@@ -402,7 +318,7 @@ mod tests {
             _symbol: &str,
             ts: DateTime<Utc>,
         ) -> Result<SpotPrice, RepositoryError> {
-            let d = ts.date_naive();
+            let d = ts.with_timezone(&EASTERN).date_naive();
             let s = self
                 .spots
                 .get(&d)
@@ -437,18 +353,22 @@ mod tests {
             _: &str,
             ts: DateTime<Utc>,
         ) -> Result<Vec<OptionBar>, RepositoryError> {
-            let d = ts.date_naive();
-            if self.bars_present.contains(&d) {
-                Ok(vec![OptionBar {
-                    strike: 100.0,
-                    expiration: NaiveDate::from_ymd_opt(2025, 8, 15).unwrap(),
-                    option_type: CallPut::Call,
-                    close: Some(5.0),
-                    timestamp: Some(ts),
-                }])
-            } else {
-                Err(RepositoryError::NotFound(format!("no chain {d}")))
-            }
+            let d = ts.with_timezone(&EASTERN).date_naive();
+            let Some(rows) = self.bars_by_date.get(&d) else {
+                return Err(RepositoryError::NotFound(format!("no chain {d}")));
+            };
+            // Stamp bar 1 minute before `ts` so the bar is already closed at `ts`.
+            let bar_ts = ts - chrono::Duration::minutes(1);
+            Ok(rows
+                .iter()
+                .map(|&(strike, expiration, option_type, close)| OptionBar {
+                    strike,
+                    expiration,
+                    option_type,
+                    close: Some(close),
+                    timestamp: Some(bar_ts),
+                })
+                .collect())
         }
         async fn get_option_bars_at_time_within(
             &self,
@@ -512,15 +432,13 @@ mod tests {
         let exp = ymd(2025, 8, 15);
         let trade = short_call_trade(exp);
 
-        let pricer = StubPricer {
-            marks_by_date: BTreeMap::from([
-                (d_tue, Decimal::new(420, 2)),
-                (d_thu, Decimal::new(280, 2)),
-            ]),
-        };
+        let pricer = CompositePricer::default();
         let repo = StubRepo {
             spots: BTreeMap::from([(d_tue, 102.0), (d_wed, 103.0), (d_thu, 99.0)]),
-            bars_present: vec![d_tue, d_thu], // Wed missing!
+            bars_by_date: BTreeMap::from([
+                (d_tue, vec![(100.0, exp, CallPut::Call, 4.20)]),
+                (d_thu, vec![(100.0, exp, CallPut::Call, 2.80)]), // Wed missing!
+            ]),
         };
         let bpr = BprTimeline::new(vec![
             BprSnapshot {
@@ -694,18 +612,16 @@ mod tests {
                 LegPosition::Long,
             )],
         };
-        let pricer_long = StubPricer {
-            marks_by_date: BTreeMap::from([(d_tue, Decimal::new(510, 2))]),
-        };
-        let repo = StubRepo {
+        let pricer = CompositePricer::default();
+        let repo_long = StubRepo {
             spots: BTreeMap::from([(d_tue, 102.0)]),
-            bars_present: vec![d_tue],
+            bars_by_date: BTreeMap::from([(d_tue, vec![(100.0, exp, CallPut::Call, 5.10)])]),
         };
         let out_long = collect_daily_marks(
             &long_call,
-            &pricer_long,
-            &repo,
-            &repo,
+            &pricer,
+            &repo_long,
+            &repo_long,
             DailyMarksInput {
                 symbol: "TEST",
                 entry_time: Utc.with_ymd_and_hms(2025, 8, 4, 19, 55, 0).unwrap(),
@@ -729,47 +645,7 @@ mod tests {
         assert_eq!(out_long.snapshots[1].daily_mtm_pnl, Decimal::from(110)); // 510 - 400
         assert_eq!(out_long.snapshots[2].daily_mtm_pnl, Decimal::new(13870, 2)); // 248.70 - 110
 
-        // Multi-leg vertical call debit spread: long 100C + short 110C
-        // StubPricer returns leg price px for each leg; use distinct per-leg pricer
-        struct MultiLegPricer {
-            leg_prices: BTreeMap<(NaiveDate, Decimal), Decimal>,
-        }
-        impl TradePricer for MultiLegPricer {
-            type Trade = MockTrade;
-            type Pricing = CompositePricing;
-            fn fill_policy(&self) -> FillPolicy {
-                FillPolicy::FixedWindow
-            }
-            fn price_with_surface(
-                &self,
-                trade: &Self::Trade,
-                _: &[OptionBar],
-                _: f64,
-                ts: DateTime<Utc>,
-                _: Option<&cs_analytics::IVSurface>,
-            ) -> Result<Self::Pricing, PricingError> {
-                let d = ts.with_timezone(&EASTERN).date_naive();
-                let legs = trade
-                    .legs
-                    .iter()
-                    .map(|(l, p)| {
-                        let px = self.leg_prices[&(d, l.strike.value())];
-                        (
-                            LegPricing {
-                                price: px,
-                                iv: Some(0.30),
-                                greeks: None,
-                                expiration: l.expiration,
-                                source: cs_domain::PriceSource::Print,
-                                conditions: Vec::new(),
-                            },
-                            *p,
-                        )
-                    })
-                    .collect();
-                Ok(CompositePricing::from_legs(legs))
-            }
-        }
+        // Multi-leg vertical call debit spread: long 100C + short 110C via real CompositePricer
         let spread = MockTrade {
             legs: vec![
                 (
@@ -792,18 +668,22 @@ mod tests {
                 ),
             ],
         };
-        let ml_pricer = MultiLegPricer {
-            leg_prices: BTreeMap::from([
-                ((d_tue, Decimal::from(100)), Decimal::new(520, 2)),
-                ((d_tue, Decimal::from(110)), Decimal::new(180, 2)),
-            ]),
+        let repo_spread = StubRepo {
+            spots: BTreeMap::from([(d_tue, 102.0)]),
+            bars_by_date: BTreeMap::from([(
+                d_tue,
+                vec![
+                    (100.0, exp, CallPut::Call, 5.20),
+                    (110.0, exp, CallPut::Call, 1.80),
+                ],
+            )]),
         };
         // Entry debit +300, intermediate net mark (5.20 - 1.80)*100 = +340 (+40), exit +480, costs 2.60 -> net +177.40
         let out_spread = collect_daily_marks(
             &spread,
-            &ml_pricer,
-            &repo,
-            &repo,
+            &pricer,
+            &repo_spread,
+            &repo_spread,
             DailyMarksInput {
                 symbol: "TEST",
                 entry_time: Utc.with_ymd_and_hms(2025, 8, 4, 19, 55, 0).unwrap(),
@@ -836,12 +716,10 @@ mod tests {
     #[tokio::test]
     async fn daily_marks_same_day_trade_conserves_pnl() {
         let trade = short_call_trade(ymd(2025, 8, 15));
-        let pricer = StubPricer {
-            marks_by_date: BTreeMap::new(),
-        };
+        let pricer = CompositePricer::default();
         let repo = StubRepo {
             spots: BTreeMap::new(),
-            bars_present: Vec::new(),
+            bars_by_date: BTreeMap::new(),
         };
         let out = collect_daily_marks(
             &trade,
