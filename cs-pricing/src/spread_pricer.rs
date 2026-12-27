@@ -86,6 +86,8 @@ pub trait TradePricer: Send + Sync {
 /// Error type for pricing operations
 #[derive(Debug, thiserror::Error)]
 pub enum PricingError {
+    #[error("{0}")]
+    Repository(#[from] cs_domain::ReadFailure),
     #[error("No option data available for {symbol} on {date}")]
     NoData { symbol: String, date: String },
     #[error("Missing column: {0}")]

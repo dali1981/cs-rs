@@ -4,7 +4,7 @@ use super::entry_checks::MinEntryCost;
 use chrono::{DateTime, Utc};
 use cs_domain::{
     ApplyCosts, AttributionConfig, FailureReason, HedgeConfig, MarginConfig, OptionStrategy,
-    RepositoryError, TradeType, TradingCostCalculator, TradingCostConfig,
+    ReadFailure, RepositoryError, TradeType, TradingCostCalculator, TradingCostConfig,
 };
 use cs_pricing::{PricingError, ToTradingContext};
 use rust_decimal::Decimal;
@@ -13,23 +13,65 @@ use thiserror::Error;
 /// Errors that can occur during trade execution
 #[derive(Debug, Error)]
 pub enum ExecutionError {
-    #[error("Repository error: {0}")]
-    Repository(#[from] RepositoryError),
+    #[error("{0}")]
+    Repository(#[from] ReadFailure),
     #[error("Pricing error: {0}")]
     Pricing(#[from] PricingError),
     #[error("No spot price available")]
     NoSpotPrice,
+    #[error("No options data: {0}")]
+    NoOptionsData(String),
     #[error("Invalid spread: {0}")]
     InvalidSpread(String),
     #[error("Hedge failed: {0}")]
     HedgeFailed(String),
 }
 
+impl ExecutionError {
+    /// Convert a spot repository error into `NoSpotPrice` for `NotFound` or a
+    /// fatal `Repository(ReadFailure)` for all other errors.
+    pub fn from_spot_error(
+        symbol: impl Into<String>,
+        time: DateTime<Utc>,
+        err: RepositoryError,
+    ) -> Self {
+        if err.is_not_found() {
+            Self::NoSpotPrice
+        } else {
+            Self::Repository(ReadFailure::new(symbol, time, err))
+        }
+    }
+
+    /// Convert an options repository error into `NoOptionsData` for `NotFound`
+    /// or a fatal `Repository(ReadFailure)` for all other errors.
+    pub fn from_options_error(
+        symbol: impl Into<String>,
+        time: DateTime<Utc>,
+        err: RepositoryError,
+    ) -> Self {
+        match err {
+            RepositoryError::NotFound(msg) => Self::NoOptionsData(msg),
+            other => Self::Repository(ReadFailure::new(symbol, time, other)),
+        }
+    }
+
+    /// Extract a fatal repository read failure (any `RepositoryError` other than
+    /// `NotFound`), returning `Err(self)` for non-fatal execution errors.
+    pub fn into_fatal_read_failure(self) -> Result<ReadFailure, Self> {
+        match self {
+            Self::Repository(rf) => Ok(rf),
+            Self::Pricing(PricingError::Repository(rf)) => Ok(rf),
+            other => Err(other),
+        }
+    }
+}
+
 impl From<&ExecutionError> for FailureReason {
     fn from(error: &ExecutionError) -> Self {
         match error {
             ExecutionError::NoSpotPrice => FailureReason::NoSpotPrice,
-            ExecutionError::Repository(_) => FailureReason::NoOptionsData,
+            ExecutionError::NoOptionsData(_) => FailureReason::NoOptionsData,
+            ExecutionError::Repository(rf) => FailureReason::PricingError(rf.to_string()),
             ExecutionError::Pricing(_) => FailureReason::PricingError(error.to_string()),
             ExecutionError::InvalidSpread(_) => FailureReason::DegenerateSpread,
             ExecutionError::HedgeFailed(reason) => FailureReason::HedgeFailed(reason.clone()),
@@ -265,5 +307,40 @@ mod tests {
     fn hedge_failure_is_its_own_failure_reason() {
         let reason = FailureReason::from(&ExecutionError::HedgeFailed("no spot".into()));
         assert_eq!(reason, FailureReason::HedgeFailed("no spot".into()));
+    }
+
+    #[test]
+    fn from_spot_and_options_error_split_not_found_from_fatal_read_failure() {
+        let ts = Utc::now();
+
+        let spot_nf =
+            ExecutionError::from_spot_error("AAPL", ts, RepositoryError::NotFound("gap".into()));
+        assert!(matches!(spot_nf, ExecutionError::NoSpotPrice));
+        assert_eq!(FailureReason::from(&spot_nf), FailureReason::NoSpotPrice);
+        assert!(!spot_nf.to_string().contains("read failed"), "{spot_nf}");
+        assert!(spot_nf.into_fatal_read_failure().is_err());
+
+        let opt_nf =
+            ExecutionError::from_options_error("AAPL", ts, RepositoryError::NotFound("gap".into()));
+        assert!(matches!(opt_nf, ExecutionError::NoOptionsData(_)));
+        assert_eq!(FailureReason::from(&opt_nf), FailureReason::NoOptionsData);
+        assert!(!opt_nf.to_string().contains("read failed"), "{opt_nf}");
+        assert!(opt_nf.into_fatal_read_failure().is_err());
+
+        let spot_storage =
+            ExecutionError::from_spot_error("AAPL", ts, RepositoryError::Storage("boom".into()));
+        let rf = spot_storage
+            .into_fatal_read_failure()
+            .expect("Storage must extract fatal ReadFailure");
+        assert_eq!((rf.symbol.as_str(), rf.time), ("AAPL", ts));
+        assert!(matches!(rf.source, RepositoryError::Storage(_)));
+
+        let opt_storage =
+            ExecutionError::from_options_error("AAPL", ts, RepositoryError::Storage("bad".into()));
+        let rf = opt_storage
+            .into_fatal_read_failure()
+            .expect("Storage must extract fatal ReadFailure");
+        assert_eq!((rf.symbol.as_str(), rf.time), ("AAPL", ts));
+        assert!(matches!(rf.source, RepositoryError::Storage(_)));
     }
 }

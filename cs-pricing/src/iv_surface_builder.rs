@@ -10,7 +10,7 @@ use tracing::{debug, trace, warn};
 
 use crate::iv_validation::validate_iv_for_surface;
 use cs_analytics::{bs_implied_volatility, BSConfig, IVPoint, IVSurface};
-use cs_domain::repositories::EquityDataRepository;
+use cs_domain::repositories::{EquityDataRepository, ReadFailure, RepositoryError};
 use cs_domain::{CallPut, MarketTime, OptionBar, TradingDate, TradingTimestamp};
 
 /// Build an IV surface from an option chain slice.
@@ -93,25 +93,37 @@ pub fn build_iv_surface(
 /// For each option bar, looks up the spot price at that option's specific timestamp,
 /// ensuring correct IV computation. This is the preferred method for accurate surfaces.
 ///
+/// `NotFound` omits only that timestamp's points; any other `RepositoryError`
+/// returns `Err(ReadFailure)` naming the symbol, timestamp, and cause (R6).
+///
 /// The `chain` slice must include bars with `timestamp` set.
 pub async fn build_iv_surface_minute_aligned<R: EquityDataRepository + ?Sized>(
     chain: &[OptionBar],
     equity_repo: &R,
     symbol: &str,
-) -> Option<IVSurface> {
-    let mut spots: std::collections::HashMap<DateTime<Utc>, f64> = std::collections::HashMap::new();
+) -> Result<Option<IVSurface>, ReadFailure> {
+    let mut spots: std::collections::HashMap<DateTime<Utc>, Option<f64>> =
+        std::collections::HashMap::new();
     for ts in chain.iter().filter_map(|bar| bar.timestamp) {
         if spots.contains_key(&ts) {
             continue;
         }
         match equity_repo.get_spot_price(symbol, ts).await {
             Ok(sp) => {
-                spots.insert(ts, sp.to_f64());
+                spots.insert(ts, Some(sp.to_f64()));
             }
-            Err(e) => debug!("No spot price at {} for {} - {}", ts, symbol, e),
+            Err(RepositoryError::NotFound(e)) => {
+                debug!("No spot price at {} for {} - {}", ts, symbol, e);
+                spots.insert(ts, None);
+            }
+            Err(err) => return Err(ReadFailure::new(symbol, ts, err)),
         }
     }
-    build_iv_surface_with_spots(chain, &|ts| spots.get(&ts).copied(), symbol)
+    Ok(build_iv_surface_with_spots(
+        chain,
+        &|ts| spots.get(&ts).copied().flatten(),
+        symbol,
+    ))
 }
 
 /// The surface of [`build_iv_surface_minute_aligned`] with the spot at each
@@ -351,5 +363,78 @@ mod tests {
         let pricing_time = Utc::now();
         let surface = build_iv_surface(&chain, 100.0, pricing_time, "TEST");
         assert!(surface.is_none());
+    }
+
+    #[tokio::test]
+    async fn minute_aligned_surface_propagates_storage_error_and_skips_not_found() {
+        use cs_domain::testing::{FaultInjectingEquityRepo, StubEquityRepo};
+
+        let exp = NaiveDate::from_ymd_opt(2025, 2, 21).unwrap();
+        let ts_ok = NaiveDate::from_ymd_opt(2025, 1, 15)
+            .unwrap()
+            .and_hms_opt(15, 0, 0)
+            .unwrap()
+            .and_utc();
+        let ts_bad = ts_ok + chrono::Duration::minutes(1);
+        let chain = vec![
+            OptionBar {
+                timestamp: Some(ts_ok),
+                ..make_bar(100.0, exp, true, 3.5)
+            },
+            OptionBar {
+                timestamp: Some(ts_bad),
+                ..make_bar(105.0, exp, true, 1.5)
+            },
+        ];
+
+        // Storage error on one bar timestamp aborts with ReadFailure naming symbol, ts_bad, cause
+        let eq_storage =
+            FaultInjectingEquityRepo::new(StubEquityRepo::constant_spot(Decimal::from(100)))
+                .fail_spot(move |_, t| {
+                    (t == ts_bad).then(|| RepositoryError::Storage("corrupt spot".into()))
+                });
+        let err = build_iv_surface_minute_aligned(&chain, &eq_storage, "TEST")
+            .await
+            .expect_err("Storage error must return ReadFailure");
+        assert_eq!(err.symbol, "TEST");
+        assert_eq!(err.time, ts_bad);
+        assert!(matches!(err.source, RepositoryError::Storage(_)));
+        assert!(err.to_string().contains("corrupt spot"), "{err}");
+
+        // NotFound on one bar timestamp skips only that bar and keeps the valid point;
+        // two bars sharing the same NotFound timestamp only query spot once.
+        let nf_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let nf_calls_clone = std::sync::Arc::clone(&nf_calls);
+        let chain_with_dup_nf = vec![
+            OptionBar {
+                timestamp: Some(ts_ok),
+                ..make_bar(100.0, exp, true, 3.5)
+            },
+            OptionBar {
+                timestamp: Some(ts_bad),
+                ..make_bar(105.0, exp, true, 1.5)
+            },
+            OptionBar {
+                timestamp: Some(ts_bad),
+                ..make_bar(110.0, exp, true, 0.8)
+            },
+        ];
+        let eq_nf =
+            FaultInjectingEquityRepo::new(StubEquityRepo::constant_spot(Decimal::from(100)))
+                .fail_spot(move |_, t| {
+                    if t == ts_bad {
+                        nf_calls_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        Some(RepositoryError::NotFound("gap".into()))
+                    } else {
+                        None
+                    }
+                });
+        let surface = build_iv_surface_minute_aligned(&chain_with_dup_nf, &eq_nf, "TEST")
+            .await
+            .expect("NotFound must not fail surface build")
+            .expect("valid bar still produces surface");
+        assert_eq!(surface.points().len(), 1);
+        assert_eq!(surface.points()[0].strike, Decimal::from(100));
+        assert_eq!(nf_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 }

@@ -8,7 +8,7 @@
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use cs_domain::hedging::DeltaProvider;
+use cs_domain::hedging::{DeltaProvider, HedgeError};
 
 /// Incremental delta using gamma approximation
 ///
@@ -40,7 +40,11 @@ impl GammaApproximationProvider {
 
 #[async_trait]
 impl DeltaProvider for GammaApproximationProvider {
-    async fn compute_delta(&mut self, spot: f64, _timestamp: DateTime<Utc>) -> Result<f64, String> {
+    async fn compute_delta(
+        &mut self,
+        spot: f64,
+        _timestamp: DateTime<Utc>,
+    ) -> Result<f64, HedgeError> {
         // Incremental update: δ' = δ + γ × (S' - S)
         let spot_change = spot - self.last_spot;
         self.option_delta += self.option_gamma * spot_change;

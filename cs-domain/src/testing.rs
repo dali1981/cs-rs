@@ -284,6 +284,11 @@ type EquitySpotFn =
 type EquityBarsFn =
     Arc<dyn Fn(&str, NaiveDate) -> Result<Vec<EquityBar>, RepositoryError> + Send + Sync>;
 type FailAtTimeFn = Arc<dyn Fn(&str, DateTime<Utc>) -> Option<RepositoryError> + Send + Sync>;
+type FailAtTimeWithinFn =
+    Arc<dyn Fn(&str, DateTime<Utc>, Duration) -> Option<RepositoryError> + Send + Sync>;
+type FailAtOrAfterFn =
+    Arc<dyn Fn(&str, DateTime<Utc>, u32) -> Option<RepositoryError> + Send + Sync>;
+type FailByDateFn = Arc<dyn Fn(&str, NaiveDate) -> Option<RepositoryError> + Send + Sync>;
 
 fn stub_not_found() -> RepositoryError {
     RepositoryError::NotFound("stub".into())
@@ -600,19 +605,33 @@ impl EquityDataRepository for StubEquityRepo {
 }
 
 /// Wrapper around any [`OptionsDataRepository`] that injects faults on matching
-/// `get_option_bars_at_time` requests while forwarding all other methods.
+/// requests while forwarding all other methods.
 #[derive(Clone)]
 pub struct FaultInjectingOptionsRepo<R> {
     inner: R,
+    fail_bars: Option<FailByDateFn>,
     fail_at_time: Option<FailAtTimeFn>,
+    fail_at_time_within: Option<FailAtTimeWithinFn>,
+    fail_at_or_after: Option<FailAtOrAfterFn>,
 }
 
 impl<R> FaultInjectingOptionsRepo<R> {
     pub fn new(inner: R) -> Self {
         Self {
             inner,
+            fail_bars: None,
             fail_at_time: None,
+            fail_at_time_within: None,
+            fail_at_or_after: None,
         }
+    }
+
+    pub fn fail_bars(
+        mut self,
+        f: impl Fn(&str, NaiveDate) -> Option<RepositoryError> + Send + Sync + 'static,
+    ) -> Self {
+        self.fail_bars = Some(Arc::new(f));
+        self
     }
 
     pub fn fail_at_time(
@@ -620,6 +639,22 @@ impl<R> FaultInjectingOptionsRepo<R> {
         f: impl Fn(&str, DateTime<Utc>) -> Option<RepositoryError> + Send + Sync + 'static,
     ) -> Self {
         self.fail_at_time = Some(Arc::new(f));
+        self
+    }
+
+    pub fn fail_at_time_within(
+        mut self,
+        f: impl Fn(&str, DateTime<Utc>, Duration) -> Option<RepositoryError> + Send + Sync + 'static,
+    ) -> Self {
+        self.fail_at_time_within = Some(Arc::new(f));
+        self
+    }
+
+    pub fn fail_at_or_after(
+        mut self,
+        f: impl Fn(&str, DateTime<Utc>, u32) -> Option<RepositoryError> + Send + Sync + 'static,
+    ) -> Self {
+        self.fail_at_or_after = Some(Arc::new(f));
         self
     }
 }
@@ -631,6 +666,9 @@ impl<R: OptionsDataRepository> OptionsDataRepository for FaultInjectingOptionsRe
         underlying: &str,
         date: NaiveDate,
     ) -> Result<Vec<OptionBar>, RepositoryError> {
+        if let Some(err) = self.fail_bars.as_ref().and_then(|f| f(underlying, date)) {
+            return Err(err);
+        }
         self.inner.get_option_bars(underlying, date).await
     }
 
@@ -665,6 +703,13 @@ impl<R: OptionsDataRepository> OptionsDataRepository for FaultInjectingOptionsRe
         target_time: DateTime<Utc>,
         max_age: Duration,
     ) -> Result<Vec<OptionBar>, RepositoryError> {
+        if let Some(err) = self
+            .fail_at_time_within
+            .as_ref()
+            .and_then(|f| f(underlying, target_time, max_age))
+        {
+            return Err(err);
+        }
         self.inner
             .get_option_bars_at_time_within(underlying, target_time, max_age)
             .await
@@ -676,6 +721,13 @@ impl<R: OptionsDataRepository> OptionsDataRepository for FaultInjectingOptionsRe
         target_time: DateTime<Utc>,
         max_forward_minutes: u32,
     ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
+        if let Some(err) = self
+            .fail_at_or_after
+            .as_ref()
+            .and_then(|f| f(underlying, target_time, max_forward_minutes))
+        {
+            return Err(err);
+        }
         self.inner
             .get_option_bars_at_or_after_time(underlying, target_time, max_forward_minutes)
             .await
@@ -700,6 +752,66 @@ impl<R: OptionsDataRepository> OptionsDataRepository for FaultInjectingOptionsRe
         self.inner
             .get_available_strikes(underlying, expiration, as_of_date)
             .await
+    }
+}
+
+/// Wrapper around any [`EquityDataRepository`] that injects faults on matching
+/// requests while forwarding all other methods.
+#[derive(Clone)]
+pub struct FaultInjectingEquityRepo<R> {
+    inner: R,
+    fail_spot: Option<FailAtTimeFn>,
+    fail_bars: Option<FailByDateFn>,
+}
+
+impl<R> FaultInjectingEquityRepo<R> {
+    pub fn new(inner: R) -> Self {
+        Self {
+            inner,
+            fail_spot: None,
+            fail_bars: None,
+        }
+    }
+
+    pub fn fail_spot(
+        mut self,
+        f: impl Fn(&str, DateTime<Utc>) -> Option<RepositoryError> + Send + Sync + 'static,
+    ) -> Self {
+        self.fail_spot = Some(Arc::new(f));
+        self
+    }
+
+    pub fn fail_bars(
+        mut self,
+        f: impl Fn(&str, NaiveDate) -> Option<RepositoryError> + Send + Sync + 'static,
+    ) -> Self {
+        self.fail_bars = Some(Arc::new(f));
+        self
+    }
+}
+
+#[async_trait]
+impl<R: EquityDataRepository> EquityDataRepository for FaultInjectingEquityRepo<R> {
+    async fn get_spot_price(
+        &self,
+        symbol: &str,
+        target_time: DateTime<Utc>,
+    ) -> Result<SpotPrice, RepositoryError> {
+        if let Some(err) = self.fail_spot.as_ref().and_then(|f| f(symbol, target_time)) {
+            return Err(err);
+        }
+        self.inner.get_spot_price(symbol, target_time).await
+    }
+
+    async fn get_bars(
+        &self,
+        symbol: &str,
+        date: NaiveDate,
+    ) -> Result<Vec<EquityBar>, RepositoryError> {
+        if let Some(err) = self.fail_bars.as_ref().and_then(|f| f(symbol, date)) {
+            return Err(err);
+        }
+        self.inner.get_bars(symbol, date).await
     }
 }
 

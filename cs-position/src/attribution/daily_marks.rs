@@ -253,7 +253,16 @@ where
             }
         };
 
-        let surface = build_iv_surface_minute_aligned(&chain, equity_repo, input.symbol).await;
+        let surface = match build_iv_surface_minute_aligned(&chain, equity_repo, input.symbol).await
+        {
+            Ok(surface) => surface,
+            Err(e) => {
+                let reason = format!("surface spot fetch failed at {close_ts}: {e}");
+                tracing::warn!(symbol = %input.symbol, %date, %reason, "Skipping daily MTM mark");
+                missing_dates.push((date, reason));
+                continue;
+            }
+        };
         let pricing = match pricer.price_with_surface(
             trade,
             &chain,

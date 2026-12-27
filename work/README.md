@@ -70,13 +70,12 @@ Every initiative inside `input/`, `active/`, `blocked/`, or `archived/` follows 
 | [SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md](specs/SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md) | — | Active in `work/active/` (`S01`–`S03`) | Decouple structure-blind signals (`SignalSpec`) from payoff vehicles (`VehicleSpec`), add `VerticalSpread`/`StandardButterfly` & relative wings, shared-snapshot `cs matrix` Parquet DataFrame export, and organic hypothesis explorer (`# %%`) |
 | [SPEC-pure-signal-risk-targeting-and-capital-allocation.md](specs/SPEC-pure-signal-risk-targeting-and-capital-allocation.md) | — | Active in `work/active/` (`S01`–`S04` Done, `S05` Planned) | Separate allocation-free pure signal evaluation (100× min-lot unit returns, cluster-adjusted Sharpe/PSR/DSR, daily MTM, cost-stress frontier), causal target-risk discrete lot sizing & risk-response curves, and standard multi-strategy capital allocation (`EW`/`IVP`/`ERC`/`MV`/`CVaR`) |
 | [SPEC-hypothesis-mechanism-first-validation.md](specs/SPEC-hypothesis-mechanism-first-validation.md) | — | Active in `work/active/` (`S01`–`S02`) | Plain-English hypothesis-first validation (H1–H6) via `cs_rust` PyO3 FFI: test each underlying market mechanism distribution (`ΔIV`, `\|move\|/implied`, signed drift) side-by-side with instrument win/loss return distributions (`mean_win`, `mean_loss`, `payoff_ratio`) and conditional Greek attribution |
-| [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) | — | Implemented; R6 gap staged | No silent substitute IV/Greeks/prices, explicit `None`/errors, one expiry rule per event, accepted options take effect or reject, uniform adapter time rules, loud read failures, consistent return on capital |
+| [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) | — | Implemented; R6 gap active (S01) | No silent substitute IV/Greeks/prices, explicit `None`/errors, one expiry rule per event, accepted options take effect or reject, uniform adapter time rules, loud read failures, consistent return on capital |
 
 ### Staged Input (`work/input/`)
 
 | Initiative | Spec | Status |
 |---|---|---|
-| [read-failures-stay-loud](input/read-failures-stay-loud/README.md) | [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) (R6) | In Dev (S01) |
 | [believable-gates](input/believable-gates/README.md) | — | **Next** — proposed |
 
 Review of the last closed initiative: [2026-12-27, trustworthy-results](input/REVIEW-2026-12-27-trustworthy-results.md).
@@ -89,6 +88,7 @@ Review of the last closed initiative: [2026-12-27, trustworthy-results](input/RE
 | [signal-structure-decoupling](active/signal-structure-decoupling/README.md) | [SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md](specs/SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md) | [PLAN.md](active/signal-structure-decoupling/PLAN.md) | Rounds 1–3 (`S01`–`S03`) | Done (`b48e653`) |
 | [pure-signal-risk-allocation](active/pure-signal-risk-allocation/README.md) | [SPEC-pure-signal-risk-targeting-and-capital-allocation.md](specs/SPEC-pure-signal-risk-targeting-and-capital-allocation.md) | [PLAN.md](active/pure-signal-risk-allocation/PLAN.md) | Rounds 1–4 (`S01`–`S04` Done) + `S05` Planned | S01–S04 Done (`S05` Planned) |
 | [hypothesis-mechanism-first-validation](active/hypothesis-mechanism-first-validation/README.md) | [SPEC-hypothesis-mechanism-first-validation.md](specs/SPEC-hypothesis-mechanism-first-validation.md) | [PLAN.md](active/hypothesis-mechanism-first-validation/PLAN.md) | Rounds 1–2 (`S01`–`S02` Done) | Done |
+| [read-failures-stay-loud](active/read-failures-stay-loud/README.md) | [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) (R6) | [PLAN.md](active/read-failures-stay-loud/PLAN.md) | `S01` | S01 Done (uncommitted) |
 
 ### Blocked (`work/blocked/`)
 

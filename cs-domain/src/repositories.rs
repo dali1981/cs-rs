@@ -23,6 +23,37 @@ pub enum RepositoryError {
     Unsupported(String),
 }
 
+impl RepositoryError {
+    pub fn is_not_found(&self) -> bool {
+        matches!(self, Self::NotFound(_))
+    }
+}
+
+/// A repository read failure (any [`RepositoryError`] other than `NotFound`)
+/// annotated with the symbol and timestamp that failed.
+#[derive(Error, Debug)]
+#[error("read failed for {symbol} at {time}: {source}")]
+pub struct ReadFailure {
+    pub symbol: String,
+    pub time: DateTime<Utc>,
+    #[source]
+    pub source: RepositoryError,
+}
+
+impl ReadFailure {
+    pub fn new(symbol: impl Into<String>, time: DateTime<Utc>, source: RepositoryError) -> Self {
+        debug_assert!(
+            !source.is_not_found(),
+            "ReadFailure must not wrap RepositoryError::NotFound"
+        );
+        Self {
+            symbol: symbol.into(),
+            time,
+            source,
+        }
+    }
+}
+
 /// Earnings data repository
 #[async_trait]
 pub trait EarningsRepository: Send + Sync {

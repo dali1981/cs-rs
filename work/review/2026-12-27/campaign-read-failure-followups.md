@@ -1,0 +1,16 @@
+# Provisional follow-ups: legacy campaign read-failure handling
+
+- **Date:** 2026-12-27
+- **Status:** Provisional (out of scope for `read-failures-stay-loud` S01; not a normative spec)
+- **Context:** Observed during execution of [`S01-backtest-read-failures.md`](../../active/read-failures-stay-loud/sessions/S01-backtest-read-failures.md) under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R6).
+
+## Observations & recommendations
+
+1. **Legacy `cs campaign` still stringifies repository/read failures** ([`trade_factory.rs`](../../../cs-backtest/src/campaign/trade_factory.rs), [`trade_executor.rs`](../../../cs-backtest/src/campaign/trade_executor.rs), [`session_executor.rs`](../../../cs-backtest/src/campaign/session_executor.rs)).
+   - `DefaultTradeFactory` maps both `get_option_bars_at_time` and `build_iv_surface_minute_aligned` errors into `TradeFactoryError::DataError(String)`.
+   - `TradeExecutor::apply_hedging` maps `HedgingEngine::simulate_hedge_path` errors (`HedgeError::Repository(ReadFailure)` included) into `String` and `ExecutionError::HedgeFailed(String)`.
+   - `SessionExecutor` turns those into `SessionResult::failure` strings rather than aborting the campaign with typed `ReadFailure`.
+   - **Recommendation:** Do not duplicate typed read-failure plumbing into legacy `campaign/`; fold campaign read-failure semantics into initiative 3 (`one-execution-path`) when campaign moves onto the main runner.
+
+2. **Pre-existing `cs-cli` test isolation gap (`system.toml`)**
+   - `cs-cli/tests/read_failures_stay_loud.rs` logs `System config: /Users/mohamedali/.config/cs/system.toml` (already tracked as `PRG-10` in [`believable-gates`](../../input/believable-gates/README.md)). Passing `--data-dir` and `--earnings-file` overrides the paths used by the test, and the full test isolation belongs in `believable-gates` S02.

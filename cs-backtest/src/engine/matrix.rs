@@ -6,8 +6,8 @@ use std::sync::Arc;
 use chrono::NaiveDate;
 use cs_domain::{
     count_degraded_enrichments, count_degraded_trades, EnrichmentDegradation, HedgeCapitalBasis,
-    MarginConfig, ReturnBasis, StructuredTrade, StructuredTradeResult, SurfaceFeatureSnapshot,
-    TradableEvent,
+    MarginConfig, ReadFailure, ReturnBasis, StructuredTrade, StructuredTradeResult,
+    SurfaceFeatureSnapshot, TradableEvent,
 };
 use cs_position::validate_structured_entry;
 use cs_pricing::composite_pricer::{CompositePricing, StructuredTradePricer};
@@ -22,9 +22,9 @@ use crate::backtest_use_case::{BacktestError, BacktestUseCase, TradeGenerationEr
 use crate::runner::{
     drop_error, entry_price_per_contract, passes_market_rules, passes_trade_rules,
     prepare_density_entry_window, price_entry_with_fill_policy, simulate_and_finalize_trade,
-    TradeExecutionOutcome,
+    StepError, TradeExecutionOutcome,
 };
-use crate::trade_simulator::TradeSimulator;
+use crate::trade_simulator::{PrepareError, TradeSimulator};
 
 /// Aggregated results across a shared-snapshot `(signal × vehicles)` matrix run.
 #[derive(Debug)]
@@ -144,7 +144,7 @@ impl BacktestUseCase {
         let event_refs: Vec<&TradableEvent> = filtered_events.iter().collect();
 
         let per_event_outcomes =
-            crate::batch::BatchRunner::run(&event_refs, self.deps.parallel, |tradable| {
+            crate::batch::BatchRunner::try_run(&event_refs, self.deps.parallel, |tradable| {
                 let tradable = *tradable;
                 let options_repo = Arc::clone(&options_repo);
                 let equity_repo = Arc::clone(&equity_repo);
@@ -166,9 +166,10 @@ impl BacktestUseCase {
                     // 1. Prepare market snapshot ONCE per event.
                     let data = match simulator.prepare().await {
                         Ok(data) => data,
+                        Err(PrepareError::Repository(rf)) => return Err(rf),
                         Err(err) => {
                             let details = err.to_string();
-                            return vehicles
+                            return Ok(vehicles
                                 .iter()
                                 .map(|v| {
                                     (
@@ -181,16 +182,16 @@ impl BacktestUseCase {
                                         )),
                                     )
                                 })
-                                .collect::<Vec<_>>();
+                                .collect::<Vec<_>>());
                         }
                     };
 
                     // 2. Evaluate signal market rules ONCE per event.
                     if let Err(error) = passes_market_rules(&signal.rules, event, &data) {
-                        return vehicles
+                        return Ok(vehicles
                             .iter()
                             .map(|v| (v.id.clone(), TradeExecutionOutcome::Dropped(error.clone())))
-                            .collect::<Vec<_>>();
+                            .collect::<Vec<_>>());
                     }
 
                     // 3. Precompute optional FillPolicy::Density long-window snapshot ONCE per event.
@@ -205,13 +206,14 @@ impl BacktestUseCase {
                     .await
                     {
                         Ok(window) => window,
-                        Err(error) => {
-                            return vehicles
+                        Err(StepError::Fatal(rf)) => return Err(rf),
+                        Err(StepError::Drop(error)) => {
+                            return Ok(vehicles
                                 .iter()
                                 .map(|v| {
                                     (v.id.clone(), TradeExecutionOutcome::Dropped(error.clone()))
                                 })
-                                .collect::<Vec<_>>();
+                                .collect::<Vec<_>>());
                         }
                     };
                     let active_surface = match &density_window {
@@ -234,7 +236,7 @@ impl BacktestUseCase {
                             Ok(resolved) => resolved,
                             Err(err) => {
                                 let details = err.to_string();
-                                return vehicles
+                                return Ok(vehicles
                                     .iter()
                                     .map(|v| {
                                         (
@@ -247,7 +249,7 @@ impl BacktestUseCase {
                                             )),
                                         )
                                     })
-                                    .collect::<Vec<_>>();
+                                    .collect::<Vec<_>>());
                             }
                         };
 
@@ -322,7 +324,8 @@ impl BacktestUseCase {
                             .await
                             {
                                 Ok(priced) => priced,
-                                Err(error) => {
+                                Err(StepError::Fatal(rf)) => return Err(rf),
+                                Err(StepError::Drop(error)) => {
                                     outcomes.push((
                                         vehicle.id.clone(),
                                         TradeExecutionOutcome::Dropped(error),
@@ -387,7 +390,7 @@ impl BacktestUseCase {
                             exit_time,
                             trade_type,
                         )
-                        .await;
+                        .await?;
 
                         let outcome = match outcome {
                             TradeExecutionOutcome::Executed(mut result) => {
@@ -401,10 +404,10 @@ impl BacktestUseCase {
                         outcomes.push((vehicle.id.clone(), outcome));
                     }
 
-                    outcomes
+                    Ok::<_, ReadFailure>(outcomes)
                 }
             })
-            .await;
+            .await?;
 
         let mut results = Vec::new();
         let mut dropped_events = Vec::new();

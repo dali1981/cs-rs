@@ -1,10 +1,27 @@
 //! Close-to-close historical volatility: the one HV that hedging and
 //! attribution use.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use cs_analytics::realized_volatility;
 use cs_domain::datetime::EASTERN;
-use cs_domain::repositories::EquityDataRepository;
+use cs_domain::repositories::{EquityDataRepository, ReadFailure, RepositoryError};
+
+/// Error returned by [`historical_volatility`], keeping repository read failures
+/// distinct from insufficient daily history.
+#[derive(Debug, thiserror::Error)]
+pub enum HistoricalVolatilityError {
+    #[error("{0}")]
+    Repository(#[from] ReadFailure),
+    #[error(
+        "Insufficient data for HV: {found} of {needed} daily closes for {symbol} before {before}"
+    )]
+    InsufficientData {
+        symbol: String,
+        before: NaiveDate,
+        found: usize,
+        needed: usize,
+    },
+}
 
 /// Annualised close-to-close volatility as of `as_of`: log returns of the
 /// last `window + 1` daily closes dated before `as_of`'s ET date, scaled by
@@ -19,22 +36,33 @@ pub async fn historical_volatility(
     symbol: &str,
     as_of: DateTime<Utc>,
     window: u32,
-) -> Result<f64, String> {
+) -> Result<f64, HistoricalVolatilityError> {
     let before = as_of.with_timezone(&EASTERN).date_naive();
     let needed = window as usize + 1;
-    let closes: Vec<f64> = equity_repo
-        .get_daily_closes(symbol, before, needed)
-        .await
-        .map_err(|e| format!("Failed to get daily closes for {symbol}: {e}"))?
-        .iter()
-        .map(|bar| bar.close)
-        .collect();
+    let closes: Vec<f64> = match equity_repo.get_daily_closes(symbol, before, needed).await {
+        Ok(bars) => bars.iter().map(|bar| bar.close).collect(),
+        Err(RepositoryError::NotFound(_)) => {
+            return Err(HistoricalVolatilityError::InsufficientData {
+                symbol: symbol.to_string(),
+                before,
+                found: 0,
+                needed,
+            });
+        }
+        Err(err) => {
+            return Err(HistoricalVolatilityError::Repository(ReadFailure::new(
+                symbol, as_of, err,
+            )));
+        }
+    };
 
     realized_volatility(&closes, window as usize, 252.0).ok_or_else(|| {
-        format!(
-            "Insufficient data for HV: {} of {needed} daily closes for {symbol} before {before}",
-            closes.len()
-        )
+        HistoricalVolatilityError::InsufficientData {
+            symbol: symbol.to_string(),
+            before,
+            found: closes.len(),
+            needed,
+        }
     })
 }
 
@@ -153,6 +181,94 @@ mod tests {
         let err = historical_volatility(&Bars::gbm_like(entry, 0.0), "TEST", et(entry, 10, 0), 30)
             .await
             .unwrap_err();
-        assert!(err.contains("22 of 31"), "{err}");
+        assert!(
+            matches!(
+                err,
+                HistoricalVolatilityError::InsufficientData {
+                    found: 22,
+                    needed: 31,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+        assert!(err.to_string().contains("22 of 31"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn storage_error_in_daily_closes_returns_repository_error() {
+        use cs_domain::testing::{FaultInjectingEquityRepo, StubEquityRepo};
+
+        let entry = NaiveDate::from_ymd_opt(2025, 7, 15).unwrap();
+        let as_of = et(entry, 10, 0);
+        let bad_date = TradingCalendar::previous_trading_day(entry);
+        let repo = FaultInjectingEquityRepo::new(StubEquityRepo::new()).fail_bars(move |_, d| {
+            (d == bad_date).then(|| RepositoryError::Storage("corrupt equity day".into()))
+        });
+        let err = historical_volatility(&repo, "TEST", as_of, 5)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                HistoricalVolatilityError::Repository(ReadFailure {
+                    time,
+                    source: RepositoryError::Storage(_),
+                    ..
+                }) if time == as_of
+            ),
+            "{err:?}"
+        );
+        assert!(err.to_string().contains("TEST"), "{err}");
+        assert!(err.to_string().contains("corrupt equity day"), "{err}");
+    }
+
+    struct NotFoundDailyClosesRepo;
+
+    #[async_trait]
+    impl EquityDataRepository for NotFoundDailyClosesRepo {
+        async fn get_spot_price(
+            &self,
+            _symbol: &str,
+            _timestamp: DateTime<Utc>,
+        ) -> Result<SpotPrice, RepositoryError> {
+            Err(RepositoryError::NotFound("unused".into()))
+        }
+
+        async fn get_bars(
+            &self,
+            _symbol: &str,
+            _date: NaiveDate,
+        ) -> Result<Vec<EquityBar>, RepositoryError> {
+            Err(RepositoryError::NotFound("unused".into()))
+        }
+
+        async fn get_daily_closes(
+            &self,
+            _symbol: &str,
+            _before: NaiveDate,
+            _count: usize,
+        ) -> Result<Vec<EquityBar>, RepositoryError> {
+            Err(RepositoryError::NotFound("no daily closes".into()))
+        }
+    }
+
+    #[tokio::test]
+    async fn not_found_in_daily_closes_maps_to_insufficient_data() {
+        let entry = NaiveDate::from_ymd_opt(2025, 7, 15).unwrap();
+        let err = historical_volatility(&NotFoundDailyClosesRepo, "TEST", et(entry, 10, 0), 5)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                HistoricalVolatilityError::InsufficientData {
+                    found: 0,
+                    needed: 6,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
     }
 }

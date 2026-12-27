@@ -7,8 +7,10 @@ use super::common::{compute_position_delta_from_leg_vols, leg_key, live_legs};
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use cs_analytics::IVSurface;
-use cs_domain::hedging::DeltaProvider;
-use cs_domain::repositories::{EquityDataRepository, OptionsDataRepository};
+use cs_domain::hedging::{DeltaProvider, HedgeError};
+use cs_domain::repositories::{
+    EquityDataRepository, OptionsDataRepository, ReadFailure, RepositoryError,
+};
 use cs_domain::trade::CompositeTrade;
 use cs_domain::TradingCalendar;
 use cs_pricing::iv_surface_builder::build_iv_surface;
@@ -67,34 +69,34 @@ impl<T: CompositeTrade> HistoricalAverageIVProvider<T> {
     }
 
     /// The IV surface of `date`'s close, built on first use
-    async fn surface_on(&mut self, date: NaiveDate) -> Option<&IVSurface> {
+    async fn surface_on(&mut self, date: NaiveDate) -> Result<Option<&IVSurface>, ReadFailure> {
         if !self.day_surfaces.contains_key(&date) {
-            let surface = self.build_day_surface(date).await;
+            let surface = self.build_day_surface(date).await?;
             self.day_surfaces.insert(date, surface);
         }
-        self.day_surfaces.get(&date).and_then(Option::as_ref)
+        Ok(self.day_surfaces.get(&date).and_then(Option::as_ref))
     }
 
-    async fn build_day_surface(&self, date: NaiveDate) -> Option<IVSurface> {
-        // Days with missing data are skipped by the caller
-        let chain = self
-            .options_repo
-            .get_option_bars(&self.symbol, date)
-            .await
-            .ok()?;
-
+    async fn build_day_surface(&self, date: NaiveDate) -> Result<Option<IVSurface>, ReadFailure> {
         // The day's option bars are its closes: price them at the
         // session close, against the spot then. The last equity bar of
         // the file was the 19:59 after-hours print, and a missing one
         // became a spot of 100.
         let close = TradingCalendar::trade_time(date, TradingCalendar::session_close(date));
-        let spot = self
-            .equity_repo
-            .get_spot_price(&self.symbol, close)
-            .await
-            .ok()?
-            .to_f64();
-        build_iv_surface(&chain, spot, close, &self.symbol)
+        // Days with missing data (NotFound) are skipped by the caller;
+        // any other RepositoryError aborts with ReadFailure (R6).
+        let chain = match self.options_repo.get_option_bars(&self.symbol, date).await {
+            Ok(chain) => chain,
+            Err(RepositoryError::NotFound(_)) => return Ok(None),
+            Err(err) => return Err(ReadFailure::new(&self.symbol, close, err)),
+        };
+
+        let spot = match self.equity_repo.get_spot_price(&self.symbol, close).await {
+            Ok(spot) => spot.to_f64(),
+            Err(RepositoryError::NotFound(_)) => return Ok(None),
+            Err(err) => return Err(ReadFailure::new(&self.symbol, close, err)),
+        };
+        Ok(build_iv_surface(&chain, spot, close, &self.symbol))
     }
 
     /// Compute historical average IV for a specific leg over lookback window
@@ -104,7 +106,7 @@ impl<T: CompositeTrade> HistoricalAverageIVProvider<T> {
         expiration: NaiveDate,
         is_call: bool,
         current_date: NaiveDate,
-    ) -> Result<f64, String> {
+    ) -> Result<f64, HedgeError> {
         // History ends the trading day before the check: the current date's
         // close is still in the future (RS-3.6)
         let end_date = TradingCalendar::previous_trading_day(current_date);
@@ -114,7 +116,9 @@ impl<T: CompositeTrade> HistoricalAverageIVProvider<T> {
             TradingCalendar::trading_days_between(start_date, end_date).collect();
 
         if trading_days.is_empty() {
-            return Err("No trading days in lookback window".to_string());
+            return Err(HedgeError::Unavailable(
+                "No trading days in lookback window".to_string(),
+            ));
         }
 
         let mut ivs = Vec::new();
@@ -133,7 +137,7 @@ impl<T: CompositeTrade> HistoricalAverageIVProvider<T> {
             }
 
             // Get IV for this specific leg
-            let Some(surface) = self.surface_on(*date).await else {
+            let Some(surface) = self.surface_on(*date).await? else {
                 continue;
             };
             if let Some(iv) = surface.get_iv(strike, expiration, is_call) {
@@ -142,7 +146,9 @@ impl<T: CompositeTrade> HistoricalAverageIVProvider<T> {
         }
 
         if ivs.is_empty() {
-            return Err("Could not compute historical IV - no valid data points".to_string());
+            return Err(HedgeError::Unavailable(
+                "Could not compute historical IV - no valid data points".to_string(),
+            ));
         }
 
         // Return average IV
@@ -152,7 +158,11 @@ impl<T: CompositeTrade> HistoricalAverageIVProvider<T> {
 
 #[async_trait]
 impl<T: CompositeTrade + Send + Sync> DeltaProvider for HistoricalAverageIVProvider<T> {
-    async fn compute_delta(&mut self, spot: f64, timestamp: DateTime<Utc>) -> Result<f64, String> {
+    async fn compute_delta(
+        &mut self,
+        spot: f64,
+        timestamp: DateTime<Utc>,
+    ) -> Result<f64, HedgeError> {
         let current_date = timestamp.date_naive();
 
         // Average IV per live leg. A leg without one is an error: the 30%
@@ -165,10 +175,18 @@ impl<T: CompositeTrade + Send + Sync> DeltaProvider for HistoricalAverageIVProvi
             .collect();
         for (key, strike, expiration) in legs {
             if !leg_ivs.contains_key(&key) {
-                let avg_iv = self
+                let avg_iv = match self
                     .compute_average_iv_for_leg(key.0, key.1, key.2, current_date)
                     .await
-                    .map_err(|e| format!("{strike} {expiration} leg: {e}"))?;
+                {
+                    Ok(iv) => iv,
+                    Err(HedgeError::Repository(rf)) => return Err(HedgeError::Repository(rf)),
+                    Err(HedgeError::Unavailable(e)) => {
+                        return Err(HedgeError::Unavailable(format!(
+                            "{strike} {expiration} leg: {e}"
+                        )));
+                    }
+                };
                 leg_ivs.insert(key, avg_iv);
             }
         }
@@ -356,6 +374,86 @@ mod tests {
         assert_eq!(
             warm,
             cold.compute_delta(100.0, at(27, 11, 35)).await.unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn historical_average_iv_storage_error_does_not_silently_skip_day() {
+        use cs_domain::testing::{FaultInjectingEquityRepo, FaultInjectingOptionsRepo};
+
+        let at = eastern_to_utc(
+            ymd(2025, 1, 27),
+            chrono::NaiveTime::from_hms_opt(10, 35, 0).unwrap(),
+        );
+        let bad_day = ymd(2025, 1, 24);
+        let base_opts = DayBars {
+            reads: AtomicUsize::new(0),
+        };
+        let opts_fault = FaultInjectingOptionsRepo::new(base_opts).fail_bars(move |_, d| {
+            (d == bad_day).then(|| RepositoryError::Storage("corrupt daily chain".into()))
+        });
+        let mut provider_opts = HistoricalAverageIVProvider::new(
+            calendar(),
+            Arc::new(opts_fault),
+            Arc::new(FlatSpot),
+            "TEST".into(),
+            14,
+            0.05,
+        );
+        let expected_close =
+            TradingCalendar::trade_time(bad_day, TradingCalendar::session_close(bad_day));
+        let err_opts = provider_opts
+            .compute_delta(100.0, at)
+            .await
+            .expect_err("Storage error on daily option chain must not silently skip day");
+        assert!(
+            matches!(
+                err_opts,
+                HedgeError::Repository(ReadFailure {
+                    time,
+                    source: RepositoryError::Storage(_),
+                    ..
+                }) if time == expected_close
+            ),
+            "expected close {expected_close}, got {err_opts:?}"
+        );
+        assert!(
+            err_opts.to_string().contains("corrupt daily chain"),
+            "{err_opts}"
+        );
+
+        let eq_fault = FaultInjectingEquityRepo::new(FlatSpot).fail_spot(move |_, t| {
+            (t.with_timezone(&cs_domain::datetime::EASTERN).date_naive() == bad_day)
+                .then(|| RepositoryError::Storage("corrupt close spot".into()))
+        });
+        let mut provider_eq = HistoricalAverageIVProvider::new(
+            calendar(),
+            Arc::new(DayBars {
+                reads: AtomicUsize::new(0),
+            }),
+            Arc::new(eq_fault),
+            "TEST".into(),
+            14,
+            0.05,
+        );
+        let err_eq = provider_eq
+            .compute_delta(100.0, at)
+            .await
+            .expect_err("Storage error on close spot must not silently skip day");
+        assert!(
+            matches!(
+                err_eq,
+                HedgeError::Repository(ReadFailure {
+                    time,
+                    source: RepositoryError::Storage(_),
+                    ..
+                }) if time == expected_close
+            ),
+            "expected close {expected_close}, got {err_eq:?}"
+        );
+        assert!(
+            err_eq.to_string().contains("corrupt close spot"),
+            "{err_eq}"
         );
     }
 }

@@ -19,7 +19,7 @@ pub use composite_pricer::{
 pub use condition_pricer::{
     price_trade_with_same_day_fallback, SameDayPricingInput, DEEP_ITM_DELTA_THRESHOLD,
 };
-pub use historical_volatility::historical_volatility;
+pub use historical_volatility::{historical_volatility, HistoricalVolatilityError};
 pub use iv_surface_builder::{
     build_iv_surface, build_iv_surface_minute_aligned, build_iv_surface_with_spots, calculate_ttm,
 };

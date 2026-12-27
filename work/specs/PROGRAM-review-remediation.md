@@ -8,7 +8,7 @@ One initiative per property that must hold afterwards. Every finding in reports 
 
 | # | Initiative | True afterwards | Findings | State |
 |---|---|---|---|---|
-| 1 | `trustworthy-results` | No silent substitutes; one set of rules | PRC-01–04, 06, 07 · STR-01, 02, 04, 10, 11 · APP-06–08, 11–13, 16, 20 · DOM-02, 05, 14, 16 · PRG-04 | [archived](../archived/trustworthy-results/README.md); R6 follow-up [next](../input/read-failures-stay-loud/README.md) |
+| 1 | `trustworthy-results` | No silent substitutes; one set of rules | PRC-01–04, 06, 07 · STR-01, 02, 04, 10, 11 · APP-06–08, 11–13, 16, 20 · DOM-02, 05, 14, 16 · PRG-04 | [archived](../archived/trustworthy-results/README.md); R6 follow-up [active](../active/read-failures-stay-loud/README.md) |
 | 2 | `believable-gates` | Clean clone builds; CI passes | LAY-01–03, 05–09, 14, 17 · PRG-06, 10 | [proposed, next](../input/believable-gates/README.md) |
 | 3 | `one-execution-path` | Campaign runs on the main runner | APP-01–04, 17 · STR-03, 05 · DOM-01, 03, 10, 15 · PRC-05, 10 | not started |
 | 4 | `one-definition` | One definition per concept | PRC-08, 09, 11, 13 · STR-06–09 · DOM-04, 06, 07, 09 | not started |

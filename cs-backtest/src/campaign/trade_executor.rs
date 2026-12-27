@@ -198,7 +198,8 @@ where
             Arc::clone(&self.options_repo),
             Arc::clone(&self.equity_repo),
         )
-        .await?;
+        .await
+        .map_err(|e| e.to_string())?;
 
         let hedge_pnl = hedge_position.try_calculate_pnl(exit_spot)?;
         let total_pnl = result.pnl() + hedge_pnl - hedge_position.total_cost;

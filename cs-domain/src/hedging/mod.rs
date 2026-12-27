@@ -504,6 +504,16 @@ impl HedgeConfig {
 /// # Delta Convention
 /// All implementations MUST return per-share delta (e.g., 0.5 for ATM call, NOT 50).
 /// The contract multiplier (typically 100) is applied separately in `GenericHedgeState`.
+/// Error returned by delta providers and hedge state updates, separating
+/// fatal repository read failures from missing-data/unavailable conditions.
+#[derive(Debug, thiserror::Error)]
+pub enum HedgeError {
+    #[error("{0}")]
+    Repository(#[from] crate::repositories::ReadFailure),
+    #[error("{0}")]
+    Unavailable(String),
+}
+
 #[async_trait]
 pub trait DeltaProvider: Send + Sync {
     /// Compute the current per-share position delta
@@ -514,7 +524,11 @@ pub trait DeltaProvider: Send + Sync {
     ///
     /// # Returns
     /// Per-share position delta (e.g., 0.5 for ATM call, NOT 50)
-    async fn compute_delta(&mut self, spot: f64, timestamp: DateTime<Utc>) -> Result<f64, String>;
+    async fn compute_delta(
+        &mut self,
+        spot: f64,
+        timestamp: DateTime<Utc>,
+    ) -> Result<f64, HedgeError>;
 
     /// Optional: Compute position gamma (for reporting)
     ///
@@ -658,9 +672,11 @@ impl<P: DeltaProvider> GenericHedgeState<P> {
         &mut self,
         timestamp: DateTime<Utc>,
         spot: f64,
-    ) -> Result<Option<HedgeAction>, String> {
+    ) -> Result<Option<HedgeAction>, HedgeError> {
         if !spot.is_finite() {
-            return Err(format!("non-finite spot price at {timestamp}: {spot}"));
+            return Err(HedgeError::Unavailable(format!(
+                "non-finite spot price at {timestamp}: {spot}"
+            )));
         }
         // Track spot for RV computation
         if self.track_rv {
@@ -670,15 +686,17 @@ impl<P: DeltaProvider> GenericHedgeState<P> {
         // 1. Get fresh delta from provider (per-share)
         let option_delta = self.delta_provider.compute_delta(spot, timestamp).await?;
         if !option_delta.is_finite() {
-            return Err(format!(
+            return Err(HedgeError::Unavailable(format!(
                 "non-finite option delta at {timestamp}: {option_delta}"
-            ));
+            )));
         }
         self.last_delta = option_delta;
         self.last_gamma = self.delta_provider.compute_gamma(spot, timestamp);
         if let Some(g) = self.last_gamma {
             if !g.is_finite() {
-                return Err(format!("non-finite option gamma at {timestamp}: {g}"));
+                return Err(HedgeError::Unavailable(format!(
+                    "non-finite option gamma at {timestamp}: {g}"
+                )));
             }
         }
 
@@ -689,13 +707,16 @@ impl<P: DeltaProvider> GenericHedgeState<P> {
         if !self
             .policy
             .should_rehedge(net_delta, spot, self.last_gamma)
-            .map_err(|e| e.to_string())?
+            .map_err(|e| HedgeError::Unavailable(e.to_string()))?
         {
             return Ok(None);
         }
 
         // 4. Calculate shares to trade (multiplier applied INSIDE shares_to_hedge)
-        let shares = self.config.try_shares_to_hedge(net_delta)?;
+        let shares = self
+            .config
+            .try_shares_to_hedge(net_delta)
+            .map_err(HedgeError::Unavailable)?;
         if shares == 0 {
             return Ok(None);
         }
@@ -1164,7 +1185,7 @@ mod tests {
 
     #[async_trait]
     impl DeltaProvider for FlatDelta {
-        async fn compute_delta(&mut self, _: f64, _: DateTime<Utc>) -> Result<f64, String> {
+        async fn compute_delta(&mut self, _: f64, _: DateTime<Utc>) -> Result<f64, HedgeError> {
             Ok(0.0)
         }
 
@@ -1358,7 +1379,10 @@ mod tests {
                 .update(entry, 100.0)
                 .await
                 .expect_err("gamma trigger must error when provider returns None gamma");
-            assert!(err.to_lowercase().contains("gamma"), "{strategy:?}: {err}");
+            assert!(
+                err.to_string().to_lowercase().contains("gamma"),
+                "{strategy:?}: {err}"
+            );
         }
     }
 

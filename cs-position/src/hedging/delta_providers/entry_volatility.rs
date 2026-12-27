@@ -7,7 +7,7 @@
 use super::common::compute_position_delta_uniform_vol;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use cs_domain::hedging::DeltaProvider;
+use cs_domain::hedging::{DeltaProvider, HedgeError};
 use cs_domain::trade::CompositeTrade;
 
 /// Recompute delta from Black-Scholes using fixed volatility
@@ -48,7 +48,11 @@ impl<T: CompositeTrade> EntryVolatilityProvider<T> {
 
 #[async_trait]
 impl<T: CompositeTrade + Send + Sync> DeltaProvider for EntryVolatilityProvider<T> {
-    async fn compute_delta(&mut self, spot: f64, timestamp: DateTime<Utc>) -> Result<f64, String> {
+    async fn compute_delta(
+        &mut self,
+        spot: f64,
+        timestamp: DateTime<Utc>,
+    ) -> Result<f64, HedgeError> {
         let position_delta = compute_position_delta_uniform_vol(
             &self.trade,
             spot,

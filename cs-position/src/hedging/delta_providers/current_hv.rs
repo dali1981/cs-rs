@@ -7,10 +7,10 @@ use super::common::compute_position_delta_uniform_vol;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use cs_domain::datetime::EASTERN;
-use cs_domain::hedging::DeltaProvider;
+use cs_domain::hedging::{DeltaProvider, HedgeError};
 use cs_domain::repositories::EquityDataRepository;
 use cs_domain::trade::CompositeTrade;
-use cs_pricing::historical_volatility::historical_volatility;
+use cs_pricing::historical_volatility::{historical_volatility, HistoricalVolatilityError};
 use std::sync::Arc;
 
 /// Recompute HV at each rehedge from recent underlying prices
@@ -57,7 +57,7 @@ impl<T: CompositeTrade> CurrentHVProvider<T> {
     }
 
     /// HV from the daily closes before `at_time`'s ET date
-    async fn compute_hv(&mut self, at_time: DateTime<Utc>) -> Result<f64, String> {
+    async fn compute_hv(&mut self, at_time: DateTime<Utc>) -> Result<f64, HedgeError> {
         let date = at_time.with_timezone(&EASTERN).date_naive();
         if let Some((cached_date, hv)) = self.hv_for_date {
             if cached_date == date {
@@ -70,7 +70,13 @@ impl<T: CompositeTrade> CurrentHVProvider<T> {
             at_time,
             self.window,
         )
-        .await?;
+        .await
+        .map_err(|err| match err {
+            HistoricalVolatilityError::Repository(rf) => HedgeError::Repository(rf),
+            HistoricalVolatilityError::InsufficientData { .. } => {
+                HedgeError::Unavailable(err.to_string())
+            }
+        })?;
         self.hv_for_date = Some((date, hv));
         Ok(hv)
     }
@@ -78,7 +84,11 @@ impl<T: CompositeTrade> CurrentHVProvider<T> {
 
 #[async_trait]
 impl<T: CompositeTrade + Send + Sync> DeltaProvider for CurrentHVProvider<T> {
-    async fn compute_delta(&mut self, spot: f64, timestamp: DateTime<Utc>) -> Result<f64, String> {
+    async fn compute_delta(
+        &mut self,
+        spot: f64,
+        timestamp: DateTime<Utc>,
+    ) -> Result<f64, HedgeError> {
         // Compute current HV from recent price history
         let current_hv = self.compute_hv(timestamp).await?;
 

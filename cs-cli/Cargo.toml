@@ -55,6 +55,10 @@ predicates = "3"
 name = "demo_smoke"
 required-features = ["demo"]
 
+[[test]]
+name = "read_failures_stay_loud"
+required-features = ["full"]
+
 [dependencies]
 cs-analytics = { workspace = true }
 cs-domain = { workspace = true }

@@ -621,8 +621,7 @@ impl BacktestUseCase {
         let all_events = self
             .earnings_repo
             .load_earnings(search_start, search_end, filter_criteria.symbols.as_deref())
-            .await
-            .map_err(|e| BacktestError::Repository(e.to_string()))?;
+            .await?;
 
         info!(events_loaded = all_events.len(), "Events loaded");
         if all_events.is_empty() {
@@ -1077,8 +1076,10 @@ pub fn symbols_without_events(wanted: &[String], events: &[EarningsEvent]) -> Ve
 
 #[derive(Debug, thiserror::Error)]
 pub enum BacktestError {
+    #[error("{0}")]
+    DataRead(#[from] ReadFailure),
     #[error("Repository error: {0}")]
-    Repository(String),
+    Repository(#[from] RepositoryError),
     #[error("Config error: {0}")]
     Config(String),
     #[error("Strategy error: {0}")]

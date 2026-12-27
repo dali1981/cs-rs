@@ -2,7 +2,7 @@
 
 - **State:** `input` (proposal; spec, audit and sessions not written yet)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md), initiative 2
-- **Starts after:** [`read-failures-stay-loud`](../read-failures-stay-loud/README.md)
+- **Starts after:** [`read-failures-stay-loud`](../../active/read-failures-stay-loud/README.md)
 - **Author (model):** claude-sonnet-5-6 (Anthropic), via Hermes Agent · 2026-12-27
 
 ## Goal

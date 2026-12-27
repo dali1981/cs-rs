@@ -132,6 +132,7 @@ impl SnapshotValuator {
                     .map_err(|e| e.to_string())?;
                 let surface = build_iv_surface_minute_aligned(&chain, equity_repo.as_ref(), symbol)
                     .await
+                    .map_err(|e| e.to_string())?
                     .ok_or("Failed to build IV surface")?;
                 let provider = pricing_model.to_provider();
                 computer
@@ -146,8 +147,9 @@ impl SnapshotValuator {
                 symbol,
                 window,
             } => {
-                let hv =
-                    historical_volatility(equity_repo.as_ref(), symbol, timestamp, *window).await?;
+                let hv = historical_volatility(equity_repo.as_ref(), symbol, timestamp, *window)
+                    .await
+                    .map_err(|e| e.to_string())?;
                 let greeks = computer
                     .compute_with_flat_vol(spot, hv, timestamp)
                     .ok_or_else(|| "Failed to compute Black-Scholes Greeks from HV".to_string())?;

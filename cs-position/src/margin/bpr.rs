@@ -237,7 +237,15 @@ where
             }
         };
 
-        let surface = build_iv_surface_minute_aligned(&chain, equity_repo, &symbol).await;
+        let surface = match build_iv_surface_minute_aligned(&chain, equity_repo, &symbol).await {
+            Ok(surface) => surface,
+            Err(e) => {
+                let reason = format!("surface spot fetch failed: {e}");
+                tracing::warn!(symbol = %symbol, time = %ts, error = %e, "BPR surface spot fetch failed");
+                failed_timestamps.push((ts, reason));
+                continue;
+            }
+        };
         let spot_f64 = spot.to_f64().unwrap_or(0.0);
         let pricing = match pricer.price_with_surface(trade, &chain, spot_f64, ts, surface.as_ref())
         {

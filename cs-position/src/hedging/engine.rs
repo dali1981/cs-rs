@@ -40,7 +40,7 @@ use rust_decimal::Decimal;
 
 use cs_domain::{
     CompositeTrade, DeltaComputation, EquityDataRepository, GenericHedgeState, HedgeConfig,
-    HedgePosition, OptionsDataRepository,
+    HedgeError, HedgePosition, OptionsDataRepository, ReadFailure, RepositoryError,
 };
 
 use super::delta_providers::{
@@ -49,7 +49,7 @@ use super::delta_providers::{
 };
 use super::schedule::RehedgeSchedule;
 use crate::settlement::{ExecutableTrade, ExecutionError};
-use cs_pricing::historical_volatility::historical_volatility;
+use cs_pricing::historical_volatility::{historical_volatility, HistoricalVolatilityError};
 use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
 use cs_pricing::TradePricer;
 use std::sync::Arc;
@@ -81,11 +81,12 @@ impl HedgingEngine {
         hedge_config: &HedgeConfig,
         options: Arc<dyn OptionsDataRepository>,
         equity: Arc<dyn EquityDataRepository>,
-    ) -> Result<HedgePosition, String>
+    ) -> Result<HedgePosition, HedgeError>
     where
         T: CompositeTrade + Clone + Send + Sync,
     {
-        cs_domain::RehedgePolicy::for_config(hedge_config).map_err(|e| e.to_string())?;
+        cs_domain::RehedgePolicy::for_config(hedge_config)
+            .map_err(|e| HedgeError::Unavailable(e.to_string()))?;
         let equity_repo = equity.as_ref();
 
         tracing::debug!(
@@ -100,17 +101,21 @@ impl HedgingEngine {
         match &hedge_config.delta_computation {
             DeltaComputation::GammaApproximation => {
                 let entry_delta = input.entry_delta.filter(|v| v.is_finite()).ok_or_else(|| {
-                    "entry delta unavailable (missing or partial leg Greeks)".to_string()
+                    HedgeError::Unavailable(
+                        "entry delta unavailable (missing or partial leg Greeks)".to_string(),
+                    )
                 })?;
                 let entry_gamma = input.entry_gamma.filter(|v| v.is_finite()).ok_or_else(|| {
-                    "entry gamma unavailable (missing or partial leg Greeks)".to_string()
+                    HedgeError::Unavailable(
+                        "entry gamma unavailable (missing or partial leg Greeks)".to_string(),
+                    )
                 })?;
                 let provider =
                     GammaApproximationProvider::new(entry_delta, entry_gamma, input.entry_spot);
                 run_hedge_loop_with_options(hedge_config, provider, equity_repo, input, None).await
             }
             DeltaComputation::EntryIV { .. } => match input.entry_iv {
-                None => Err("entry IV unavailable".to_string()),
+                None => Err(HedgeError::Unavailable("entry IV unavailable".to_string())),
                 Some(iv) => {
                     let provider = EntryVolatilityProvider::new_entry_iv(trade.clone(), iv, 0.05);
                     run_hedge_loop_with_options(hedge_config, provider, equity_repo, input, None)
@@ -121,7 +126,12 @@ impl HedgingEngine {
                 match historical_volatility(equity_repo, input.symbol, input.entry_time, *window)
                     .await
                 {
-                    Err(e) => Err(format!("entry HV unavailable: {e}")),
+                    Err(HistoricalVolatilityError::Repository(rf)) => {
+                        Err(HedgeError::Repository(rf))
+                    }
+                    Err(e @ HistoricalVolatilityError::InsufficientData { .. }) => Err(
+                        HedgeError::Unavailable(format!("entry HV unavailable: {e}")),
+                    ),
                     Ok(entry_hv) => {
                         tracing::debug!(
                             symbol = %input.symbol,
@@ -282,12 +292,16 @@ where
     let options_repo = options.as_ref();
     let equity_repo = equity.as_ref();
 
-    let entry_spot = equity_repo.get_spot_price(symbol, entry_time).await?;
+    let entry_spot = equity_repo
+        .get_spot_price(symbol, entry_time)
+        .await
+        .map_err(|e| ExecutionError::from_spot_error(symbol, entry_time, e))?;
     let entry_spot_f64 = entry_spot.to_f64();
     let entry_chain = options_repo
         .get_option_bars_at_time(symbol, entry_time)
-        .await?;
-    let entry_surface = build_iv_surface_minute_aligned(&entry_chain, equity_repo, symbol).await;
+        .await
+        .map_err(|e| ExecutionError::from_options_error(symbol, entry_time, e))?;
+    let entry_surface = build_iv_surface_minute_aligned(&entry_chain, equity_repo, symbol).await?;
     let entry_surface_time = entry_surface.as_ref().map(|s| s.as_of_time());
 
     let entry_pricing = pricer.price_with_surface(
@@ -368,7 +382,8 @@ where
             .await
             {
                 Ok(pos) => (Some(pos), None),
-                Err(e) => (None, Some(e)),
+                Err(HedgeError::Unavailable(e)) => (None, Some(e)),
+                Err(HedgeError::Repository(rf)) => return Err(ExecutionError::Repository(rf)),
             }
         } else {
             (None, None)
@@ -398,16 +413,18 @@ where
     }
 
     // Get spot at exit
-    let exit_spot = equity_repo.get_spot_price(symbol, exit_time).await?;
+    let exit_spot = equity_repo
+        .get_spot_price(symbol, exit_time)
+        .await
+        .map_err(|e| ExecutionError::from_spot_error(symbol, exit_time, e))?;
     let exit_spot_f64 = exit_spot.to_f64();
 
     // Get option chain at exit (with tolerance for timing)
     let (exit_chain, exit_surface_time) = match pricer.fill_policy() {
-        cs_domain::FillPolicy::FixedWindow => {
-            options_repo
-                .get_option_bars_at_or_after_time(symbol, exit_time, 30)
-                .await?
-        }
+        cs_domain::FillPolicy::FixedWindow => options_repo
+            .get_option_bars_at_or_after_time(symbol, exit_time, 30)
+            .await
+            .map_err(|e| ExecutionError::from_options_error(symbol, exit_time, e))?,
         // No look-ahead: the chain is the prints up to the exit time, over the surface window
         cs_domain::FillPolicy::Density(fill) => {
             let chain = options_repo
@@ -416,14 +433,15 @@ where
                     exit_time,
                     chrono::Duration::minutes(fill.surface_window_minutes.into()),
                 )
-                .await?;
+                .await
+                .map_err(|e| ExecutionError::from_options_error(symbol, exit_time, e))?;
             let time = cs_domain::repositories::snapshot_time(&chain, exit_time);
             (chain, time)
         }
     };
 
     // Build exit IV surface
-    let exit_surface = build_iv_surface_minute_aligned(&exit_chain, equity_repo, symbol).await;
+    let exit_surface = build_iv_surface_minute_aligned(&exit_chain, equity_repo, symbol).await?;
 
     // Price at exit (on-demand same-day fallback ONLY if MissingQuotePolicy::SameDaySameTypePrint)
     let exit_pricing = cs_pricing::price_trade_with_same_day_fallback(
@@ -476,7 +494,7 @@ async fn run_hedge_loop_with_options<P: cs_domain::DeltaProvider>(
     equity_repo: &dyn EquityDataRepository,
     input: &HedgePathInput<'_>,
     entry_hv: Option<f64>,
-) -> Result<HedgePosition, String> {
+) -> Result<HedgePosition, HedgeError> {
     let mut state = GenericHedgeState::new(config.clone(), provider, input.attribution_enabled);
     if let Some(hv) = entry_hv {
         state.set_entry_hv(hv);
@@ -497,31 +515,62 @@ async fn run_hedge_loop_with_options<P: cs_domain::DeltaProvider>(
         }
 
         // A skipped rehedge would leave the position unhedged over that
-        // interval while the trade still counts as hedged, so any failure
-        // fails the hedge and the caller drops the trade (RS-0.3)
-        let spot = equity_repo
-            .get_spot_price(input.symbol, rehedge_time)
-            .await
-            .map_err(|e| format!("rehedge spot at {rehedge_time}: {e}"))?
-            .to_f64();
+        // interval while the trade still counts as hedged, so any NotFound
+        // fails the hedge (HEDGE_FAILED) and any other RepositoryError stops
+        // the run (R6).
+        let spot = match equity_repo.get_spot_price(input.symbol, rehedge_time).await {
+            Ok(sp) => sp.to_f64(),
+            Err(RepositoryError::NotFound(e)) => {
+                return Err(HedgeError::Unavailable(format!(
+                    "rehedge spot at {rehedge_time}: {e}"
+                )));
+            }
+            Err(err) => {
+                return Err(HedgeError::Repository(ReadFailure::new(
+                    input.symbol,
+                    rehedge_time,
+                    err,
+                )));
+            }
+        };
 
-        state
-            .update(rehedge_time, spot)
-            .await
-            .map_err(|e| format!("hedge update at {rehedge_time}: {e}"))?;
+        if let Err(err) = state.update(rehedge_time, spot).await {
+            return Err(match err {
+                HedgeError::Repository(rf) => HedgeError::Repository(rf),
+                HedgeError::Unavailable(msg) => {
+                    HedgeError::Unavailable(format!("hedge update at {rehedge_time}: {msg}"))
+                }
+            });
+        }
     }
 
     // Finalize with exit spot; the entry spot is not a stand-in for it
     let exit_spot = match input.exit_spot {
         Some(s) => s,
-        None => equity_repo
+        None => match equity_repo
             .get_spot_price(input.symbol, input.exit_time)
             .await
-            .map_err(|e| format!("exit spot at {}: {e}", input.exit_time))?
-            .to_f64(),
+        {
+            Ok(sp) => sp.to_f64(),
+            Err(RepositoryError::NotFound(e)) => {
+                return Err(HedgeError::Unavailable(format!(
+                    "exit spot at {}: {e}",
+                    input.exit_time
+                )));
+            }
+            Err(err) => {
+                return Err(HedgeError::Repository(ReadFailure::new(
+                    input.symbol,
+                    input.exit_time,
+                    err,
+                )));
+            }
+        },
     };
 
-    state.finalize(exit_spot, input.entry_iv, input.exit_iv)
+    state
+        .finalize(exit_spot, input.entry_iv, input.exit_iv)
+        .map_err(HedgeError::Unavailable)
 }
 
 #[cfg(test)]
@@ -533,7 +582,7 @@ async fn run_hedge_loop<P: cs_domain::DeltaProvider>(
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
     entry_iv: Option<f64>,
-) -> Result<HedgePosition, String> {
+) -> Result<HedgePosition, HedgeError> {
     let input = HedgePathInput {
         symbol,
         entry_time,
@@ -655,7 +704,9 @@ mod tests {
         }
     }
 
-    async fn hedge_with_spot_failing_at(fail_at: DateTime<Utc>) -> Result<HedgePosition, String> {
+    async fn hedge_with_spot_failing_at(
+        fail_at: DateTime<Utc>,
+    ) -> Result<HedgePosition, HedgeError> {
         let day = NaiveDate::from_ymd_opt(2025, 1, 27).unwrap();
         let t = |h, m| eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(h, m, 0).unwrap());
         let config = HedgeConfig {
@@ -681,7 +732,10 @@ mod tests {
     async fn failed_rehedge_spot_fails_the_hedge() {
         let day = NaiveDate::from_ymd_opt(2025, 1, 27).unwrap();
         let at = eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(11, 0, 0).unwrap());
-        let err = hedge_with_spot_failing_at(at).await.unwrap_err();
+        let err = hedge_with_spot_failing_at(at)
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("rehedge spot"), "{err}");
     }
 
@@ -690,7 +744,10 @@ mod tests {
     async fn missing_exit_spot_fails_the_hedge() {
         let day = NaiveDate::from_ymd_opt(2025, 1, 27).unwrap();
         let at = eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(15, 45, 0).unwrap());
-        let err = hedge_with_spot_failing_at(at).await.unwrap_err();
+        let err = hedge_with_spot_failing_at(at)
+            .await
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("exit spot"), "{err}");
     }
 
@@ -956,9 +1013,106 @@ mod tests {
             .await
             .expect_err("gamma trigger must reject delta mode without gamma");
             assert!(
-                err.to_lowercase().contains("gamma"),
+                err.to_string().to_lowercase().contains("gamma"),
                 "{strategy:?} / {delta_computation:?}: {err}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn rehedge_spot_storage_error_aborts_simulation() {
+        use cs_domain::testing::{FaultInjectingEquityRepo, StubOptionsRepo};
+        use cs_domain::{CallPut, DeltaComputation, LegPosition, OptionLeg, Strike};
+        use cs_pricing::CalendarSpreadPricer;
+
+        let day = NaiveDate::from_ymd_opt(2025, 1, 27).unwrap();
+        let entry = eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(10, 0, 0).unwrap());
+        let bad_ts = eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(11, 0, 0).unwrap());
+        let exit = eastern_to_utc(day, chrono::NaiveTime::from_hms_opt(12, 0, 0).unwrap());
+        let leg = |expiration| {
+            OptionLeg::new(
+                "TEST".into(),
+                Strike::new(Decimal::new(100, 0)).unwrap(),
+                expiration,
+                CallPut::Call,
+            )
+        };
+        let short_exp = NaiveDate::from_ymd_opt(2025, 1, 31).unwrap();
+        let long_exp = NaiveDate::from_ymd_opt(2025, 2, 14).unwrap();
+        let trade = cs_domain::CalendarSpread::new(leg(short_exp), leg(long_exp)).unwrap();
+        let pricing = CompositePricing::from_legs(vec![
+            (
+                cs_pricing::LegPricing {
+                    price: Decimal::new(200, 2),
+                    iv: Some(0.30),
+                    greeks: Some(cs_analytics::Greeks {
+                        delta: 0.5,
+                        gamma: 0.02,
+                        theta: -0.05,
+                        vega: 0.1,
+                        rho: 0.0,
+                    }),
+                    expiration: short_exp,
+                    source: cs_domain::PriceSource::Print,
+                    conditions: Vec::new(),
+                },
+                LegPosition::Short,
+            ),
+            (
+                cs_pricing::LegPricing {
+                    price: Decimal::new(300, 2),
+                    iv: Some(0.30),
+                    greeks: Some(cs_analytics::Greeks {
+                        delta: 0.5,
+                        gamma: 0.01,
+                        theta: -0.03,
+                        vega: 0.2,
+                        rho: 0.0,
+                    }),
+                    expiration: long_exp,
+                    source: cs_domain::PriceSource::Print,
+                    conditions: Vec::new(),
+                },
+                LegPosition::Long,
+            ),
+        ]);
+        let config = HedgeConfig {
+            strategy: HedgeStrategy::TimeBased {
+                interval: Duration::hours(1),
+            },
+            delta_computation: DeltaComputation::GammaApproximation,
+            ..HedgeConfig::default()
+        };
+        let equity: Arc<dyn EquityDataRepository> = Arc::new(
+            FaultInjectingEquityRepo::new(Spot {
+                fail_at: entry + Duration::days(365),
+            })
+            .fail_spot(move |_, t| {
+                (t == bad_ts).then(|| RepositoryError::Storage("corrupt rehedge spot".into()))
+            }),
+        );
+        let options: Arc<dyn OptionsDataRepository> =
+            Arc::new(StubOptionsRepo::empty().with_at_or_after(|_, t, _| Ok((vec![], t))));
+
+        let err = simulate_with_hedging_prepriced(
+            &trade,
+            &CalendarSpreadPricer::new(),
+            options,
+            equity,
+            entry,
+            exit,
+            Some(&config),
+            EntryPricingContext {
+                pricing,
+                spot: 100.0,
+                surface_time: None,
+            },
+        )
+        .await
+        .expect_err("Storage error on rehedge spot must return Err, not hedge_error");
+        let msg = err.to_string();
+        assert!(msg.contains("TEST"), "{msg}");
+        assert!(msg.contains(&bad_ts.to_string()), "{msg}");
+        assert!(msg.contains("corrupt rehedge spot"), "{msg}");
     }
 }

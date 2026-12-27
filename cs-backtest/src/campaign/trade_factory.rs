@@ -68,6 +68,7 @@ impl TradeFactory for DefaultTradeFactory {
             symbol,
         )
         .await
+        .map_err(|e| TradeFactoryError::DataError(e.to_string()))?
         .ok_or_else(|| {
             TradeFactoryError::SelectionError("Failed to build IV surface".to_string())
         })?;
@@ -115,6 +116,7 @@ impl TradeFactory for DefaultTradeFactory {
             symbol,
         )
         .await
+        .map_err(|e| TradeFactoryError::DataError(e.to_string()))?
         .ok_or_else(|| {
             TradeFactoryError::SelectionError("Failed to build IV surface".to_string())
         })?;
@@ -168,6 +170,7 @@ impl TradeFactory for DefaultTradeFactory {
             symbol,
         )
         .await
+        .map_err(|e| TradeFactoryError::DataError(e.to_string()))?
         .ok_or_else(|| {
             TradeFactoryError::SelectionError("Failed to build IV surface".to_string())
         })?;
@@ -219,6 +222,7 @@ impl TradeFactory for DefaultTradeFactory {
             symbol,
         )
         .await
+        .map_err(|e| TradeFactoryError::DataError(e.to_string()))?
         .ok_or_else(|| {
             TradeFactoryError::SelectionError("Failed to build IV surface".to_string())
         })?;
@@ -275,6 +279,7 @@ impl TradeFactory for DefaultTradeFactory {
             symbol,
         )
         .await
+        .map_err(|e| TradeFactoryError::DataError(e.to_string()))?
         .ok_or_else(|| {
             TradeFactoryError::SelectionError("Failed to build IV surface".to_string())
         })?;
@@ -306,6 +311,7 @@ impl TradeFactory for DefaultTradeFactory {
             symbol,
         )
         .await
+        .map_err(|e| TradeFactoryError::DataError(e.to_string()))?
         .ok_or_else(|| {
             TradeFactoryError::SelectionError("Failed to build IV surface".to_string())
         })?;
@@ -388,6 +394,7 @@ impl TradeFactory for DefaultTradeFactory {
             symbol,
         )
         .await
+        .map_err(|e| TradeFactoryError::DataError(e.to_string()))?
         .ok_or_else(|| {
             TradeFactoryError::SelectionError("Failed to build IV surface".to_string())
         })?;
@@ -493,6 +500,7 @@ impl TradeFactory for DefaultTradeFactory {
             symbol,
         )
         .await
+        .map_err(|e| TradeFactoryError::DataError(e.to_string()))?
         .ok_or_else(|| {
             TradeFactoryError::SelectionError("Failed to build IV surface".to_string())
         })?;
@@ -605,6 +613,7 @@ impl TradeFactory for DefaultTradeFactory {
             symbol,
         )
         .await
+        .map_err(|e| TradeFactoryError::DataError(e.to_string()))?
         .ok_or_else(|| {
             TradeFactoryError::SelectionError("Failed to build IV surface".to_string())
         })?;

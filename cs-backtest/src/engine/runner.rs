@@ -2,7 +2,7 @@
 
 use crate::backtest_use_case::TradeGenerationError;
 use crate::engine::enrichment;
-use crate::trade_simulator::TradeSimulator;
+use crate::trade_simulator::{PrepareError, TradeSimulator};
 use chrono::{DateTime, Utc};
 use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::*;
@@ -25,6 +25,11 @@ use std::sync::Arc;
 pub enum TradeExecutionOutcome<R> {
     Executed(R),
     Dropped(TradeGenerationError),
+}
+
+pub(crate) enum StepError {
+    Drop(TradeGenerationError),
+    Fatal(ReadFailure),
 }
 
 pub(crate) fn drop_error(
@@ -137,7 +142,7 @@ pub async fn execute_trade_lifecycle<S, Pr>(
     event: &EarningsEvent,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
-) -> TradeExecutionOutcome<StructuredTradeResult>
+) -> Result<TradeExecutionOutcome<StructuredTradeResult>, ReadFailure>
 where
     S: OptionsStrategy,
     S::Trade: ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = StructuredTradeResult>
@@ -159,19 +164,20 @@ where
     // 1. Prepare market data
     let data = match simulator.prepare().await {
         Ok(data) => data,
+        Err(PrepareError::Repository(rf)) => return Err(rf),
         Err(err) => {
-            return TradeExecutionOutcome::Dropped(drop_error(
+            return Ok(TradeExecutionOutcome::Dropped(drop_error(
                 event,
                 "NO_MARKET_DATA",
                 err.to_string(),
                 "data",
-            ))
+            )));
         }
     };
 
     // 2. Check market-level entry rules
     if let Err(error) = passes_market_rules(strategy.rules(), event, &data) {
-        return TradeExecutionOutcome::Dropped(error);
+        return Ok(TradeExecutionOutcome::Dropped(error));
     }
 
     // 3. Select trade via pure OptionsStrategy
@@ -186,23 +192,23 @@ where
     let trade = match strategy.select_trade(&strat_ctx, selector) {
         Ok(trade) => trade,
         Err(err) => {
-            return TradeExecutionOutcome::Dropped(drop_error(
+            return Ok(TradeExecutionOutcome::Dropped(drop_error(
                 event,
                 "SELECTION_FAILED",
                 err.to_string(),
                 "selection",
-            ))
+            )));
         }
     };
 
     // 4. Validate structure (e.g. max_short_dte for straddles)
     if let Err(rejection) = strategy.validate_structure(&trade, &strat_ctx) {
-        return TradeExecutionOutcome::Dropped(drop_error(
+        return Ok(TradeExecutionOutcome::Dropped(drop_error(
             event,
             rejection.reason,
             rejection.details,
             rejection.phase,
-        ));
+        )));
     }
 
     // 5. Price and simulate trade
@@ -228,24 +234,38 @@ pub(crate) async fn prepare_density_entry_window(
     equity_repo: &dyn EquityDataRepository,
     event: &EarningsEvent,
     entry_time: DateTime<Utc>,
-) -> Result<Option<(Vec<OptionBar>, Option<cs_analytics::IVSurface>)>, TradeGenerationError> {
+) -> Result<Option<(Vec<OptionBar>, Option<cs_analytics::IVSurface>)>, StepError> {
     match fill_policy {
         FillPolicy::FixedWindow => Ok(None),
         FillPolicy::Density(fill) => {
-            let chain = options_repo
+            let chain = match options_repo
                 .get_option_bars_at_time_within(
                     symbol,
                     entry_time,
                     chrono::Duration::minutes(fill.surface_window_minutes.into()),
                 )
                 .await
-                .map_err(|err| drop_error(event, "PRICING_FAILED", err.to_string(), "entry"))?;
+            {
+                Ok(chain) => chain,
+                Err(RepositoryError::NotFound(err)) => {
+                    return Err(StepError::Drop(drop_error(
+                        event,
+                        "PRICING_FAILED",
+                        err,
+                        "entry",
+                    )));
+                }
+                Err(err) => {
+                    return Err(StepError::Fatal(ReadFailure::new(symbol, entry_time, err)))
+                }
+            };
             let surface = cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned(
                 &chain,
                 equity_repo,
                 symbol,
             )
-            .await;
+            .await
+            .map_err(StepError::Fatal)?;
             Ok(Some((chain, surface)))
         }
     }
@@ -260,7 +280,7 @@ pub(crate) async fn price_entry_with_fill_policy<T, Pr>(
     equity_repo: &dyn EquityDataRepository,
     event: &EarningsEvent,
     entry_time: DateTime<Utc>,
-) -> Result<(CompositePricing, Option<DateTime<Utc>>), TradeGenerationError>
+) -> Result<(CompositePricing, Option<DateTime<Utc>>), StepError>
 where
     T: ExecutableTrade<Pricer = Pr, Pricing = CompositePricing>,
     Pr: TradePricer<Trade = T, Pricing = CompositePricing>,
@@ -269,7 +289,7 @@ where
         Some((chain, surface)) => (chain.as_slice(), surface.as_ref()),
         None => (data.entry_chain.as_slice(), Some(&data.surface)),
     };
-    let entry_pricing = cs_pricing::price_trade_with_same_day_fallback(
+    let entry_pricing = match cs_pricing::price_trade_with_same_day_fallback(
         pricer,
         trade,
         cs_pricing::SameDayPricingInput {
@@ -283,7 +303,20 @@ where
         equity_repo,
     )
     .await
-    .map_err(|err| drop_error(event, "PRICING_FAILED", err.to_string(), "entry"))?;
+    {
+        Ok(pricing) => pricing,
+        Err(cs_pricing::PricingError::Repository(rf)) => {
+            return Err(StepError::Fatal(rf));
+        }
+        Err(err) => {
+            return Err(StepError::Drop(drop_error(
+                event,
+                "PRICING_FAILED",
+                err.to_string(),
+                "entry",
+            )));
+        }
+    };
 
     Ok((entry_pricing, pricing_surface.map(|s| s.as_of_time())))
 }
@@ -301,7 +334,7 @@ pub(crate) async fn simulate_and_finalize_trade<T, Pr>(
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
     trade_type: TradeType,
-) -> TradeExecutionOutcome<StructuredTradeResult>
+) -> Result<TradeExecutionOutcome<StructuredTradeResult>, ReadFailure>
 where
     T: ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = StructuredTradeResult>
         + CompositeTrade
@@ -333,18 +366,26 @@ where
     .await
     {
         Ok(s) => s,
-        Err(err) => {
-            return TradeExecutionOutcome::Dropped(drop_error(
-                event,
-                "PRICING_FAILED",
-                err.to_string(),
-                "exit",
-            ));
-        }
+        Err(err) => match err.into_fatal_read_failure() {
+            Ok(rf) => return Err(rf),
+            Err(non_fatal) => {
+                return Ok(TradeExecutionOutcome::Dropped(drop_error(
+                    event,
+                    "PRICING_FAILED",
+                    non_fatal.to_string(),
+                    "exit",
+                )));
+            }
+        },
     };
 
     if let Some(reason) = sim.hedge_error {
-        return TradeExecutionOutcome::Dropped(drop_error(event, "HEDGE_FAILED", reason, "hedge"));
+        return Ok(TradeExecutionOutcome::Dropped(drop_error(
+            event,
+            "HEDGE_FAILED",
+            reason,
+            "hedge",
+        )));
     }
 
     let bpr_contexts = build_bpr_contexts(bpr_entry_context, &sim);
@@ -380,12 +421,12 @@ where
         let hedge_pnl = match pos.try_calculate_pnl(sim.exit_spot) {
             Ok(pnl) => pnl,
             Err(reason) => {
-                return TradeExecutionOutcome::Dropped(drop_error(
+                return Ok(TradeExecutionOutcome::Dropped(drop_error(
                     event,
                     "HEDGE_FAILED",
                     reason,
                     "hedge",
-                ));
+                )));
             }
         };
         let total_pnl = TradeResult::pnl(&result) + hedge_pnl - pos.total_cost;
@@ -411,7 +452,7 @@ where
     )
     .await;
 
-    TradeExecutionOutcome::Executed(result)
+    Ok(TradeExecutionOutcome::Executed(result))
 }
 
 /// Price entry, validate entry, simulate with hedging, apply costs/BPR/attribution.
@@ -426,7 +467,7 @@ pub async fn execute_priced_trade<T, Pr>(
     event: &EarningsEvent,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
-) -> TradeExecutionOutcome<StructuredTradeResult>
+) -> Result<TradeExecutionOutcome<StructuredTradeResult>, ReadFailure>
 where
     T: ExecutableTrade<Pricer = Pr, Pricing = CompositePricing, Result = StructuredTradeResult>
         + CompositeTrade
@@ -446,7 +487,8 @@ where
     .await
     {
         Ok(window) => window,
-        Err(error) => return TradeExecutionOutcome::Dropped(error),
+        Err(StepError::Fatal(rf)) => return Err(rf),
+        Err(StepError::Drop(error)) => return Ok(TradeExecutionOutcome::Dropped(error)),
     };
 
     let (entry_pricing, entry_surface_time) = match price_entry_with_fill_policy(
@@ -462,21 +504,22 @@ where
     .await
     {
         Ok(priced) => priced,
-        Err(error) => return TradeExecutionOutcome::Dropped(error),
+        Err(StepError::Fatal(rf)) => return Err(rf),
+        Err(StepError::Drop(error)) => return Ok(TradeExecutionOutcome::Dropped(error)),
     };
 
     if let Err(err) = T::validate_entry(&entry_pricing, exec_config) {
-        return TradeExecutionOutcome::Dropped(drop_error(
+        return Ok(TradeExecutionOutcome::Dropped(drop_error(
             event,
             "ENTRY_VALIDATION_FAILED",
             err.to_string(),
             "entry",
-        ));
+        )));
     }
 
     let entry_price = entry_price_per_contract(&entry_pricing);
     if let Err(error) = passes_trade_rules(rule_evaluator, event, entry_price) {
-        return TradeExecutionOutcome::Dropped(error);
+        return Ok(TradeExecutionOutcome::Dropped(error));
     }
 
     let trade_type = trade.instance_trade_type();
@@ -1041,7 +1084,8 @@ mod tests {
                 &event,
                 entry,
                 exit,
-            ));
+            ))
+            .unwrap();
 
         match outcome {
             TradeExecutionOutcome::Dropped(error) => {
@@ -1368,7 +1412,8 @@ mod tests {
             entry,
             exit,
             TradeType::CalendarSpread,
-        ));
+        ))
+        .unwrap();
         let (reason, details) = dropped_reason(outcome);
         assert_eq!(reason, "HEDGE_FAILED");
         assert!(
@@ -1516,7 +1561,8 @@ mod tests {
             entry,
             exit,
             TradeType::CalendarSpread,
-        ));
+        ))
+        .unwrap();
         let TradeExecutionOutcome::Executed(res) = outcome else {
             let TradeExecutionOutcome::Dropped(err) = outcome else {
                 unreachable!()
@@ -1581,7 +1627,8 @@ mod tests {
             entry,
             exit,
             TradeType::CalendarSpread,
-        ));
+        ))
+        .unwrap();
         let TradeExecutionOutcome::Executed(res2) = outcome2 else {
             let TradeExecutionOutcome::Dropped(err) = outcome2 else {
                 unreachable!()
@@ -1748,6 +1795,7 @@ mod tests {
                 exit,
                 TradeType::CalendarSpread,
             ))
+            .unwrap()
         else {
             panic!("expected executed unhedged trade with attribution");
         };
@@ -1781,6 +1829,7 @@ mod tests {
                 exit,
                 TradeType::CalendarSpread,
             ))
+            .unwrap()
         else {
             panic!("expected executed unhedged trade with degraded attribution");
         };

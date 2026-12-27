@@ -18,6 +18,8 @@ use cs_strategy::market_snapshot::PreparedData;
 /// Why the market data for a trade could not be prepared
 #[derive(Debug, thiserror::Error)]
 pub enum PrepareError {
+    #[error("{0}")]
+    Repository(#[from] ReadFailure),
     #[error("no option chain at {time}: {detail}")]
     NoOptionChain { time: DateTime<Utc>, detail: String },
     #[error("no IV surface could be built from the chain at {time}")]
@@ -82,29 +84,53 @@ impl<'a> TradeSimulator<'a> {
     /// Fetches option chain, builds IV surface, and gets spot price.
     /// This is the common setup needed by all trade types.
     pub async fn prepare(&self) -> Result<PreparedData, PrepareError> {
-        let entry_chain = self
+        let entry_chain = match self
             .options_repo
             .get_option_bars_at_time(self.symbol, self.entry_time)
             .await
-            .map_err(|e| PrepareError::NoOptionChain {
-                time: self.entry_time,
-                detail: e.to_string(),
-            })?;
+        {
+            Ok(chain) => chain,
+            Err(RepositoryError::NotFound(e)) => {
+                return Err(PrepareError::NoOptionChain {
+                    time: self.entry_time,
+                    detail: e,
+                });
+            }
+            Err(err) => {
+                return Err(PrepareError::Repository(ReadFailure::new(
+                    self.symbol,
+                    self.entry_time,
+                    err,
+                )));
+            }
+        };
 
         let surface = build_iv_surface_minute_aligned(&entry_chain, self.equity_repo, self.symbol)
-            .await
+            .await?
             .ok_or(PrepareError::NoSurface {
                 time: self.entry_time,
             })?;
 
-        let spot = self
+        let spot = match self
             .equity_repo
             .get_spot_price(self.symbol, self.entry_time)
             .await
-            .map_err(|e| PrepareError::NoSpot {
-                time: self.entry_time,
-                detail: e.to_string(),
-            })?;
+        {
+            Ok(spot) => spot,
+            Err(RepositoryError::NotFound(e)) => {
+                return Err(PrepareError::NoSpot {
+                    time: self.entry_time,
+                    detail: e,
+                });
+            }
+            Err(err) => {
+                return Err(PrepareError::Repository(ReadFailure::new(
+                    self.symbol,
+                    self.entry_time,
+                    err,
+                )));
+            }
+        };
 
         Ok(PreparedData {
             spot,
@@ -137,29 +163,33 @@ impl<'a> TradeSimulator<'a> {
         let entry_spot = self
             .equity_repo
             .get_spot_price(symbol, self.entry_time)
-            .await?;
+            .await
+            .map_err(|e| ExecutionError::from_spot_error(symbol, self.entry_time, e))?;
         let exit_spot = self
             .equity_repo
             .get_spot_price(symbol, self.exit_time)
-            .await?;
+            .await
+            .map_err(|e| ExecutionError::from_spot_error(symbol, self.exit_time, e))?;
 
         // 2. Get option chains
         let entry_chain = self
             .options_repo
             .get_option_bars_at_time(symbol, self.entry_time)
-            .await?;
+            .await
+            .map_err(|e| ExecutionError::from_options_error(symbol, self.entry_time, e))?;
         let (exit_chain, exit_surface_time) = self
             .options_repo
             .get_option_bars_at_or_after_time(symbol, self.exit_time, 30)
-            .await?;
+            .await
+            .map_err(|e| ExecutionError::from_options_error(symbol, self.exit_time, e))?;
 
         // 3. Build IV surfaces with per-option spot prices (minute-aligned)
         let entry_surface =
-            build_iv_surface_minute_aligned(&entry_chain, self.equity_repo, symbol).await;
+            build_iv_surface_minute_aligned(&entry_chain, self.equity_repo, symbol).await?;
         let entry_surface_time = entry_surface.as_ref().map(|s| s.as_of_time());
 
         let exit_surface =
-            build_iv_surface_minute_aligned(&exit_chain, self.equity_repo, symbol).await;
+            build_iv_surface_minute_aligned(&exit_chain, self.equity_repo, symbol).await?;
 
         // 4. Price at entry
         tracing::debug!(

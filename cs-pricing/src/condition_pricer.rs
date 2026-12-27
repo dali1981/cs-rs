@@ -12,7 +12,7 @@ use cs_domain::trade::LegPosition;
 use cs_domain::{
     datetime::EASTERN, eastern_to_utc, CalendarArbPolicy, CallPut, DeepItmPolicy,
     EquityDataRepository, MissingQuotePolicy, OptionBar, OptionLeg, OptionsDataRepository,
-    PriceSource, PricingConditionTag, Strike,
+    PriceSource, PricingConditionTag, ReadFailure, RepositoryError, Strike,
 };
 use rust_decimal::Decimal;
 use tracing::debug;
@@ -450,12 +450,24 @@ where
                 == MissingQuotePolicy::SameDaySameTypePrint =>
         {
             let lookback = same_day_session_lookback(input.timestamp);
-            let same_day_chain = options_repo
+            let same_day_chain = match options_repo
                 .get_option_bars_at_time_within(input.symbol, input.timestamp, lookback)
                 .await
-                .map_err(|_| PricingError::InvalidIV(orig_err.clone()))?;
+            {
+                Ok(chain) => chain,
+                Err(RepositoryError::NotFound(_)) => {
+                    return Err(PricingError::InvalidIV(orig_err));
+                }
+                Err(err) => {
+                    return Err(PricingError::Repository(ReadFailure::new(
+                        input.symbol,
+                        input.timestamp,
+                        err,
+                    )));
+                }
+            };
             let same_day_surface =
-                build_iv_surface_minute_aligned(&same_day_chain, equity_repo, input.symbol).await;
+                build_iv_surface_minute_aligned(&same_day_chain, equity_repo, input.symbol).await?;
             pricer.price_with_same_day_fallback(
                 trade,
                 input.chain,
@@ -871,6 +883,138 @@ mod tests {
         assert_eq!(
             leg.conditions,
             vec![PricingConditionTag::OppositeTypeIvFallback]
+        );
+    }
+
+    #[tokio::test]
+    async fn same_day_fallback_storage_error_is_not_masked_as_invalid_iv() {
+        use cs_domain::testing::{FaultInjectingOptionsRepo, StubEquityRepo, StubOptionsRepo};
+        use cs_domain::RepositoryError;
+
+        let ts = Utc.with_ymd_and_hms(2025, 7, 23, 19, 55, 0).unwrap();
+        let short_exp = ymd(2025, 8, 15);
+        let long_exp = ymd(2025, 9, 19);
+        let spot = 355.0;
+        let primary_surface = IVSurface::new(
+            vec![iv_point(335.0, short_exp, 0.40, spot, false, ts)],
+            "HCA".to_string(),
+            ts,
+            Decimal::try_from(spot).unwrap(),
+        );
+        let spread = CalendarSpread::new(
+            OptionLeg::new(
+                "HCA".into(),
+                Strike::try_from(360.0).unwrap(),
+                short_exp,
+                CallPut::Call,
+            ),
+            OptionLeg::new(
+                "HCA".into(),
+                Strike::try_from(360.0).unwrap(),
+                long_exp,
+                CallPut::Call,
+            ),
+        )
+        .unwrap();
+        let pricer = CalendarSpreadPricer(CompositePricer::default().with_condition_pricing(
+            ConditionPricingConfig {
+                missing_quote_policy: MissingQuotePolicy::SameDaySameTypePrint,
+                ..ConditionPricingConfig::default()
+            },
+        ));
+        let options_repo = FaultInjectingOptionsRepo::new(StubOptionsRepo::new())
+            .fail_at_time_within(|_, _, _| {
+                Some(RepositoryError::Storage("corrupt same-day".into()))
+            });
+        let equity_repo = StubEquityRepo::constant_spot(Decimal::from(355));
+
+        let err = price_trade_with_same_day_fallback(
+            &pricer,
+            &spread,
+            SameDayPricingInput {
+                symbol: "HCA",
+                chain: &[],
+                spot,
+                timestamp: ts,
+                iv_surface: Some(&primary_surface),
+            },
+            &options_repo,
+            &equity_repo,
+        )
+        .await
+        .unwrap_err();
+
+        assert!(
+            matches!(
+                err,
+                PricingError::Repository(ReadFailure {
+                    source: RepositoryError::Storage(_),
+                    ..
+                })
+            ),
+            "expected PricingError::Repository(Storage), got {err:?}"
+        );
+        assert!(err.to_string().contains("HCA"), "{err}");
+        assert!(err.to_string().contains("corrupt same-day"), "{err}");
+
+        // NotFound still collapses to InvalidIV
+        let nf_repo = FaultInjectingOptionsRepo::new(StubOptionsRepo::new());
+        let nf_err = price_trade_with_same_day_fallback(
+            &pricer,
+            &spread,
+            SameDayPricingInput {
+                symbol: "HCA",
+                chain: &[],
+                spot,
+                timestamp: ts,
+                iv_surface: Some(&primary_surface),
+            },
+            &nf_repo,
+            &equity_repo,
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(nf_err, PricingError::InvalidIV(_)), "{nf_err:?}");
+
+        // Surface spot Storage error during same-day fallback propagates as PricingError::Repository
+        let earlier = ts - Duration::minutes(10);
+        let chain_repo = StubOptionsRepo::new().with_at_time_within(move |_, _, _| {
+            Ok(vec![OptionBar {
+                strike: 360.0,
+                expiration: short_exp,
+                option_type: CallPut::Call,
+                close: Some(8.0),
+                timestamp: Some(earlier),
+            }])
+        });
+        let bad_eq = cs_domain::testing::FaultInjectingEquityRepo::new(equity_repo).fail_spot(
+            move |_, t| (t == earlier).then(|| RepositoryError::Storage("corrupt eq".into())),
+        );
+        let spot_err = price_trade_with_same_day_fallback(
+            &pricer,
+            &spread,
+            SameDayPricingInput {
+                symbol: "HCA",
+                chain: &[],
+                spot,
+                timestamp: ts,
+                iv_surface: Some(&primary_surface),
+            },
+            &chain_repo,
+            &bad_eq,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(
+                spot_err,
+                PricingError::Repository(ReadFailure {
+                    time,
+                    source: RepositoryError::Storage(_),
+                    ..
+                }) if time == earlier
+            ),
+            "{spot_err:?}"
         );
     }
 }

@@ -6,8 +6,10 @@
 use super::common::{compute_position_delta_from_leg_vols, leg_key, live_legs};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use cs_domain::hedging::DeltaProvider;
-use cs_domain::repositories::{EquityDataRepository, OptionsDataRepository};
+use cs_domain::hedging::{DeltaProvider, HedgeError};
+use cs_domain::repositories::{
+    EquityDataRepository, OptionsDataRepository, ReadFailure, RepositoryError,
+};
 use cs_domain::trade::CompositeTrade;
 use cs_pricing::iv_surface_builder::build_iv_surface;
 use std::collections::HashMap;
@@ -57,17 +59,38 @@ impl<T: CompositeTrade> CurrentMarketIVProvider<T> {
 
 #[async_trait]
 impl<T: CompositeTrade + Send + Sync> DeltaProvider for CurrentMarketIVProvider<T> {
-    async fn compute_delta(&mut self, spot: f64, timestamp: DateTime<Utc>) -> Result<f64, String> {
+    async fn compute_delta(
+        &mut self,
+        spot: f64,
+        timestamp: DateTime<Utc>,
+    ) -> Result<f64, HedgeError> {
         // The minute snapshot as of the check. get_option_bars reads the
         // day's close bars, so a 10:35 check priced off 16:00 (RS-3.6).
-        let chain = self
+        let chain = match self
             .options_repo
             .get_option_bars_at_time(&self.symbol, timestamp)
             .await
-            .map_err(|e| format!("Failed to get option chain at {}: {}", timestamp, e))?;
+        {
+            Ok(chain) => chain,
+            Err(RepositoryError::NotFound(e)) => {
+                return Err(HedgeError::Unavailable(format!(
+                    "Failed to get option chain at {}: {}",
+                    timestamp, e
+                )));
+            }
+            Err(err) => {
+                return Err(HedgeError::Repository(ReadFailure::new(
+                    &self.symbol,
+                    timestamp,
+                    err,
+                )));
+            }
+        };
 
-        let iv_surface = build_iv_surface(&chain, spot, timestamp, &self.symbol)
-            .ok_or_else(|| format!("Failed to build IV surface at {}", timestamp))?;
+        let iv_surface =
+            build_iv_surface(&chain, spot, timestamp, &self.symbol).ok_or_else(|| {
+                HedgeError::Unavailable(format!("Failed to build IV surface at {}", timestamp))
+            })?;
 
         // Every live leg needs its IV: a 30% stand-in hedged with the wrong
         // delta (RS-5.2)
@@ -75,12 +98,12 @@ impl<T: CompositeTrade + Send + Sync> DeltaProvider for CurrentMarketIVProvider<
         for leg in live_legs(&self.trade, timestamp) {
             let key = leg_key(leg);
             let iv = iv_surface.get_iv(key.0, key.1, key.2).ok_or_else(|| {
-                format!(
+                HedgeError::Unavailable(format!(
                     "No IV for the {} {} leg at {}",
                     leg.strike.value(),
                     leg.expiration,
                     timestamp
-                )
+                ))
             })?;
             leg_ivs.insert(key, iv);
         }
