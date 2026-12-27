@@ -5,8 +5,8 @@
 # data so no external market data dependencies are required.
 #
 # Usage:
-#   cargo run --release --no-default-features --features demo -p cs-cli -- \
-#     backtest --conf configs/demo.toml --start 2024-08-14 --end 2024-08-28
+#   cargo run --release --no-default-features -p cs-cli -- \
+#     backtest --data-source demo --no-system-config --conf configs/demo.toml --start 2024-08-14 --end 2024-08-28
 #
 # Trade setup:
 # - Enter a long ATM straddle 6 trading days before earnings (Aug 20)

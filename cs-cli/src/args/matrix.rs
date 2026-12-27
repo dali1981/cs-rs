@@ -29,7 +29,7 @@ pub struct MatrixArgs {
     #[arg(long, short = 'c')]
     pub conf: Vec<PathBuf>,
 
-    /// Market data source provider (finq or ib)
+    /// Market data source provider (finq, ib, or demo)
     #[arg(long, default_value = "finq")]
     pub data_source: String,
 
@@ -37,9 +37,10 @@ pub struct MatrixArgs {
     #[arg(long, env = "IB_DATA_DIR")]
     pub ib_data_dir: Option<PathBuf>,
 
-    /// Earnings calendar data source (default: nasdaq)
-    #[arg(long, default_value_t = EarningsSourceArg::Nasdaq)]
-    pub earnings_source: EarningsSourceArg,
+    /// Earnings calendar data source (defaults to demo when --data-source demo,
+    /// otherwise nasdaq)
+    #[arg(long)]
+    pub earnings_source: Option<EarningsSourceArg>,
 
     /// Earnings data directory (for earnings-rs adapter)
     #[arg(long, env = "EARNINGS_DATA_DIR", conflicts_with = "earnings_file")]

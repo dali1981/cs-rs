@@ -13,4 +13,8 @@ pub struct GlobalArgs {
     /// Enable verbose logging
     #[arg(long, short)]
     pub verbose: bool,
+
+    /// Ignore ~/.config/cs/system.toml (or platform system config)
+    #[arg(long, global = true)]
+    pub no_system_config: bool,
 }

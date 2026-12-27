@@ -21,7 +21,7 @@ fn minimal_backtest_args(conf: Vec<PathBuf>) -> BacktestArgs {
         conf,
         data_source: "finq".to_string(),
         ib_data_dir: None,
-        earnings_source: crate::args::EarningsSourceArg::Nasdaq,
+        earnings_source: None,
         earnings_dir: None,
         earnings_file: None,
         start: "2024-01-01".to_string(),
@@ -110,6 +110,7 @@ model = "not_a_real_model"
     let global = GlobalArgs {
         data_dir: None,
         verbose: false,
+        no_system_config: false,
     };
 
     let result = BacktestConfigBuilder::from_args(&args)
@@ -140,6 +141,7 @@ fn the_iv_caps_in_the_config_file_reach_the_config_and_the_rules() {
     let global = GlobalArgs {
         data_dir: None,
         verbose: false,
+        no_system_config: false,
     };
 
     let config = BacktestConfigBuilder::from_args(&args)
@@ -167,6 +169,7 @@ fn cli_option_type_reaches_config() {
     let global = GlobalArgs {
         data_dir: None,
         verbose: false,
+        no_system_config: false,
     };
 
     let config = BacktestConfigBuilder::from_args(&args)
@@ -186,6 +189,7 @@ fn cli_min_iv_ratio_basis_reaches_config() {
     let global = GlobalArgs {
         data_dir: None,
         verbose: false,
+        no_system_config: false,
     };
     let build = |basis: Option<crate::args::IvRatioBasisArg>| {
         let mut args = minimal_backtest_args(Vec::new());
@@ -230,6 +234,7 @@ calendar = 0.10
     let global = GlobalArgs {
         data_dir: None,
         verbose: false,
+        no_system_config: false,
     };
 
     let config = BacktestConfigBuilder::from_args(&args)
@@ -269,6 +274,7 @@ after = "main"
     let global = GlobalArgs {
         data_dir: None,
         verbose: false,
+        no_system_config: false,
     };
 
     let args = minimal_backtest_args(vec![conf_path.clone()]);
@@ -303,6 +309,7 @@ fn cli_target_delta_rejected_under_atm_selection() {
     let global = GlobalArgs {
         data_dir: None,
         verbose: false,
+        no_system_config: false,
     };
     let mut bad = minimal_backtest_args(Vec::new());
     bad.selection.target_delta = Some(0.25);
@@ -333,6 +340,7 @@ fn max_option_bar_age_reaches_config() {
     let global = GlobalArgs {
         data_dir: None,
         verbose: false,
+        no_system_config: false,
     };
     let build = |args: &crate::args::BacktestArgs| {
         BacktestConfigBuilder::from_args(args)
@@ -366,6 +374,7 @@ fn fill_policy_reaches_config() {
     let global = GlobalArgs {
         data_dir: None,
         verbose: false,
+        no_system_config: false,
     };
     let build = |args: &crate::args::BacktestArgs| {
         BacktestConfigBuilder::from_args(args)
@@ -412,6 +421,7 @@ fn condition_pricing_policies_reach_config() {
     let global = GlobalArgs {
         data_dir: None,
         verbose: false,
+        no_system_config: false,
     };
     let build = |args: &crate::args::BacktestArgs| {
         BacktestConfigBuilder::from_args(args)
@@ -493,6 +503,7 @@ fn a_rule_tuning_flag_without_its_rule_flag_is_an_error() {
     let global = GlobalArgs {
         data_dir: None,
         verbose: false,
+        no_system_config: false,
     };
     let build = |args: &crate::args::BacktestArgs| {
         BacktestConfigBuilder::from_args(args)
@@ -530,6 +541,7 @@ fn cli_min_notional_reaches_config() {
     let global = GlobalArgs {
         data_dir: None,
         verbose: false,
+        no_system_config: false,
     };
 
     let config = BacktestConfigBuilder::from_args(&args)
@@ -567,6 +579,7 @@ threshold_pp = 0.10
     let global = GlobalArgs {
         data_dir: None,
         verbose: false,
+        no_system_config: false,
     };
 
     let config = BacktestConfigBuilder::from_args(&args)
@@ -608,6 +621,7 @@ threshold = 1.5
     let global = GlobalArgs {
         data_dir: None,
         verbose: false,
+        no_system_config: false,
     };
 
     let result = BacktestConfigBuilder::from_args(&args)
@@ -629,6 +643,7 @@ fn global() -> GlobalArgs {
     GlobalArgs {
         data_dir: None,
         verbose: false,
+        no_system_config: false,
     }
 }
 
@@ -717,7 +732,7 @@ earnings_dir = "/scratch/rs-2.8/earnings"
 
     assert_eq!(
         data_source.data_dir(),
-        &PathBuf::from("/scratch/rs-2.8/data")
+        Some(&PathBuf::from("/scratch/rs-2.8/data"))
     );
     assert!(
         format!("{earnings_source}").contains("/scratch/rs-2.8/earnings"),
@@ -731,6 +746,7 @@ earnings_dir = "/scratch/rs-2.8/earnings"
     let global = GlobalArgs {
         data_dir: Some(PathBuf::from("/scratch/rs-2.8/cli")),
         verbose: false,
+        no_system_config: false,
     };
     let config = BacktestConfigBuilder::from_args(&args)
         .without_system_config()
@@ -741,7 +757,7 @@ earnings_dir = "/scratch/rs-2.8/earnings"
     let _ = fs::remove_file(conf_path);
     assert_eq!(
         config.unwrap().1.data_dir(),
-        &PathBuf::from("/scratch/rs-2.8/cli")
+        Some(&PathBuf::from("/scratch/rs-2.8/cli"))
     );
 }
 
@@ -948,6 +964,7 @@ strategy = "tme"
     let global = GlobalArgs {
         data_dir: None,
         verbose: false,
+        no_system_config: false,
     };
 
     let result = BacktestConfigBuilder::from_args(&args)
@@ -1023,5 +1040,59 @@ fn hedge_capital_basis_cli_flag_wires_through_and_requires_hedge() {
     assert_eq!(
         cmd.hedge_config.capital_basis,
         cs_domain::HedgeCapitalBasis::AveragePrice
+    );
+}
+
+#[test]
+fn demo_data_source_auto_defaults_earnings_and_allows_explicit_overrides() {
+    use cs_app::{DataSourceConfig, EarningsProvider, EarningsSourceConfig};
+
+    let mut demo_args = minimal_backtest_args(vec![]);
+    demo_args.data_source = "demo".to_string();
+    let (_, data_source, earnings_source) = BacktestConfigBuilder::from_args(&demo_args)
+        .without_system_config()
+        .with_global(&global())
+        .build_raw_config()
+        .unwrap();
+    assert_eq!(data_source, DataSourceConfig::Demo);
+    assert_eq!(earnings_source, EarningsSourceConfig::Demo);
+
+    let mut file_args = demo_args.clone();
+    file_args.earnings_file = Some(PathBuf::from("/tmp/custom_earnings.json"));
+    let (_, _, earnings_file) = BacktestConfigBuilder::from_args(&file_args)
+        .without_system_config()
+        .with_global(&global())
+        .build_raw_config()
+        .unwrap();
+    assert_eq!(
+        earnings_file,
+        EarningsSourceConfig::file(PathBuf::from("/tmp/custom_earnings.json"))
+    );
+
+    let mut dir_args = demo_args.clone();
+    dir_args.earnings_dir = Some(PathBuf::from("/tmp/custom_earnings_dir"));
+    let (_, _, earnings_dir) = BacktestConfigBuilder::from_args(&dir_args)
+        .without_system_config()
+        .with_global(&global())
+        .build_raw_config()
+        .unwrap();
+    assert_eq!(
+        earnings_dir,
+        EarningsSourceConfig::provider(
+            EarningsProvider::Nasdaq,
+            PathBuf::from("/tmp/custom_earnings_dir")
+        )
+    );
+
+    let mut src_args = demo_args;
+    src_args.earnings_source = Some(crate::args::EarningsSourceArg::Yahoo);
+    let (_, _, earnings_yahoo) = BacktestConfigBuilder::from_args(&src_args)
+        .without_system_config()
+        .with_global(&global())
+        .build_raw_config()
+        .unwrap();
+    assert_eq!(
+        earnings_yahoo.provider_source(),
+        Some(EarningsProvider::Yahoo)
     );
 }

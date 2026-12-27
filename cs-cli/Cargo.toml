@@ -8,9 +8,10 @@ authors.workspace = true
 [features]
 default = ["full"]
 # Full mode: all data providers available
-full = ["cs-app/full"]
-# Demo mode: uses fixture data, no external data dependencies
-demo = ["cs-app/demo"]
+full = ["finq", "ib", "earnings"]
+finq = ["cs-app/finq"]
+ib = ["cs-app/ib"]
+earnings = ["cs-app/earnings"]
 # Non-canonical command and utility surfaces (DAL-153 quarantine)
 experimental-cli = []
 
@@ -24,7 +25,6 @@ predicates = "3"
 
 [[test]]
 name = "demo_smoke"
-required-features = ["demo"]
 
 [[test]]
 name = "read_failures_stay_loud"

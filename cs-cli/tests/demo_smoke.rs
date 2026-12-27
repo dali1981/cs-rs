@@ -1,11 +1,13 @@
 //! Demo path smoke test.
 //!
-//! Verifies the zero-dependency demo backtest command runs end-to-end and
-//! produces a non-empty result. This test is the safety rope for refactoring:
-//! if it breaks, the public demo path is broken.
+//! Verifies the zero-vendor demo backtest command runs hermetically end-to-end
+//! (isolated from HOME, XDG_CONFIG_HOME, system.toml, env data dirs, and local
+//! ~/polygon/data) and matches fixtures/demo_golden.txt byte-for-byte.
 //!
 //! Run with:
-//!   cargo test --no-default-features --features demo -p cs-cli --test demo_smoke
+//!   cargo test --no-default-features -p cs-cli --test demo_smoke
+//!
+//! Also runs inside `cargo test --workspace`.
 //!
 //! ## Single source of truth
 //!
@@ -15,16 +17,11 @@
 //!   - README.md  (quick-start command block)
 //!
 //! If you change the dates, update all three locations.
-//!
-//! Protected invariants (do not weaken without a deliberate decision):
-//!   1. Process exits successfully (exit code 0).
-//!   2. Stdout contains "Results:" — the output section header is always printed.
-//!   3. Stdout contains "Trades Entered" — execution summary table is printed.
-//!   4. Stdout contains "NVDA" — the demo symbol produced at least one trade line.
 
 use assert_cmd::Command;
 use predicates::prelude::*;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 // ── Canonical demo parameters ────────────────────────────────────────────────
 // Must match scripts/demo_command.sh and README.md.
@@ -33,12 +30,52 @@ const DEMO_START: &str = "2024-08-14";
 const DEMO_END: &str = "2024-08-28";
 // ─────────────────────────────────────────────────────────────────────────────
 
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+struct TempHome(PathBuf);
+
+impl TempHome {
+    fn new(prefix: &str) -> Self {
+        let id = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("{prefix}-{}-{}", std::process::id(), id));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".config")).expect("create temp XDG_CONFIG_HOME");
+        Self(dir)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn config_dir(&self) -> PathBuf {
+        self.0.join(".config")
+    }
+}
+
+impl Drop for TempHome {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Workspace root: cs-cli's manifest dir is cs-cli/, one level up is the root.
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("cs-cli has a parent directory")
         .to_path_buf()
+}
+
+fn isolated_demo_command(root: &Path, temp_home: &TempHome) -> Command {
+    let mut cmd = Command::cargo_bin("cs").unwrap();
+    cmd.current_dir(root)
+        .env("NO_COLOR", "1")
+        .env("HOME", temp_home.path())
+        .env("XDG_CONFIG_HOME", temp_home.config_dir())
+        .env_remove("FINQ_DATA_DIR")
+        .env_remove("IB_DATA_DIR")
+        .env_remove("EARNINGS_DATA_DIR");
+    cmd
 }
 
 /// Verify the parameters in this file match scripts/demo_command.sh.
@@ -72,13 +109,12 @@ fn demo_params_match_shell_script() {
     );
 }
 
-/// Canonical demo run. If this test fails, the demo path is broken — fix it.
+/// Canonical hermetic demo run. If this test fails, the demo path is broken — fix it.
 #[test]
 fn demo_backtest_exits_successfully_and_produces_results() {
     let root = workspace_root();
+    let temp_home = TempHome::new("cs-demo-empty-home");
 
-    // Verify the config and fixtures exist before running — gives a clear error
-    // if the test environment is missing required files.
     assert!(
         root.join(DEMO_CONF).exists(),
         "{} not found at {:?}",
@@ -91,9 +127,18 @@ fn demo_backtest_exits_successfully_and_produces_results() {
         root
     );
 
-    let mut cmd = Command::cargo_bin("cs").unwrap();
-    cmd.current_dir(&root).env("NO_COLOR", "1").args([
-        "backtest", "--conf", DEMO_CONF, "--start", DEMO_START, "--end", DEMO_END,
+    let mut cmd = isolated_demo_command(&root, &temp_home);
+    cmd.args([
+        "backtest",
+        "--data-source",
+        "demo",
+        "--no-system-config",
+        "--conf",
+        DEMO_CONF,
+        "--start",
+        DEMO_START,
+        "--end",
+        DEMO_END,
     ]);
 
     let output = cmd
@@ -117,5 +162,71 @@ fn demo_backtest_exits_successfully_and_produces_results() {
     assert_eq!(
         actual_results, expected_results,
         "demo backtest Results output drifted from fixtures/demo_golden.txt"
+    );
+}
+
+/// Regression test (`PRG-10`): a hostile `system.toml` breaks the demo run
+/// without `--no-system-config`, and is completely ignored with it.
+#[test]
+fn demo_backtest_is_hermetic_against_hostile_system_config() {
+    let root = workspace_root();
+    let temp_home = TempHome::new("cs-demo-hostile-sys");
+    let cs_config_dir = temp_home.config_dir().join("cs");
+    std::fs::create_dir_all(&cs_config_dir).expect("create temp cs config dir");
+    // configs/demo.toml does not set max_entry_iv, so system.toml takes effect unless disabled.
+    std::fs::write(cs_config_dir.join("system.toml"), "max_entry_iv = 0.001\n")
+        .expect("write hostile system.toml");
+
+    let golden_path = root.join("fixtures/demo_golden.txt");
+    let expected_results = std::fs::read_to_string(&golden_path)
+        .unwrap_or_else(|e| panic!("failed to read {}: {e}", golden_path.display()));
+
+    // Without --no-system-config, the hostile system.toml alters demo output.
+    let mut polluted = isolated_demo_command(&root, &temp_home);
+    polluted.args([
+        "backtest",
+        "--data-source",
+        "demo",
+        "--conf",
+        DEMO_CONF,
+        "--start",
+        DEMO_START,
+        "--end",
+        DEMO_END,
+    ]);
+    let polluted_stdout =
+        String::from_utf8(polluted.assert().success().get_output().stdout.clone())
+            .expect("stdout utf-8");
+    let polluted_results = &polluted_stdout[polluted_stdout
+        .find("Results:")
+        .expect("Results: present in polluted stdout")..];
+    assert_ne!(
+        polluted_results, expected_results,
+        "expected hostile system.toml to change demo output without --no-system-config"
+    );
+
+    // With --no-system-config, the hostile system.toml is ignored completely.
+    let mut hermetic = isolated_demo_command(&root, &temp_home);
+    hermetic.args([
+        "backtest",
+        "--data-source",
+        "demo",
+        "--no-system-config",
+        "--conf",
+        DEMO_CONF,
+        "--start",
+        DEMO_START,
+        "--end",
+        DEMO_END,
+    ]);
+    let hermetic_stdout =
+        String::from_utf8(hermetic.assert().success().get_output().stdout.clone())
+            .expect("stdout utf-8");
+    let hermetic_results = &hermetic_stdout[hermetic_stdout
+        .find("Results:")
+        .expect("Results: present in hermetic stdout")..];
+    assert_eq!(
+        hermetic_results, expected_results,
+        "demo backtest with --no-system-config drifted from fixtures/demo_golden.txt"
     );
 }

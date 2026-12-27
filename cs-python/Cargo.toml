@@ -5,6 +5,13 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[features]
+default = ["full"]
+full = ["finq", "ib", "earnings"]
+finq = ["cs-app/finq"]
+ib = ["cs-app/ib"]
+earnings = ["cs-app/earnings"]
+
 [lib]
 name = "cs_rust"
 crate-type = ["cdylib"]
@@ -17,7 +24,7 @@ doctest = false
 cs-analytics = { workspace = true }
 cs-domain = { workspace = true }
 cs-backtest = { workspace = true }
-cs-app = { workspace = true, features = ["full"] }
+cs-app = { workspace = true, default-features = false }
 pyo3 = { workspace = true }
 tokio = { workspace = true }
 chrono = { workspace = true }

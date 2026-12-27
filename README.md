@@ -14,8 +14,8 @@ with realistic execution modeling, capital constraints, and risk attribution.
 Run a backtest with embedded sample data (no external dependencies required):
 
 ```bash
-cargo run --release --no-default-features --features demo -p cs-cli --bin cs -- \
-  backtest --conf configs/demo.toml --start 2024-08-14 --end 2024-08-28
+cargo run --release --no-default-features -p cs-cli --bin cs -- \
+  backtest --data-source demo --no-system-config --conf configs/demo.toml --start 2024-08-14 --end 2024-08-28
 ```
 
 The demo uses real NVDA options data around the August 2024 earnings event
@@ -91,15 +91,19 @@ the reasons behind the design and the config choices are in `docs/adr/`.
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `full` | Yes | Enables external data sources (`finq-sdk`, `earnings-rs`, `ib-data-collector`) |
-| `demo` | No | Uses embedded NVDA fixture data; no external dependencies required |
+| `full` | Yes | Enables all vendor adapter features (`finq`, `ib`, `earnings`) |
+| `finq` | via `full` | Enables `cs-data-finq` (`finq-sdk`) |
+| `ib` | via `full` | Enables `cs-data-ib` (`ib-data-collector`) |
+| `earnings` | via `full` | Enables `cs-data-earnings` (`earnings-rs`) |
+
+Demo fixture repositories (`cs-data`) are always compiled and selected at runtime via `--data-source demo` (auto-defaulting earnings to demo fixtures unless overridden) and `--no-system-config`.
 
 ```bash
-# Full build (default — requires finq-rs and earnings-rs)
+# Full build (default — enables finq, ib, earnings)
 cargo build --release
 
-# Demo build (self-contained, no external data)
-cargo build --release --no-default-features --features demo -p cs-cli
+# Demo-capable build with zero vendor adapter crates compiled
+cargo build --release --no-default-features -p cs-cli
 ```
 
 ## Build
@@ -118,11 +122,11 @@ cd cs-python && maturin develop --release
 ## Testing
 
 ```bash
-# Run all tests (demo mode — no external data needed)
-cargo test --no-default-features --features demo
+# Run demo smoke test (zero vendor adapters, hermetic)
+cargo test --no-default-features -p cs-cli --test demo_smoke
 
-# Run all tests (full mode — requires data sources)
-cargo test
+# Run all workspace tests (includes demo_smoke)
+cargo test --workspace
 
 # Run tests for a specific crate
 cargo test -p cs-analytics

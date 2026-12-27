@@ -22,8 +22,8 @@ use cs_domain::repositories::{
 use cs_domain::timing::TradingCalendar;
 use cs_domain::value_objects::{EarningsTime, EquityBar, OptionBar, SpotPrice, Strike};
 
-/// Get the fixtures directory path
-fn fixtures_dir() -> PathBuf {
+/// Get the demo fixtures directory path (`DEMO_FIXTURES_DIR`, else `./fixtures`).
+pub fn demo_fixtures_dir() -> PathBuf {
     std::env::var("DEMO_FIXTURES_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| {
@@ -40,7 +40,7 @@ pub struct DemoOptionsRepository {
 
 impl DemoOptionsRepository {
     pub fn new() -> Result<Self, RepositoryError> {
-        Self::from_dir(&fixtures_dir())
+        Self::from_dir(&demo_fixtures_dir())
     }
 
     pub fn from_dir(dir: &std::path::Path) -> Result<Self, RepositoryError> {
@@ -243,7 +243,7 @@ pub struct DemoEquityRepository {
 
 impl DemoEquityRepository {
     pub fn new() -> Result<Self, RepositoryError> {
-        Self::from_dir(&fixtures_dir())
+        Self::from_dir(&demo_fixtures_dir())
     }
 
     pub fn from_dir(dir: &std::path::Path) -> Result<Self, RepositoryError> {
@@ -335,7 +335,7 @@ pub struct DemoEarningsRepository {
 
 impl DemoEarningsRepository {
     pub fn new() -> Result<Self, RepositoryError> {
-        Self::from_dir(&fixtures_dir())
+        Self::from_dir(&demo_fixtures_dir())
     }
 
     pub fn from_dir(dir: &std::path::Path) -> Result<Self, RepositoryError> {

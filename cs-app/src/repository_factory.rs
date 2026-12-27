@@ -1,38 +1,30 @@
-//! Repository factory selecting per-vendor adapters (full mode) or demo fixtures (demo mode).
-
-#[cfg(all(feature = "full", feature = "demo"))]
-compile_error!("Features 'full' and 'demo' are mutually exclusive");
-
-#[cfg(not(any(feature = "full", feature = "demo")))]
-compile_error!("Enable either 'full' or 'demo' feature on cs-app");
+//! Repository factory dispatching at runtime across compiled vendor adapters and demo fixtures.
 
 use std::sync::Arc;
 
 use anyhow::Result;
 use chrono::Duration;
+use cs_data::{
+    CustomFileEarningsReader, DemoEarningsRepository, DemoEquityRepository, DemoOptionsRepository,
+    ParquetEarningsRepository,
+};
 use cs_domain::{EarningsRepository, EquityDataRepository, OptionsDataRepository};
 
 use crate::{DataSourceConfig, EarningsSourceConfig};
 
-#[cfg(feature = "full")]
+#[cfg(feature = "earnings")]
 use crate::EarningsProvider;
-#[cfg(feature = "full")]
-use cs_data::{CustomFileEarningsReader, ParquetEarningsRepository};
-#[cfg(feature = "full")]
+#[cfg(feature = "earnings")]
 use cs_data_earnings::{EarningsReaderAdapter, EarningsRsProvider};
-#[cfg(feature = "full")]
+#[cfg(feature = "finq")]
 use cs_data_finq::{FinqEquityRepository, FinqOptionsRepository};
-#[cfg(feature = "full")]
+#[cfg(feature = "ib")]
 use cs_data_ib::{IbEquityRepository, IbOptionsRepository};
 
-#[cfg(feature = "demo")]
-use cs_data::{DemoEarningsRepository, DemoEquityRepository, DemoOptionsRepository};
-
 /// Composition-root factory returning trait-object repositories with identical
-/// signatures in `full` and `demo` modes.
+/// signatures regardless of which optional vendor features are enabled.
 pub struct RepositoryFactory;
 
-#[cfg(feature = "full")]
 impl RepositoryFactory {
     /// Create options repository for the configured market data source.
     pub fn create_options_repo(
@@ -40,14 +32,30 @@ impl RepositoryFactory {
         max_bar_age: Duration,
     ) -> Result<Arc<dyn OptionsDataRepository>> {
         match data_source {
+            DataSourceConfig::Demo => {
+                let repo = DemoOptionsRepository::new()
+                    .map_err(|e| anyhow::anyhow!("Failed to create demo options repository: {e}"))?
+                    .with_max_bar_age(max_bar_age);
+                Ok(Arc::new(repo))
+            }
+            #[cfg(feature = "finq")]
             DataSourceConfig::Finq { data_dir } => Ok(Arc::new(
                 FinqOptionsRepository::new(data_dir.clone()).with_max_bar_age(max_bar_age),
             )),
+            #[cfg(not(feature = "finq"))]
+            DataSourceConfig::Finq { .. } => anyhow::bail!(
+                "Data source 'finq' is not compiled in; rebuild with `--features finq` or default features"
+            ),
+            #[cfg(feature = "ib")]
             DataSourceConfig::Ib { data_dir } => IbOptionsRepository::new(data_dir)
                 .map(|repo| {
                     Arc::new(repo.with_max_bar_age(max_bar_age)) as Arc<dyn OptionsDataRepository>
                 })
                 .map_err(|e| anyhow::anyhow!("Failed to create IB options repository: {e}")),
+            #[cfg(not(feature = "ib"))]
+            DataSourceConfig::Ib { .. } => anyhow::bail!(
+                "Data source 'ib' is not compiled in; rebuild with `--features ib` or default features"
+            ),
         }
     }
 
@@ -56,12 +64,27 @@ impl RepositoryFactory {
         data_source: &DataSourceConfig,
     ) -> Result<Arc<dyn EquityDataRepository>> {
         match data_source {
+            DataSourceConfig::Demo => {
+                let repo = DemoEquityRepository::new()
+                    .map_err(|e| anyhow::anyhow!("Failed to create demo equity repository: {e}"))?;
+                Ok(Arc::new(repo))
+            }
+            #[cfg(feature = "finq")]
             DataSourceConfig::Finq { data_dir } => {
                 Ok(Arc::new(FinqEquityRepository::new(data_dir.clone())))
             }
+            #[cfg(not(feature = "finq"))]
+            DataSourceConfig::Finq { .. } => anyhow::bail!(
+                "Data source 'finq' is not compiled in; rebuild with `--features finq` or default features"
+            ),
+            #[cfg(feature = "ib")]
             DataSourceConfig::Ib { data_dir } => IbEquityRepository::new(data_dir)
                 .map(|repo| Arc::new(repo) as Arc<dyn EquityDataRepository>)
                 .map_err(|e| anyhow::anyhow!("Failed to create IB equity repository: {e}")),
+            #[cfg(not(feature = "ib"))]
+            DataSourceConfig::Ib { .. } => anyhow::bail!(
+                "Data source 'ib' is not compiled in; rebuild with `--features ib` or default features"
+            ),
         }
     }
 
@@ -89,6 +112,12 @@ impl RepositoryFactory {
         earnings_source: &EarningsSourceConfig,
     ) -> Result<Box<dyn EarningsRepository>> {
         Ok(match earnings_source {
+            EarningsSourceConfig::Demo => {
+                let repo = DemoEarningsRepository::new().map_err(|e| {
+                    anyhow::anyhow!("Failed to create demo earnings repository: {e}")
+                })?;
+                Box::new(repo)
+            }
             EarningsSourceConfig::File { path } if path.is_dir() => {
                 Box::new(ParquetEarningsRepository::new(path.clone()))
             }
@@ -96,6 +125,7 @@ impl RepositoryFactory {
                 CustomFileEarningsReader::from_file(path.clone())
                     .map_err(|e| anyhow::anyhow!("--earnings-file: {e}"))?,
             ),
+            #[cfg(feature = "earnings")]
             EarningsSourceConfig::Provider { dir, source } => {
                 let adapter_provider = match source {
                     EarningsProvider::Nasdaq => EarningsRsProvider::Nasdaq,
@@ -107,53 +137,11 @@ impl RepositoryFactory {
                     adapter_provider,
                 ))
             }
+            #[cfg(not(feature = "earnings"))]
+            EarningsSourceConfig::Provider { .. } => anyhow::bail!(
+                "Earnings provider source is not compiled in; rebuild with `--features earnings` or default features"
+            ),
         })
-    }
-}
-
-#[cfg(feature = "demo")]
-impl RepositoryFactory {
-    /// Create demo options repository (loads from fixtures/).
-    pub fn create_options_repo(
-        _data_source: &DataSourceConfig,
-        max_bar_age: Duration,
-    ) -> Result<Arc<dyn OptionsDataRepository>> {
-        let repo = DemoOptionsRepository::new()
-            .map_err(|e| anyhow::anyhow!("Failed to create demo options repository: {e}"))?
-            .with_max_bar_age(max_bar_age);
-        Ok(Arc::new(repo))
-    }
-
-    /// Create demo equity repository (loads from fixtures/).
-    pub fn create_equity_repo(
-        _data_source: &DataSourceConfig,
-    ) -> Result<Arc<dyn EquityDataRepository>> {
-        let repo = DemoEquityRepository::new()
-            .map_err(|e| anyhow::anyhow!("Failed to create demo equity repository: {e}"))?;
-        Ok(Arc::new(repo))
-    }
-
-    /// Create demo options and equity repositories (loads from fixtures/).
-    pub fn create_market_data_repos(
-        data_source: &DataSourceConfig,
-        max_bar_age: Duration,
-    ) -> Result<(
-        Arc<dyn OptionsDataRepository>,
-        Arc<dyn EquityDataRepository>,
-    )> {
-        Ok((
-            Self::create_options_repo(data_source, max_bar_age)?,
-            Self::create_equity_repo(data_source)?,
-        ))
-    }
-
-    /// Create demo earnings repository (loads from fixtures/).
-    pub fn create_earnings_repo(
-        _earnings_source: &EarningsSourceConfig,
-    ) -> Result<Box<dyn EarningsRepository>> {
-        let repo = DemoEarningsRepository::new()
-            .map_err(|e| anyhow::anyhow!("Failed to create demo earnings repository: {e}"))?;
-        Ok(Box::new(repo))
     }
 }
 
@@ -162,7 +150,7 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    #[cfg(feature = "full")]
+    #[cfg(feature = "finq")]
     #[test]
     fn create_market_data_repos_succeeds_for_finq_source() {
         let data_source = DataSourceConfig::for_data_dir(PathBuf::from("/tmp/nonexistent"));
@@ -173,21 +161,56 @@ mod tests {
         assert!(result.is_ok());
     }
 
-    #[cfg(feature = "demo")]
+    #[cfg(not(feature = "finq"))]
+    #[test]
+    fn finq_source_returns_feature_disabled_error_when_feature_off() {
+        let data_source = DataSourceConfig::for_data_dir(PathBuf::from("/tmp/nonexistent"));
+        let err = RepositoryFactory::create_options_repo(
+            &data_source,
+            Duration::minutes(cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES.into()),
+        )
+        .err()
+        .expect("finq should fail when feature is disabled");
+        assert!(err.to_string().contains("--features finq"), "{err}");
+    }
+
+    #[cfg(not(feature = "ib"))]
+    #[test]
+    fn ib_source_returns_feature_disabled_error_when_feature_off() {
+        let data_source = DataSourceConfig::Ib {
+            data_dir: PathBuf::from("/tmp/nonexistent"),
+        };
+        let err = RepositoryFactory::create_options_repo(
+            &data_source,
+            Duration::minutes(cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES.into()),
+        )
+        .err()
+        .expect("ib should fail when feature is disabled");
+        assert!(err.to_string().contains("--features ib"), "{err}");
+    }
+
+    #[cfg(not(feature = "earnings"))]
+    #[test]
+    fn earnings_provider_returns_feature_disabled_error_when_feature_off() {
+        let err = RepositoryFactory::create_earnings_repo(&EarningsSourceConfig::default())
+            .err()
+            .expect("earnings provider should fail when feature is disabled");
+        assert!(err.to_string().contains("--features earnings"), "{err}");
+    }
+
     #[test]
     fn create_market_data_repos_succeeds_in_demo_mode() {
         let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures");
         std::env::set_var("DEMO_FIXTURES_DIR", &fixtures);
-        let data_source = DataSourceConfig::for_data_dir(PathBuf::from("/tmp/nonexistent"));
         let result = RepositoryFactory::create_market_data_repos(
-            &data_source,
+            &DataSourceConfig::Demo,
             Duration::minutes(cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES.into()),
         );
         assert!(result.is_ok());
+        assert!(RepositoryFactory::create_earnings_repo(&EarningsSourceConfig::Demo).is_ok());
     }
 
-    #[cfg(feature = "full")]
-    mod full_tests {
+    mod file_earnings_tests {
         use super::*;
         use chrono::NaiveDate;
         use polars::prelude::*;

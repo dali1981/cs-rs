@@ -15,7 +15,7 @@ pub struct BacktestArgs {
     #[arg(long, short = 'c')]
     pub conf: Vec<PathBuf>,
 
-    /// Market data source provider (finq or ib)
+    /// Market data source provider (finq, ib, or demo)
     #[arg(long, default_value = "finq")]
     pub data_source: String,
 
@@ -23,11 +23,10 @@ pub struct BacktestArgs {
     #[arg(long, env = "IB_DATA_DIR")]
     pub ib_data_dir: Option<PathBuf>,
 
-    /// Earnings calendar data source. The TradingView snapshot on disk is
-    /// thin (295 of Nasdaq's 1,702 July 2025 events), so nasdaq is the
-    /// default (RS-6.4)
-    #[arg(long, default_value_t = EarningsSourceArg::Nasdaq)]
-    pub earnings_source: EarningsSourceArg,
+    /// Earnings calendar data source (defaults to demo when --data-source demo,
+    /// otherwise nasdaq; RS-6.4)
+    #[arg(long)]
+    pub earnings_source: Option<EarningsSourceArg>,
 
     /// Earnings data directory (for earnings-rs adapter)
     #[arg(long, env = "EARNINGS_DATA_DIR", conflicts_with = "earnings_file")]

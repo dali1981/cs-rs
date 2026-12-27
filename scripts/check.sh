@@ -121,7 +121,7 @@ clippy_domain() {
 
 # G4: demo backtest must match fixtures/demo_golden.txt
 demo_golden() {
-  cargo test -q --no-default-features --features demo -p cs-cli --test demo_smoke
+  cargo test -q --no-default-features -p cs-cli --test demo_smoke
 }
 
 workspace_tests_with_ignored_ceiling() {

@@ -42,8 +42,8 @@ a task is not done while `scripts/check.sh task` fails.
 
 ## Fixed-backtest regression
 
-The demo backtest is the fixed backtest: `scripts/demo_command.sh`, deterministic, no market data.
-Frozen golden (`fixtures/demo_golden.txt`, enforced in `scripts/check.sh task` and `full` via `demo_smoke`):
+The demo backtest is the fixed backtest: `scripts/demo_command.sh` (`--no-default-features`, `--data-source demo --no-system-config`), deterministic, no market data.
+Frozen golden (`fixtures/demo_golden.txt`, enforced in `cargo test --workspace`, `scripts/check.sh task`, and `full` via hermetic `demo_smoke`):
 `Total Opportunities 1`, `Trades Entered 1`, `Total P&L $-99.00`, `Mean Return (simple) -6.45%`, `Std Dev n/a`, `Sharpe (per trade) n/a`, exit code 0.
 
 The demo output (`Results:` section) must equal `fixtures/demo_golden.txt`, and any change that moves it must say so and update `fixtures/demo_golden.txt` in the same commit.

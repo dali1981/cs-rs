@@ -5,9 +5,15 @@ Date: 2026-04-07
 
 ## Context
 
-The `demo` feature allows `cs` to run without any external data subscription by loading
-NVDA fixture data from `fixtures/`. This is the primary path a new contributor or evaluator
-uses to see the system work.
+The demo path runs without external data subscriptions by compiling with `--no-default-features`
+(or default additive features) and passing `--data-source demo --no-system-config`, loading NVDA
+fixture data from `fixtures/`. This is the primary path a new contributor or evaluator uses to see
+the system work.
+
+*(Updated 2026-12-27 in `believable-gates` S02: replaced the exclusive `demo`/`full` Cargo feature
+pair with additive `finq`, `ib`, `earnings`, `full` features and runtime `--data-source demo` +
+`--no-system-config`, so `demo_smoke` runs both under `cargo test --workspace` and under
+`--no-default-features`, hermetically isolated from `HOME`/`XDG_CONFIG_HOME`/`system.toml`.)*
 
 Current state of the demo path:
 

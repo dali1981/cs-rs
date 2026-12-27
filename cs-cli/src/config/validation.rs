@@ -311,11 +311,24 @@ fn validate_data_presence(
     data_source: &DataSourceConfig,
     earnings_source: &EarningsSourceConfig,
 ) -> Result<(), ValidationError> {
-    let data_dir = data_source.data_dir();
-    validate_required_path("data_source.data_dir", data_dir)?;
-    validate_existing_and_non_empty("data_source.data_dir", data_dir)?;
+    match data_source {
+        DataSourceConfig::Demo => {
+            let fixtures = cs_app::demo_fixtures_dir();
+            validate_required_path("data_source.demo_fixtures_dir", &fixtures)?;
+            validate_existing_and_non_empty("data_source.demo_fixtures_dir", &fixtures)?;
+        }
+        DataSourceConfig::Finq { data_dir } | DataSourceConfig::Ib { data_dir } => {
+            validate_required_path("data_source.data_dir", data_dir)?;
+            validate_existing_and_non_empty("data_source.data_dir", data_dir)?;
+        }
+    }
 
     match earnings_source {
+        EarningsSourceConfig::Demo => {
+            let fixtures = cs_app::demo_fixtures_dir();
+            validate_required_path("earnings_source.demo_fixtures_dir", &fixtures)?;
+            validate_existing_and_non_empty("earnings_source.demo_fixtures_dir", &fixtures)?;
+        }
         EarningsSourceConfig::File { path } => {
             validate_required_path("earnings_source.file.path", path)?;
             validate_existing_and_non_empty("earnings_source.file.path", path)?;
@@ -749,5 +762,29 @@ mod tests {
 
         let _ = fs::remove_dir_all(data_dir);
         let _ = fs::remove_dir_all(earnings_dir);
+    }
+
+    #[test]
+    fn demo_sources_validate_demo_fixtures_dir() {
+        let fixtures = unique_test_dir("demo_fixtures");
+        make_non_empty_dir(&fixtures);
+        let prev = std::env::var_os("DEMO_FIXTURES_DIR");
+        std::env::set_var("DEMO_FIXTURES_DIR", &fixtures);
+
+        let command = sample_command();
+        let result = validate_run_input_with_today(
+            &command,
+            &DataSourceConfig::Demo,
+            &EarningsSourceConfig::Demo,
+            NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+        );
+
+        match prev {
+            Some(val) => std::env::set_var("DEMO_FIXTURES_DIR", val),
+            None => std::env::remove_var("DEMO_FIXTURES_DIR"),
+        }
+        let _ = fs::remove_dir_all(fixtures);
+
+        assert!(result.is_ok(), "{result:?}");
     }
 }

@@ -59,9 +59,8 @@ impl BacktestConfigBuilder {
         self
     }
 
-    /// Ignore the machine's system.toml, so a test build depends only on
-    /// its inputs
-    #[cfg(test)]
+    /// Ignore the machine's system.toml, so a run or test depends only on
+    /// its explicit inputs
     pub fn without_system_config(mut self) -> Self {
         self.read_system_config = false;
         self
@@ -167,15 +166,18 @@ impl BacktestConfigBuilder {
             config.start_date = Self::parse_date(&args.start)?;
             config.end_date = Self::parse_date(&args.end)?;
 
-            // Build unified EarningsSourceConfig from CLI args
-            // Priority: file > provider
+            // Build unified EarningsSourceConfig from CLI args.
+            // Priority: --earnings-file > --earnings-source > demo default > provider default.
             let earnings_source = if let Some(ref earnings_file) = args.earnings_file {
                 EarningsSourceConfig::file(earnings_file.clone())
+            } else if let Some(arg) = args.earnings_source {
+                arg.into_earnings_source_config(app_config.paths.earnings_dir.clone())
+            } else if matches!(data_source, DataSourceConfig::Demo) && args.earnings_dir.is_none() {
+                EarningsSourceConfig::Demo
             } else {
                 // --earnings-dir (or EARNINGS_DATA_DIR) over [paths] earnings_dir
                 let dir = app_config.paths.earnings_dir.clone();
-                let source: EarningsProvider = args.earnings_source.into();
-                EarningsSourceConfig::provider(source, dir)
+                EarningsSourceConfig::provider(EarningsProvider::default(), dir)
             };
 
             // CLI rule flags layer over the file's [[rules.market]] like any

@@ -782,6 +782,7 @@ mod tests {
             GlobalArgs {
                 data_dir: None,
                 verbose: false,
+                no_system_config: false,
             },
         )
         .execute()
@@ -948,6 +949,7 @@ mod tests {
             GlobalArgs {
                 data_dir: None,
                 verbose: false,
+                no_system_config: false,
             },
         )
         .execute()
@@ -974,6 +976,7 @@ mod tests {
             GlobalArgs {
                 data_dir: None,
                 verbose: false,
+                no_system_config: false,
             },
         )
         .execute()
@@ -1003,6 +1006,7 @@ mod tests {
             GlobalArgs {
                 data_dir: None,
                 verbose: false,
+                no_system_config: false,
             },
         )
         .execute()
@@ -1034,6 +1038,7 @@ mod tests {
             GlobalArgs {
                 data_dir: None,
                 verbose: false,
+                no_system_config: false,
             },
         )
         .execute()
@@ -1212,6 +1217,7 @@ mod tests {
             GlobalArgs {
                 data_dir: None,
                 verbose: false,
+                no_system_config: false,
             },
         )
         .execute()

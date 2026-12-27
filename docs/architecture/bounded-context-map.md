@@ -36,7 +36,7 @@ cs-pos cs-str cs-prc   (demo,    (finq-sdk)  (ib-data-    (earnings-rs)
 | `cs-position` | Position mechanics: `hedging/`, `settlement/`, `margin/`, `attribution/` | `cs-domain`, `cs-analytics`, `cs-pricing` | `cs-data*`, `cs-strategy`, `cs-studies`, `cs-backtest`, `cs-app`, `cs-cli`, `cs-python`, `clap`, `polars` |
 | `cs-studies` | I/O-free analytical studies (ATM IV, minute-aligned IV, pricing studies) | `cs-domain`, `cs-analytics`, `cs-pricing` | `cs-data*`, `cs-strategy`, `cs-position`, `cs-backtest`, `cs-app`, `cs-cli`, `cs-python`, `clap`, `polars` |
 | `cs-backtest` | Pure DI backtest runner (`BacktestUseCase`, `BacktestDependencies`) & `campaign/` orchestration | `cs-domain`, `cs-analytics`, `cs-pricing`, `cs-strategy`, `cs-position` | `cs-data*`, `cs-studies`, `cs-app`, `cs-cli`, `cs-python`, `clap`, `polars` |
-| `cs-app` | Shared composition root (`DataSourceConfig`, `EarningsProvider`, `EarningsSourceConfig`, `RunInput`, `RunOutput`, `RecordedRunConfig`, `RepositoryFactory`, `UseCaseFactory`) | `cs-domain`, `cs-backtest`, `cs-studies`, `cs-data`, optional `cs-data-finq`/`cs-data-ib`/`cs-data-earnings` (`full`) | `cs-cli`, `cs-python`, direct vendor deps, `clap` |
+| `cs-app` | Shared composition root (`DataSourceConfig`, `EarningsProvider`, `EarningsSourceConfig`, `RunInput`, `RunOutput`, `RecordedRunConfig`, `RepositoryFactory`, `UseCaseFactory`) | `cs-domain`, `cs-backtest`, `cs-studies`, `cs-data`, optional `cs-data-finq` (`finq`)/`cs-data-ib` (`ib`)/`cs-data-earnings` (`earnings`), grouped as `full` | `cs-cli`, `cs-python`, direct vendor deps, `clap` |
 
 ## Program Entrypoints
 

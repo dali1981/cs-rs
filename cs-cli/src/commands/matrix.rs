@@ -210,10 +210,14 @@ impl CommandHandler for MatrixCommand {
         }
 
         let bt_args = self.args.to_backtest_args();
-        let (mut config, data_source, earnings_source) = BacktestConfigBuilder::from_args(&bt_args)
+        let mut builder = BacktestConfigBuilder::from_args(&bt_args)
             .with_global(&self.global)
             .with_default_min_exit_dte(1)
-            .with_config_files(&self.args.conf)?
+            .with_config_files(&self.args.conf)?;
+        if self.global.no_system_config {
+            builder = builder.without_system_config();
+        }
+        let (mut config, data_source, earnings_source) = builder
             .build_raw_config()
             .context("Failed to load matrix configuration")?;
         if self.args.daily_marks_output.is_some() {

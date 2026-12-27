@@ -22,6 +22,7 @@ fn default_finq_dir() -> PathBuf {
 pub enum DataSourceConfig {
     Finq { data_dir: PathBuf },
     Ib { data_dir: PathBuf },
+    Demo,
 }
 
 impl Default for DataSourceConfig {
@@ -70,23 +71,26 @@ impl DataSourceConfig {
                 })
             }
             "finq" => Ok(Self::Finq { data_dir }),
+            "demo" => Ok(Self::Demo),
             unknown => Err(anyhow::anyhow!(
-                "Unsupported data source '{}'. Valid values: finq, ib",
+                "Unsupported data source '{}'. Valid values: finq, ib, demo",
                 unknown
             )),
         }
     }
 
-    pub fn data_dir(&self) -> &PathBuf {
+    pub fn data_dir(&self) -> Option<&PathBuf> {
         match self {
-            Self::Finq { data_dir } => data_dir,
-            Self::Ib { data_dir } => data_dir,
+            Self::Finq { data_dir } => Some(data_dir),
+            Self::Ib { data_dir } => Some(data_dir),
+            Self::Demo => None,
         }
     }
 
     /// Human-readable label naming the configuration layer that supplied `data_dir`.
     pub fn describe_dir_source(&self, from_cli_or_env: bool, default_dir: &Path) -> &'static str {
         match self {
+            Self::Demo => "demo fixtures (DEMO_FIXTURES_DIR or ./fixtures)",
             Self::Ib { .. } => "--ib-data-dir or IB_DATA_DIR",
             Self::Finq { data_dir } => {
                 if from_cli_or_env {
@@ -138,6 +142,11 @@ mod tests {
             DataSourceConfig::Ib { data_dir: ib_env }
         );
 
+        assert_eq!(
+            DataSourceConfig::resolve_with_ib_env("DEMO", finq_dir.clone(), None, None).unwrap(),
+            DataSourceConfig::Demo
+        );
+
         let missing = DataSourceConfig::resolve_with_ib_env("ib", finq_dir.clone(), None, None)
             .unwrap_err()
             .to_string();
@@ -147,6 +156,7 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(unknown.contains("Unsupported data source"), "{unknown}");
+        assert!(unknown.contains("demo"), "{unknown}");
     }
 
     #[test]
@@ -155,7 +165,7 @@ mod tests {
         let custom_dir = PathBuf::from("/custom/data");
 
         let default_src = DataSourceConfig::for_data_dir(default_dir.to_path_buf());
-        assert_eq!(default_src.data_dir(), &default_dir.to_path_buf());
+        assert_eq!(default_src.data_dir(), Some(&default_dir.to_path_buf()));
         assert_eq!(
             default_src.describe_dir_source(false, default_dir),
             "default (~/polygon/data)"
@@ -178,6 +188,12 @@ mod tests {
             ib_src.describe_dir_source(false, default_dir),
             "--ib-data-dir or IB_DATA_DIR"
         );
+
+        assert_eq!(DataSourceConfig::Demo.data_dir(), None);
+        assert_eq!(
+            DataSourceConfig::Demo.describe_dir_source(false, default_dir),
+            "demo fixtures (DEMO_FIXTURES_DIR or ./fixtures)"
+        );
     }
 
     #[test]
@@ -195,5 +211,10 @@ mod tests {
         assert!(ib_json.contains("\"provider\":\"ib\""), "{ib_json}");
         let ib_round_trip: DataSourceConfig = serde_json::from_str(&ib_json).unwrap();
         assert_eq!(ib_round_trip, ib);
+
+        let demo_json = serde_json::to_string(&DataSourceConfig::Demo).unwrap();
+        assert!(demo_json.contains("\"provider\":\"demo\""), "{demo_json}");
+        let demo_rt: DataSourceConfig = serde_json::from_str(&demo_json).unwrap();
+        assert_eq!(demo_rt, DataSourceConfig::Demo);
     }
 }

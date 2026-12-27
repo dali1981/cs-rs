@@ -34,11 +34,13 @@ impl BacktestCommand {
     fn build_command(
         &self,
     ) -> Result<(RunBacktestCommand, DataSourceConfig, EarningsSourceConfig)> {
-        BacktestConfigBuilder::from_args(&self.args)
+        let mut builder = BacktestConfigBuilder::from_args(&self.args)
             .with_global(&self.global)
-            .with_config_files(&self.args.conf)?
-            .build()
-            .context("Failed to build backtest command")
+            .with_config_files(&self.args.conf)?;
+        if self.global.no_system_config {
+            builder = builder.without_system_config();
+        }
+        builder.build().context("Failed to build backtest command")
     }
 }
 
@@ -67,10 +69,19 @@ impl CommandHandler for BacktestCommand {
             &PathsConfig::default().data_dir,
         );
 
+        let demo_dir;
+        let data_dir_display = match data_source.data_dir() {
+            Some(dir) => dir.display(),
+            None => {
+                demo_dir = cs_app::demo_fixtures_dir();
+                demo_dir.display()
+            }
+        };
+
         println!("  Data source: {:?}", data_source);
         println!(
             "  Data directory: {} (from {})",
-            style(data_source.data_dir().display()).cyan(),
+            style(data_dir_display).cyan(),
             style(data_dir_source).dim()
         );
         println!("  Earnings source: {}", style(&earnings_source).cyan());

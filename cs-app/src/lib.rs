@@ -10,6 +10,7 @@ pub mod repository_factory;
 pub mod run_contract;
 pub mod use_case_factory;
 
+pub use cs_data::demo_fixtures_dir;
 pub use data_source::DataSourceConfig;
 pub use earnings_source::{EarningsProvider, EarningsSourceConfig};
 pub use repository_factory::RepositoryFactory;

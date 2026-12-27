@@ -8,9 +8,10 @@ authors.workspace = true
 [features]
 default = ["full"]
 # Full mode: wires all per-vendor adapter crates
-full = ["dep:cs-data-finq", "dep:cs-data-ib", "dep:cs-data-earnings"]
-# Demo mode: uses embedded fixtures from cs-data with zero vendor adapters
-demo = []
+full = ["finq", "ib", "earnings"]
+finq = ["dep:cs-data-finq"]
+ib = ["dep:cs-data-ib"]
+earnings = ["dep:cs-data-earnings"]
 
 [dependencies]
 cs-domain = { workspace = true }

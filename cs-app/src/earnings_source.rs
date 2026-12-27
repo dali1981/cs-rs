@@ -72,6 +72,9 @@ pub enum EarningsSourceConfig {
         #[serde(default)]
         source: EarningsProvider,
     },
+
+    /// Load from demo fixture data (DEMO_FIXTURES_DIR or ./fixtures)
+    Demo,
 }
 
 impl Default for EarningsSourceConfig {
@@ -90,6 +93,7 @@ impl fmt::Display for EarningsSourceConfig {
             Self::Provider { dir, source } => {
                 write!(f, "{} (dir: {})", source, dir.display())
             }
+            Self::Demo => write!(f, "Demo (fixtures)"),
         }
     }
 }
@@ -122,7 +126,7 @@ impl EarningsSourceConfig {
     pub fn dir(&self) -> Option<&PathBuf> {
         match self {
             Self::Provider { dir, .. } => Some(dir),
-            Self::File { .. } => None,
+            Self::File { .. } | Self::Demo => None,
         }
     }
 
@@ -130,7 +134,7 @@ impl EarningsSourceConfig {
     pub fn file_path(&self) -> Option<&PathBuf> {
         match self {
             Self::File { path } => Some(path),
-            Self::Provider { .. } => None,
+            Self::Provider { .. } | Self::Demo => None,
         }
     }
 
@@ -138,7 +142,7 @@ impl EarningsSourceConfig {
     pub fn provider_source(&self) -> Option<EarningsProvider> {
         match self {
             Self::Provider { source, .. } => Some(*source),
-            Self::File { .. } => None,
+            Self::File { .. } | Self::Demo => None,
         }
     }
 }
@@ -248,5 +252,16 @@ mod tests {
         assert!(file_json.contains("\"type\":\"file\""), "{file_json}");
         let file_rt: EarningsSourceConfig = serde_json::from_str(&file_json).unwrap();
         assert_eq!(file_rt, file_cfg);
+
+        let demo_cfg = EarningsSourceConfig::Demo;
+        assert!(!demo_cfg.is_file());
+        assert!(demo_cfg.dir().is_none());
+        assert!(demo_cfg.file_path().is_none());
+        assert!(demo_cfg.provider_source().is_none());
+        assert_eq!(demo_cfg.to_string(), "Demo (fixtures)");
+        let demo_json = serde_json::to_string(&demo_cfg).unwrap();
+        assert!(demo_json.contains("\"type\":\"demo\""), "{demo_json}");
+        let demo_rt: EarningsSourceConfig = serde_json::from_str(&demo_json).unwrap();
+        assert_eq!(demo_rt, demo_cfg);
     }
 }
