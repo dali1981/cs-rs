@@ -179,7 +179,25 @@ wing_width = 10.0                # For iron butterflies only
 straddle_entry_days = 20         # Straddles: enter N trading days before earnings
 straddle_exit_days = 5           # Straddles: exit N trading days before earnings
 
+# Structure-agnostic named expiry slots (preferred over legacy [selection] DTE fields).
+# Slot names are caller-chosen and decoupled from leg side (Long/Short). Every leg or
+# vehicle bound to a slot receives the exact same resolved expiry date per event.
+# Cannot be combined with legacy CLI DTE flags (--min-short-dte, --max-short-dte,
+# --min-long-dte, --max-long-dte, --min-exit-dte).
+# [expiries.main]
+# min_entry_dte = 7
+# max_entry_dte = 45
+# min_exit_dte = 1
+#
+# [expiries.far]
+# min_entry_dte = 14
+# max_entry_dte = 90
+# min_exit_dte = 1
+# after = "main"
+
 [selection]
+# Legacy two-slot fallback when [expiries] is omitted (mapped to neutral slots e0 -> e1).
+# Note: min_straddle_dte was removed in S01; set min_entry_dte on [expiries.<slot>] instead.
 min_short_dte = 3
 max_short_dte = 45
 min_long_dte = 14

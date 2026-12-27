@@ -2,12 +2,12 @@
 
 - **Implements Spec:** [`SPEC-trustworthy-results.md`](../../../specs/SPEC-trustworthy-results.md) (R3, R4)
 - **Findings:** STR-02
-- **Status:** In Progress
+- **Status:** Done (see [`STATUS.md`](../STATUS.md))
 
 ## Scope
 
-1. Choose the single-expiry date once per event and pass it to every single-expiry vehicle.
-2. Decide what `--selection delta` does for vehicles that ignore it: apply it or reject.
+1. Replace `min_straddle_dte` and per-kind expiry selection with structure-agnostic per-slot expiry rules (`ExpiryRule` / `ExpirySchedule`) and declarative `LegSpec` recipes resolved once per event so every vehicle bound to a slot gets the exact same expiration.
+2. Option 2A: reject `--selection delta` (and unused `vol_model = svi` / `--target-delta` under ATM) on vehicles that do not support delta strike selection; delete dead ATM-fallback methods from `DeltaStrategy`.
 
 ## Acceptance
 

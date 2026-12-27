@@ -6,7 +6,7 @@
 
 | Finding | Session | State | Evidence |
 |---|---|---|---|
-| STR-02 | S01 | Code present | `vehicle.rs:294` applies the straddle floor; `:651` does not |
+| STR-02 | S01 | Fixed in S01 (`d835fc3`, `c447350`) | Reproduced in red-phase tests; replaced `min_straddle_dte` with per-slot `ExpirySchedule` + `LegSpec` and rejected delta selection on non-calendars |
 | PRC-03 | S02 | Code present | `cs-analytics/src/iv_surface.rs:119` falls back to the other option type |
 | PRC-04 | S02 | Code present | `spread_pricer.rs:703-739` estimates volatility, defaults to 0.30 |
 | PRC-06 | S02 | Partly checked | `try_put_call_parity` at `spread_pricer.rs:751`; tagging and age not re-read |
