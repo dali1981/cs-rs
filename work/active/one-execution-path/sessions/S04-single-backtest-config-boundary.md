@@ -5,7 +5,7 @@
 - **Depends On:** [`S03`](S03-port-four-strike-condor-and-iron-condor.md)
 - **Findings:** `APP-04`
 - **Owner Decisions:** `D-S04-1 = A` (delete deprecated `BacktestConfig::data_dir` & `AppConfig::to_backtest_config` population; keep legacy JSON deserialization), `D-S04-2 = A` (collapse `create_backtest_from_config` into `create_backtest`, remove `command_to_config` and 1-line `recorded_run_config` wrapper), `D-S04-3 = A` (rename `command_mapper.rs` → `backtest_config_boundary.rs`), `D-S04-4 = A` (update all 6 living docs + `adr/0013` + `adr/0003` status note; add 5 `check_arch.sh` guards)
-- **Status:** Done (uncommitted, awaiting review)
+- **Status:** Done (`743a982`)
 
 ## Phase 0 Pre-Flight Check (Read-Only)
 

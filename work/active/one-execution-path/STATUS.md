@@ -11,7 +11,7 @@
 | [S01](sessions/S01-delete-campaign-and-dead-execution-paths.md) | Delete `cs campaign`, `TradeSimulator::run`, `execute_trade_lifecycle`, campaign-only `cs-domain` | Done | PASS | `7a308d6` | Done |
 | [S02](sessions/S02-unify-trade-model-settlement-and-pricer.md) | Single trade/result/settlement model + `CompositePricer` directly (no `TradePricer`) | Done | PASS | `c0286c6` | Done |
 | [S03](sessions/S03-port-four-strike-condor-and-iron-condor.md) | Port real 4-strike `Condor` & `IronCondor` onto `StructureKind` / `VehicleBuilder` | Done | PASS | `1e21503` | Done |
-| [S04](sessions/S04-single-backtest-config-boundary.md) | Delete `RunInput`/`RunOutput`/`RunBacktestCommand`/`command_to_config`; `BacktestConfig` sole boundary | Done | PASS | uncommitted | Done (uncommitted, awaiting review) |
+| [S04](sessions/S04-single-backtest-config-boundary.md) | Delete `RunInput`/`RunOutput`/`RunBacktestCommand`/`command_to_config`; `BacktestConfig` sole boundary | Done | PASS | `743a982` | Done |
 
 ## Baseline Parity Anchors (Before `S01`)
 
@@ -96,9 +96,9 @@
 - **Provisional Follow-ups:**
   - [`work/review/2026-12-27/regt-iron-butterfly-multi-contract-qty.md`](../../review/2026-12-27/regt-iron-butterfly-multi-contract-qty.md): pre-existing `RegTOptionEngine::iron_butterfly_margin` folds `Decimal::from(leg.qty) * leg.mark_premium` and multiplies by `qty` again (double-scaling `net_premium` when `|qty| > 1`; out of scope for S03).
 
-## S04 Notes (uncommitted)
+## S04 Notes (`743a982`)
 
-- **Branch & Base:** `refactor/one-execution-path` @ `28b31fb` (`S03` committed at `1e21503`, docs SHA recorded at `28b31fb`). All S04 edits are uncommitted (`HEAD` unchanged at `28b31fb`).
+- **Branch & Base:** `refactor/one-execution-path` @ `28b31fb` (`S03` committed at `1e21503`, docs SHA recorded at `28b31fb`). S04 edits were committed at `743a982` (`33` files changed, incl. `5` deleted files and new `cs-cli/tests/backtest_config_boundary.rs`).
 - **Owner decisions honored (2026-12-27):**
   - `D-S04-1 = A`: Deleted deprecated `BacktestConfig::data_dir` ([`cs-backtest/src/config/mod.rs`](../../../cs-backtest/src/config/mod.rs)) and its population in `AppConfig::to_backtest_config` ([`cs-cli/src/config/app.rs`](../../../cs-cli/src/config/app.rs)), ensuring zero infrastructure fields on `BacktestConfig` while preserving backward-compatible deserialization of legacy JSON containing `"data_dir"`.
   - `D-S04-2 = A`: Collapsed `UseCaseFactory::create_backtest_from_config` into `UseCaseFactory::create_backtest(config: BacktestConfig, data_source, earnings_source)`, updated `create_matrix_backtest(config: BacktestConfig, ...)`, deleted `command_to_config`, and deleted the 1-line `UseCaseFactory::recorded_run_config` wrapper ([`cs-app/src/use_case_factory.rs`](../../../cs-app/src/use_case_factory.rs)); `cs-cli/src/commands/backtest.rs` constructs `RecordedRunConfig` directly.
