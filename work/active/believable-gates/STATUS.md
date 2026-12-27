@@ -6,7 +6,7 @@
 
 | Session | Scope | Dev | Pro Validator | Commit | Status |
 |---|---|---|---|---|---|
-| [S01](sessions/S01-local-gates-and-hygiene.md) | Local gates, allow-list, `.gitignore`, `.ipynb` → `.py`, dead bins, metadata | Pending | Pending | — | Pending |
+| [S01](sessions/S01-local-gates-and-hygiene.md) | Local gates, allow-list, `.gitignore`, `.ipynb` → `.py`, dead bins, metadata | Done (`39` suites, `882` pass, `0` fail, `15` ignored; `17` dep tests; `5` api-purity; `105` experimental-cli; `2` demo_smoke; `0` `.ipynb`; `0` broken links) | **PASS** (Pro) | `53b4dcc` | Done |
 | [S02](sessions/S02-additive-features-and-hermetic-demo.md) | Additive features, runtime demo, `--no-system-config`, hermetic `demo_smoke` | Pending | Pending | — | Pending |
 | [S03](sessions/S03-pinned-clean-clone-and-ci.md) | Pinned sibling repos, lockfiles, `/tmp` clean clone, single-entrypoint CI | Pending | Pending | — | Pending |
 

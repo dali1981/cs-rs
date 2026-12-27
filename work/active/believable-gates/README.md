@@ -29,6 +29,6 @@ A clean clone builds, CI runs the same entrypoint as local development, and ever
 
 | Session | Scope | Findings | Spec Rules | Status |
 |---|---|---|---|---|
-| [S01](sessions/S01-local-gates-and-hygiene.md) | Fail-closed local gates, dependency allow-list, `.gitignore`, `.ipynb` → `.py`, dead bins, metadata | `LAY-06, 07, 09, 14, 17` · `PRG-06` | R1, R2, R3 | Pending |
+| [S01](sessions/S01-local-gates-and-hygiene.md) | Fail-closed local gates, dependency allow-list, `.gitignore`, `.ipynb` → `.py`, dead bins, metadata | `LAY-06, 07, 09, 14, 17` · `PRG-06` | R1, R2, R3 | Done (`53b4dcc`, Pro PASS) |
 | [S02](sessions/S02-additive-features-and-hermetic-demo.md) | Additive Cargo features, runtime demo dispatch, `--no-system-config`, hermetic `demo_smoke` | `LAY-03` · `PRG-10` | R4 | Pending |
 | [S03](sessions/S03-pinned-clean-clone-and-ci.md) | Push/pin 4 private sibling repos, commit lockfiles, clean-clone `/tmp` proof, single-entrypoint CI | `LAY-01, 02, 05, 08` | R5, R6 | Pending |
