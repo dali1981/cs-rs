@@ -3,7 +3,7 @@
 - **Implements Spec:** [`SPEC-one-execution-path.md`](../../../specs/SPEC-one-execution-path.md) (R2, R3, R6)
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-one-execution-path.md`](../audits/AUDIT-one-execution-path.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Depends On:** [`S01`](S01-delete-campaign-and-dead-execution-paths.md)
-- **Status:** Done (uncommitted, awaiting review)
+- **Status:** Done (`c0286c6`)
 - **Findings:** `STR-05`, `DOM-03`, `PRC-10`, `F4` (`LongIronButterfly` breakevens), S05/S06 legacy cleanup
 - **Owner Decisions (2026-12-27):** `D-S02-1 = B` (`StrikeSelector::select_calendar_spread_for_expiries` takes `(vehicle_id, direction, ...)` and returns `StructuredTrade` directly); `D-S02-2 = 2A + remove TradePricer` (deleted `TradePricer`, `ToTradingContext`, `SpreadPricing`, `price_spread*`, `multi_leg_pricer.rs`, and all 6 newtypes; callers take `&CompositePricer` directly); `D-S02-3 = A` (deleted `to_failed_result` and `StructuredTradeResult::failure_reason`, kept `success: bool` for Parquet/notebooks); `D-S02-4` (migrated `analytics.rs` to `StructuredTradeResult`, deleted `HasDailyMarks` and `HasBprTimeline` and specialized `build_portfolio_bpr_timeline`/`BacktestOutputHandler`, deleted coupled legacy-only domain types); `D-S02-5` (added S02 retired-symbol checks to `scripts/check_arch.sh`).
 

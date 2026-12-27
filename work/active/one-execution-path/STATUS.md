@@ -9,7 +9,7 @@
 | Session | Scope | Dev | Pro Validator | Commit | Status |
 |---|---|---|---|---|---|
 | [S01](sessions/S01-delete-campaign-and-dead-execution-paths.md) | Delete `cs campaign`, `TradeSimulator::run`, `execute_trade_lifecycle`, campaign-only `cs-domain` | Done | PASS | `7a308d6` | Done |
-| [S02](sessions/S02-unify-trade-model-settlement-and-pricer.md) | Single trade/result/settlement model + `CompositePricer` directly (no `TradePricer`) | Done | PASS | *(uncommitted)* | Done (uncommitted, awaiting review) |
+| [S02](sessions/S02-unify-trade-model-settlement-and-pricer.md) | Single trade/result/settlement model + `CompositePricer` directly (no `TradePricer`) | Done | PASS | `c0286c6` | Done |
 | [S03](sessions/S03-port-four-strike-condor-and-iron-condor.md) | Port real 4-strike `Condor` & `IronCondor` onto `StructureKind` / `VehicleBuilder` | — | — | — | Staged (not started) |
 | [S04](sessions/S04-single-backtest-config-boundary.md) | Delete `RunInput`/`RunOutput`/`RunBacktestCommand`/`command_to_config`; `BacktestConfig` sole boundary | — | — | — | Staged (not started) |
 
@@ -42,9 +42,9 @@
   - `work/review/2026-12-27/campaign-read-failure-followups.md` (dated historical review note) retains 3 links pointing to the deleted `cs-backtest/src/campaign/*.rs` paths as point-in-time evidence; left untouched to preserve the historical record.
   - Note: `cs-backtest/src/engine/runner.rs` module doc still reads `for pure OptionsStrategy implementations` (minor comment wording; no code/symbol impact).
 
-## S02 Notes (Uncommitted, Awaiting Review)
+## S02 Notes (`c0286c6`)
 
-- **Branch & Base:** `refactor/one-execution-path` @ `893d619` (`S01` committed at `7a308d6`, docs SHA recorded at `893d619`). All S02 edits remain uncommitted (`61` tracked files changed, incl. `11` deleted files; `result.rs` stale S02 comment cleaned in Step R1).
+- **Branch & Base:** `refactor/one-execution-path` @ `893d619` (`S01` committed at `7a308d6`, docs SHA recorded at `893d619`). S02 edits were committed at `c0286c6` (`61` tracked files changed, incl. `11` deleted files; `result.rs` stale S02 comment cleaned in Step R1).
 - **Owner decisions honored (2026-12-27):**
   - `D-S02-1 = B`: `StrikeSelector::select_calendar_spread_for_expiries` takes `(vehicle_id, direction, spot, surface, option_type, short_exp, long_exp)` and returns `Result<StructuredTrade, SelectionError>` directly via `build_calendar_structured_trade` (preserving symbol, option-type, and strict `short_exp < long_exp` checks plus `Long`/`Short` leg sign flip). Deleted 7 legacy selector methods, `select_calendar_spread`, `select_multi_leg`, and `cs-strategy/src/selection/multi_leg.rs` (`SymmetricMultiLegSelector`).
   - `D-S02-2 = 2A + remove TradePricer`: Deleted `cs-pricing/src/multi_leg_pricer.rs`, all 6 `CompositePricer` newtypes, `SpreadPricing`, `SpreadPricer::{price_spread, price_spread_with_surface, price_spread_internal}`, `impl TradePricer for SpreadPricer`, `pub trait TradePricer`, and `pub trait ToTradingContext`. All callers take `&CompositePricer` directly (`pricer.price(...)`, `pricer.price_with_same_day(...)`, `pricer.inner().fill_policy()`, `pricer.inner().condition_pricing()`) with zero 1-line forwarding wrappers. Rewrote `daily_marks.rs` test stubs onto real `&CompositePricer::default()` with per-date/per-strike `OptionBar` rows.
