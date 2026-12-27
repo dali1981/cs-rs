@@ -76,7 +76,8 @@ Every initiative inside `input/`, `active/`, `blocked/`, or `archived/` follows 
 
 | Initiative | Spec | Status |
 |---|---|---|
-| [read-failures-stay-loud](input/read-failures-stay-loud/README.md) | [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) (R6) | **Next** — ready for Dev (S01) |
+| [read-failures-stay-loud](input/read-failures-stay-loud/README.md) | [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) (R6) | In Dev (S01) |
+| [believable-gates](input/believable-gates/README.md) | — | **Next** — proposed |
 
 Review of the last closed initiative: [2026-12-27, trustworthy-results](input/REVIEW-2026-12-27-trustworthy-results.md).
 
