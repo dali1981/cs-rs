@@ -4,8 +4,6 @@
 
 One session, [S01](sessions/S01-backtest-read-failures.md). Branch from `fix/trustworthy-results`, or from `main` once merged.
 
-## To validate
+## Decided (owner, 2026-12-27)
 
-| # | Question | Recommendation |
-|---|---|---|
-| 1 | On a non-`NotFound` read error: abort the run, or drop the event as `DATA_READ_ERROR`? | Abort. A corrupt file makes the whole result untrustworthy |
+A read failure (any `RepositoryError` other than `NotFound`) **stops the run**: non-zero exit, message with symbol, time and cause. `NotFound` keeps today's behaviour (`NO_MARKET_DATA`, run continues).
