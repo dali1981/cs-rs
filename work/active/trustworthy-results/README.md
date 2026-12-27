@@ -1,6 +1,6 @@
 # Initiative: trustworthy results
 
-- **State:** `active` (`S01` Done; `S02` Done uncommitted, awaiting review)
+- **State:** `active` (`S01`–`S02` Done)
 - **Branch:** `fix/trustworthy-results` (from `519f84f`, above tag `vendor-boundary-2026-12-27`)
 - **Implements Spec:** [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md), initiative 1

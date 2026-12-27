@@ -7,10 +7,10 @@
 | Finding | Session | State | Evidence |
 |---|---|---|---|
 | STR-02 | S01 | Fixed in S01 (`d835fc3`, `c447350`) | Reproduced in red-phase tests; replaced `min_straddle_dte` with per-slot `ExpirySchedule` + `LegSpec` and rejected delta selection on non-calendars |
-| PRC-03 | S02 | Fixed in S02 (uncommitted) | Reproduced in red-phase tests; `IVSurface::get_iv` is now same-type only; opposite-type IV fallback happens solely via `condition_pricer` with tag |
-| PRC-04 | S02 | Fixed in S02 (uncommitted) | Reproduced in red-phase tests; removed ATM/`0.30` fallback in `leg_from_print`; `CompositePricing` net Greeks are `Option<f64>`; `LegAttributionCalculator` rejects missing entry leg Greeks |
-| PRC-06 | S02 | Fixed in S02 (uncommitted) | Reproduced in red-phase tests; `try_put_call_parity` selects latest valid bar (`closed_ns <= now_ns`), enforces freshness, guards finite `> 0.0`, and emits `PricingConditionTag::PutCallParityPrice` |
-| STR-11 | S02 | Fixed in S02 (uncommitted) | Reproduced in red-phase tests; `HasDelta`/`HasGamma`/`HedgePathInput` use `Option<f64>` and `GammaApproximation` fails with explicit reason on missing/partial leg Greeks |
+| PRC-03 | S02 | Fixed in S02 (`bcf23f1`) | Reproduced in red-phase tests; `IVSurface::get_iv` is now same-type only; opposite-type IV fallback happens solely via `condition_pricer` with tag |
+| PRC-04 | S02 | Fixed in S02 (`bcf23f1`) | Reproduced in red-phase tests; removed ATM/`0.30` fallback in `leg_from_print`; `CompositePricing` net Greeks are `Option<f64>`; `LegAttributionCalculator` rejects missing entry leg Greeks |
+| PRC-06 | S02 | Fixed in S02 (`bcf23f1`) | Reproduced in red-phase tests; `try_put_call_parity` selects latest valid bar (`closed_ns <= now_ns`), enforces freshness, guards finite `> 0.0`, and emits `PricingConditionTag::PutCallParityPrice` |
+| STR-11 | S02 | Fixed in S02 (`bcf23f1`) | Reproduced in red-phase tests; `HasDelta`/`HasGamma`/`HedgePathInput` use `Option<f64>` and `GammaApproximation` fails with explicit reason on missing/partial leg Greeks |
 | PRC-01 | S03 | Code present | `vol_slice.rs` uses `inv_norm_cdf(delta + 1.0)` for puts |
 | PRC-02 | S03 | Code present | `get_iv_at_strike` (`vol_slice.rs:298`) never reads the mode or SVI fit |
 | PRC-07 | S03 | Not re-checked | several small gaps; confirm each |

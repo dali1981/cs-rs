@@ -6,7 +6,7 @@
 | Session | Dev | Review | Verification | Status |
 |---|---|---|---|---|
 | S01 | Done | | `task` + `full` pass (882 passed, 0 failed, 16 ignored; 0 warnings in 14 crates) | Done |
-| S02 | Done (uncommitted) | | `task` + `full` pass (894 passed, 0 failed, 16 ignored; 0 warnings in 14 crates; `guard: ok`) | Done (uncommitted, awaiting review) |
+| S02 | Done | | `task` + `full` pass (894 passed, 0 failed, 16 ignored; 0 warnings in 14 crates; `guard: ok`) | Done |
 | S03 | | | | Proposed |
 | S04 | | | | Proposed |
 | S05 | | | | Proposed |
@@ -35,8 +35,8 @@
 
 ## S02 notes
 
-- **State:** Implemented uncommitted on `fix/trustworthy-results` (zero new commits; awaiting owner review).
-- **Logical fix breakdown (uncommitted):**
+- **Commit:** `bcf23f1` on `fix/trustworthy-results`.
+- **Logical fix breakdown:**
   - **PRC-03 (`IVSurface::get_iv` same-type only):** Removed the opposite-type fallback block in `cs-analytics/src/iv_surface.rs` so `IVSurface::get_iv` (and therefore `StickyStrikePricing`, `CurrentMarketIVProvider`, and `HistoricalAverageIVProvider`) only interpolates same-type points. Opposite-type IV lookup remains solely in `try_opposite_type_iv_fallback` (`condition_pricer.rs`), which tags `PricingConditionTag::OppositeTypeIvFallback`.
   - **PRC-04 (no Greeks from estimated volatility; `CompositePricing` net Greeks are `Option<f64>`):** Removed the ATM approximation / `0.30` vol fallback from `SpreadPricer::leg_from_print` (`cs-pricing/src/spread_pricer.rs`) so unsolvable IV leaves `greeks: None` (with `debug!` log). Changed `CompositePricing::{net_delta, net_gamma, net_theta, net_vega}` to `Option<f64>` (`cs-pricing/src/composite_pricer.rs`), returning `None` when `legs` is empty or any leg lacks finite Greeks (or sums are non-finite). Simplified `structured_trade_impl.rs` to consume `entry_pricing.net_*` directly (removing now-unused `finite_opt`), updated legacy settlements (`straddle_impl.rs`, `iron_butterfly_impl.rs`, `calendar_straddle_impl.rs`) to `.map(|v| v * CONTRACT_MULTIPLIER as f64)`, and updated `LegAttributionCalculator::attribute` (`cs-position/src/attribution/leg_attribution.rs`) to return `Err` on empty or missing entry leg Greeks.
   - **STR-11 (hedging fails with a reason on partial/missing Greeks):** Changed `HedgePathInput::{entry_delta, entry_gamma}` and `HasDelta::net_delta` / `HasGamma::net_gamma` to `Option<f64>` (`cs-position/src/hedging/engine.rs`), forwarded `CompositePricing.net_delta` / `net_gamma` directly, deleted private 1-line wrappers (`get_pricing_delta`, `get_pricing_gamma`, `get_pricing_iv`), rejected missing/non-finite entry delta or gamma in `DeltaComputation::GammaApproximation` with an explicit reason, removed `.unwrap_or(0.0)` in `cs-backtest/src/campaign/trade_executor.rs`, and updated `cs-position/tests/position_mechanics.rs`.
