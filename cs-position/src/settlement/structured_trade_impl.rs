@@ -421,10 +421,8 @@ impl ExecutableTrade for StructuredTrade {
             None
         };
 
-        let iv_entry = (entry_pricing.avg_iv.is_finite() && entry_pricing.avg_iv > 0.0)
-            .then_some(entry_pricing.avg_iv);
-        let iv_exit = (exit_pricing.avg_iv.is_finite() && exit_pricing.avg_iv > 0.0)
-            .then_some(exit_pricing.avg_iv);
+        let iv_entry = entry_pricing.avg_iv;
+        let iv_exit = exit_pricing.avg_iv;
         let iv_change = match (iv_entry, iv_exit) {
             (Some(entry), Some(exit)) => Some(exit - entry),
             _ => None,

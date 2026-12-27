@@ -1,6 +1,6 @@
 use super::StrikeSelector;
 use chrono::NaiveDate;
-use cs_analytics::{bs_delta, DeltaVolSurface, IVSurface};
+use cs_analytics::{bs_delta, DeltaVolSurface, IVSurface, OptionDelta};
 use cs_domain::entities::{
     CalendarSpread, CalendarStraddle, IronButterfly, LongIronButterfly, LongStraddle, OptionLeg,
     ShortStraddle,
@@ -195,8 +195,10 @@ impl StrikeSelector for ATMStrategy {
                     self.risk_free_rate,
                 );
 
+                let opt_delta = OptionDelta::from_signed(atm_delta, is_call)
+                    .ok_or(SelectionError::NoIVSurface)?;
                 let theoretical_long_strike = delta_surface
-                    .delta_to_strike(atm_delta, long_exp, is_call)
+                    .delta_to_strike(opt_delta, long_exp)
                     .ok_or(SelectionError::NoIVSurface)?;
 
                 strikes
@@ -421,12 +423,15 @@ impl StrikeSelector for ATMStrategy {
             WingSelectionMode::Delta { wing_delta } => {
                 let delta_surface = DeltaVolSurface::from_iv_surface(surface, self.risk_free_rate);
 
+                let call_wing = OptionDelta::call(wing_delta).ok_or(SelectionError::NoIVSurface)?;
+                let put_wing =
+                    OptionDelta::put_magnitude(wing_delta).ok_or(SelectionError::NoIVSurface)?;
                 let upper_strike_f64 = delta_surface
-                    .delta_to_strike(wing_delta, expiration, true)
+                    .delta_to_strike(call_wing, expiration)
                     .ok_or(SelectionError::NoIVSurface)?;
 
                 let lower_strike_f64 = delta_surface
-                    .delta_to_strike(-wing_delta, expiration, false)
+                    .delta_to_strike(put_wing, expiration)
                     .ok_or(SelectionError::NoIVSurface)?;
 
                 let upper_target =

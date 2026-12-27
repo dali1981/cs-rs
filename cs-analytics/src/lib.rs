@@ -43,4 +43,4 @@ pub use selection_model::{
 pub use straddle::{StraddlePrice, StraddlePriceComputer};
 pub use svi::{SVIError, SVIParams};
 pub use svi_fitter::{SVIFitter, SVIFitterConfig};
-pub use vol_slice::{delta_to_strike_with_iv, InterpolationMode, VolSlice};
+pub use vol_slice::{delta_to_strike_with_iv, InterpolationMode, OptionDelta, VolSlice};

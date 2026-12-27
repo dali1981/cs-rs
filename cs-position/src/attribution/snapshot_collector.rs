@@ -232,7 +232,9 @@ impl<T: CompositeTrade + Clone> SnapshotCollector<T> {
     ) -> Result<(f64, PositionGreeks), String> {
         let computer =
             GreeksComputer::new(&self.trade, self.contract_multiplier, self.risk_free_rate);
-        let greeks = computer.compute_with_flat_vol(spot, volatility, timestamp);
+        let greeks = computer
+            .compute_with_flat_vol(spot, volatility, timestamp)
+            .ok_or_else(|| "Failed to compute Black-Scholes Greeks".to_string())?;
         Ok((volatility, greeks))
     }
 
@@ -264,7 +266,9 @@ impl<T: CompositeTrade + Clone> SnapshotCollector<T> {
         let iv = computer.compute_position_avg_iv(&surface, provider.as_ref(), timestamp);
 
         // Compute Greeks from surface
-        let greeks = computer.compute_with_surface(spot, &surface, provider.as_ref(), timestamp);
+        let greeks = computer
+            .compute_with_surface(spot, &surface, provider.as_ref(), timestamp)
+            .ok_or_else(|| "Failed to compute Black-Scholes Greeks from surface".to_string())?;
 
         Ok((iv, greeks))
     }
@@ -283,7 +287,9 @@ impl<T: CompositeTrade + Clone> SnapshotCollector<T> {
         // Compute Greeks with flat HV
         let computer =
             GreeksComputer::new(&self.trade, self.contract_multiplier, self.risk_free_rate);
-        let greeks = computer.compute_with_flat_vol(spot, hv, timestamp);
+        let greeks = computer
+            .compute_with_flat_vol(spot, hv, timestamp)
+            .ok_or_else(|| "Failed to compute Black-Scholes Greeks from HV".to_string())?;
 
         Ok((hv, greeks))
     }

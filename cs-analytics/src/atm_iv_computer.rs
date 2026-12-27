@@ -590,7 +590,8 @@ mod tests {
         let exp = NaiveDate::from_ymd_opt(2025, 2, 21).unwrap();
         let pricing_time = Utc.with_ymd_and_hms(2025, 1, 22, 15, 0, 0).unwrap();
         let ttm = 30.0 / YEAR_DAYS;
-        let put_price = crate::bs_price(100.0, 100.0, ttm, 0.30, false, 0.05);
+        let put_price =
+            crate::bs_price(100.0, 100.0, ttm, 0.30, false, 0.05).expect("valid bs_price inputs");
         // Below the call's intrinsic value, so no volatility reproduces it
         let call = OptionPoint {
             strike: 100.0,

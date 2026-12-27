@@ -322,7 +322,13 @@ pub fn apply_calendar_arb_pair(
                 clamped_short_iv,
                 is_call,
                 pair.risk_free_rate,
-            );
+            )
+            .ok_or_else(|| {
+                PricingError::InvalidPrice(format!(
+                    "calendar-clamped short price inputs invalid (spot={}, strike={}, ttm={}, iv={clamped_short_iv})",
+                    pair.spot, pair.strike, pair.short_ttm
+                ))
+            })?;
             let repriced_price = Decimal::try_from(repriced).map_err(|_| {
                 PricingError::InvalidPrice(format!("calendar-clamped short price: {repriced}"))
             })?;
@@ -350,7 +356,7 @@ pub fn apply_calendar_arb_pair(
 
             short_leg.price = repriced_price;
             short_leg.iv = Some(clamped_short_iv);
-            short_leg.greeks = Some(repriced_greeks);
+            short_leg.greeks = repriced_greeks;
             short_leg.source = PriceSource::Surface;
             short_leg
                 .conditions

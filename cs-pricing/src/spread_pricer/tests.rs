@@ -171,7 +171,7 @@ fn call_bar(strike: f64, minutes_before_close: i64) -> OptionBar {
         strike,
         expiration: exp,
         option_type: CallPut::Call,
-        close: Some(bs_price(100.0, strike, ttm, 0.40, true, 0.05)),
+        close: Some(bs_price(100.0, strike, ttm, 0.40, true, 0.05).expect("valid bs_price inputs")),
         timestamp: Some(closed - chrono::Duration::minutes(1)),
     }
 }
@@ -334,7 +334,7 @@ fn density_policy_uses_parity_when_the_contract_never_printed() {
         strike: 100.0,
         expiration: exp,
         option_type: CallPut::Put,
-        close: Some(bs_price(100.0, 100.0, ttm, 0.40, false, 0.05)),
+        close: Some(bs_price(100.0, 100.0, ttm, 0.40, false, 0.05).expect("valid bs_price inputs")),
         timestamp: Some(closed - chrono::Duration::minutes(1)),
     });
     let priced = leg(&chain, 100.0, false).unwrap();
@@ -343,7 +343,7 @@ fn density_policy_uses_parity_when_the_contract_never_printed() {
         priced.conditions,
         vec![PricingConditionTag::PutCallParityPrice]
     );
-    let call = bs_price(100.0, 100.0, ttm, 0.40, true, 0.05);
+    let call = bs_price(100.0, 100.0, ttm, 0.40, true, 0.05).expect("valid bs_price inputs");
     let price: f64 = priced.price.try_into().unwrap();
     assert!((price - call).abs() < 0.10, "{price} vs {call}");
 }
@@ -464,7 +464,9 @@ fn put_bar(strike: f64, minutes_before_close: i64, price_override: Option<f64>) 
         strike,
         expiration: exp,
         option_type: CallPut::Put,
-        close: price_override.or_else(|| Some(bs_price(100.0, strike, ttm, 0.40, false, 0.05))),
+        close: price_override.or_else(|| {
+            Some(bs_price(100.0, strike, ttm, 0.40, false, 0.05).expect("valid bs_price inputs"))
+        }),
         timestamp: Some(closed - chrono::Duration::minutes(1)),
     }
 }
@@ -614,4 +616,32 @@ fn parity_selects_latest_valid_opposite_type_bar() {
     let expected = 6.0 + 100.0 - 100.0 * (-0.05 * ttm).exp();
     let actual: f64 = priced.price.try_into().unwrap();
     assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
+}
+
+#[test]
+fn prc07_fixed_window_rejects_zero_and_negative_prints() {
+    let exp = NaiveDate::from_ymd_opt(2025, 4, 18).expect("valid test timestamp");
+    let strike = Strike::new(Decimal::from(100)).expect("valid test strike");
+    let pricer = SpreadPricer::new();
+    let provider = PricingModel::StickyStrike.to_provider();
+
+    for bad_close in [0.0, -1.0] {
+        let mut bar = call_bar(100.0, 2);
+        bar.close = Some(bad_close);
+        let res = pricer.price_leg(
+            "T",
+            &strike,
+            exp,
+            CallPut::Call,
+            &[bar],
+            100.0,
+            pricing_time(),
+            None,
+            provider.as_ref(),
+        );
+        assert!(
+            matches!(res, Err(PricingError::InvalidPrice(_))),
+            "expected InvalidPrice for close={bad_close}, got {res:?}"
+        );
+    }
 }

@@ -39,12 +39,14 @@ impl ExecutableTrade for LongStraddle {
 
         // Validate entry IV (use average across legs)
         if let Some(max_iv) = config.max_leg_iv {
-            if pricing.avg_iv > max_iv {
-                return Err(ExecutionError::InvalidSpread(format!(
-                    "IV above max_leg_iv: {:.1}% > {:.1}%",
-                    pricing.avg_iv * 100.0,
-                    max_iv * 100.0
-                )));
+            if let Some(avg_iv) = pricing.avg_iv {
+                if avg_iv > max_iv {
+                    return Err(ExecutionError::InvalidSpread(format!(
+                        "IV above max_leg_iv: {:.1}% > {:.1}%",
+                        avg_iv * 100.0,
+                        max_iv * 100.0
+                    )));
+                }
             }
         }
 
@@ -89,16 +91,8 @@ impl ExecutableTrade for LongStraddle {
             .map(|v| v * CONTRACT_MULTIPLIER as f64);
 
         // IV
-        let iv_entry = if entry_pricing.avg_iv > 0.0 {
-            Some(entry_pricing.avg_iv)
-        } else {
-            None
-        };
-        let iv_exit = if exit_pricing.avg_iv > 0.0 {
-            Some(exit_pricing.avg_iv)
-        } else {
-            None
-        };
+        let iv_entry = entry_pricing.avg_iv;
+        let iv_exit = exit_pricing.avg_iv;
         let iv_change = match (iv_entry, iv_exit) {
             (Some(entry), Some(exit)) => Some(((exit - entry) / entry) * 100.0),
             _ => None,
@@ -270,12 +264,14 @@ impl ExecutableTrade for ShortStraddle {
 
         // Validate entry IV (use average across legs)
         if let Some(max_iv) = config.max_leg_iv {
-            if pricing.avg_iv > max_iv {
-                return Err(ExecutionError::InvalidSpread(format!(
-                    "IV above max_leg_iv: {:.1}% > {:.1}%",
-                    pricing.avg_iv * 100.0,
-                    max_iv * 100.0
-                )));
+            if let Some(avg_iv) = pricing.avg_iv {
+                if avg_iv > max_iv {
+                    return Err(ExecutionError::InvalidSpread(format!(
+                        "IV above max_leg_iv: {:.1}% > {:.1}%",
+                        avg_iv * 100.0,
+                        max_iv * 100.0
+                    )));
+                }
             }
         }
 
@@ -321,16 +317,8 @@ impl ExecutableTrade for ShortStraddle {
             .map(|v| v * CONTRACT_MULTIPLIER as f64);
 
         // IV
-        let iv_entry = if entry_pricing.avg_iv > 0.0 {
-            Some(entry_pricing.avg_iv)
-        } else {
-            None
-        };
-        let iv_exit = if exit_pricing.avg_iv > 0.0 {
-            Some(exit_pricing.avg_iv)
-        } else {
-            None
-        };
+        let iv_entry = entry_pricing.avg_iv;
+        let iv_exit = exit_pricing.avg_iv;
         let iv_change = match (iv_entry, iv_exit) {
             (Some(entry), Some(exit)) => Some(((exit - entry) / entry) * 100.0),
             _ => None,

@@ -96,7 +96,7 @@ pub enum PricingError {
     NoPriceFound(String),
     #[error("Invalid IV: {0}")]
     InvalidIV(String),
-    #[error("Non-finite price: {0}")]
+    #[error("Invalid price: {0}")]
     InvalidPrice(String),
     #[error("Option expired: expiration {expiration} is before pricing time {pricing_time}. TTM = {ttm:.6} years")]
     OptionExpired {
@@ -686,12 +686,17 @@ impl SpreadPricer {
     ) -> Result<LegPricing, PricingError> {
         let is_call = p.option_type == CallPut::Call;
         let r = self.bs_config.risk_free_rate;
-        let price = bs_price(p.spot, p.strike, p.ttm, iv, is_call, r);
+        let price = bs_price(p.spot, p.strike, p.ttm, iv, is_call, r).ok_or_else(|| {
+            PricingError::InvalidPrice(format!(
+                "estimated price inputs invalid (spot={}, strike={}, ttm={}, iv={iv})",
+                p.spot, p.strike, p.ttm
+            ))
+        })?;
         let greeks = bs_greeks(p.spot, p.strike, p.ttm, iv, is_call, r);
         Ok(LegPricing {
             price: price_to_decimal(price, "estimated price")?,
             iv: Some(iv),
-            greeks: Some(greeks),
+            greeks,
             expiration: p.expiration,
             source: PriceSource::Surface,
             conditions,
@@ -705,6 +710,11 @@ impl SpreadPricer {
         market_price: f64,
         source: PriceSource,
     ) -> Result<LegPricing, PricingError> {
+        if !market_price.is_finite() || market_price <= 0.0 {
+            return Err(PricingError::InvalidPrice(format!(
+                "market price: {market_price}"
+            )));
+        }
         let (spot_price, strike_f64, ttm, expiration) = (p.spot, p.strike, p.ttm, p.expiration);
         let is_call = p.option_type == CallPut::Call;
         let iv = bs_implied_volatility(
@@ -730,7 +740,7 @@ impl SpreadPricer {
             );
         }
 
-        let greeks = iv.map(|vol| {
+        let greeks = iv.and_then(|vol| {
             bs_greeks(
                 spot_price,
                 strike_f64,
@@ -804,7 +814,7 @@ impl SpreadPricer {
             &self.bs_config,
         );
 
-        let greeks = iv.map(|vol| {
+        let greeks = iv.and_then(|vol| {
             bs_greeks(
                 p.spot,
                 p.strike,

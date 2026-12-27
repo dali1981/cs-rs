@@ -128,16 +128,8 @@ impl ExecutableTrade for IronButterfly {
             .map(|v| v * CONTRACT_MULTIPLIER as f64);
 
         // Average IV
-        let iv_entry = if entry_pricing.avg_iv > 0.0 {
-            Some(entry_pricing.avg_iv)
-        } else {
-            None
-        };
-        let iv_exit = if exit_pricing.avg_iv > 0.0 {
-            Some(exit_pricing.avg_iv)
-        } else {
-            None
-        };
+        let iv_entry = entry_pricing.avg_iv;
+        let iv_exit = exit_pricing.avg_iv;
         let iv_crush = match (iv_entry, iv_exit) {
             (Some(entry), Some(exit)) => Some(entry - exit),
             _ => None,
@@ -425,16 +417,8 @@ impl ExecutableTrade for LongIronButterfly {
             .map(|v| v * CONTRACT_MULTIPLIER as f64);
 
         // Average IV
-        let iv_entry = if entry_pricing.avg_iv > 0.0 {
-            Some(entry_pricing.avg_iv)
-        } else {
-            None
-        };
-        let iv_exit = if exit_pricing.avg_iv > 0.0 {
-            Some(exit_pricing.avg_iv)
-        } else {
-            None
-        };
+        let iv_entry = entry_pricing.avg_iv;
+        let iv_exit = exit_pricing.avg_iv;
         let iv_crush = match (iv_entry, iv_exit) {
             (Some(entry), Some(exit)) => Some(entry - exit),
             _ => None,

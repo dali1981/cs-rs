@@ -167,7 +167,7 @@ fn draw_order(symbol: &str, date: NaiveDate, t: DateTime<Utc>, k: &Key) -> u64 {
 }
 
 fn price_at(spot: f64, strike: f64, ttm: f64, iv: f64, is_call: bool, r: f64) -> Option<f64> {
-    let p = bs_price(spot, strike, ttm, iv, is_call, r);
+    let p = bs_price(spot, strike, ttm, iv, is_call, r)?;
     (p.is_finite() && p > 0.0).then_some(p)
 }
 
@@ -508,7 +508,9 @@ mod tests {
             strike,
             expiration: exp,
             option_type: if is_call { CallPut::Call } else { CallPut::Put },
-            close: Some(bs_price(100.0, strike, ttm, 0.40, is_call, r)),
+            close: Some(
+                bs_price(100.0, strike, ttm, 0.40, is_call, r).expect("valid bs_price inputs"),
+            ),
             timestamp: Some(start),
         }
     }

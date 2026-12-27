@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
-use cs_analytics::{delta_to_strike_with_iv, DeltaVolSurface, IVSurface};
+use cs_analytics::{delta_to_strike_with_iv, DeltaVolSurface, IVSurface, OptionDelta};
 use cs_domain::entities::{OptionLeg, StructuredTrade};
 use cs_domain::strike_selection::{find_closest_strike, ExpirySchedule, SelectionError};
 use cs_domain::trade::{CompositeTrade, LegPosition};
@@ -835,12 +835,9 @@ fn resolve_target_delta_strike(
     let slice = delta_surface
         .slice(expiration)
         .ok_or(SelectionError::NoIVSurface)?;
-    let (call_delta_for_iv, signed_delta, is_call) = if is_upper {
-        (target_delta, target_delta, true)
-    } else {
-        // VolSlice stores smiles indexed by call delta (0..1); -target_delta put sits at 1 - target_delta.
-        (1.0 - target_delta, -target_delta, false)
-    };
+    let opt_delta =
+        OptionDelta::from_magnitude(target_delta, is_upper).ok_or(SelectionError::NoIVSurface)?;
+    let call_delta_for_iv = opt_delta.as_call_delta();
     if !slice_covers_delta(slice, call_delta_for_iv) {
         return Err(SelectionError::NoIVSurface);
     }
@@ -848,15 +845,8 @@ fn resolve_target_delta_strike(
         .get_iv(call_delta_for_iv)
         .filter(|v| v.is_finite() && *v > 0.0)
         .ok_or(SelectionError::NoIVSurface)?;
-    delta_to_strike_with_iv(
-        signed_delta,
-        iv,
-        surface_spot,
-        tte,
-        DEFAULT_RISK_FREE_RATE,
-        is_call,
-    )
-    .ok_or(SelectionError::NoIVSurface)
+    delta_to_strike_with_iv(opt_delta, iv, surface_spot, tte, DEFAULT_RISK_FREE_RATE)
+        .ok_or(SelectionError::NoIVSurface)
 }
 
 fn wing_crossed_error(

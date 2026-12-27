@@ -168,7 +168,8 @@ mod tests {
                             option_type,
                             close: self
                                 .priced
-                                .then(|| bs_price(100.0, 100.0, tte, 0.30, is_call, 0.0)),
+                                .then(|| bs_price(100.0, 100.0, tte, 0.30, is_call, 0.0))
+                                .flatten(),
                             timestamp: Some(at),
                         }
                     })

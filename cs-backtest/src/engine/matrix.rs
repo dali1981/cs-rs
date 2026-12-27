@@ -559,7 +559,8 @@ mod tests {
                     let lm = (strike / spot_f64).ln();
                     let iv = (base_vol - 0.10 * lm + 0.50 * lm * lm).max(0.05);
                     for (is_call, cp) in [(true, CallPut::Call), (false, CallPut::Put)] {
-                        let px = bs_price(spot_f64, strike, ttm.max(1e-4), iv, is_call, 0.05);
+                        let px = bs_price(spot_f64, strike, ttm.max(1e-4), iv, is_call, 0.05)
+                            .expect("valid bs_price inputs");
                         bars.push(OptionBar {
                             strike,
                             expiration: exp,
@@ -1772,11 +1773,16 @@ mod tests {
         );
         assert_eq!(entry_fetches.load(Ordering::SeqCst), 0);
 
-        // Call calendars with positive target_delta succeed (put positive delta is PRC-01 in S03).
-        let ok = tokio_test::block_on(
-            make_delta_uc(market).execute_vehicle_matrix(&signal, &[cal_call, cal_call_short]),
-        )
-        .expect("calendar-only delta matrix should succeed");
-        assert_eq!(ok.results.len(), 2, "drops: {:?}", ok.dropped_events);
+        // Call and put calendars with positive target_delta both succeed (PRC-01).
+        let cal_put = VehicleSpec::parse("calendar-put", wing).expect("valid test vehicle spec");
+        let cal_put_short =
+            VehicleSpec::parse("calendar-put-short", wing).expect("valid test vehicle spec");
+        let ok =
+            tokio_test::block_on(make_delta_uc(market).execute_vehicle_matrix(
+                &signal,
+                &[cal_call, cal_call_short, cal_put, cal_put_short],
+            ))
+            .expect("calendar-only delta matrix should succeed");
+        assert_eq!(ok.results.len(), 4, "drops: {:?}", ok.dropped_events);
     }
 }

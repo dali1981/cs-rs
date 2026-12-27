@@ -134,7 +134,8 @@ pub fn compute_bs_stress_loss(
             leg.entry_iv,
             leg.is_call,
             risk_free_rate,
-        );
+        )
+        .ok_or_else(|| format!("leg {idx} Black-Scholes entry pricing failed"))?;
         bs_entry_value += f64::from(leg.signed_qty) * model_entry_price * CONTRACT_MULTIPLIER;
     }
 
@@ -169,7 +170,8 @@ pub fn compute_bs_stress_loss(
                     iv_scen,
                     leg.is_call,
                     risk_free_rate,
-                );
+                )
+                .ok_or_else(|| "scenario Black-Scholes pricing failed".to_string())?;
                 scen_value += f64::from(leg.signed_qty) * price * CONTRACT_MULTIPLIER;
             }
             if scen_value < worst_value {
@@ -209,7 +211,8 @@ mod tests {
         r: f64,
         spot: f64,
     ) -> StressLegInput {
-        let price = bs_price(spot, strike, dte / YEAR_DAYS, iv, is_call, r);
+        let price =
+            bs_price(spot, strike, dte / YEAR_DAYS, iv, is_call, r).expect("valid bs_price inputs");
         StressLegInput {
             is_call,
             strike,
@@ -340,6 +343,7 @@ mod tests {
                         l.is_call,
                         r,
                     )
+                    .expect("valid bs_price inputs")
                     * CONTRACT_MULTIPLIER
             })
             .sum::<f64>();
@@ -356,6 +360,7 @@ mod tests {
                         let t = (l.dte_days_at_entry - hold_cal).max(0.0) / YEAR_DAYS;
                         f64::from(l.signed_qty)
                             * bs_price(s, l.strike, t, iv, l.is_call, r)
+                                .expect("valid bs_price inputs")
                             * CONTRACT_MULTIPLIER
                     })
                     .sum();

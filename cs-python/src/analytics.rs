@@ -22,7 +22,7 @@ pub fn py_bs_price(
     volatility: f64,
     is_call: bool,
     risk_free_rate: f64,
-) -> f64 {
+) -> PyResult<f64> {
     bs_price(
         spot,
         strike,
@@ -31,6 +31,11 @@ pub fn py_bs_price(
         is_call,
         risk_free_rate,
     )
+    .ok_or_else(|| {
+        pyo3::exceptions::PyValueError::new_err(
+            "Invalid Black-Scholes inputs: spot/strike must be > 0, time_to_expiry/volatility >= 0, all finite",
+        )
+    })
 }
 
 /// Calculate implied volatility from option price
@@ -84,7 +89,7 @@ pub fn py_bs_greeks(
     volatility: f64,
     is_call: bool,
     risk_free_rate: f64,
-) -> PyGreeks {
+) -> PyResult<PyGreeks> {
     let greeks = bs_greeks(
         spot,
         strike,
@@ -92,8 +97,13 @@ pub fn py_bs_greeks(
         volatility,
         is_call,
         risk_free_rate,
-    );
-    PyGreeks::from(greeks)
+    )
+    .ok_or_else(|| {
+        pyo3::exceptions::PyValueError::new_err(
+            "Invalid Black-Scholes inputs: spot/strike must be > 0, time_to_expiry/volatility >= 0, all finite",
+        )
+    })?;
+    Ok(PyGreeks::from(greeks))
 }
 
 /// Option Greeks container

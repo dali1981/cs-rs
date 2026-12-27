@@ -23,8 +23,8 @@ pub struct CompositePricing {
     pub net_gamma: Option<f64>,
     pub net_theta: Option<f64>,
     pub net_vega: Option<f64>,
-    /// Average IV (simple average across legs)
-    pub avg_iv: f64,
+    /// Average IV (simple average across legs with finite positive IV)
+    pub avg_iv: Option<f64>,
     /// Non-standard pricing conditions triggered across legs or spread-level checks
     pub conditions: Vec<PricingConditionTag>,
 }
@@ -82,7 +82,7 @@ impl CompositePricing {
                 }
             }
 
-            if let Some(iv) = pricing.iv.filter(|v| v.is_finite()) {
+            if let Some(iv) = pricing.iv.filter(|v| v.is_finite() && *v > 0.0) {
                 iv_sum += iv;
                 iv_count += 1;
             }
@@ -115,11 +115,9 @@ impl CompositePricing {
             net_gamma,
             net_theta,
             net_vega,
-            avg_iv: if iv_count > 0 {
-                iv_sum / iv_count as f64
-            } else {
-                0.0
-            },
+            avg_iv: (iv_count > 0)
+                .then(|| iv_sum / iv_count as f64)
+                .filter(|v| v.is_finite()),
             conditions: extra_conditions,
         }
     }
@@ -131,13 +129,15 @@ impl CompositePricing {
 
     /// Average IV across all legs (recomputed from legs for consistency)
     pub fn avg_iv_from_legs(&self) -> Option<f64> {
-        let ivs: Vec<f64> = self.legs.iter().filter_map(|(p, _)| p.iv).collect();
+        let ivs: Vec<f64> = self
+            .legs
+            .iter()
+            .filter_map(|(p, _)| p.iv.filter(|v| v.is_finite() && *v > 0.0))
+            .collect();
 
-        if ivs.is_empty() {
-            None
-        } else {
-            Some(ivs.iter().sum::<f64>() / ivs.len() as f64)
-        }
+        (!ivs.is_empty())
+            .then(|| ivs.iter().sum::<f64>() / ivs.len() as f64)
+            .filter(|v| v.is_finite())
     }
 
     /// IV grouped by expiration (for calendars)
@@ -783,7 +783,27 @@ mod tests {
         assert_eq!(pricing.net_gamma, Some(-0.01));
 
         // Verify average IV: (0.25 + 0.30) / 2 = 0.275
-        assert_eq!(pricing.avg_iv, 0.275);
+        assert_eq!(pricing.avg_iv, Some(0.275));
+    }
+
+    #[test]
+    fn prc07_composite_pricing_avg_iv_uses_none_not_zero_sentinel() {
+        let empty = CompositePricing::from_legs(vec![]);
+        assert_eq!(empty.avg_iv, None);
+        assert_eq!(empty.avg_iv_from_legs(), None);
+
+        let exp = chrono::NaiveDate::from_ymd_opt(2025, 3, 21).expect("valid test timestamp");
+        let no_iv = LegPricing {
+            price: Decimal::from(10),
+            iv: None,
+            greeks: None,
+            expiration: exp,
+            source: cs_domain::PriceSource::Print,
+            conditions: Vec::new(),
+        };
+        let pricing = CompositePricing::from_legs(vec![(no_iv, LegPosition::Long)]);
+        assert_eq!(pricing.avg_iv, None);
+        assert_eq!(pricing.avg_iv_from_legs(), None);
     }
 
     #[test]
@@ -891,7 +911,10 @@ mod tests {
                     strike,
                     expiration: exp,
                     option_type: cp,
-                    close: Some(bs_price(spot, strike, ttm, vol, is_call, r)),
+                    close: Some(
+                        bs_price(spot, strike, ttm, vol, is_call, r)
+                            .expect("valid bs_price inputs"),
+                    ),
                     timestamp: Some(bar_ts),
                 });
             }

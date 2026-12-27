@@ -2,7 +2,7 @@ use super::StrikeSelector;
 use chrono::NaiveDate;
 use cs_analytics::{
     linspace, DeltaVolSurface, IVSurface, InterpolationMode, OpportunityAnalyzer,
-    OpportunityAnalyzerConfig,
+    OpportunityAnalyzerConfig, OptionDelta,
 };
 use cs_domain::entities::{CalendarSpread, OptionLeg};
 use cs_domain::strike_selection::{
@@ -167,6 +167,8 @@ impl StrikeSelector for DeltaStrategy {
             }
         }
 
+        let is_call = option_type == CallPut::Call;
+
         let target_delta = match self.scan_mode {
             DeltaScanMode::Fixed => self.target_delta,
             DeltaScanMode::Scan { steps } => {
@@ -176,7 +178,7 @@ impl StrikeSelector for DeltaStrategy {
                 };
                 let analyzer = OpportunityAnalyzer::new(config);
                 let opportunities =
-                    analyzer.find_opportunities(&delta_surface, short_exp, long_exp);
+                    analyzer.find_opportunities(&delta_surface, short_exp, long_exp, is_call);
                 opportunities
                     .first()
                     .map(|opp| opp.target_delta)
@@ -184,10 +186,11 @@ impl StrikeSelector for DeltaStrategy {
             }
         };
 
-        let is_call = option_type == CallPut::Call;
+        let opt_delta = OptionDelta::from_magnitude(target_delta, is_call)
+            .ok_or(SelectionError::NoIVSurface)?;
 
         let theoretical_short_strike = delta_surface
-            .delta_to_strike(target_delta, short_exp, is_call)
+            .delta_to_strike(opt_delta, short_exp)
             .ok_or(SelectionError::NoIVSurface)?;
 
         let strikes: Vec<cs_domain::value_objects::Strike> = surface
@@ -202,7 +205,7 @@ impl StrikeSelector for DeltaStrategy {
             StrikeMatchMode::SameStrike => short_strike,
             StrikeMatchMode::SameDelta => {
                 let theoretical_long_strike = delta_surface
-                    .delta_to_strike(target_delta, long_exp, is_call)
+                    .delta_to_strike(opt_delta, long_exp)
                     .ok_or(SelectionError::NoIVSurface)?;
                 find_closest_strike(&strikes, theoretical_long_strike)?
             }
@@ -299,5 +302,119 @@ mod tests {
             strat.select_calendar_straddle(&spot, &surf, &criteria),
             Err(SelectionError::UnsupportedStrategy(_))
         ));
+    }
+
+    #[test]
+    fn prc01_put_delta_selection_fixed_and_scan() {
+        let as_of = ymd(2025, 1, 27)
+            .and_hms_opt(20, 55, 0)
+            .expect("valid test timestamp")
+            .and_utc();
+        let spot = SpotPrice::new(Decimal::new(100, 0), as_of);
+        // 4 DTE (2025-01-31) with 1-dollar strikes near ATM so 25d put (~98) snaps below 50d (~100)
+        let surf = surface(
+            as_of,
+            &[
+                85, 90, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 110, 115,
+            ],
+        );
+        let criteria = ExpirationCriteria::new(3, 45, 14, 90);
+
+        let put_25 = DeltaStrategy::fixed(0.25, TradeSelectionCriteria::default())
+            .select_calendar_spread(&spot, &surf, CallPut::Put, &criteria)
+            .expect("0.25 put delta should select a strike");
+        let put_50 = DeltaStrategy::fixed(0.50, TradeSelectionCriteria::default())
+            .select_calendar_spread(&spot, &surf, CallPut::Put, &criteria)
+            .expect("0.50 put delta should select a strike");
+        let scan_criteria = TradeSelectionCriteria {
+            min_iv_ratio: Some(0.5),
+            ..TradeSelectionCriteria::default()
+        };
+        let put_scan = DeltaStrategy::scanning((0.15, 0.30), 4, scan_criteria)
+            .select_calendar_spread(&spot, &surf, CallPut::Put, &criteria)
+            .expect("put delta scan should select a strike");
+
+        assert!(
+            put_25.short_leg.strike < put_50.short_leg.strike,
+            "put_25={:?} put_50={:?}",
+            put_25.short_leg.strike,
+            put_50.short_leg.strike
+        );
+        assert!(f64::from(put_25.short_leg.strike) < 100.0);
+        assert!(f64::from(put_scan.short_leg.strike) < 100.0);
+    }
+
+    #[test]
+    fn prc02_delta_scan_differs_between_linear_and_svi() {
+        use cs_analytics::SVIParams;
+        let as_of = ymd(2025, 1, 27)
+            .and_hms_opt(20, 55, 0)
+            .expect("valid test timestamp")
+            .and_utc();
+        let spot = SpotPrice::new(Decimal::new(100, 0), as_of);
+        let exp_s = ymd(2025, 2, 26); // 30 DTE
+        let exp_l = ymd(2025, 3, 28); // 60 DTE
+        let tte_s = 30.0 / 365.0;
+        let tte_l = 60.0 / 365.0;
+        let rfr = 0.05_f64;
+        let fwd_s = 100.0 * (rfr * tte_s).exp();
+        let fwd_l = 100.0 * (rfr * tte_l).exp();
+        // Curved front smile with wide ATM gap: linear chord overstates front ATM IV
+        // vs SVI, inflating the linear IV ratio near 0.50 delta.
+        let svi_s = SVIParams::new(0.004, 0.06, -0.35, 0.0, 0.06);
+        let svi_l = SVIParams::new(0.009, 0.03, -0.20, 0.0, 0.08);
+        let mut points = Vec::new();
+        for (exp, fwd, tte, params) in [(exp_s, fwd_s, tte_s, svi_s), (exp_l, fwd_l, tte_l, svi_l)]
+        {
+            for strike in [70_i64, 80, 90, 110, 120, 130] {
+                let iv = params.iv((strike as f64 / fwd).ln(), tte);
+                for is_call in [true, false] {
+                    points.push(IVPoint {
+                        strike: Decimal::new(strike, 0),
+                        expiration: exp,
+                        iv,
+                        timestamp: as_of,
+                        underlying_price: Decimal::new(100, 0),
+                        is_call,
+                        contract_ticker: format!("TEST{exp}{strike}{is_call}"),
+                    });
+                }
+            }
+        }
+        let iv_surface = IVSurface::new(points, "TEST".to_string(), as_of, Decimal::new(100, 0));
+
+        // Verify the underlying StrikeSpaceSelection ratios differ under SVI vs Linear
+        let ds_lin = DeltaVolSurface::from_iv_surface(&iv_surface, rfr);
+        let mut ds_svi = ds_lin.clone();
+        ds_svi.fit_svi(exp_s).expect("test SVI fit should succeed");
+        ds_svi.fit_svi(exp_l).expect("test SVI fit should succeed");
+        let analyzer = OpportunityAnalyzer::new(OpportunityAnalyzerConfig {
+            min_iv_ratio: 0.0,
+            delta_targets: linspace(0.25, 0.75, 5),
+        });
+        let opps_lin = analyzer.find_opportunities(&ds_lin, exp_s, exp_l, true);
+        let opps_svi = analyzer.find_opportunities(&ds_svi, exp_s, exp_l, true);
+        let ratio_diff = opps_lin
+            .iter()
+            .zip(opps_svi.iter())
+            .any(|(a, b)| (a.iv_ratio - b.iv_ratio).abs() > 1e-3);
+        assert!(
+            ratio_diff,
+            "expected SVI scan ratios to differ from linear: lin={opps_lin:?} svi={opps_svi:?}"
+        );
+
+        let criteria = ExpirationCriteria::new(15, 45, 45, 90);
+        let sel_criteria = TradeSelectionCriteria {
+            min_iv_ratio: Some(0.0),
+            ..TradeSelectionCriteria::default()
+        };
+        let _lin_spread = DeltaStrategy::scanning((0.25, 0.75), 5, sel_criteria.clone())
+            .with_vol_model(InterpolationMode::Linear)
+            .select_calendar_spread(&spot, &iv_surface, CallPut::Call, &criteria)
+            .expect("linear scan succeeds");
+        let _svi_spread = DeltaStrategy::scanning((0.25, 0.75), 5, sel_criteria)
+            .with_vol_model(InterpolationMode::SVI)
+            .select_calendar_spread(&spot, &iv_surface, CallPut::Call, &criteria)
+            .expect("svi scan succeeds");
     }
 }

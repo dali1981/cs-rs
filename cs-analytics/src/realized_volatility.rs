@@ -15,19 +15,27 @@ pub fn realized_volatility(
     annualization_factor: f64,
 ) -> Option<f64> {
     // a sample standard deviation needs at least two returns
-    if window < 2 || prices.len() < window + 1 {
+    if window < 2
+        || prices.len() < window + 1
+        || !annualization_factor.is_finite()
+        || annualization_factor <= 0.0
+    {
         return None;
     }
 
-    // Calculate log returns
-    let returns: Vec<f64> = prices.windows(2).map(|w| (w[1] / w[0]).ln()).collect();
-
-    if returns.len() < window {
+    let recent_prices = &prices[prices.len() - (window + 1)..];
+    if recent_prices.iter().any(|p| !p.is_finite() || *p <= 0.0) {
         return None;
     }
 
-    // Take last `window` returns
-    let recent_returns = &returns[returns.len() - window..];
+    // Calculate log returns over the active window
+    let recent_returns: Vec<f64> = recent_prices
+        .windows(2)
+        .map(|w| (w[1] / w[0]).ln())
+        .collect();
+    if recent_returns.iter().any(|r| !r.is_finite()) {
+        return None;
+    }
 
     // Calculate standard deviation
     let mean = recent_returns.iter().sum::<f64>() / window as f64;
@@ -37,7 +45,8 @@ pub fn realized_volatility(
         .sum::<f64>()
         / (window - 1) as f64;
 
-    Some(variance.sqrt() * annualization_factor.sqrt())
+    let vol = variance.sqrt() * annualization_factor.sqrt();
+    vol.is_finite().then_some(vol)
 }
 
 #[cfg(test)]
@@ -108,5 +117,25 @@ mod tests {
 
         // Higher annualization factor should give higher volatility
         assert!(vol_daily.unwrap() > vol_weekly.unwrap());
+    }
+
+    #[test]
+    fn prc07_realized_volatility_rejects_non_positive_and_non_finite_inputs() {
+        for bad in [0.0, -10.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let prices = [100.0, 101.0, bad, 102.0];
+            assert_eq!(
+                realized_volatility(&prices, 3, 252.0),
+                None,
+                "expected None for price={bad}"
+            );
+        }
+        let valid = [100.0, 101.0, 99.0, 102.0];
+        for bad_ann in [0.0, -252.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(
+                realized_volatility(&valid, 3, bad_ann),
+                None,
+                "expected None for annualization={bad_ann}"
+            );
+        }
     }
 }

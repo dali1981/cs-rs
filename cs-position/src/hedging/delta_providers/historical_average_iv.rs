@@ -221,16 +221,19 @@ mod tests {
                     strike: 100.0,
                     expiration,
                     option_type: CallPut::Call,
-                    close: Some(bs_price(
-                        100.0,
-                        100.0,
-                        cs_domain::TradingTimestamp::years_to_market_close_expiry(
-                            close, expiration,
-                        ),
-                        0.30,
-                        true,
-                        0.05,
-                    )),
+                    close: Some(
+                        bs_price(
+                            100.0,
+                            100.0,
+                            cs_domain::TradingTimestamp::years_to_market_close_expiry(
+                                close, expiration,
+                            ),
+                            0.30,
+                            true,
+                            0.05,
+                        )
+                        .expect("valid bs_price inputs"),
+                    ),
                     timestamp: Some(close),
                 })
                 .collect())

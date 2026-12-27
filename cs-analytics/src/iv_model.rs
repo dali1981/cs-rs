@@ -310,7 +310,16 @@ impl PricingIVProvider for StickyDeltaPricing {
         let strike_f64: f64 = strike.try_into().ok()?;
         let ttm = (expiration - surface.as_of_time().date_naive()).num_days() as f64 / YEAR_DAYS;
 
-        if ttm <= 0.0 || spot <= 0.0 {
+        if !(spot.is_finite()
+            && spot > 0.0
+            && strike_f64.is_finite()
+            && strike_f64 > 0.0
+            && ttm.is_finite()
+            && ttm > 0.0
+            && self.risk_free_rate.is_finite()
+            && self.tolerance.is_finite()
+            && self.tolerance > 0.0)
+        {
             return None;
         }
 
@@ -319,18 +328,22 @@ impl PricingIVProvider for StickyDeltaPricing {
 
         // Get ATM vol as initial guess - required for iteration
         // Return None if no ATM vol available (insufficient surface data)
-        let mut sigma = delta_smile.get_atm_iv(expiration, is_call)?;
+        let mut sigma = delta_smile
+            .get_atm_iv(expiration, is_call)
+            .filter(|v| v.is_finite() && *v > 0.0)?;
 
         // Iterative solve: find σ such that σ = smile(Δ(K, σ))
         for _ in 0..self.max_iterations {
             // Compute delta at current sigma
             let delta = bs_delta(spot, strike_f64, ttm, sigma, is_call, self.risk_free_rate);
+            if !delta.is_finite() {
+                return None;
+            }
 
-            // Look up IV for this delta
-            let new_sigma = match delta_smile.interpolate_by_delta(delta, expiration, is_call) {
-                Some(s) => s,
-                None => return Some(sigma), // Can't interpolate, return current estimate
-            };
+            // Look up IV for this delta; fail rather than returning a stale guess
+            let new_sigma = delta_smile
+                .interpolate_by_delta(delta, expiration, is_call)
+                .filter(|v| v.is_finite() && *v > 0.0)?;
 
             // Check convergence
             if (new_sigma - sigma).abs() < self.tolerance {
@@ -340,7 +353,7 @@ impl PricingIVProvider for StickyDeltaPricing {
             sigma = new_sigma;
         }
 
-        Some(sigma) // Return best estimate even if not fully converged
+        None // Did not converge within max_iterations
     }
 
     fn name(&self) -> &'static str {
@@ -680,6 +693,33 @@ mod tests {
         assert!(iv.is_some());
         let iv_val = iv.unwrap();
         assert!(iv_val > 0.0 && iv_val < 1.0);
+    }
+
+    #[test]
+    fn prc07_sticky_delta_returns_none_when_not_converged() {
+        let surface = create_test_surface(100.0);
+        let exp = surface.as_of_time().date_naive() + chrono::Duration::days(30);
+        let one_iter = StickyDeltaPricing {
+            risk_free_rate: 0.05,
+            max_iterations: 1,
+            tolerance: 1e-12,
+        };
+        assert_eq!(
+            one_iter.get_iv(&surface, dec(95), exp, false),
+            None,
+            "expected None when max_iterations=1 fails to converge"
+        );
+
+        let zero_iter = StickyDeltaPricing {
+            risk_free_rate: 0.05,
+            max_iterations: 0,
+            tolerance: 1e-6,
+        };
+        assert_eq!(
+            zero_iter.get_iv(&surface, dec(100), exp, true),
+            None,
+            "expected None when max_iterations=0"
+        );
     }
 
     #[test]

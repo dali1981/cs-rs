@@ -6,7 +6,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 
 use crate::iv_surface::IVSurface;
 use crate::svi::SVIError;
-use crate::vol_slice::{delta_to_strike_with_iv, VolSlice};
+use crate::vol_slice::{delta_to_strike_with_iv, OptionDelta, VolSlice};
 use crate::YEAR_DAYS;
 
 /// Multi-expiry volatility surface in delta-space.
@@ -234,17 +234,21 @@ impl DeltaVolSurface {
         Some(slice.smile_points().to_vec())
     }
 
-    /// Map delta to strike at given expiration
-    pub fn delta_to_strike(&self, delta: f64, expiration: NaiveDate, is_call: bool) -> Option<f64> {
-        // Get IV at this delta
-        let iv = self.get_iv(delta, expiration)?;
+    /// Map option delta to strike at given expiration.
+    pub fn delta_to_strike(&self, delta: OptionDelta, expiration: NaiveDate) -> Option<f64> {
+        if let Some(slice) = self.slices.get(&expiration) {
+            return slice.delta_to_strike(delta);
+        }
+
+        // Interpolated expiry: get IV on the call-delta axis, then invert `delta`
+        let iv = self.get_iv(delta.as_call_delta(), expiration)?;
         let tte = self.tte(expiration)?;
 
         if tte <= 0.0 {
             return None;
         }
 
-        delta_to_strike_with_iv(delta, iv, self.spot, tte, self.risk_free_rate, is_call)
+        delta_to_strike_with_iv(delta, iv, self.spot, tte, self.risk_free_rate)
     }
 
     /// Compute forward variance between two expiries at a given delta
@@ -435,7 +439,8 @@ mod tests {
         let expirations = surface.expirations();
         let exp = expirations[0];
 
-        let strike = surface.delta_to_strike(0.50, exp, true);
+        let strike =
+            surface.delta_to_strike(OptionDelta::call(0.50).expect("valid call delta 0.50"), exp);
         assert!(strike.is_some());
 
         // 50 delta strike should be near spot
@@ -472,5 +477,34 @@ mod tests {
         let tte = surface.tte(expirations[0]);
         assert!(tte.is_some());
         assert_relative_eq!(tte.unwrap(), 30.0 / 365.0, epsilon = 1e-6);
+    }
+
+    #[test]
+    fn prc01_delta_surface_put_delta_resolves_and_reads_put_wing() {
+        let surface = create_test_surface();
+        let exp = surface.expirations()[0];
+        let k_25 = surface
+            .delta_to_strike(
+                OptionDelta::put_magnitude(0.25).expect("valid put magnitude 0.25"),
+                exp,
+            )
+            .expect("0.25 put delta strike");
+        let k_50 = surface
+            .delta_to_strike(
+                OptionDelta::put_magnitude(0.50).expect("valid put magnitude 0.50"),
+                exp,
+            )
+            .expect("0.50 put delta strike");
+        assert!(k_25 < k_50 && k_25 < surface.spot());
+        // Put wing (0.75 call delta) has IV 0.28 in create_test_surface
+        let d_25 = crate::bs_delta(
+            surface.spot(),
+            k_25,
+            surface.tte(exp).expect("valid test expiry TTE"),
+            0.28,
+            false,
+            surface.risk_free_rate(),
+        );
+        assert_relative_eq!(d_25, -0.25, epsilon = 1e-6);
     }
 }

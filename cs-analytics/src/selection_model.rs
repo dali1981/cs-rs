@@ -6,6 +6,7 @@
 use chrono::NaiveDate;
 
 use crate::delta_surface::DeltaVolSurface;
+use crate::vol_slice::OptionDelta;
 
 /// Model for trade selection IV comparison
 ///
@@ -66,14 +67,13 @@ pub struct SelectionIVPair {
 /// Different implementations provide different strategies for comparing
 /// IVs between short and long expirations.
 pub trait SelectionIVProvider: Send + Sync {
-    /// Get IV pair at a target delta for two expirations
+    /// Get IV pair at a target option delta for two expirations
     ///
     /// # Arguments
     /// * `surface` - Multi-expiry volatility surface in delta-space
-    /// * `delta` - Target delta (0.0 to 1.0 for calls, -1.0 to 0.0 for puts)
+    /// * `delta` - Validated option delta (call or signed put)
     /// * `short_exp` - Near expiration
     /// * `long_exp` - Far expiration
-    /// * `is_call` - Whether this is a call (true) or put (false) spread
     ///
     /// # Returns
     /// `SelectionIVPair` with IVs and the strike where comparison was made,
@@ -81,10 +81,9 @@ pub trait SelectionIVProvider: Send + Sync {
     fn get_iv_pair(
         &self,
         surface: &DeltaVolSurface,
-        delta: f64,
+        delta: OptionDelta,
         short_exp: NaiveDate,
         long_exp: NaiveDate,
-        is_call: bool,
     ) -> Option<SelectionIVPair>;
 }
 
@@ -99,13 +98,12 @@ impl SelectionIVProvider for StrikeSpaceSelection {
     fn get_iv_pair(
         &self,
         surface: &DeltaVolSurface,
-        delta: f64,
+        delta: OptionDelta,
         short_exp: NaiveDate,
         long_exp: NaiveDate,
-        is_call: bool,
     ) -> Option<SelectionIVPair> {
         // 1. Map delta to strike using SHORT expiration
-        let strike = surface.delta_to_strike(delta, short_exp, is_call)?;
+        let strike = surface.delta_to_strike(delta, short_exp)?;
 
         // 2. Get slices for both expirations
         let short_slice = surface.slice(short_exp)?;
@@ -135,17 +133,17 @@ impl SelectionIVProvider for DeltaSpaceSelection {
     fn get_iv_pair(
         &self,
         surface: &DeltaVolSurface,
-        delta: f64,
+        delta: OptionDelta,
         short_exp: NaiveDate,
         long_exp: NaiveDate,
-        is_call: bool,
     ) -> Option<SelectionIVPair> {
+        let call_delta = delta.as_call_delta();
         // Get IVs at same delta (different strikes)
-        let short_iv = surface.get_iv(delta, short_exp)?;
-        let long_iv = surface.get_iv(delta, long_exp)?;
+        let short_iv = surface.get_iv(call_delta, short_exp)?;
+        let long_iv = surface.get_iv(call_delta, long_exp)?;
 
         // Strike is for short expiration only (long leg has different strike)
-        let strike = surface.delta_to_strike(delta, short_exp, is_call)?;
+        let strike = surface.delta_to_strike(delta, short_exp)?;
 
         Some(SelectionIVPair {
             short_iv,
@@ -159,6 +157,7 @@ impl SelectionIVProvider for DeltaSpaceSelection {
 mod tests {
     use super::*;
     use crate::delta_surface::DeltaVolSurface;
+    use crate::vol_slice::OptionDelta;
     use crate::vol_slice::VolSlice;
     use chrono::Utc;
 
@@ -240,13 +239,14 @@ mod tests {
         let strike_provider = StrikeSpaceSelection;
         let delta_provider = DeltaSpaceSelection;
 
+        let call_50 = OptionDelta::call(0.50).expect("valid call delta 0.50");
         // Get IV pairs at 50 delta
         let strike_pair = strike_provider
-            .get_iv_pair(&surface, 0.50, short_exp, long_exp, true)
+            .get_iv_pair(&surface, call_50, short_exp, long_exp)
             .expect("StrikeSpace should return result");
 
         let delta_pair = delta_provider
-            .get_iv_pair(&surface, 0.50, short_exp, long_exp, true)
+            .get_iv_pair(&surface, call_50, short_exp, long_exp)
             .expect("DeltaSpace should return result");
 
         // Both should have short IV at 50 delta ≈ 0.35
@@ -280,7 +280,12 @@ mod tests {
         let provider = StrikeSpaceSelection;
 
         let pair = provider
-            .get_iv_pair(&surface, 0.50, short_exp, long_exp, true)
+            .get_iv_pair(
+                &surface,
+                OptionDelta::call(0.50).expect("valid call delta 0.50"),
+                short_exp,
+                long_exp,
+            )
             .expect("Should return result");
 
         // Verify that both legs use the same strike
@@ -299,7 +304,12 @@ mod tests {
         let provider = DeltaSpaceSelection;
 
         let pair = provider
-            .get_iv_pair(&surface, 0.50, short_exp, long_exp, true)
+            .get_iv_pair(
+                &surface,
+                OptionDelta::call(0.50).expect("valid call delta 0.50"),
+                short_exp,
+                long_exp,
+            )
             .expect("Should return result");
 
         // Both IVs should be at 50 delta
@@ -321,12 +331,83 @@ mod tests {
         let strike_provider = StrikeSpaceSelection;
         let delta_provider = DeltaSpaceSelection;
 
+        let call_50 = OptionDelta::call(0.50).expect("valid call delta 0.50");
         // Empty surface should return None
         assert!(strike_provider
-            .get_iv_pair(&empty_surface, 0.50, exp1, exp2, true)
+            .get_iv_pair(&empty_surface, call_50, exp1, exp2)
             .is_none());
         assert!(delta_provider
-            .get_iv_pair(&empty_surface, 0.50, exp1, exp2, true)
+            .get_iv_pair(&empty_surface, call_50, exp1, exp2)
             .is_none());
+    }
+
+    #[test]
+    fn delta_space_put_selection_reads_put_wing_iv() {
+        let surface = create_test_surface();
+        let exps = surface.expirations();
+        let put_25 = OptionDelta::put_magnitude(0.25).expect("valid put magnitude 0.25");
+        // In create_test_surface, 0.75 call delta (= -0.25 put) has short=0.38, long=0.30
+        let delta_pair = DeltaSpaceSelection
+            .get_iv_pair(&surface, put_25, exps[0], exps[1])
+            .expect("delta-space put pair");
+        assert!((delta_pair.short_iv - 0.38).abs() < 1e-6);
+        assert!((delta_pair.long_iv - 0.30).abs() < 1e-6);
+        assert!(delta_pair.strike < surface.spot());
+
+        let strike_pair = StrikeSpaceSelection
+            .get_iv_pair(&surface, put_25, exps[0], exps[1])
+            .expect("strike-space put pair");
+        assert!(strike_pair.strike < surface.spot());
+        assert!((strike_pair.short_iv - 0.38).abs() < 0.01);
+    }
+
+    #[test]
+    fn prc02_strike_space_selection_differs_between_linear_and_svi() {
+        use crate::svi::SVIParams;
+        let now = Utc::now();
+        let base_date = now.date_naive();
+        let spot = 100.0_f64;
+        let rfr = 0.05_f64;
+        let exp_short = base_date + chrono::Duration::days(30);
+        let exp_long = base_date + chrono::Duration::days(60);
+        let tte_short = 30.0 / 365.0;
+        let tte_long = 60.0 / 365.0;
+        let fwd_s = spot * (rfr * tte_short).exp();
+        let fwd_l = spot * (rfr * tte_long).exp();
+        let svi_s = SVIParams::new(0.004, 0.06, -0.35, 0.0, 0.06);
+        let svi_l = SVIParams::new(0.008, 0.04, -0.20, 0.0, 0.08);
+        let strikes = [70.0_f64, 80.0, 90.0, 110.0, 120.0, 130.0];
+        let pts_s: Vec<(f64, f64)> = strikes
+            .into_iter()
+            .map(|k| (k, svi_s.iv((k / fwd_s).ln(), tte_short)))
+            .collect();
+        let pts_l: Vec<(f64, f64)> = strikes
+            .into_iter()
+            .map(|k| (k, svi_l.iv((k / fwd_l).ln(), tte_long)))
+            .collect();
+
+        let mut linear = DeltaVolSurface::new(spot, now, "TEST".into(), rfr);
+        linear.add_slice(VolSlice::from_points(
+            &pts_s, spot, tte_short, rfr, exp_short,
+        ));
+        linear.add_slice(VolSlice::from_points(&pts_l, spot, tte_long, rfr, exp_long));
+
+        let mut svi = linear.clone();
+        svi.fit_svi(exp_short).expect("fit short");
+        svi.fit_svi(exp_long).expect("fit long");
+
+        let d = OptionDelta::call(0.50).expect("valid call delta 0.50");
+        let p_lin = StrikeSpaceSelection
+            .get_iv_pair(&linear, d, exp_short, exp_long)
+            .expect("valid test IV pair");
+        let p_svi = StrikeSpaceSelection
+            .get_iv_pair(&svi, d, exp_short, exp_long)
+            .expect("valid test IV pair");
+
+        assert!(
+            (p_svi.short_iv - p_lin.short_iv).abs() > 1e-3
+                || (p_svi.long_iv - p_lin.long_iv).abs() > 1e-3,
+            "StrikeSpaceSelection should differ between linear ({p_lin:?}) and SVI ({p_svi:?})"
+        );
     }
 }

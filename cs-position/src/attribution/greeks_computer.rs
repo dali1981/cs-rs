@@ -45,7 +45,7 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
         spot: f64,
         volatility: f64,
         at_time: DateTime<Utc>,
-    ) -> PositionGreeks {
+    ) -> Option<PositionGreeks> {
         let mut total = Greeks::default();
 
         for (leg, position) in self.trade.legs() {
@@ -56,9 +56,10 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
             }
 
             let is_call = leg.option_type == CallPut::Call;
-            let strike = leg.strike.value().to_f64().unwrap_or(0.0);
+            let strike = leg.strike.value().to_f64()?;
 
-            let leg_greeks = bs_greeks(spot, strike, tte, volatility, is_call, self.risk_free_rate);
+            let leg_greeks =
+                bs_greeks(spot, strike, tte, volatility, is_call, self.risk_free_rate)?;
 
             // Apply position sign (long = +1, short = -1)
             let sign = position.sign();
@@ -69,13 +70,13 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
         }
 
         // Scale to position level
-        PositionGreeks::from_per_share(
+        Some(PositionGreeks::from_per_share(
             total.delta,
             total.gamma,
             total.theta,
             total.vega,
             self.contract_multiplier,
-        )
+        ))
     }
 
     /// Compute position Greeks from IV surface (per-leg IV)
@@ -89,14 +90,15 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
     /// * `at_time` - Current time (for DTE calculation)
     ///
     /// # Returns
-    /// Position-level Greeks (scaled by multiplier)
+    /// Position-level Greeks (scaled by multiplier), or `None` if Black-Scholes
+    /// inputs are invalid for any unexpired leg.
     pub fn compute_with_surface(
         &self,
         spot: f64,
         surface: &IVSurface,
         provider: &dyn PricingIVProvider,
         at_time: DateTime<Utc>,
-    ) -> PositionGreeks {
+    ) -> Option<PositionGreeks> {
         let mut total = Greeks::default();
 
         for (leg, position) in self.trade.legs() {
@@ -108,14 +110,14 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
 
             let is_call = leg.option_type == CallPut::Call;
             let strike = leg.strike.value();
-            let strike_f64 = strike.to_f64().unwrap_or(0.0);
+            let strike_f64 = strike.to_f64()?;
 
             // Get IV from surface for this specific leg
             let iv = provider
                 .get_iv(surface, strike, leg.expiration, is_call)
                 .unwrap_or(0.30); // Fallback
 
-            let leg_greeks = bs_greeks(spot, strike_f64, tte, iv, is_call, self.risk_free_rate);
+            let leg_greeks = bs_greeks(spot, strike_f64, tte, iv, is_call, self.risk_free_rate)?;
 
             let sign = position.sign();
             total.delta += leg_greeks.delta * sign;
@@ -124,13 +126,13 @@ impl<'a, T: CompositeTrade> GreeksComputer<'a, T> {
             total.vega += leg_greeks.vega * sign;
         }
 
-        PositionGreeks::from_per_share(
+        Some(PositionGreeks::from_per_share(
             total.delta,
             total.gamma,
             total.theta,
             total.vega,
             self.contract_multiplier,
-        )
+        ))
     }
 
     /// Compute average IV across position legs from surface
@@ -202,7 +204,9 @@ mod tests {
         };
 
         let computer = GreeksComputer::new(&trade, 100, 0.05);
-        let greeks = computer.compute_with_flat_vol(500.0, 0.25, Utc::now());
+        let greeks = computer
+            .compute_with_flat_vol(500.0, 0.25, Utc::now())
+            .expect("valid flat-vol Greeks");
 
         // For ATM call with 30 DTE, delta should be ~0.5 × 100 = 50
         assert!(greeks.delta > 40.0 && greeks.delta < 60.0);
@@ -237,7 +241,9 @@ mod tests {
         };
 
         let computer = GreeksComputer::new(&trade, 100, 0.05);
-        let greeks = computer.compute_with_flat_vol(500.0, 0.25, at);
+        let greeks = computer
+            .compute_with_flat_vol(500.0, 0.25, at)
+            .expect("valid flat-vol Greeks");
 
         // ATM-spot straddle is not delta-neutral: the r drift puts d1 above zero, so
         // net delta = 100 * (2 N(d1) - 1) = +7.45 at vol 0.25, r 0.05 and
@@ -267,7 +273,9 @@ mod tests {
         };
 
         let computer = GreeksComputer::new(&trade, 100, 0.05);
-        let greeks = computer.compute_with_flat_vol(500.0, 0.25, Utc::now());
+        let greeks = computer
+            .compute_with_flat_vol(500.0, 0.25, Utc::now())
+            .expect("valid flat-vol Greeks");
 
         // Short call should have negative delta
         assert!(greeks.delta < -40.0 && greeks.delta > -60.0);
@@ -277,5 +285,26 @@ mod tests {
         assert!(greeks.theta > 0.0);
         // Negative vega
         assert!(greeks.vega < 0.0);
+    }
+
+    #[test]
+    fn compute_with_flat_vol_returns_none_on_invalid_spot() {
+        let expiration = Utc::now().date_naive() + chrono::Duration::days(30);
+        let leg = OptionLeg {
+            symbol: "SPY".to_string(),
+            expiration,
+            strike: Strike::new(Decimal::new(500, 0)).expect("valid test strike"),
+            option_type: CallPut::Call,
+        };
+        let trade = MockTrade {
+            legs: vec![(leg, LegPosition::Long)],
+        };
+        let computer = GreeksComputer::new(&trade, 100, 0.05);
+        assert!(computer
+            .compute_with_flat_vol(0.0, 0.25, Utc::now())
+            .is_none());
+        assert!(computer
+            .compute_with_flat_vol(-100.0, 0.25, Utc::now())
+            .is_none());
     }
 }
