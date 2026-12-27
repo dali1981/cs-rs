@@ -1,6 +1,8 @@
 # Initiative: vendor boundary
 
-- **State:** `active` (S01–S05 implemented 2026-12-27)
+- **State:** `archived` (S01–S05 implemented and reviewed 2026-12-27; not yet merged to `main`)
+- **Before merge:** push `finq-rs` `main` (S03 commits are local only)
+- **Known gap:** `cs-data-ib` still reports read failures as `NotFound` (R6, `APP-08`)
 - **Branch:** `refactor/vendor-boundary`, from `3486ffb`
 - **Implements Spec:** [`SPEC-vendor-boundary.md`](../../specs/SPEC-vendor-boundary.md)
 - **Audit:** [`audits/AUDIT-vendor-boundary.md`](audits/AUDIT-vendor-boundary.md)
