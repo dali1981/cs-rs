@@ -1,20 +1,16 @@
-use super::{ATMStrategy, StrikeSelector};
+use super::StrikeSelector;
 use chrono::NaiveDate;
 use cs_analytics::{
     linspace, DeltaVolSurface, IVSurface, InterpolationMode, OpportunityAnalyzer,
     OpportunityAnalyzerConfig,
 };
-use cs_domain::entities::{
-    CalendarSpread, CalendarStraddle, IronButterfly, LongIronButterfly, LongStraddle, OptionLeg,
-    ShortStraddle,
-};
+use cs_domain::entities::{CalendarSpread, OptionLeg};
 use cs_domain::strike_selection::{
     find_closest_strike, select_expirations, ExpirationCriteria, SelectionError, StrikeMatchMode,
     TradeSelectionCriteria,
 };
 use cs_domain::value_objects::SpotPrice;
 use cs_domain::CallPut;
-use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 /// Delta scan mode for strategy
@@ -111,6 +107,10 @@ impl DeltaStrategy {
 }
 
 impl StrikeSelector for DeltaStrategy {
+    fn is_delta_selector(&self) -> bool {
+        true
+    }
+
     fn select_calendar_spread(
         &self,
         spot: &SpotPrice,
@@ -214,74 +214,6 @@ impl StrikeSelector for DeltaStrategy {
 
         CalendarSpread::new(short_leg, long_leg).map_err(Into::into)
     }
-
-    fn select_long_straddle(
-        &self,
-        spot: &SpotPrice,
-        surface: &IVSurface,
-        min_expiration: NaiveDate,
-    ) -> Result<LongStraddle, SelectionError> {
-        let atm_strategy = ATMStrategy::new(self.criteria.clone());
-        StrikeSelector::select_long_straddle(&atm_strategy, spot, surface, min_expiration)
-    }
-
-    fn select_short_straddle(
-        &self,
-        spot: &SpotPrice,
-        surface: &IVSurface,
-        min_expiration: NaiveDate,
-    ) -> Result<ShortStraddle, SelectionError> {
-        let atm_strategy = ATMStrategy::new(self.criteria.clone());
-        StrikeSelector::select_short_straddle(&atm_strategy, spot, surface, min_expiration)
-    }
-
-    fn select_calendar_straddle(
-        &self,
-        spot: &SpotPrice,
-        surface: &IVSurface,
-        criteria: &ExpirationCriteria,
-    ) -> Result<CalendarStraddle, SelectionError> {
-        let atm_strategy = ATMStrategy::new(self.criteria.clone());
-        StrikeSelector::select_calendar_straddle(&atm_strategy, spot, surface, criteria)
-    }
-
-    fn select_iron_butterfly(
-        &self,
-        spot: &SpotPrice,
-        surface: &IVSurface,
-        wing_width: Decimal,
-        min_dte: i32,
-        max_dte: i32,
-    ) -> Result<IronButterfly, SelectionError> {
-        let atm_strategy = ATMStrategy::new(self.criteria.clone());
-        StrikeSelector::select_iron_butterfly(
-            &atm_strategy,
-            spot,
-            surface,
-            wing_width,
-            min_dte,
-            max_dte,
-        )
-    }
-
-    fn select_long_iron_butterfly(
-        &self,
-        spot: &SpotPrice,
-        surface: &IVSurface,
-        wing_width: Decimal,
-        min_dte: i32,
-        max_dte: i32,
-    ) -> Result<LongIronButterfly, SelectionError> {
-        let atm_strategy = ATMStrategy::new(self.criteria.clone());
-        StrikeSelector::select_long_iron_butterfly(
-            &atm_strategy,
-            spot,
-            surface,
-            wing_width,
-            min_dte,
-            max_dte,
-        )
-    }
 }
 
 #[cfg(test)]
@@ -289,6 +221,7 @@ mod tests {
     use super::*;
     use chrono::{DateTime, Utc};
     use cs_analytics::IVPoint;
+    use rust_decimal::Decimal;
 
     fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
@@ -349,5 +282,22 @@ mod tests {
         let spread = select(InterpolationMode::SVI, &full).unwrap();
         assert_eq!(spread.short_leg.expiration, ymd(2025, 1, 31));
         assert_eq!(spread.long_leg.expiration, ymd(2025, 2, 14));
+    }
+
+    #[test]
+    fn delta_strategy_rejects_non_calendar_methods() {
+        let as_of = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let spot = SpotPrice::new(Decimal::new(100, 0), as_of);
+        let surf = surface(as_of, &[90, 95, 100, 105, 110]);
+        let strat = DeltaStrategy::fixed(0.30, TradeSelectionCriteria::default());
+        let criteria = ExpirationCriteria::new(3, 45, 14, 90);
+        assert!(matches!(
+            strat.select_long_straddle(&spot, &surf, ymd(2025, 1, 30)),
+            Err(SelectionError::UnsupportedStrategy(_))
+        ));
+        assert!(matches!(
+            strat.select_calendar_straddle(&spot, &surf, &criteria),
+            Err(SelectionError::UnsupportedStrategy(_))
+        ));
     }
 }

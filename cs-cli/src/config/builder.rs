@@ -140,6 +140,12 @@ impl BacktestConfigBuilder {
                  (--min-short-dte/--max-short-dte/--min-long-dte/--max-long-dte/--min-exit-dte); \
                  edit [expiries.<slot>] instead"
             );
+            anyhow::ensure!(
+                args.selection.target_delta.is_none()
+                    || app_config.strategy.selection_type != cs_backtest::SelectionType::ATM,
+                "--target-delta has no effect with ATM selection; \
+                 pass --selection delta (calendars only) or use --wing-delta for OTM wings"
+            );
         }
 
         // Convert AppConfig to BacktestConfig

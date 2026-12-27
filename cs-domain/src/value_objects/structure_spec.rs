@@ -85,7 +85,10 @@ pub enum WingSide {
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum LegStrikeSpec {
     Atm,
-    Offset { side: WingSide, width: WingWidthSpec },
+    Offset {
+        side: WingSide,
+        width: WingWidthSpec,
+    },
 }
 
 /// Declarative specification for one leg of a vehicle, decoupled from calendar terminology.
@@ -248,8 +251,17 @@ mod tests {
         );
         assert!(ok.is_ok());
 
-        assert!(LegSpec::new(LegPosition::Short, 0, CallPut::Put, "main", LegStrikeSpec::Atm).is_err());
-        assert!(LegSpec::new(LegPosition::Short, 1, CallPut::Put, " ", LegStrikeSpec::Atm).is_err());
+        assert!(LegSpec::new(
+            LegPosition::Short,
+            0,
+            CallPut::Put,
+            "main",
+            LegStrikeSpec::Atm
+        )
+        .is_err());
+        assert!(
+            LegSpec::new(LegPosition::Short, 1, CallPut::Put, " ", LegStrikeSpec::Atm).is_err()
+        );
         assert!(LegSpec::new(
             LegPosition::Long,
             1,

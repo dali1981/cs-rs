@@ -211,7 +211,7 @@ impl CommandHandler for MatrixCommand {
             .timing_spec()
             .map_err(|e| anyhow::anyhow!("Invalid timing strategy configuration: {e}"))?;
         config
-            .validate_for_matrix()
+            .validate_for_matrix_vehicles(&vehicles)
             .context("Invalid matrix configuration")?;
 
         let rules_cfg = config

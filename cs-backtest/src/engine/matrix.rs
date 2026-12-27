@@ -96,6 +96,19 @@ impl BacktestUseCase {
             .expiries
             .validate()
             .map_err(BacktestError::Config)?;
+        if self.deps.selector.is_delta_selector() {
+            let unsupported: Vec<&str> = vehicles
+                .iter()
+                .filter(|v| v.kind != cs_domain::StructureKind::Calendar)
+                .map(|v| v.id.as_str())
+                .collect();
+            if !unsupported.is_empty() {
+                return Err(BacktestError::Config(format!(
+                    "delta strike selection is only supported for calendar vehicles; unsupported: {}",
+                    unsupported.join(", ")
+                )));
+            }
+        }
         for vehicle in vehicles {
             for leg in &vehicle.legs {
                 if self.deps.expiries.get(&leg.expiry).is_none() {
@@ -1327,8 +1340,7 @@ mod tests {
                     ..MarginConfig::default()
                 });
             let cal_spec =
-                VehicleSpec::parse("calendar-call", WingWidthSpec::Absolute(Decimal::ONE))
-                    .unwrap();
+                VehicleSpec::parse("calendar-call", WingWidthSpec::Absolute(Decimal::ONE)).unwrap();
             let strategy = ComposedStrategy::new(
                 SignalSpec::new(
                     "cal_iv_filter",
@@ -1513,8 +1525,7 @@ mod tests {
         );
         let vehicles =
             vec![
-                VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE))
-                    .unwrap(),
+                VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE)).unwrap(),
             ];
 
         let matrix = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
@@ -1645,18 +1656,123 @@ mod tests {
             TimingStrategy::for_earnings(timing),
             RuleEvaluator::new(RulesConfig::default()),
         );
-        let matrix = tokio_test::block_on(make_uc(Some((exp_32d, 0.30))).execute_vehicle_matrix(&signal, &vehicles))
-            .expect("matrix succeeds");
-        assert_eq!(matrix.results.len(), 6, "drops: {:?}", matrix.dropped_events);
+        let matrix = tokio_test::block_on(
+            make_uc(Some((exp_32d, 0.30))).execute_vehicle_matrix(&signal, &vehicles),
+        )
+        .expect("matrix succeeds");
+        assert_eq!(
+            matrix.results.len(),
+            6,
+            "drops: {:?}",
+            matrix.dropped_events
+        );
         for res in &matrix.results {
             assert_eq!(res.front_expiry, Some(exp_11d), "{}", res.vehicle_id);
         }
 
         // Without the far expiry, single-expiry vehicles still execute while calendar drops.
-        let missing_far = tokio_test::block_on(make_uc(None).execute_vehicle_matrix(&signal, &vehicles))
-            .expect("matrix succeeds");
+        let missing_far =
+            tokio_test::block_on(make_uc(None).execute_vehicle_matrix(&signal, &vehicles))
+                .expect("matrix succeeds");
         assert_eq!(missing_far.results.len(), 5);
         assert_eq!(missing_far.dropped_events.len(), 1);
         assert_eq!(missing_far.dropped_events[0].0, "calendar-call");
+    }
+
+    #[test]
+    fn vehicle_matrix_rejects_delta_selector_for_non_calendar_vehicles() {
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 2, 11),
+            EarningsTime::AfterMarketClose,
+        );
+        let timing = TimingConfig::default();
+        let timing_spec = test_timing_spec(timing);
+        let tradable = TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28))
+            .discover_tradable_events(&[event.clone()], &timing_spec)
+            .pop()
+            .unwrap();
+        let entry_fetches = Arc::new(AtomicUsize::new(0));
+        let market = SyntheticMarket {
+            spot: Decimal::from(100),
+            exit_spot: Decimal::from(100),
+            front_exp: ymd(2025, 2, 25),
+            back_exp: ymd(2025, 3, 25),
+            front_vol: 0.40,
+            back_vol: 0.30,
+            extra_expiry: None,
+            entry_time: tradable.entry_datetime(),
+            entry_chain_fetches: Arc::clone(&entry_fetches),
+            entry_within_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
+        };
+        let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
+        let cal_call = VehicleSpec::parse("calendar-call", wing).unwrap();
+        let cal_call_short = VehicleSpec::parse("calendar-call-short", wing).unwrap();
+        let straddle = VehicleSpec::parse("straddle-long", wing).unwrap();
+        let criteria = ExpirationCriteria::new(3, 45, 14, 90);
+        let make_delta_uc = |m: SyntheticMarket| {
+            let deps = BacktestDependencies {
+                strategy: ComposedStrategy::new(
+                    SignalSpec::new(
+                        "delta",
+                        TimingStrategy::for_earnings(timing),
+                        RuleEvaluator::new(RulesConfig::default()),
+                    ),
+                    cal_call.clone(),
+                ),
+                selector: Box::new(cs_strategy::selection::DeltaStrategy::fixed(
+                    0.35,
+                    cs_domain::TradeSelectionCriteria::default(),
+                )),
+                exec_config: ExecutionConfig::for_calendar_spread(Some(2.0))
+                    .with_min_entry_cost(Decimal::new(5, 2))
+                    .with_margin_config(MarginConfig {
+                        mode: MarginMode::Off,
+                        ..MarginConfig::default()
+                    }),
+                pricing_model: PricingModel::default(),
+                fill_policy: FillPolicy::FixedWindow,
+                condition_pricing: ConditionPricingConfig::default(),
+                trading_range: TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28)),
+                timing_spec: timing_spec.clone(),
+                filter_criteria: FilterCriteria::default(),
+                criteria,
+                expiries: cs_domain::ExpirySchedule::from_legacy_criteria(&criteria),
+                parallel: false,
+                return_basis: ReturnBasis::Premium,
+                hedge_capital_basis: HedgeCapitalBasis::default(),
+                hedge_margin_rate: DEFAULT_HEDGE_MARGIN_RATE,
+                earnings_source_label: "synthetic".to_string(),
+            };
+            BacktestUseCase::new(
+                Box::new(SingleEventEarnings(vec![event.clone()])),
+                m.clone(),
+                m,
+                deps,
+            )
+        };
+        let signal = SignalSpec::new(
+            "delta",
+            TimingStrategy::for_earnings(timing),
+            RuleEvaluator::new(RulesConfig::default()),
+        );
+        let err = tokio_test::block_on(
+            make_delta_uc(market.clone())
+                .execute_vehicle_matrix(&signal, &[straddle, cal_call.clone()]),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, BacktestError::Config(_)),
+            "unexpected: {err:?}"
+        );
+        assert_eq!(entry_fetches.load(Ordering::SeqCst), 0);
+
+        // Call calendars with positive target_delta succeed (put positive delta is PRC-01 in S03).
+        let ok = tokio_test::block_on(
+            make_delta_uc(market).execute_vehicle_matrix(&signal, &[cal_call, cal_call_short]),
+        )
+        .expect("calendar-only delta matrix should succeed");
+        assert_eq!(ok.results.len(), 2, "drops: {:?}", ok.dropped_events);
     }
 }

@@ -67,6 +67,14 @@ pub enum ConfigError {
         spread: SpreadType,
         reason: &'static str,
     },
+    /// An option unsupported by one or more vehicles in a matrix run.
+    #[error("{field} = {value} is not supported for matrix vehicles [{}]: {reason}", vehicles.join(", "))]
+    UnsupportedForMatrixVehicles {
+        field: &'static str,
+        value: String,
+        vehicles: Vec<String>,
+        reason: &'static str,
+    },
     /// Invalid vehicle specification for the selected spread
     #[error("invalid vehicle `{vehicle}`: {reason}")]
     InvalidVehicle { vehicle: String, reason: String },
@@ -421,12 +429,38 @@ impl BacktestConfig {
         self.validate_inner(false)
     }
 
+    /// Validate configuration for `cs matrix` against the requested vehicles,
+    /// rejecting delta selection when any non-calendar vehicle is present.
+    pub fn validate_for_matrix_vehicles(
+        &self,
+        vehicles: &[cs_strategy::VehicleSpec],
+    ) -> Result<(), ConfigError> {
+        self.validate_for_matrix()?;
+        if self.selection_strategy != SelectionType::ATM {
+            let unsupported: Vec<String> = vehicles
+                .iter()
+                .filter(|v| v.kind != cs_domain::StructureKind::Calendar)
+                .map(|v| v.id.clone())
+                .collect();
+            if !unsupported.is_empty() {
+                return Err(ConfigError::UnsupportedForMatrixVehicles {
+                    field: "selection_type",
+                    value: format!("{:?}", self.selection_strategy),
+                    vehicles: unsupported,
+                    reason: "only calendar vehicles select strikes by delta; \
+                             set selection_type = \"atm\" or use --wing-delta for OTM wings",
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Resolved expiry schedule: explicit `[expiries]` when set, otherwise a
     /// neutral two-slot chain (`e0` → `e1`) mapped from legacy `[selection]`.
     pub fn expiry_schedule(&self) -> ExpirySchedule {
-        self.expiries
-            .clone()
-            .unwrap_or_else(|| ExpirySchedule::from_legacy_criteria(&ExpirationCriteria::from(&self.selection)))
+        self.expiries.clone().unwrap_or_else(|| {
+            ExpirySchedule::from_legacy_criteria(&ExpirationCriteria::from(&self.selection))
+        })
     }
 
     fn validate_inner(&self, enforce_single_spread_rules: bool) -> Result<(), ConfigError> {
@@ -523,20 +557,19 @@ impl BacktestConfig {
             }
         }
 
-        if enforce_single_spread_rules {
-            // Only the delta selectors read a vol slice between quotes (RS-2.1)
-            if self.vol_model == InterpolationMode::SVI
-                && self.selection_strategy == SelectionType::ATM
-            {
-                return Err(ConfigError::UnsupportedForSelection {
-                    field: "vol_model",
-                    value: "svi".into(),
-                    selection: self.selection_strategy,
-                    reason: "vol_model applies to delta and delta-scan selection; \
-                             ATM selection reads no vol slice",
-                });
-            }
+        // Only the delta selectors read a vol slice between quotes (RS-2.1)
+        if self.vol_model == InterpolationMode::SVI && self.selection_strategy == SelectionType::ATM
+        {
+            return Err(ConfigError::UnsupportedForSelection {
+                field: "vol_model",
+                value: "svi".into(),
+                selection: self.selection_strategy,
+                reason: "vol_model applies to delta and delta-scan selection; \
+                         ATM selection reads no vol slice",
+            });
+        }
 
+        if enforce_single_spread_rules {
             // --option-type used to be parsed and never read (RS-1.4); a calendar
             // now trades it, and a structure that fixes its own legs rejects it
             if let Some(option_type) = self.option_type {
@@ -852,6 +885,45 @@ mod tests {
             config.validate_for_matrix(),
             Err(ConfigError::InvalidValue {
                 field: "selection.min_exit_dte",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn validate_for_matrix_rejects_svi_with_atm() {
+        let config = BacktestConfig {
+            vol_model: InterpolationMode::SVI,
+            selection_strategy: SelectionType::ATM,
+            ..BacktestConfig::default()
+        };
+        assert!(matches!(
+            config.validate_for_matrix(),
+            Err(ConfigError::UnsupportedForSelection {
+                field: "vol_model",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn validate_for_matrix_vehicles_rejects_delta_for_non_calendars() {
+        let wing = cs_domain::WingWidthSpec::pct_of_spot(0.05).unwrap();
+        let cal_call = cs_strategy::VehicleSpec::parse("calendar-call", wing).unwrap();
+        let cal_put = cs_strategy::VehicleSpec::parse("calendar-put", wing).unwrap();
+        let straddle = cs_strategy::VehicleSpec::parse("straddle-long", wing).unwrap();
+
+        let delta_cfg = BacktestConfig {
+            selection_strategy: SelectionType::Delta,
+            ..BacktestConfig::default()
+        };
+        assert!(delta_cfg
+            .validate_for_matrix_vehicles(&[cal_call.clone(), cal_put])
+            .is_ok());
+        assert!(matches!(
+            delta_cfg.validate_for_matrix_vehicles(&[straddle, cal_call]),
+            Err(ConfigError::UnsupportedForMatrixVehicles {
+                field: "selection_type",
                 ..
             })
         ));

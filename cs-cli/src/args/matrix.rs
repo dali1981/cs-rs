@@ -372,10 +372,8 @@ mod tests {
         let Commands::Matrix(args) = cli.command else {
             panic!("expected Matrix");
         };
-        let one_slot = cs_domain::ExpirySchedule::single(
-            "main",
-            cs_domain::ExpiryRule::new(7, 45, 1),
-        );
+        let one_slot =
+            cs_domain::ExpirySchedule::single("main", cs_domain::ExpiryRule::new(7, 45, 1));
         assert!(args.parse_vehicles_for_schedule(&one_slot).is_err());
     }
 

@@ -298,6 +298,34 @@ after = "main"
     let _ = fs::remove_file(conf_path);
 }
 
+#[test]
+fn cli_target_delta_rejected_under_atm_selection() {
+    let global = GlobalArgs {
+        data_dir: None,
+        verbose: false,
+    };
+    let mut bad = minimal_backtest_args(Vec::new());
+    bad.selection.target_delta = Some(0.25);
+    assert!(BacktestConfigBuilder::from_args(&bad)
+        .without_system_config()
+        .with_global(&global)
+        .with_config_files(&bad.conf)
+        .unwrap()
+        .build_raw_config()
+        .is_err());
+
+    let mut ok = minimal_backtest_args(Vec::new());
+    ok.strategy.selection = Some(crate::args::SelectionTypeArg::Delta);
+    ok.selection.target_delta = Some(0.25);
+    assert!(BacktestConfigBuilder::from_args(&ok)
+        .without_system_config()
+        .with_global(&global)
+        .with_config_files(&ok.conf)
+        .unwrap()
+        .build_raw_config()
+        .is_ok());
+}
+
 /// --max-option-bar-age and the TOML key both reach the config; the
 /// default is 15 minutes (RS-6.2)
 #[test]

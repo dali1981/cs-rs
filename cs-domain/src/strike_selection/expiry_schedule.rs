@@ -84,7 +84,10 @@ impl ExpiryRule {
 }
 
 /// Shared helper ensuring `expiry` stays alive at `exit_time` and respects `min_exit_dte`.
-pub(crate) fn min_expiration_for_exit_dte(exit_time: DateTime<Utc>, min_exit_dte: i64) -> NaiveDate {
+pub(crate) fn min_expiration_for_exit_dte(
+    exit_time: DateTime<Utc>,
+    min_exit_dte: i64,
+) -> NaiveDate {
     let exit_date = exit_time.date_naive();
     let earliest_alive =
         if TradingTimestamp::years_to_market_close_expiry(exit_time, exit_date) > 0.0 {
@@ -234,7 +237,10 @@ impl ExpirySchedule {
         let mut children: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for (name, rule) in &self.slots {
             if let Some(ref dep) = rule.after {
-                children.entry(dep.as_str()).or_default().push(name.as_str());
+                children
+                    .entry(dep.as_str())
+                    .or_default()
+                    .push(name.as_str());
             }
         }
         for (parent, kids) in &children {
@@ -250,9 +256,7 @@ impl ExpirySchedule {
         let mut current = Some(roots[0].as_str());
         while let Some(name) = current {
             chain.push(name.to_string());
-            current = children
-                .get(name)
-                .and_then(|kids| kids.first().copied());
+            current = children.get(name).and_then(|kids| kids.first().copied());
         }
         Ok(chain)
     }

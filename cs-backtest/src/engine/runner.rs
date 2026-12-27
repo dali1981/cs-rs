@@ -1348,10 +1348,7 @@ mod tests {
 
     #[test]
     fn straddle_respects_expiry_rule_min_entry_dte() {
-        let sched = cs_domain::ExpirySchedule::single(
-            "main",
-            cs_domain::ExpiryRule::new(7, 30, 0),
-        );
+        let sched = cs_domain::ExpirySchedule::single("main", cs_domain::ExpiryRule::new(7, 30, 0));
         let strat = ComposedStrategy::new(
             SignalSpec::new(
                 "long_straddle",

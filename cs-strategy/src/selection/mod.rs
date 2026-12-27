@@ -22,8 +22,13 @@ use rust_decimal::Decimal;
 
 /// New trait for strike selection using IVSurface directly.
 ///
-/// All trade types default to ATM. Only calendar spreads can use delta-based selection.
+/// Only calendar spreads support delta-based selection.
 pub trait StrikeSelector: Send + Sync {
+    /// Whether this selector chooses strikes by target delta (supported only for calendars).
+    fn is_delta_selector(&self) -> bool {
+        false
+    }
+
     /// Select a calendar spread (can use ATM or Delta)
     fn select_calendar_spread(
         &self,

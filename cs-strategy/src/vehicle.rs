@@ -496,6 +496,13 @@ impl VehicleBuilder {
             .validate()
             .map_err(SelectionError::UnsupportedStrategy)?;
 
+        if selector.is_delta_selector() && spec.kind != StructureKind::Calendar {
+            return Err(SelectionError::UnsupportedStrategy(format!(
+                "delta strike selection is only supported for calendar vehicles, not '{}'",
+                spec.id
+            )));
+        }
+
         if spec.legs.is_empty() {
             return Err(SelectionError::UnsupportedStrategy(format!(
                 "vehicle '{}' defines no legs",
@@ -937,11 +944,10 @@ mod tests {
             assert_eq!(parsed.id, id);
             assert!(!parsed.legs.is_empty());
         }
-        assert!(VehicleSpec::parse(
-            "not-a-vehicle",
-            WingWidthSpec::pct_of_spot(0.05).unwrap(),
-        )
-        .is_err());
+        assert!(
+            VehicleSpec::parse("not-a-vehicle", WingWidthSpec::pct_of_spot(0.05).unwrap(),)
+                .is_err()
+        );
         assert!(VehicleSpec::parse("butterfly-call-long", WingWidthSpec::PctOfSpot(0.0)).is_err());
         assert!(VehicleSpec::parse("strangle-long", WingWidthSpec::TargetDelta(0.5)).is_err());
     }
@@ -1283,8 +1289,8 @@ mod tests {
             "butterfly-call-long",
             "iron-butterfly-short",
         ] {
-            let spec = VehicleSpec::parse(id, WingWidthSpec::absolute(Decimal::from(5)).unwrap())
-                .unwrap();
+            let spec =
+                VehicleSpec::parse(id, WingWidthSpec::absolute(Decimal::from(5)).unwrap()).unwrap();
             assert!(
                 matches!(
                     VehicleBuilder::build_trade(&spec, &ctx_tight, &selector),
@@ -1549,9 +1555,11 @@ mod tests {
             TimingStrategy::for_earnings(cs_domain::TimingConfig::default()),
             RuleEvaluator::new(cs_domain::RulesConfig::default()),
         );
-        let vehicle =
-            VehicleSpec::parse("calendar-call", WingWidthSpec::absolute(Decimal::ONE).unwrap())
-                .unwrap();
+        let vehicle = VehicleSpec::parse(
+            "calendar-call",
+            WingWidthSpec::absolute(Decimal::ONE).unwrap(),
+        )
+        .unwrap();
         let strat = ComposedStrategy::new(signal, vehicle).with_min_iv_ratio(Some(1.10));
 
         assert!(strat
@@ -1606,8 +1614,15 @@ mod tests {
         // multi-expiry vehicles are rejected at parse time.
         let one_slot = ExpirySchedule::single("single", ExpiryRule::new(7, 45, 0));
         let surf_two = make_surface(entry, 100.0, &[exp_4d, exp_11d], &strikes, 0.40);
-        let ctx_one =
-            StrategyContext::with_expiries(&event, entry, exit, &spot, &surf_two, &criteria, one_slot.clone());
+        let ctx_one = StrategyContext::with_expiries(
+            &event,
+            entry,
+            exit,
+            &spot,
+            &surf_two,
+            &criteria,
+            one_slot.clone(),
+        );
         let resolved_one = VehicleBuilder::resolve_expiries(&ctx_one, &one_slot).unwrap();
         let mut single_count = 0usize;
         for &id in CANONICAL_VEHICLE_IDS {
@@ -1618,9 +1633,13 @@ mod tests {
             }
             single_count += 1;
             let spec = parsed.unwrap();
-            let trade =
-                VehicleBuilder::build_trade_with_expiries(&spec, &ctx_one, &selector, &resolved_one)
-                    .unwrap();
+            let trade = VehicleBuilder::build_trade_with_expiries(
+                &spec,
+                &ctx_one,
+                &selector,
+                &resolved_one,
+            )
+            .unwrap();
             assert_eq!(trade.front_expiry(), Some(exp_11d), "{id}");
             if !matches!(spec.kind, StructureKind::Strangle | StructureKind::Vertical) {
                 assert_eq!(
@@ -1636,7 +1655,10 @@ mod tests {
         // when exp_32d is absent, single-expiry vehicles still succeed while calendars fail.
         let mut slots = BTreeMap::new();
         slots.insert("near".to_string(), ExpiryRule::new(7, 45, 0));
-        slots.insert("far".to_string(), ExpiryRule::new(14, 90, 0).with_after("near"));
+        slots.insert(
+            "far".to_string(),
+            ExpiryRule::new(14, 90, 0).with_after("near"),
+        );
         let two_slot = ExpirySchedule::new(slots);
         let surf_three = make_surface(entry, 100.0, &[exp_4d, exp_11d, exp_32d], &strikes, 0.40);
         let ctx_two = StrategyContext::with_expiries(
@@ -1651,9 +1673,13 @@ mod tests {
         let resolved_two = VehicleBuilder::resolve_expiries(&ctx_two, &two_slot).unwrap();
         for &id in CANONICAL_VEHICLE_IDS {
             let spec = VehicleSpec::parse_for_schedule(id, wing, &two_slot).unwrap();
-            let trade =
-                VehicleBuilder::build_trade_with_expiries(&spec, &ctx_two, &selector, &resolved_two)
-                    .unwrap();
+            let trade = VehicleBuilder::build_trade_with_expiries(
+                &spec,
+                &ctx_two,
+                &selector,
+                &resolved_two,
+            )
+            .unwrap();
             assert_eq!(trade.front_expiry(), Some(exp_11d), "{id}");
             if spec.kind.is_multi_expiry() {
                 assert_eq!(trade.back_expiry(), Some(exp_32d), "{id}");
@@ -1693,5 +1719,44 @@ mod tests {
             ),
             Err(SelectionError::NoExpirations)
         ));
+    }
+
+    #[test]
+    fn delta_selector_rejected_for_non_calendar_vehicles_and_accepted_for_calendars() {
+        let entry = ymd(2025, 2, 10).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let exit = ymd(2025, 2, 12).and_hms_opt(15, 30, 0).unwrap().and_utc();
+        let near = ymd(2025, 3, 12);
+        let far = ymd(2025, 4, 11);
+        let strikes: Vec<f64> = (70..=130).step_by(5).map(|x| x as f64).collect();
+        let surface = make_surface(entry, 100.0, &[near, far], &strikes, 0.35);
+        let spot = SpotPrice::new(Decimal::from(100), entry);
+        let event = dummy_event();
+        let criteria = ExpirationCriteria::new(1, 45, 14, 90);
+        let ctx = StrategyContext::new(&event, entry, exit, &spot, &surface, &criteria);
+        let delta_selector =
+            crate::selection::DeltaStrategy::fixed(0.30, TradeSelectionCriteria::default());
+        let wing = WingWidthSpec::absolute(Decimal::from(5)).unwrap();
+
+        for &id in CANONICAL_VEHICLE_IDS {
+            let spec = VehicleSpec::parse(id, wing).unwrap();
+            let res = VehicleBuilder::build_trade(&spec, &ctx, &delta_selector);
+            if spec.kind == StructureKind::Calendar {
+                if spec.option_type == CallPut::Call {
+                    assert!(res.is_ok(), "{id} should accept DeltaStrategy: {res:?}");
+                } else {
+                    // Positive target_delta on puts currently hits PRC-01 (S03); S01 only checks
+                    // that calendars are not rejected as UnsupportedStrategy.
+                    assert!(
+                        !matches!(res, Err(SelectionError::UnsupportedStrategy(_))),
+                        "{id} should not reject DeltaStrategy as unsupported: {res:?}"
+                    );
+                }
+            } else {
+                assert!(
+                    matches!(res, Err(SelectionError::UnsupportedStrategy(_))),
+                    "{id} should reject DeltaStrategy, got {res:?}"
+                );
+            }
+        }
     }
 }
