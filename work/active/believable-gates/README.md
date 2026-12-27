@@ -1,6 +1,6 @@
 # Initiative: believable gates
 
-- **State:** `active` — Ready for Dev
+- **State:** `active` — S01–S03 Complete on `chore/believable-gates` (awaiting owner PAT + live CI follow-up)
 - **Branch:** `chore/believable-gates` (cut from `65ca092` on `fix/trustworthy-results`, right after `read-failures-stay-loud` S01)
 - **Implements Spec:** [`SPEC-believable-gates.md`](../../specs/SPEC-believable-gates.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md), initiative 2
@@ -31,4 +31,4 @@ A clean clone builds, CI runs the same entrypoint as local development, and ever
 |---|---|---|---|---|
 | [S01](sessions/S01-local-gates-and-hygiene.md) | Fail-closed local gates, dependency allow-list, `.gitignore`, `.ipynb` → `.py`, dead bins, metadata | `LAY-06, 07, 09, 14, 17` · `PRG-06` | R1, R2, R3 | Done (`53b4dcc`, Pro PASS) |
 | [S02](sessions/S02-additive-features-and-hermetic-demo.md) | Additive Cargo features, runtime demo dispatch, `--no-system-config`, hermetic `demo_smoke` | `LAY-03` · `PRG-10` | R4 | Done (`abae2fe`, Pro PASS) |
-| [S03](sessions/S03-pinned-clean-clone-and-ci.md) | Push/pin 4 private sibling repos, commit lockfiles, clean-clone `/tmp` proof, single-entrypoint CI | `LAY-01, 02, 05, 08` | R5, R6 | Pending |
+| [S03](sessions/S03-pinned-clean-clone-and-ci.md) | Push/pin 4 private sibling repos, commit lockfiles, clean-clone `/tmp` proof, single-entrypoint CI | `LAY-01, 02, 05, 08` | R5, R6 | Done (`8ee867c`, Pro PASS) |
