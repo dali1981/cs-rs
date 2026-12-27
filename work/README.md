@@ -65,17 +65,17 @@ Every initiative inside `input/`, `active/`, `blocked/`, or `archived/` follows 
 | [SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md](specs/SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md) | — | Active in `work/active/` (`S01`–`S03`) | Decouple structure-blind signals (`SignalSpec`) from payoff vehicles (`VehicleSpec`), add `VerticalSpread`/`StandardButterfly` & relative wings, shared-snapshot `cs matrix` Parquet DataFrame export, and organic hypothesis explorer (`# %%`) |
 | [SPEC-pure-signal-risk-targeting-and-capital-allocation.md](specs/SPEC-pure-signal-risk-targeting-and-capital-allocation.md) | — | Active in `work/active/` (`S01`–`S04` Done, `S05` Planned) | Separate allocation-free pure signal evaluation (100× min-lot unit returns, cluster-adjusted Sharpe/PSR/DSR, daily MTM, cost-stress frontier), causal target-risk discrete lot sizing & risk-response curves, and standard multi-strategy capital allocation (`EW`/`IVP`/`ERC`/`MV`/`CVaR`) |
 | [SPEC-hypothesis-mechanism-first-validation.md](specs/SPEC-hypothesis-mechanism-first-validation.md) | — | Active in `work/active/` (`S01`–`S02`) | Plain-English hypothesis-first validation (H1–H6) via `cs_rust` PyO3 FFI: test each underlying market mechanism distribution (`ΔIV`, `\|move\|/implied`, signed drift) side-by-side with instrument win/loss return distributions (`mean_win`, `mean_loss`, `payoff_ratio`) and conditional Greek attribution |
+| [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) | — | Active in `work/active/` (`S01` in progress) | No silent substitute IV/Greeks/prices, explicit `None`/errors, one expiry rule per event, accepted options take effect or reject, uniform adapter time rules, loud read failures, consistent return on capital |
 
 ### Staged Input (`work/input/`)
 
-| Initiative | Spec | Status |
-|---|---|---|
-| [trustworthy-results](input/trustworthy-results/README.md) | [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) | Awaiting validation |
+_(none)_
 
 ### Active (`work/active/`)
 
 | Initiative                                                                                                        | Spec                                                                                                           | Plan                                                                     | Sessions                 | Status      |
 | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------ | ----------- |
+| [trustworthy-results](active/trustworthy-results/README.md) | [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) | [PLAN.md](active/trustworthy-results/PLAN.md) | `S01`–`S06` | `S01` In Progress |
 | [backtest-pricing-selection-and-pnl-attribution](active/backtest-pricing-selection-and-pnl-attribution/README.md) | [SPEC-backtest-pricing-selection-and-attribution.md](specs/SPEC-backtest-pricing-selection-and-attribution.md) | [PLAN.md](active/backtest-pricing-selection-and-pnl-attribution/PLAN.md) | Groups A–D (`S01`–`S04`) | In Progress |
 | [signal-structure-decoupling](active/signal-structure-decoupling/README.md) | [SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md](specs/SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md) | [PLAN.md](active/signal-structure-decoupling/PLAN.md) | Rounds 1–3 (`S01`–`S03`) | Done (`b48e653`) |
 | [pure-signal-risk-allocation](active/pure-signal-risk-allocation/README.md) | [SPEC-pure-signal-risk-targeting-and-capital-allocation.md](specs/SPEC-pure-signal-risk-targeting-and-capital-allocation.md) | [PLAN.md](active/pure-signal-risk-allocation/PLAN.md) | Rounds 1–4 (`S01`–`S04` Done) + `S05` Planned | S01–S04 Done (`S05` Planned) |

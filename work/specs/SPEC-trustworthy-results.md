@@ -1,7 +1,7 @@
 # SPEC: backtest results can be trusted
 
-- **Status:** Draft (awaiting owner validation)
-- **Initiative:** [`work/input/trustworthy-results/`](../input/trustworthy-results/README.md)
+- **Status:** Active (in progress in `work/active/trustworthy-results/`)
+- **Initiative:** [`work/active/trustworthy-results/`](../active/trustworthy-results/README.md)
 - **Author (model):** claude-sonnet-5-6 (Anthropic), via Hermes Agent · 2026-12-27
 
 ## Rules

@@ -2,7 +2,7 @@
 
 - **Implements Spec:** [`SPEC-trustworthy-results.md`](../../../specs/SPEC-trustworthy-results.md) (R3, R4)
 - **Findings:** STR-02
-- **Status:** Proposed
+- **Status:** In Progress
 
 ## Scope
 

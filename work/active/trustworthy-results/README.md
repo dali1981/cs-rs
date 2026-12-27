@@ -1,6 +1,7 @@
 # Initiative: trustworthy results
 
-- **State:** `input` (awaiting owner validation; no code changed)
+- **State:** `active` (`S01` approved and in progress)
+- **Branch:** `fix/trustworthy-results` (from `519f84f`, above tag `vendor-boundary-2026-12-27`)
 - **Implements Spec:** [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md), initiative 1
 - **Audit:** [`audits/AUDIT-trustworthy-results.md`](audits/AUDIT-trustworthy-results.md)
@@ -15,11 +16,11 @@ What `cs backtest` and `cs matrix` report is either correct or visibly missing.
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | All six sessions, or S01–S04 first? | All six, approved one at a time |
-| 2 | STR-01: reject unsupported gamma hedging, or implement it? | Reject now, implement later if wanted |
-| 3 | PRC-04: no Greeks, or a tagged estimate, when the IV solve fails? | No Greeks |
-| 4 | DOM-02: which capital rule is canonical? | The margin formulas in `HasAccounting` |
-| 5 | STR-10: fix now, or leave until the legacy stack is deleted? | Fix now; it is small |
+| 1 | All six sessions, or S01–S04 first? | All six, approved one at a time (`S01` approved) |
+| 2 | STR-01: reject unsupported gamma hedging, or implement it? | Reject now, implement later if wanted (pending S04) |
+| 3 | PRC-04: no Greeks, or a tagged estimate, when the IV solve fails? | No Greeks (pending S02) |
+| 4 | DOM-02: which capital rule is canonical? | The margin formulas in `HasAccounting` (pending S06) |
+| 5 | STR-10: fix now, or leave until the legacy stack is deleted? | Fix now; it is small (pending S04) |
 
 ## Sessions
 
