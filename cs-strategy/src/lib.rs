@@ -17,7 +17,7 @@ pub use rules::RuleEvaluator;
 pub use selection::{ATMStrategy, DeltaScanMode, DeltaStrategy, StrikeSelector};
 pub use signal::SignalSpec;
 pub use strategy::{EntryMetrics, OptionsStrategy, StrategyContext, StrategyRejection};
-pub use surface_features::{extract_surface_features, DEFAULT_RISK_FREE_RATE};
+pub use surface_features::extract_surface_features;
 pub use timing::TimingStrategy;
 pub use vehicle::{
     ComposedStrategy, ResolvedExpiries, ResolvedSlot, VehicleBuilder, VehicleSpec,

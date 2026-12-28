@@ -85,7 +85,9 @@ fn reference_otm_atm_iv(surface: &IVSurface, expiration: NaiveDate) -> Option<f6
             if !p.iv.is_finite() || p.iv <= 0.0 {
                 return false;
             }
-            let m = p.moneyness();
+            let Some(m) = p.moneyness() else {
+                return false;
+            };
             if p.is_call {
                 m >= 1.0 - 1e-6
             } else {
@@ -111,7 +113,7 @@ fn reference_otm_atm_iv(surface: &IVSurface, expiration: NaiveDate) -> Option<f6
     let mut candidates: Vec<(f64, f64)> = otm_or_atm
         .into_iter()
         .filter(|p| p.expiration == target_exp)
-        .map(|p| ((p.moneyness() - 1.0).abs(), p.iv))
+        .filter_map(|p| Some(((p.moneyness()? - 1.0).abs(), p.iv)))
         .collect();
 
     candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -402,7 +404,12 @@ pub fn apply_calendar_arb_to_composite(
 
         let pair = CalendarArbPair {
             symbol,
-            strike: short_meta.strike.into(),
+            strike: short_meta.strike.to_f64().ok_or_else(|| {
+                PricingError::InvalidPrice(format!(
+                    "unrepresentable strike: {}",
+                    short_meta.strike.value()
+                ))
+            })?,
             option_type: short_meta.option_type,
             spot,
             short_ttm: ttm_for_expiry(short_meta.expiration),

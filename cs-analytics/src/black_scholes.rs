@@ -12,6 +12,9 @@ pub enum BSError {
     ConvergenceFailure,
 }
 
+/// Risk-free rate used wherever a run does not supply one
+pub const DEFAULT_RISK_FREE_RATE: f64 = 0.05;
+
 /// Configuration for Black-Scholes calculations
 #[derive(Debug, Clone, Copy)]
 pub struct BSConfig {
@@ -22,12 +25,18 @@ pub struct BSConfig {
     pub max_iterations: usize,
 }
 
+impl BSConfig {
+    /// Bounds of the implied-volatility solver
+    pub const DEFAULT_MIN_IV: f64 = 0.0001;
+    pub const DEFAULT_MAX_IV: f64 = 5.0;
+}
+
 impl Default for BSConfig {
     fn default() -> Self {
         Self {
-            risk_free_rate: 0.05,
-            min_iv: 0.0001,
-            max_iv: 5.0,
+            risk_free_rate: DEFAULT_RISK_FREE_RATE,
+            min_iv: Self::DEFAULT_MIN_IV,
+            max_iv: Self::DEFAULT_MAX_IV,
             tolerance: 1e-6,
             max_iterations: 100,
         }

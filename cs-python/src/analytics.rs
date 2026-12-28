@@ -1,4 +1,4 @@
-use cs_analytics::{bs_greeks, bs_implied_volatility, bs_price, BSConfig};
+use cs_analytics::{bs_greeks, bs_implied_volatility, bs_price, BSConfig, DEFAULT_RISK_FREE_RATE};
 use pyo3::prelude::*;
 
 /// Calculate option price using Black-Scholes formula
@@ -14,7 +14,7 @@ use pyo3::prelude::*;
 /// Returns:
 ///     Option price
 #[pyfunction]
-#[pyo3(signature = (spot, strike, time_to_expiry, volatility, is_call, risk_free_rate=0.05))]
+#[pyo3(signature = (spot, strike, time_to_expiry, volatility, is_call, risk_free_rate=DEFAULT_RISK_FREE_RATE))]
 pub fn py_bs_price(
     spot: f64,
     strike: f64,
@@ -81,7 +81,7 @@ pub fn py_bs_implied_volatility(
 /// Returns:
 ///     PyGreeks object with delta, gamma, theta, vega, rho
 #[pyfunction]
-#[pyo3(signature = (spot, strike, time_to_expiry, volatility, is_call, risk_free_rate=0.05))]
+#[pyo3(signature = (spot, strike, time_to_expiry, volatility, is_call, risk_free_rate=DEFAULT_RISK_FREE_RATE))]
 pub fn py_bs_greeks(
     spot: f64,
     strike: f64,

@@ -1,5 +1,6 @@
 use super::{build_calendar_structured_trade, StrikeSelector};
 use chrono::NaiveDate;
+use cs_analytics::DEFAULT_RISK_FREE_RATE;
 use cs_analytics::{bs_delta, DeltaVolSurface, IVSurface, OptionDelta};
 use cs_domain::entities::{OptionLeg, StructuredTrade};
 use cs_domain::strike_selection::{
@@ -24,7 +25,7 @@ impl Default for ATMStrategy {
         Self {
             criteria: TradeSelectionCriteria::default(),
             strike_match_mode: StrikeMatchMode::default(),
-            risk_free_rate: 0.05,
+            risk_free_rate: DEFAULT_RISK_FREE_RATE,
         }
     }
 }
@@ -34,7 +35,7 @@ impl ATMStrategy {
         Self {
             criteria,
             strike_match_mode: StrikeMatchMode::default(),
-            risk_free_rate: 0.05,
+            risk_free_rate: DEFAULT_RISK_FREE_RATE,
         }
     }
 
@@ -70,7 +71,10 @@ impl StrikeSelector for ATMStrategy {
             return Err(SelectionError::NoStrikes);
         }
 
-        let spot_f64: f64 = spot.value.try_into().unwrap_or(0.0);
+        let spot_f64 = f64::try_from(spot.value)
+            .ok()
+            .filter(|s| s.is_finite() && *s > 0.0)
+            .ok_or(SelectionError::NoStrikes)?;
         let short_atm_strike = find_closest_strike(&strikes, spot_f64)?;
 
         let long_strike = match self.strike_match_mode {
@@ -79,7 +83,8 @@ impl StrikeSelector for ATMStrategy {
                 let delta_surface = DeltaVolSurface::from_iv_surface(surface, self.risk_free_rate);
 
                 let is_call = option_type == CallPut::Call;
-                let short_strike_f64: f64 = short_atm_strike.into();
+                let short_strike_f64 =
+                    short_atm_strike.to_f64().ok_or(SelectionError::NoStrikes)?;
 
                 let short_slice = delta_surface
                     .slice(short_exp)
@@ -107,15 +112,7 @@ impl StrikeSelector for ATMStrategy {
                     .delta_to_strike(opt_delta, long_exp)
                     .ok_or(SelectionError::NoIVSurface)?;
 
-                strikes
-                    .iter()
-                    .min_by(|a, b| {
-                        let a_diff = (f64::from(**a) - theoretical_long_strike).abs();
-                        let b_diff = (f64::from(**b) - theoretical_long_strike).abs();
-                        a_diff.total_cmp(&b_diff)
-                    })
-                    .copied()
-                    .ok_or(SelectionError::NoStrikes)?
+                find_closest_strike(&strikes, theoretical_long_strike)?
             }
         };
 

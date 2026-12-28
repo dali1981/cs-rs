@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use console::style;
+use cs_analytics::DEFAULT_RISK_FREE_RATE;
 use cs_backtest::investment::{
     PortfolioAllocator, PortfolioAllocatorConfig, PureSignalEvaluator, RiskTargetConfig,
     RiskTargetSimulator, SleeveInput,
@@ -25,7 +26,6 @@ use crate::output::investment_io::{
     read_matrix_drop_counts, read_matrix_snapshots, write_portfolio_allocation_result,
     write_pure_signal_reports, write_risk_response_curves,
 };
-use crate::output::structured_df::DEFAULT_RISK_FREE_RATE;
 
 fn group_by_signal_vehicle(
     snapshots: Vec<TradeUnitSnapshot>,

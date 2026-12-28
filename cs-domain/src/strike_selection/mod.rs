@@ -267,14 +267,9 @@ pub fn select_expirations(
 pub fn find_closest_strike(strikes: &[Strike], target: f64) -> Result<Strike, StrategyError> {
     strikes
         .iter()
-        .min_by(|a, b| {
-            let a_diff = (f64::from(**a) - target).abs();
-            let b_diff = (f64::from(**b) - target).abs();
-            a_diff
-                .partial_cmp(&b_diff)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .copied()
+        .filter_map(|s| Some((*s, (s.to_f64()? - target).abs())))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(strike, _)| strike)
         .ok_or(StrategyError::NoStrikes)
 }
 

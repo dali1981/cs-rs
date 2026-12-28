@@ -15,6 +15,10 @@ pub struct IVValidator {
 }
 
 impl IVValidator {
+    /// Bounds an IV must satisfy to enter a surface
+    pub const DEFAULT_MIN_IV: f64 = 0.01;
+    pub const DEFAULT_MAX_IV: f64 = 5.0;
+
     /// Create validator with custom bounds
     pub fn with_bounds(min_iv: f64, max_iv: f64) -> Self {
         Self { min_iv, max_iv }
@@ -23,8 +27,8 @@ impl IVValidator {
     /// Create validator with default bounds (0.01 to 5.0)
     pub fn default() -> Self {
         Self {
-            min_iv: 0.01,
-            max_iv: 5.0,
+            min_iv: Self::DEFAULT_MIN_IV,
+            max_iv: Self::DEFAULT_MAX_IV,
         }
     }
 

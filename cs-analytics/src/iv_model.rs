@@ -135,7 +135,10 @@ fn interpolate_moneyness_at_expiry(points: &[&IVPoint], target_moneyness: f64) -
     }
 
     // Convert each point to (moneyness, iv)
-    let mut moneyness_iv: Vec<(f64, f64)> = points.iter().map(|p| (p.moneyness(), p.iv)).collect();
+    let mut moneyness_iv: Vec<(f64, f64)> = points
+        .iter()
+        .filter_map(|p| p.moneyness().map(|m| (m, p.iv)))
+        .collect();
 
     moneyness_iv.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
 
@@ -252,7 +255,7 @@ pub struct StickyDeltaPricing {
 impl Default for StickyDeltaPricing {
     fn default() -> Self {
         Self {
-            risk_free_rate: 0.05,
+            risk_free_rate: crate::DEFAULT_RISK_FREE_RATE,
             max_iterations: 50,
             tolerance: 1e-6,
         }
@@ -269,7 +272,12 @@ impl StickyDeltaPricing {
 
     /// Build a delta smile from the IV surface
     fn build_delta_smile(&self, surface: &IVSurface) -> DeltaSmile {
-        let spot: f64 = surface.spot_price().try_into().unwrap_or(0.0);
+        let Some(spot) = f64::try_from(surface.spot_price())
+            .ok()
+            .filter(|s| s.is_finite() && *s > 0.0)
+        else {
+            return DeltaSmile { points: Vec::new() };
+        };
         let as_of = surface.as_of_time();
 
         let points: Vec<DeltaIVPoint> = surface
@@ -278,7 +286,7 @@ impl StickyDeltaPricing {
             .filter_map(|p| {
                 let strike: f64 = p.strike.try_into().ok()?;
                 let ttm = (p.expiration - as_of.date_naive()).num_days() as f64 / YEAR_DAYS;
-                if ttm <= 0.0 || spot <= 0.0 {
+                if ttm <= 0.0 {
                     return None;
                 }
 
@@ -731,5 +739,40 @@ mod tests {
         let model = PricingModel::StickyDelta;
         let provider = model.to_provider();
         assert_eq!(provider.name(), "sticky_delta");
+    }
+
+    fn one_expiry_point(strike: i64, underlying: i64, iv: f64) -> crate::iv_surface::IVPoint {
+        crate::iv_surface::IVPoint {
+            strike: Decimal::new(strike, 0),
+            expiration: NaiveDate::from_ymd_opt(2030, 6, 21).unwrap(),
+            iv,
+            timestamp: Utc::now(),
+            underlying_price: Decimal::new(underlying, 0),
+            is_call: true,
+            contract_ticker: "TEST".to_string(),
+        }
+    }
+
+    #[test]
+    fn point_without_underlying_is_not_treated_as_atm() {
+        let bad = one_expiry_point(100, 0, 0.90);
+        let expiry = bad.expiration;
+        let surface = IVSurface::new(
+            vec![bad, one_expiry_point(110, 100, 0.30)],
+            "TEST".to_string(),
+            Utc::now(),
+            Decimal::new(100, 0),
+        );
+        let iv = StickyMoneynessPricing.get_iv(&surface, Decimal::new(100, 0), expiry, true);
+        assert_eq!(iv, Some(0.30));
+    }
+
+    #[test]
+    fn sticky_delta_without_a_spot_is_none() {
+        let point = one_expiry_point(100, 100, 0.30);
+        let expiry = point.expiration;
+        let surface = IVSurface::new(vec![point], "TEST".to_string(), Utc::now(), Decimal::ZERO);
+        let iv = StickyDeltaPricing::default().get_iv(&surface, Decimal::new(100, 0), expiry, true);
+        assert_eq!(iv, None);
     }
 }

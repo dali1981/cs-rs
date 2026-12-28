@@ -1,11 +1,8 @@
 //! Organic entry-time IV surface feature extraction.
 
 use chrono::{DateTime, NaiveDate, Utc};
-use cs_analytics::{DeltaVolSurface, IVSurface, VolSlice};
+use cs_analytics::{DeltaVolSurface, IVSurface, VolSlice, DEFAULT_RISK_FREE_RATE};
 use cs_domain::value_objects::{SpotPrice, SurfaceFeatureSnapshot};
-
-/// Default risk-free rate for delta-space volatility surface construction.
-pub const DEFAULT_RISK_FREE_RATE: f64 = 0.05;
 
 fn finite_positive(v: Option<f64>) -> Option<f64> {
     v.filter(|x| x.is_finite() && *x > 0.0)

@@ -7,7 +7,6 @@ use chrono::{DateTime, NaiveDate, Utc};
 use cs_analytics::bs_delta;
 use cs_domain::trade::CompositeTrade;
 use cs_domain::CallPut;
-use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use std::collections::HashMap;
 
@@ -46,7 +45,7 @@ pub fn compute_position_delta_from_leg_vols<T: CompositeTrade>(
     timestamp: DateTime<Utc>,
     leg_vols: &HashMap<LegKey, f64>,
     risk_free_rate: f64,
-) -> f64 {
+) -> Result<f64, String> {
     compute_position_delta_with_vol_lookup(
         trade,
         spot,
@@ -76,7 +75,7 @@ pub fn compute_position_delta_uniform_vol<T: CompositeTrade>(
     timestamp: DateTime<Utc>,
     volatility: f64,
     risk_free_rate: f64,
-) -> f64 {
+) -> Result<f64, String> {
     trade
         .legs()
         .iter()
@@ -86,18 +85,21 @@ pub fn compute_position_delta_uniform_vol<T: CompositeTrade>(
                 leg.expiration,
             );
             if tte <= 0.0 {
-                return 0.0; // expired: past 16:00 ET on expiry day
+                return Ok(0.0); // expired: past 16:00 ET on expiry day
             }
 
             let is_call = leg.option_type == CallPut::Call;
-            let strike = leg.strike.value().to_f64().unwrap_or(0.0);
+            let strike = leg
+                .strike
+                .to_f64()
+                .ok_or_else(|| format!("unrepresentable strike: {}", leg.strike.value()))?;
 
             // Per-share delta from Black-Scholes
             let leg_delta = bs_delta(spot, strike, tte, volatility, is_call, risk_free_rate);
 
             // Apply position sign (long = +1, short = -1)
             // NO multiplier here - we return per-share delta
-            leg_delta * position.sign()
+            Ok(leg_delta * position.sign())
         })
         .sum()
 }
@@ -124,7 +126,7 @@ pub fn compute_position_delta_with_vol_lookup<T: CompositeTrade>(
     timestamp: DateTime<Utc>,
     mut vol_lookup: impl FnMut(&cs_domain::entities::OptionLeg, f64) -> f64,
     risk_free_rate: f64,
-) -> f64 {
+) -> Result<f64, String> {
     trade
         .legs()
         .iter()
@@ -134,11 +136,14 @@ pub fn compute_position_delta_with_vol_lookup<T: CompositeTrade>(
                 leg.expiration,
             );
             if tte <= 0.0 {
-                return 0.0; // expired: past 16:00 ET on expiry day
+                return Ok(0.0); // expired: past 16:00 ET on expiry day
             }
 
             let is_call = leg.option_type == CallPut::Call;
-            let strike = leg.strike.value().to_f64().unwrap_or(0.0);
+            let strike = leg
+                .strike
+                .to_f64()
+                .ok_or_else(|| format!("unrepresentable strike: {}", leg.strike.value()))?;
 
             // Get volatility specific to this leg
             let leg_iv = vol_lookup(leg, spot);
@@ -148,7 +153,7 @@ pub fn compute_position_delta_with_vol_lookup<T: CompositeTrade>(
 
             // Apply position sign (long = +1, short = -1)
             // NO multiplier here - we return per-share delta
-            leg_delta * position.sign()
+            Ok(leg_delta * position.sign())
         })
         .sum()
 }

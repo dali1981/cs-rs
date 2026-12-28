@@ -189,7 +189,7 @@ pub fn rows_for_sample(
         return vec![];
     };
     let r = BSConfig::default().risk_free_rate;
-    let close_time = MarketTime::new(16, 0);
+    let close_time = MarketTime::MARKET_CLOSE;
     let provider = cfg.pricing_model.to_provider_with_rate(r);
     let prints = prints_by_contract(bars);
 

@@ -399,7 +399,7 @@ impl MinuteAlignedIvUseCase {
     ) -> Result<rust_decimal::Decimal, MinuteAlignedIvError> {
         // Use EOD time as representative
         let eod_time = TradingDate::from_naive_date(date)
-            .with_time(&MarketTime::new(16, 0))
+            .with_time(&MarketTime::MARKET_CLOSE)
             .to_datetime_utc();
 
         let spot = self.equity_repo.get_spot_price(symbol, eod_time).await?;

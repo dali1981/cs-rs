@@ -59,7 +59,8 @@ impl<T: CompositeTrade + Send + Sync> DeltaProvider for EntryVolatilityProvider<
             timestamp,
             self.entry_volatility,
             self.risk_free_rate,
-        );
+        )
+        .map_err(HedgeError::Unavailable)?;
         Ok(position_delta)
     }
 

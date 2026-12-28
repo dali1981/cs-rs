@@ -23,7 +23,9 @@ pub use atm_iv_computer::{
     AtmIvComputer, AtmIvResult, AtmMethod, ConstantMaturityInterpolator, ConstantMaturityResult,
     ExpirationIv, OptionPoint,
 };
-pub use black_scholes::{bs_delta, bs_greeks, bs_implied_volatility, bs_price, BSConfig, BSError};
+pub use black_scholes::{
+    bs_delta, bs_greeks, bs_implied_volatility, bs_price, BSConfig, BSError, DEFAULT_RISK_FREE_RATE,
+};
 pub use delta_surface::DeltaVolSurface;
 pub use greeks::Greeks;
 pub use iv_model::{

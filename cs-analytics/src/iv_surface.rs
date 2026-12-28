@@ -18,17 +18,18 @@ pub struct IVPoint {
 }
 
 impl IVPoint {
-    pub fn moneyness(&self) -> f64 {
-        if self.underlying_price.is_zero() {
-            return 1.0;
+    /// Strike over underlying, or `None` if the underlying is not positive or the ratio overflows
+    pub fn moneyness(&self) -> Option<f64> {
+        if self.underlying_price <= Decimal::ZERO {
+            return None;
         }
-        (self.strike / self.underlying_price)
-            .try_into()
-            .unwrap_or(1.0)
+        let ratio = self.strike.checked_div(self.underlying_price)?;
+        f64::try_from(ratio).ok().filter(|m| m.is_finite())
     }
 
     pub fn is_atm(&self, tolerance: f64) -> bool {
-        (self.moneyness() - 1.0).abs() <= tolerance
+        self.moneyness()
+            .is_some_and(|m| (m - 1.0).abs() <= tolerance)
     }
 }
 
@@ -137,8 +138,10 @@ impl IVSurface {
         ttm_days: i32,
         is_call: bool,
     ) -> Option<f64> {
-        let strike_f64: f64 = self.spot_price.try_into().unwrap_or(0.0);
-        let strike = Decimal::try_from(strike_f64 * moneyness).ok()?;
+        let spot = f64::try_from(self.spot_price)
+            .ok()
+            .filter(|s| s.is_finite() && *s > 0.0)?;
+        let strike = Decimal::try_from(spot * moneyness).ok()?;
         let target_expiry = self.as_of_time.date_naive() + chrono::Duration::days(ttm_days as i64);
         self.get_iv(strike, target_expiry, is_call)
     }
@@ -195,13 +198,10 @@ impl IVSurface {
 
         match (lower, upper) {
             (Some(l), Some(u)) => {
-                let range: f64 = (u.strike - l.strike).try_into().unwrap_or(1.0);
-                if range == 0.0 {
-                    return Some(l.iv);
-                }
-                let weight: f64 = ((target_strike - l.strike) / (u.strike - l.strike))
-                    .try_into()
-                    .unwrap_or(0.5);
+                // l.strike < target < u.strike, so the range is never zero
+                let range = u.strike.checked_sub(l.strike)?;
+                let ratio = target_strike.checked_sub(l.strike)?.checked_div(range)?;
+                let weight = f64::try_from(ratio).ok().filter(|w| w.is_finite())?;
                 Some(l.iv + weight * (u.iv - l.iv))
             }
             (Some(l), None) => Some(l.iv),
@@ -335,7 +335,7 @@ mod tests {
             contract_ticker: "TEST250620C105".to_string(),
         };
 
-        assert_eq!(point.moneyness(), 1.05);
+        assert_eq!(point.moneyness(), Some(1.05));
     }
 
     #[test]
@@ -482,5 +482,52 @@ mod tests {
             Decimal::new(100, 0),
         );
         assert!(put_only.get_iv(Decimal::new(100, 0), exp, true).is_none());
+    }
+
+    fn point(strike: Decimal, underlying: Decimal) -> IVPoint {
+        IVPoint {
+            strike,
+            expiration: NaiveDate::from_ymd_opt(2025, 6, 20).unwrap(),
+            iv: 0.30,
+            timestamp: Utc::now(),
+            underlying_price: underlying,
+            is_call: true,
+            contract_ticker: "TEST".to_string(),
+        }
+    }
+
+    #[test]
+    fn non_positive_underlying_is_never_atm() {
+        for underlying in [Decimal::ZERO, Decimal::new(-100, 0)] {
+            let p = point(Decimal::new(100, 0), underlying);
+            assert_eq!(p.moneyness(), None);
+            assert!(!p.is_atm(0.05));
+        }
+    }
+
+    #[test]
+    fn overflowing_moneyness_is_not_atm_and_does_not_panic() {
+        assert!(!point(Decimal::MAX, Decimal::new(1, 28)).is_atm(0.05));
+    }
+
+    #[test]
+    fn moneyness_lookup_without_a_spot_is_none() {
+        let p = point(Decimal::new(100, 0), Decimal::new(100, 0));
+        let surface = IVSurface::new(vec![p], "TEST".to_string(), Utc::now(), Decimal::ZERO);
+        assert_eq!(surface.get_iv_by_moneyness_ttm(1.0, 30, true), None);
+    }
+
+    #[test]
+    fn overflowing_strike_bracket_is_none() {
+        let underlying = Decimal::new(100, 0);
+        let low = point(Decimal::MIN, underlying);
+        let expiry = low.expiration;
+        let surface = IVSurface::new(
+            vec![low, point(Decimal::MAX, underlying)],
+            "TEST".to_string(),
+            Utc::now(),
+            underlying,
+        );
+        assert_eq!(surface.get_iv(underlying, expiry, true), None);
     }
 }

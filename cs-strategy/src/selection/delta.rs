@@ -1,5 +1,6 @@
 use super::{build_calendar_structured_trade, StrikeSelector};
 use chrono::NaiveDate;
+use cs_analytics::DEFAULT_RISK_FREE_RATE;
 use cs_analytics::{
     linspace, DeltaVolSurface, IVSurface, InterpolationMode, OpportunityAnalyzer,
     OpportunityAnalyzerConfig, OptionDelta,
@@ -51,7 +52,7 @@ impl Default for DeltaStrategy {
         Self {
             criteria: TradeSelectionCriteria::default(),
             target_delta: 0.50,
-            risk_free_rate: 0.05,
+            risk_free_rate: DEFAULT_RISK_FREE_RATE,
             scan_mode: DeltaScanMode::Fixed,
             delta_range: (0.25, 0.75),
             strike_match_mode: StrikeMatchMode::default(),
@@ -65,7 +66,7 @@ impl DeltaStrategy {
         Self {
             criteria,
             target_delta,
-            risk_free_rate: 0.05,
+            risk_free_rate: DEFAULT_RISK_FREE_RATE,
             scan_mode: DeltaScanMode::Fixed,
             delta_range: (0.25, 0.75),
             strike_match_mode: StrikeMatchMode::default(),
@@ -81,7 +82,7 @@ impl DeltaStrategy {
         Self {
             criteria,
             target_delta: 0.50,
-            risk_free_rate: 0.05,
+            risk_free_rate: DEFAULT_RISK_FREE_RATE,
             scan_mode: DeltaScanMode::Scan { steps },
             delta_range,
             strike_match_mode: StrikeMatchMode::default(),
@@ -327,8 +328,8 @@ mod tests {
             put_25.legs[0].0.strike,
             put_50.legs[0].0.strike
         );
-        assert!(f64::from(put_25.legs[0].0.strike) < 100.0);
-        assert!(f64::from(put_scan.legs[0].0.strike) < 100.0);
+        assert!(put_25.legs[0].0.strike.to_f64().unwrap() < 100.0);
+        assert!(put_scan.legs[0].0.strike.to_f64().unwrap() < 100.0);
     }
 
     #[test]

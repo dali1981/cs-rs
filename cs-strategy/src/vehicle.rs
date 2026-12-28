@@ -4,7 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
-use cs_analytics::{delta_to_strike_with_iv, DeltaVolSurface, IVSurface, OptionDelta};
+use cs_analytics::{
+    delta_to_strike_with_iv, DeltaVolSurface, IVSurface, OptionDelta, DEFAULT_RISK_FREE_RATE,
+};
 use cs_domain::entities::{OptionLeg, StructuredTrade};
 use cs_domain::strike_selection::{find_closest_strike, ExpirySchedule, SelectionError};
 use cs_domain::trade::LegPosition;
@@ -19,7 +21,7 @@ use crate::rules::RuleEvaluator;
 use crate::selection::StrikeSelector;
 use crate::signal::SignalSpec;
 use crate::strategy::{EntryMetrics, OptionsStrategy, StrategyContext, StrategyRejection};
-use crate::surface_features::{slice_covers_delta, DEFAULT_RISK_FREE_RATE};
+use crate::surface_features::slice_covers_delta;
 use crate::timing::TimingStrategy;
 
 /// Canonical payoff vehicle identifiers accepted by [`VehicleSpec::parse`].
@@ -1171,7 +1173,7 @@ fn resolve_offset_target(
         }
         WingWidthSpec::PctOfSpot(pct) => {
             let offset = spot_f64 * pct;
-            let center_f64: f64 = center.into();
+            let center_f64 = center.to_f64().ok_or(SelectionError::NoStrikes)?;
             let target = if is_upper {
                 center_f64 + offset
             } else {

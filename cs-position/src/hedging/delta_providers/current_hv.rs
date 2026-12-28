@@ -99,7 +99,8 @@ impl<T: CompositeTrade + Send + Sync> DeltaProvider for CurrentHVProvider<T> {
             timestamp,
             current_hv,
             self.risk_free_rate,
-        );
+        )
+        .map_err(HedgeError::Unavailable)?;
 
         Ok(position_delta)
     }

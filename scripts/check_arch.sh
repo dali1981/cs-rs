@@ -207,6 +207,59 @@ strip_comments_check "no second surface builder on SpreadPricer"    '\bbuild_iv_
 strip_comments_check "no unused PricingError variants"              '\b(NoData|MissingColumn|Polars)\b' cs-pricing/src/spread_pricer.rs
 strip_comments_check "no spread P&L attribution in cs-analytics"    '\b(calculate_spread_pnl_attribution|calculate_pnl_attribution|PnLAttribution)\b' cs-analytics/src/
 
+# one-definition S02: one home per pricing constant, no substituted values.
+# Like strip_comments_check, but production code only: test files and #[cfg(test)] items are skipped.
+# shortcut: counts braces line by line; use a real parser if a multi-line string in a test ever unbalances them.
+prod_code_check() {
+  local label=$1 pattern=$2
+  shift 2
+  local hits
+  if ! hits=$(python3 - "$pattern" "$@" <<'PY'
+import pathlib, re, sys
+pat = re.compile(sys.argv[1])
+allowed = {a[1:] for a in sys.argv[2:] if a.startswith("!")}
+targets = [a for a in sys.argv[2:] if not a.startswith("!")] or sorted(map(str, pathlib.Path(".").glob("cs-*/src")))
+literal = re.compile(r'"(?:\\.|[^"\\])*"' + r"|'(?:\\.|[^'\\])'")
+for target in map(pathlib.Path, targets):
+    if not target.exists():
+        sys.exit(f"missing guard target {target}")
+    for f in [target] if target.is_file() else sorted(target.rglob("*.rs")):
+        if str(f) in allowed or f.name in ("tests.rs", "testing.rs") or f.name.endswith("_tests.rs") or "tests" in f.parts:
+            continue
+        skipping, opened, depth = False, False, 0
+        for lineno, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            code = line.split("//", 1)[0]
+            if not skipping and "#[cfg(test)]" in code:
+                skipping, opened, depth = True, False, 0
+                code = code.split("#[cfg(test)]", 1)[1]
+            if skipping:
+                bare = literal.sub("", code)
+                depth += bare.count("{") - bare.count("}")
+                opened = opened or "{" in bare
+                if (opened and depth <= 0) or (not opened and bare.rstrip().endswith((";", ","))):
+                    skipping = False
+            elif pat.search(code):
+                print(f"{f}:{lineno}: {line.strip()}")
+PY
+); then
+    fail "$label (guard could not run)"
+  elif [ -n "$hits" ]; then
+    fail "[$label]: pattern '$pattern'"
+    printf '%s\n' "$hits" | sed 's/^/    /'
+  else
+    pass "$label"
+  fi
+}
+
+prod_code_check "one DEFAULT_RISK_FREE_RATE"   'const\s+DEFAULT_RISK_FREE_RATE\b' '!cs-analytics/src/black_scholes.rs'
+prod_code_check "no literal risk-free rate"    'risk_free_rate\s*[:=]\s*0\.05\b'
+prod_code_check "no positional rate literal"   ',\s*0\.05\b|^\s*0\.05\s*,?\s*$' cs-position/src/hedging/engine.rs cs-position/src/attribution/mod.rs
+prod_code_check "one market close definition"  'MarketTime::new\(\s*16\s*,\s*0\s*\)'
+prod_code_check "one solver IV bounds"         'min_iv\s*:\s*0\.0001\b' '!cs-analytics/src/black_scholes.rs'
+prod_code_check "one surface IV bounds"        'min_iv\s*:\s*0\.01\b|0\.01\s*\.\.=?\s*5\.0' '!cs-pricing/src/iv_validation.rs'
+prod_code_check "no substituted surface/strike values" 'unwrap_or\(\s*(0\.0|0\.5|1\.0)\s*\)' cs-analytics/src/iv_surface.rs cs-analytics/src/delta_surface.rs cs-analytics/src/iv_model.rs cs-pricing/src/spread_pricer.rs cs-position/src/hedging/delta_providers/common.rs cs-data-ib/src/ib_options_repo.rs
+prod_code_check "no infallible Strike to f64"  'impl\s+From<Strike>\s+for\s+f64' cs-domain/src
+
 helper_files=$(find cs-*/src -type f \( -name '*_helpers.rs' -o -name 'helpers.rs' \) 2>/dev/null || true)
 if [ -n "$helper_files" ]; then
   echo "  FAIL [no *helpers*.rs modules]:"

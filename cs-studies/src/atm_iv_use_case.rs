@@ -70,7 +70,7 @@ impl GenerateIvTimeSeriesUseCase {
             equity_repo: Arc::new(equity_repo),
             options_repo: Arc::new(options_repo),
             atm_computer: AtmIvComputer::with_config(bs_config),
-            market_close: MarketTime::new(16, 0),
+            market_close: MarketTime::MARKET_CLOSE,
         }
     }
 
@@ -82,7 +82,7 @@ impl GenerateIvTimeSeriesUseCase {
             equity_repo,
             options_repo,
             atm_computer: AtmIvComputer::new(),
-            market_close: MarketTime::new(16, 0),
+            market_close: MarketTime::MARKET_CLOSE,
         }
     }
 

@@ -108,13 +108,14 @@ impl<T: CompositeTrade + Send + Sync> DeltaProvider for CurrentMarketIVProvider<
             leg_ivs.insert(key, iv);
         }
 
-        Ok(compute_position_delta_from_leg_vols(
+        compute_position_delta_from_leg_vols(
             &self.trade,
             spot,
             timestamp,
             &leg_ivs,
             self.risk_free_rate,
-        ))
+        )
+        .map_err(HedgeError::Unavailable)
     }
 
     fn name(&self) -> &'static str {

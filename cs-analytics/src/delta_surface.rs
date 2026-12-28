@@ -42,8 +42,16 @@ impl DeltaVolSurface {
 
     /// Build from IVSurface (strike-space to delta-space conversion)
     pub fn from_iv_surface(surface: &IVSurface, risk_free_rate: f64) -> Self {
-        let spot: f64 = surface.spot_price().try_into().unwrap_or(0.0);
         let as_of = surface.as_of_time();
+        let positive = |d| {
+            f64::try_from(d)
+                .ok()
+                .filter(|v: &f64| v.is_finite() && *v > 0.0)
+        };
+        let Some(spot) = positive(surface.spot_price()) else {
+            // No spot, no OTM side and no delta: an empty surface
+            return Self::new(0.0, as_of, surface.underlying().to_string(), risk_free_rate);
+        };
 
         // One quote per strike and expiry: a call and a put at the same strike would be two points
         // at the same call-delta with different IVs. Keep the out-of-the-money quote (the put below
@@ -53,8 +61,10 @@ impl DeltaVolSurface {
         let mut by_expiry: BTreeMap<NaiveDate, BTreeMap<u64, (f64, Quotes)>> = BTreeMap::new();
 
         for point in surface.points() {
-            let strike: f64 = point.strike.try_into().unwrap_or(0.0);
-            if point.iv > 0.0 && strike > 0.0 {
+            let Some(strike) = positive(point.strike) else {
+                continue;
+            };
+            if point.iv > 0.0 {
                 let quotes = &mut by_expiry
                     .entry(point.expiration)
                     .or_default()
@@ -506,5 +516,28 @@ mod tests {
             surface.risk_free_rate(),
         );
         assert_relative_eq!(d_25, -0.25, epsilon = 1e-6);
+    }
+
+    #[test]
+    fn surface_without_a_positive_spot_has_no_slices() {
+        let now = Utc::now();
+        let point = crate::iv_surface::IVPoint {
+            strike: rust_decimal::Decimal::new(100, 0),
+            expiration: now.date_naive() + chrono::Duration::days(30),
+            iv: 0.30,
+            timestamp: now,
+            underlying_price: rust_decimal::Decimal::new(100, 0),
+            is_call: true,
+            contract_ticker: "TEST".to_string(),
+        };
+        for spot in [
+            rust_decimal::Decimal::ZERO,
+            rust_decimal::Decimal::new(-100, 0),
+        ] {
+            let surface = IVSurface::new(vec![point.clone()], "TEST".to_string(), now, spot);
+            assert!(DeltaVolSurface::from_iv_surface(&surface, 0.05)
+                .expirations()
+                .is_empty());
+        }
     }
 }

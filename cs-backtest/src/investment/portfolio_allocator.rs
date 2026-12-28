@@ -82,7 +82,7 @@ impl Default for PortfolioAllocatorConfig {
             screening: SleeveScreeningConfig::default(),
             cost_stress_spec: None,
             pure_signal_config: PureSignalConfig::default(),
-            risk_free_rate: 0.05,
+            risk_free_rate: cs_analytics::DEFAULT_RISK_FREE_RATE,
             return_basis: ReturnBasisKind::MinCapital,
             min_cov_observations: 5,
             include_hedge_pnl: true,

@@ -291,18 +291,13 @@ fn get_atm_iv_for_expiration(surface: &IVSurface, expiration: chrono::NaiveDate)
 
     if atm_points.is_empty() {
         // Fall back to closest to ATM
-        let closest = surface
+        let (_, closest_iv) = surface
             .points()
             .iter()
             .filter(|p| p.expiration == expiration)
-            .min_by(|a, b| {
-                let a_dist = (a.moneyness() - 1.0).abs();
-                let b_dist = (b.moneyness() - 1.0).abs();
-                a_dist
-                    .partial_cmp(&b_dist)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            })?;
-        return Some(closest.iv);
+            .filter_map(|p| Some(((p.moneyness()? - 1.0).abs(), p.iv)))
+            .min_by(|a, b| a.0.total_cmp(&b.0))?;
+        return Some(closest_iv);
     }
 
     // Average IV of ATM points

@@ -8,7 +8,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use tracing::{debug, trace, warn};
 
-use crate::iv_validation::validate_iv_for_surface;
+use crate::iv_validation::{validate_iv_for_surface, IVValidator};
 use cs_analytics::{bs_implied_volatility, BSConfig, IVPoint, IVSurface};
 use cs_domain::repositories::{EquityDataRepository, ReadFailure, RepositoryError};
 use cs_domain::{CallPut, MarketTime, OptionBar, TradingDate, TradingTimestamp};
@@ -24,7 +24,7 @@ pub fn build_iv_surface(
     symbol: &str,
 ) -> Option<IVSurface> {
     let bs_config = BSConfig::default();
-    let market_close = MarketTime::new(16, 0);
+    let market_close = MarketTime::MARKET_CLOSE;
     let spot_decimal = Decimal::try_from(spot_price).ok()?;
     let mut points = Vec::new();
 
@@ -135,7 +135,7 @@ pub fn build_iv_surface_with_spots(
     symbol: &str,
 ) -> Option<IVSurface> {
     let bs_config = BSConfig::default();
-    let market_close = MarketTime::new(16, 0);
+    let market_close = MarketTime::MARKET_CLOSE;
 
     let total_options = chain.len();
     debug!(
@@ -229,7 +229,12 @@ pub fn build_iv_surface_with_spots(
         if !validate_iv_for_surface(iv) {
             skipped_iv_validation += 1;
             if skipped_iv_validation <= 3 {
-                debug!("IV {} failed validation (bounds: 0.01-5.0)", iv);
+                debug!(
+                    "IV {} failed validation (bounds: {}-{})",
+                    iv,
+                    IVValidator::DEFAULT_MIN_IV,
+                    IVValidator::DEFAULT_MAX_IV
+                );
             }
             continue;
         }

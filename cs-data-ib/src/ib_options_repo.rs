@@ -166,15 +166,19 @@ fn snapshots_to_option_bars(snapshots: Vec<OptionSnapshot>) -> Vec<OptionBar> {
     let mut bars: Vec<OptionBar> = snapshots
         .into_iter()
         .filter(|s| s.close > 0.0)
-        .map(|s| OptionBar {
-            strike: s.strike.to_f64().unwrap_or(0.0),
-            expiration: s.expiration,
-            option_type: match s.option_type {
-                IbOptionType::Call => CallPut::Call,
-                IbOptionType::Put => CallPut::Put,
-            },
-            close: Some(s.close),
-            timestamp: Some(s.timestamp),
+        .filter_map(|s| {
+            // A strike with no f64 form is skipped, never quoted at 0.0
+            let strike = s.strike.to_f64().filter(|v| v.is_finite() && *v > 0.0)?;
+            Some(OptionBar {
+                strike,
+                expiration: s.expiration,
+                option_type: match s.option_type {
+                    IbOptionType::Call => CallPut::Call,
+                    IbOptionType::Put => CallPut::Put,
+                },
+                close: Some(s.close),
+                timestamp: Some(s.timestamp),
+            })
         })
         .collect();
     sort_option_bars(&mut bars);

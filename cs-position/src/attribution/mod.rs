@@ -16,6 +16,7 @@ pub use snapshot_collector::SnapshotCollector;
 pub use valuation::SnapshotValuator;
 
 use chrono::{DateTime, Utc};
+use cs_analytics::DEFAULT_RISK_FREE_RATE;
 use cs_domain::{
     AttributionConfig, CompositeTrade, EquityDataRepository, HedgePosition, OptionsDataRepository,
     PositionAttribution,
@@ -81,7 +82,7 @@ pub async fn compute_position_attribution<T: CompositeTrade + Clone>(
         attribution_config.snapshot_times.clone(),
         valuator,
         contract_multiplier,
-        0.05, // risk_free_rate
+        DEFAULT_RISK_FREE_RATE,
     );
 
     // Set hedge timeline from completed hedging

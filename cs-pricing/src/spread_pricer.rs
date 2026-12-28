@@ -112,7 +112,7 @@ impl SpreadPricer {
     pub fn new() -> Self {
         Self {
             bs_config: BSConfig::default(),
-            market_close: MarketTime::new(16, 0), // Default 4 PM
+            market_close: MarketTime::MARKET_CLOSE,
             pricing_model: PricingModel::default(), // Sticky moneyness
             fill_policy: FillPolicy::default(),
             condition_pricing: ConditionPricingConfig::default(),
@@ -220,7 +220,9 @@ impl SpreadPricer {
         // CRITICAL: Validate option has not expired BEFORE any pricing
         let ttm = self.validate_not_expired(expiration, pricing_time)?;
 
-        let strike_f64: f64 = (*strike).into();
+        let strike_f64 = strike.to_f64().ok_or_else(|| {
+            PricingError::InvalidPrice(format!("unrepresentable strike: {}", strike.value()))
+        })?;
         let opt_type_str = option_type.as_str();
         let point = PricingPoint {
             symbol,
@@ -314,10 +316,8 @@ impl SpreadPricer {
                     );
 
                     if !matching_type.is_empty() {
-                        let strikes: Vec<f64> = matching_type
-                            .iter()
-                            .map(|p| p.strike.try_into().unwrap_or(0.0))
-                            .collect();
+                        let strikes: Vec<Decimal> =
+                            matching_type.iter().map(|p| p.strike).collect();
                         let exps: Vec<String> = matching_type
                             .iter()
                             .map(|p| p.expiration.to_string())

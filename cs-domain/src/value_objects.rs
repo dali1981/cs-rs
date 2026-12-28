@@ -45,11 +45,12 @@ impl Strike {
     pub fn value(&self) -> Decimal {
         self.0
     }
-}
 
-impl From<Strike> for f64 {
-    fn from(s: Strike) -> f64 {
-        s.0.try_into().unwrap_or(0.0)
+    /// The strike as a positive finite `f64` for model math
+    pub fn to_f64(&self) -> Option<f64> {
+        f64::try_from(self.0)
+            .ok()
+            .filter(|v| v.is_finite() && *v > 0.0)
     }
 }
 
@@ -935,8 +936,7 @@ mod tests {
     #[test]
     fn test_strike_to_f64() {
         let strike = Strike::new(Decimal::new(1055, 1)).unwrap(); // 105.5
-        let f64_value: f64 = strike.into();
-        assert_eq!(f64_value, 105.5);
+        assert_eq!(strike.to_f64(), Some(105.5));
     }
 
     #[test]

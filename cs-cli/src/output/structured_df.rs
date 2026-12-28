@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use anyhow::{bail, Result};
+use cs_analytics::DEFAULT_RISK_FREE_RATE;
 use cs_backtest::{MatrixBacktestResult, TradeGenerationError};
 use cs_domain::{
     EarningsTime, EnrichmentDegradation, HasAccounting, HedgeCapitalBasis, PricingConditionTag,
@@ -13,8 +14,6 @@ use cs_position::sizing::{
     unit_snapshot_from_structured_result,
 };
 
-/// Default risk-free rate used when projecting `StructuredTradeResult` ex-ante stress fields.
-pub const DEFAULT_RISK_FREE_RATE: f64 = 0.05;
 use polars::prelude::*;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;

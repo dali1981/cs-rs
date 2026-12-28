@@ -38,6 +38,7 @@
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
+use cs_analytics::DEFAULT_RISK_FREE_RATE;
 use cs_domain::{
     CompositeTrade, DeltaComputation, EquityDataRepository, GenericHedgeState, HedgeConfig,
     HedgeError, HedgePosition, OptionsDataRepository, ReadFailure, RepositoryError,
@@ -117,7 +118,11 @@ impl HedgingEngine {
             DeltaComputation::EntryIV { .. } => match input.entry_iv {
                 None => Err(HedgeError::Unavailable("entry IV unavailable".to_string())),
                 Some(iv) => {
-                    let provider = EntryVolatilityProvider::new_entry_iv(trade.clone(), iv, 0.05);
+                    let provider = EntryVolatilityProvider::new_entry_iv(
+                        trade.clone(),
+                        iv,
+                        DEFAULT_RISK_FREE_RATE,
+                    );
                     run_hedge_loop_with_options(hedge_config, provider, equity_repo, input, None)
                         .await
                 }
@@ -139,8 +144,11 @@ impl HedgingEngine {
                             window = window,
                             "Using EntryHV delta provider"
                         );
-                        let provider =
-                            EntryVolatilityProvider::new_entry_hv(trade.clone(), entry_hv, 0.05);
+                        let provider = EntryVolatilityProvider::new_entry_hv(
+                            trade.clone(),
+                            entry_hv,
+                            DEFAULT_RISK_FREE_RATE,
+                        );
                         run_hedge_loop_with_options(
                             hedge_config,
                             provider,
@@ -158,7 +166,7 @@ impl HedgingEngine {
                     Arc::clone(&equity),
                     input.symbol.to_string(),
                     *window,
-                    0.05,
+                    DEFAULT_RISK_FREE_RATE,
                 );
                 run_hedge_loop_with_options(hedge_config, provider, equity_repo, input, None).await
             }
@@ -168,7 +176,7 @@ impl HedgingEngine {
                     Arc::clone(&options),
                     Arc::clone(&equity),
                     input.symbol.to_string(),
-                    0.05,
+                    DEFAULT_RISK_FREE_RATE,
                 );
                 run_hedge_loop_with_options(hedge_config, provider, equity_repo, input, None).await
             }
@@ -179,7 +187,7 @@ impl HedgingEngine {
                     Arc::clone(&equity),
                     input.symbol.to_string(),
                     *lookback_days,
-                    0.05,
+                    DEFAULT_RISK_FREE_RATE,
                 );
                 run_hedge_loop_with_options(hedge_config, provider, equity_repo, input, None).await
             }
