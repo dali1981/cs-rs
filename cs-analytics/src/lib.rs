@@ -33,9 +33,7 @@ pub use iv_model::{
 pub use iv_surface::{IVPoint, IVSurface};
 pub use math_utils::{inv_norm_cdf, linspace, YEAR_DAYS};
 pub use opportunity::{CalendarOpportunity, OpportunityAnalyzer, OpportunityAnalyzerConfig};
-pub use pnl_attribution::{
-    calculate_option_leg_pnl, calculate_spread_pnl_attribution, LegPnL, PnLAttribution,
-};
+pub use pnl_attribution::{calculate_option_leg_pnl, LegPnL};
 pub use realized_volatility::realized_volatility;
 pub use selection_model::{
     DeltaSpaceSelection, SelectionIVPair, SelectionIVProvider, SelectionModel, StrikeSpaceSelection,

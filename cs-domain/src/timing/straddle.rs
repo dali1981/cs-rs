@@ -1,4 +1,4 @@
-use super::{TradeTiming, TradingCalendar};
+use super::TradingCalendar;
 use crate::entities::EarningsEvent;
 use crate::value_objects::TimingConfig;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -67,24 +67,6 @@ impl StraddleTradeTiming {
     /// Get number of days before earnings for exit
     pub fn exit_days_before(&self) -> usize {
         self.exit_days_before
-    }
-}
-
-impl TradeTiming for StraddleTradeTiming {
-    fn entry_date(&self, event: &EarningsEvent) -> NaiveDate {
-        self.entry_date(event)
-    }
-
-    fn exit_date(&self, event: &EarningsEvent) -> NaiveDate {
-        self.exit_date(event)
-    }
-
-    fn entry_datetime(&self, event: &EarningsEvent) -> DateTime<Utc> {
-        self.entry_datetime(event)
-    }
-
-    fn exit_datetime(&self, event: &EarningsEvent) -> DateTime<Utc> {
-        self.exit_datetime(event)
     }
 }
 

@@ -16,7 +16,6 @@ pub mod pnl;
 pub mod position;
 pub mod repositories;
 pub mod rules;
-pub mod strategy;
 pub mod strike_selection;
 pub mod testing;
 pub mod timing;
@@ -54,7 +53,6 @@ pub use repositories::*;
 pub use rules::{
     EventRule, FileRulesConfig, MarketRule, RuleError, RuleLevel, RulesConfig, TradeRule,
 };
-pub use strategy::{FailedTrade, TradeStructure};
 pub use timing::*;
 pub use trade::{CompositeTrade, LegPosition, TradeResult};
 pub use trading_costs::{

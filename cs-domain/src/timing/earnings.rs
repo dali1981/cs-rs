@@ -1,4 +1,4 @@
-use super::{TradeTiming, TradingCalendar};
+use super::TradingCalendar;
 use crate::entities::EarningsEvent;
 use crate::value_objects::{EarningsTime, TimingConfig};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -73,24 +73,6 @@ impl EarningsTradeTiming {
             }
             EarningsTime::Unknown => TradingCalendar::next_trading_day(event.earnings_date),
         }
-    }
-}
-
-impl TradeTiming for EarningsTradeTiming {
-    fn entry_date(&self, event: &EarningsEvent) -> NaiveDate {
-        self.entry_date(event)
-    }
-
-    fn exit_date(&self, event: &EarningsEvent) -> NaiveDate {
-        self.exit_date(event)
-    }
-
-    fn entry_datetime(&self, event: &EarningsEvent) -> DateTime<Utc> {
-        self.entry_datetime(event)
-    }
-
-    fn exit_datetime(&self, event: &EarningsEvent) -> DateTime<Utc> {
-        self.exit_datetime(event)
     }
 }
 

@@ -198,6 +198,15 @@ strip_comments_check "no retired run-contract types or command mapper in cs-cli"
 strip_comments_check "no retired run-contract types in cs-python" '\b(RunInput|RunOutput|RunSummary|StrategyFamily|RunBacktestCommand|command_to_config|create_backtest_from_config)\b' cs-python/src/
 strip_comments_check "no data_dir field on BacktestConfig" '\bpub\s+data_dir\b' cs-backtest/src/config/mod.rs
 
+# one-definition S01: retired second definitions stay retired
+strip_comments_check "no retired multi-leg or strategy types in cs-domain" '\b(MultiLegStrategyType|MultiLegStrategyConfig|CenterConfig|SymmetricWingConfig|DistanceSpec|TradeStructure|FailedTrade)\b' cs-domain/src/
+strip_comments_check "no domain SpreadType in cs-domain"            '\bSpreadType\b'   cs-domain/src/
+strip_comments_check "no TradeTiming trait in cs-domain"            '\bTradeTiming\b'  cs-domain/src/
+strip_comments_check "no HedgeState in cs-domain"                   '\bHedgeState\b'   cs-domain/src/
+strip_comments_check "no second surface builder on SpreadPricer"    '\bbuild_iv_surface\b'  cs-pricing/src/spread_pricer.rs
+strip_comments_check "no unused PricingError variants"              '\b(NoData|MissingColumn|Polars)\b' cs-pricing/src/spread_pricer.rs
+strip_comments_check "no spread P&L attribution in cs-analytics"    '\b(calculate_spread_pnl_attribution|calculate_pnl_attribution|PnLAttribution)\b' cs-analytics/src/
+
 helper_files=$(find cs-*/src -type f \( -name '*_helpers.rs' -o -name 'helpers.rs' \) 2>/dev/null || true)
 if [ -n "$helper_files" ]; then
   echo "  FAIL [no *helpers*.rs modules]:"

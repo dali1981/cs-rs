@@ -3,8 +3,8 @@ use rust_decimal::Decimal;
 use tracing::{debug, warn};
 
 use cs_analytics::{
-    bs_greeks, bs_implied_volatility, bs_price, BSConfig, Greeks, IVPoint, IVSurface,
-    PricingIVProvider, PricingModel,
+    bs_greeks, bs_implied_volatility, bs_price, BSConfig, Greeks, IVSurface, PricingIVProvider,
+    PricingModel,
 };
 use cs_domain::{
     CallPut, ConditionPricingConfig, DensityFill, FillPolicy, MarketTime, MissingQuotePolicy,
@@ -18,12 +18,6 @@ use crate::condition_pricer::{try_opposite_type_iv_fallback, try_price_deep_itm,
 pub enum PricingError {
     #[error("{0}")]
     Repository(#[from] cs_domain::ReadFailure),
-    #[error("No option data available for {symbol} on {date}")]
-    NoData { symbol: String, date: String },
-    #[error("Missing column: {0}")]
-    MissingColumn(String),
-    #[error("Polars error: {0}")]
-    Polars(String),
     #[error("No price found for contract {0}")]
     NoPriceFound(String),
     #[error("Invalid IV: {0}")]
@@ -684,92 +678,6 @@ impl SpreadPricer {
         let from_ts = TradingTimestamp::from_datetime_utc(from);
         let to_date_trading = TradingDate::from_naive_date(to_date);
         from_ts.time_to_expiry(&to_date_trading, &self.market_close)
-    }
-
-    /// Build an IV surface from option chain data for interpolation
-    ///
-    /// This method is public so callers can pre-build the surface and pass it
-    /// to strategies that need delta-space analysis.
-    pub fn build_iv_surface(
-        &self,
-        chain: &[OptionBar],
-        spot_price: f64,
-        pricing_time: DateTime<Utc>,
-        symbol: &str,
-    ) -> Option<IVSurface> {
-        let spot_decimal = Decimal::try_from(spot_price).ok()?;
-        let mut points = Vec::new();
-
-        for bar in chain {
-            let Some(close) = bar.close else {
-                continue;
-            };
-            let strike_f64 = bar.strike;
-
-            // Skip invalid data
-            if close <= 0.0 || strike_f64 <= 0.0 {
-                continue;
-            }
-
-            let expiration = bar.expiration;
-            let is_call = bar.option_type == CallPut::Call;
-
-            // Calculate time to maturity
-            let ttm = self.calculate_ttm(pricing_time, expiration);
-            if ttm <= 0.0 {
-                continue; // Skip expired options
-            }
-
-            // Calculate IV from market price
-            let iv = match bs_implied_volatility(
-                close,
-                spot_price,
-                strike_f64,
-                ttm,
-                is_call,
-                &self.bs_config,
-            ) {
-                Some(v) => v,
-                None => continue,
-            };
-
-            // Skip unreasonable IVs
-            if iv < 0.01 || iv > 5.0 {
-                continue;
-            }
-
-            let strike_decimal = match Decimal::try_from(strike_f64) {
-                Ok(d) => d,
-                Err(_) => continue,
-            };
-
-            points.push(IVPoint {
-                strike: strike_decimal,
-                expiration,
-                iv,
-                timestamp: pricing_time,
-                underlying_price: spot_decimal,
-                is_call,
-                contract_ticker: format!(
-                    "{}{}{}{}",
-                    symbol,
-                    expiration.format("%y%m%d"),
-                    if is_call { "C" } else { "P" },
-                    strike_f64 as i64
-                ),
-            });
-        }
-
-        if points.is_empty() {
-            return None;
-        }
-
-        Some(IVSurface::new(
-            points,
-            symbol.to_string(),
-            pricing_time,
-            spot_decimal,
-        ))
     }
 }
 
