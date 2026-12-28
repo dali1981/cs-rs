@@ -6,10 +6,7 @@ use std::path::{Path, PathBuf};
 use tabled::{Table, Tabled};
 
 use cs_backtest::{BacktestResult, TradeResultMethods};
-use cs_domain::{
-    per_trade_sharpe, sample_std, ReturnBasis, StructuredTradeResult,
-    TradeResult as TradeResultTrait,
-};
+use cs_domain::{ReturnBasis, StructuredTradeResult, TradeResult as TradeResultTrait};
 use cs_position::margin::bpr::build_portfolio_bpr_timeline;
 use rust_decimal::Decimal;
 
@@ -412,82 +409,8 @@ impl BacktestOutputHandler {
     }
 
     fn display_bpr_metrics(result: &BacktestResult<StructuredTradeResult>) {
-        use rust_decimal::prelude::ToPrimitive;
-
-        let Some(portfolio) = build_portfolio_bpr_timeline(&result.results) else {
+        let Some(bpr) = result.bpr_summary() else {
             return;
-        };
-
-        let use_maintenance = result.margin_config.use_maintenance;
-        let basis_label = if use_maintenance { "maint" } else { "initial" };
-        let (portfolio_max, portfolio_avg) = if use_maintenance {
-            (
-                portfolio.summary.max_total_maint,
-                portfolio.summary.avg_total_maint,
-            )
-        } else {
-            (
-                portfolio.summary.max_total_initial,
-                portfolio.summary.avg_total_initial,
-            )
-        };
-        let (max_option_bpr, max_hedge_bpr) = if use_maintenance {
-            (
-                portfolio.summary.max_option_maint,
-                portfolio.summary.max_hedge_maint,
-            )
-        } else {
-            let mut max_option = Decimal::ZERO;
-            let mut max_hedge = Decimal::ZERO;
-            for snap in &portfolio.snapshots {
-                if snap.option_initial > max_option {
-                    max_option = snap.option_initial;
-                }
-                if snap.hedge_initial > max_hedge {
-                    max_hedge = snap.hedge_initial;
-                }
-            }
-            (max_option, max_hedge)
-        };
-
-        let mut trade_rocs = Vec::new();
-        let mut covered = 0usize;
-        for trade in &result.results {
-            let Some(timeline) = trade.bpr_timeline.as_ref() else {
-                continue;
-            };
-            covered += 1;
-            let denom = if use_maintenance {
-                timeline.summary.max_total_maint
-            } else {
-                timeline.summary.max_total_initial
-            };
-            if denom.is_zero() {
-                continue;
-            }
-            let pnl = TradeResultMethods::total_pnl_with_hedge(trade)
-                .unwrap_or_else(|| TradeResultMethods::pnl(trade));
-            let roc = (pnl / denom).to_f64().unwrap_or(0.0);
-            trade_rocs.push(roc);
-        }
-
-        if trade_rocs.is_empty() {
-            return;
-        }
-
-        let mean_roc = trade_rocs.iter().sum::<f64>() / trade_rocs.len() as f64;
-        let std_roc = sample_std(&trade_rocs);
-        let sharpe = per_trade_sharpe(&trade_rocs);
-
-        let total_pnl = if result.has_hedging() {
-            result.total_pnl_with_hedge()
-        } else {
-            result.total_pnl()
-        };
-        let portfolio_roc = if portfolio_max.is_zero() {
-            0.0
-        } else {
-            (total_pnl / portfolio_max).to_f64().unwrap_or(0.0)
         };
 
         println!(
@@ -498,43 +421,43 @@ impl BacktestOutputHandler {
         let rows = vec![
             ResultRow {
                 metric: "Trades with BPR".into(),
-                value: format!("{}/{}", covered, result.results.len()),
+                value: format!("{}/{}", bpr.trades_with_bpr, bpr.total_trades),
             },
             ResultRow {
                 metric: "Return Denominator".into(),
-                value: basis_label.to_string(),
+                value: bpr.basis_label().to_string(),
             },
             ResultRow {
                 metric: "Portfolio Max BPR".into(),
-                value: format!("${:.2}", portfolio_max),
+                value: format!("${:.2}", bpr.portfolio_max_bpr),
             },
             ResultRow {
                 metric: "Portfolio Avg BPR".into(),
-                value: format!("${:.2}", portfolio_avg),
+                value: format!("${:.2}", bpr.portfolio_avg_bpr),
             },
             ResultRow {
                 metric: "Portfolio ROC on BPR".into(),
-                value: format!("{:.2}%", portfolio_roc * 100.0),
+                value: format!("{:.2}%", bpr.portfolio_roc * 100.0),
             },
             ResultRow {
                 metric: "Mean Trade ROC".into(),
-                value: format!("{:.2}%", mean_roc * 100.0),
+                value: format!("{:.2}%", bpr.mean_trade_roc * 100.0),
             },
             ResultRow {
                 metric: "Std Trade ROC".into(),
-                value: super::or_na(std_roc.map(|v| v * 100.0), 2, "%"),
+                value: super::or_na(bpr.std_trade_roc.map(|v| v * 100.0), 2, "%"),
             },
             ResultRow {
                 metric: "Trade ROC Sharpe (per trade)".into(),
-                value: super::or_na(sharpe, 2, ""),
+                value: super::or_na(bpr.trade_roc_sharpe, 2, ""),
             },
             ResultRow {
                 metric: "Max Option BPR".into(),
-                value: format!("${:.2}", max_option_bpr),
+                value: format!("${:.2}", bpr.max_option_bpr),
             },
             ResultRow {
                 metric: "Max Hedge BPR".into(),
-                value: format!("${:.2}", max_hedge_bpr),
+                value: format!("${:.2}", bpr.max_hedge_bpr),
             },
         ];
 

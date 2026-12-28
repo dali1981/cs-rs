@@ -65,6 +65,8 @@ vocab_check "TradingStrategy trait not reintroduced"    "pub trait TradingStrate
 vocab_check "StraddleStrategy alias not reintroduced"   "pub type StraddleStrategy"   cs-backtest/src/
 vocab_check "no clap:: in cs-analytics"                 "clap::\|use clap"            cs-analytics/src/
 vocab_check "no polars:: in cs-analytics"               "polars::\|use polars"        cs-analytics/src/
+vocab_check "no clap:: in cs-investment-math"            "clap::\|use clap"            cs-investment-math/src/
+vocab_check "no polars:: in cs-investment-math"          "polars::\|use polars"        cs-investment-math/src/
 vocab_check "no clap:: in cs-domain"                    "clap::\|use clap"            cs-domain/src/
 vocab_check "no polars:: in cs-domain"                  "polars::\|use polars"        cs-domain/src/
 vocab_check "no clap:: in cs-data"                      "clap::\|use clap"            cs-data/src/
@@ -126,13 +128,7 @@ for entry in cs-domain/src/*; do
   strip_comments_check "no investment import in $entry" '(use\b.*\binvestment\b|\binvestment::)' "$entry"
 done
 
-for entry in cs-analytics/src/*; do
-  base="$(basename "$entry")"
-  if [ "$base" = "investment" ] || [ "$base" = "lib.rs" ]; then
-    continue
-  fi
-  strip_comments_check "no investment import in $entry" '(use\b.*\binvestment\b|\binvestment::)' "$entry"
-done
+strip_comments_check "no investment module in cs-analytics" '(use\b.*\binvestment\b|\binvestment::|\bmod\s+investment\b)' cs-analytics/src
 
 investment_layer_check() {
   local label=$1 pattern=$2 file=$3
@@ -308,6 +304,13 @@ else
 fi
 prod_code_check "no dropped malformed earnings events" 'normalize_earnings_event\(.*\)\.ok\(\)' cs-data-earnings/src
 
+# layers-hold S03: one contract multiplier, reporting maths lives below the CLI, typed maths errors
+prod_code_check "one CONTRACT_MULTIPLIER" 'const\s+CONTRACT_MULTIPLIER\b' '!cs-domain/src/lib.rs'
+prod_code_check "no inline BPR Sharpe/std in cs-cli" '(?<!\.)\b(per_trade_sharpe|sample_std)\b' cs-cli/src/output/
+prod_code_check "no hard-coded ReturnBasis::CapitalRequired in matrix command" 'ReturnBasis::CapitalRequired' cs-cli/src/commands/matrix.rs
+prod_code_check "no Result<_, String> in cs-investment-math" 'Result<.*,\s*String>' cs-investment-math/src
+prod_code_check "no Result<_, String> in cs-analytics stress_loss" 'Result<.*,\s*String>' cs-analytics/src/stress_loss.rs
+
 helper_files=$(find cs-*/src -type f \( -name '*_helpers.rs' -o -name 'helpers.rs' \) 2>/dev/null || true)
 if [ -n "$helper_files" ]; then
   echo "  FAIL [no *helpers*.rs modules]:"
@@ -317,7 +320,7 @@ else
   pass "no *helpers*.rs modules"
 fi
 
-for crate in cs-domain cs-analytics cs-pricing cs-strategy cs-position cs-backtest cs-studies; do
+for crate in cs-domain cs-analytics cs-investment-math cs-pricing cs-strategy cs-position cs-backtest cs-studies; do
   if grep -q "polars" "$crate/Cargo.toml" 2>/dev/null; then
     fail "no polars in $crate/Cargo.toml"
   else

@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ALL_CRATES=(
-  cs-analytics cs-domain cs-data cs-data-finq cs-data-ib cs-data-earnings
+  cs-analytics cs-investment-math cs-domain cs-data cs-data-finq cs-data-ib cs-data-earnings
   cs-pricing cs-strategy cs-position cs-studies cs-backtest cs-app cs-cli cs-python
 )
 IGNORED_TEST_CEILING=15
@@ -93,7 +93,7 @@ changed_crates() {
   fi
   printf '%s\n' "$changed" |
     cut -d/ -f1 |
-    grep -E '^cs-(analytics|domain|data|data-finq|data-ib|data-earnings|pricing|strategy|position|studies|backtest|app|cli|python)$' |
+    grep -E '^cs-(analytics|investment-math|domain|data|data-finq|data-ib|data-earnings|pricing|strategy|position|studies|backtest|app|cli|python)$' |
     sort -u || true
 }
 

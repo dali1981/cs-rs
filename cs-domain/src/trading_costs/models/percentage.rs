@@ -5,10 +5,10 @@
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
-use super::CONTRACT_MULTIPLIER;
 use crate::trading_costs::{
     TradeSide, TradingContext, TradingCost, TradingCostBreakdown, TradingCostCalculator,
 };
+use crate::CONTRACT_MULTIPLIER;
 
 /// Slippage as percentage of premium
 ///
@@ -42,7 +42,7 @@ impl PercentageOfPremiumSlippage {
             slippage_bps,
             min_cost_per_leg: dec!(0.01), // $0.01 minimum
             max_cost_per_leg: None,
-            multiplier: CONTRACT_MULTIPLIER,
+            multiplier: CONTRACT_MULTIPLIER as u32,
         }
     }
 
@@ -52,7 +52,7 @@ impl PercentageOfPremiumSlippage {
             slippage_bps,
             min_cost_per_leg: min,
             max_cost_per_leg: Some(max),
-            multiplier: CONTRACT_MULTIPLIER,
+            multiplier: CONTRACT_MULTIPLIER as u32,
         }
     }
 

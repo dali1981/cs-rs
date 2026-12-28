@@ -29,10 +29,10 @@ a task is not done while `scripts/check.sh task` fails.
 
 | Metric | Limit | Command | Why |
 |--------|-------|---------|-----|
-| Dependency direction and external ban violations | 0 (14-crate internal allow-list, direct + transitive, zero `SKIP`; `clap` only in `cs-cli`; `polars` forbidden in pure/adapter/FFI crates and normal/build deps of `cs-app`) | `python3 scripts/check_dependencies.py` | `cs-domain` and library axes must not reach up the stack (ADR-0001, ADR-0012, ADR-0013) |
+| Dependency direction and external ban violations | 0 (15-crate internal allow-list, direct + transitive, zero `SKIP`; `clap` only in `cs-cli`; `polars` forbidden in pure/adapter/FFI crates and normal/build deps of `cs-app`) | `python3 scripts/check_dependencies.py` | `cs-domain` and library axes must not reach up the stack (ADR-0001, ADR-0012, ADR-0013) |
 | Direct vendor dependencies outside owner adapter crate / non-SDK `finq-*` / vendor adapters outside `cs-app` | 0 (`finq-sdk` only in `cs-data-finq`, `ib-data-collector` only in `cs-data-ib`, `earnings-rs` only in `cs-data-earnings`; `cs-data-finq`/`cs-data-ib`/`cs-data-earnings` only in `cs-app`) | `python3 scripts/check_dependencies.py` (tested by `python3 scripts/test_check_dependencies.py`) | Vendor libraries stay isolated per adapter crate (R1, R4), `finq` is reached only via `finq-sdk` (R2), and shared wiring lives solely in `cs-app`; includes normal, dev, build, and optional deps (ADR-0013) |
 | Public API purity violations in `cs-domain` | 0 (92 files clean today) | `bash scripts/check_public_api.sh` | No infrastructure types in domain signatures (ADR-0001, ADR-0004) |
-| Compiler warnings per crate | at most `scripts/warning_baseline.json` (allowed and actual today: 0 in all 14 crates) | `python3 scripts/check_warning_budget.py` | A budget that only goes down. |
+| Compiler warnings per crate | at most `scripts/warning_baseline.json` (allowed and actual today: 0 in all 15 crates) | `python3 scripts/check_warning_budget.py` | A budget that only goes down. |
 | Vocabulary and `clap` outside `cs-cli` | 0 | `bash scripts/check_arch.sh` | CLI types are DTOs (ADR-0003); retired names stay retired |
 
 ## Measured only (recorded, must not get worse)

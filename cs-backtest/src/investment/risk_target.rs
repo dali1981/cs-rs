@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, Utc};
-use cs_analytics::investment::{downside_deviation, mean, sample_std};
 use cs_domain::datetime::EASTERN;
 use cs_domain::investment::{
     BindingRegime, CalendarSeriesMode, CostStressSpec, EntryOrdering, EquityCurvePoint,
@@ -13,6 +12,7 @@ use cs_domain::investment::{
     SizingDecision, SkipReason, TradeUnitSnapshot, UnitRiskMeasure,
 };
 use cs_domain::{HedgeCapitalBasis, TradingCalendar, TradingContext, TradingCostCalculator};
+use cs_investment_math::{downside_deviation, mean, sample_std};
 use cs_position::sizing::{
     compute_entry_min_capital_floor, entry_hygiene_flags_for_snapshot,
     scale_trading_costs_with_calculator, stress_round_trip_cost_for_contracts,

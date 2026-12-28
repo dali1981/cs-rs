@@ -3,7 +3,7 @@
 Dependency direction and structural external-dependency check for cs-rs.
 
 Uses `cargo metadata` to inspect the actual workspace dependency graph and enforce:
-  1. Explicit 14-crate internal allow-list (direct AND transitive internal edges,
+  1. Explicit 15-crate internal allow-list (direct AND transitive internal edges,
      failing closed on any unlisted workspace member or stale allow-list entry — zero SKIP).
   2. Structural external bans (`clap` allowed only in `cs-cli`; `polars` forbidden
      in pure/adapter/FFI crates and normal/build deps of `cs-app`).
@@ -22,11 +22,12 @@ from collections import defaultdict
 
 # ── Configuration ─────────────────────────────────────────────────────────────
 
-# Explicit direct internal dependency allow-list for the 14 workspace crates.
+# Explicit direct internal dependency allow-list for the 15 workspace crates.
 # Transitive allowed edges are derived automatically as the closure of this map.
 ALLOWED_INTERNAL_DEPS: dict[str, frozenset[str]] = {
     "cs-domain": frozenset(),
     "cs-analytics": frozenset(),
+    "cs-investment-math": frozenset(),
     "cs-data": frozenset({"cs-domain"}),
     "cs-data-finq": frozenset({"cs-domain", "cs-data"}),
     "cs-data-ib": frozenset({"cs-domain"}),
@@ -36,7 +37,14 @@ ALLOWED_INTERNAL_DEPS: dict[str, frozenset[str]] = {
     "cs-position": frozenset({"cs-domain", "cs-analytics", "cs-pricing"}),
     "cs-studies": frozenset({"cs-domain", "cs-analytics", "cs-pricing"}),
     "cs-backtest": frozenset(
-        {"cs-domain", "cs-analytics", "cs-pricing", "cs-strategy", "cs-position"}
+        {
+            "cs-domain",
+            "cs-analytics",
+            "cs-investment-math",
+            "cs-pricing",
+            "cs-strategy",
+            "cs-position",
+        }
     ),
     "cs-app": frozenset(
         {
@@ -61,7 +69,9 @@ ALLOWED_INTERNAL_DEPS: dict[str, frozenset[str]] = {
             "cs-app",
         }
     ),
-    "cs-python": frozenset({"cs-analytics", "cs-domain", "cs-backtest", "cs-app"}),
+    "cs-python": frozenset(
+        {"cs-analytics", "cs-investment-math", "cs-domain", "cs-backtest", "cs-app"}
+    ),
 }
 
 # Structural external dependency bans checked on direct manifest dependencies

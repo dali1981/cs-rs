@@ -6,6 +6,7 @@ use anyhow::{ensure, Context, Result};
 use clap::{Args, ValueEnum};
 use cs_domain::investment::{
     AllocationPolicy, RebalanceCadence, RiskTargetPolicy, UnitRiskMeasure,
+    DEFAULT_MIN_CAPITAL_FLOOR_F64,
 };
 use rust_decimal::Decimal;
 
@@ -36,10 +37,7 @@ impl From<RiskMeasureArg> for UnitRiskMeasure {
         match arg {
             RiskMeasureArg::BsStress => Self::BsStressLoss,
             RiskMeasureArg::MaxLoss => Self::MaxLossOrMargin,
-            RiskMeasureArg::RollingVol => Self::CausalRollingVol {
-                window_trades: Some(20),
-                min_closed_trades: 20,
-            },
+            RiskMeasureArg::RollingVol => Self::causal_rolling_vol_default(),
         }
     }
 }
@@ -65,11 +63,8 @@ impl From<AllocationPolicyArg> for AllocationPolicy {
             AllocationPolicyArg::Ew => Self::EqualWeight,
             AllocationPolicyArg::Ivp => Self::InverseVolatility,
             AllocationPolicyArg::Erc => Self::EqualRiskContribution,
-            AllocationPolicyArg::Mv => Self::ShrinkageMeanVariance { risk_aversion: 2.0 },
-            AllocationPolicyArg::Cvar => Self::CvarConstrained {
-                alpha: 0.95,
-                max_cvar: 0.05,
-            },
+            AllocationPolicyArg::Mv => Self::shrinkage_mean_variance_default(),
+            AllocationPolicyArg::Cvar => Self::cvar_constrained_default(),
         }
     }
 }
@@ -119,7 +114,7 @@ pub struct EvaluateArgs {
     pub cost_ladder: bool,
 
     /// Minimum capital denominator floor in dollars (default: 50)
-    #[arg(long, default_value_t = 50.0)]
+    #[arg(long, default_value_t = DEFAULT_MIN_CAPITAL_FLOOR_F64)]
     pub min_capital_floor: f64,
 
     /// Evaluate option-only P&L and marks (exclude stock-hedge P&L)
@@ -187,37 +182,20 @@ impl RiskSweepArgs {
                 "--target-grid values must be finite and > 0, got {val}"
             );
             let policy = match self.policy {
-                RiskSweepPolicyArg::TargetVol => RiskTargetPolicy::TargetAnnualizedVol {
-                    target_ann_vol: val,
-                    assumed_pairwise_corr: 0.35,
-                    max_bpr_utilization: 0.80,
-                    max_single_trade_bpr_pct: 0.20,
-                    stress_to_sigma_divisor: 2.5,
-                    max_contracts_per_trade: None,
-                },
+                RiskSweepPolicyArg::TargetVol => RiskTargetPolicy::preset_target_vol(val),
                 RiskSweepPolicyArg::FixedFractional => {
                     ensure!(
                         val <= 1.0,
                         "fixed-fractional --target-grid values must be in (0, 1], got {val}"
                     );
-                    RiskTargetPolicy::FixedFractionalRisk {
-                        risk_pct_per_trade: val,
-                        max_open_risk_pct: (val * 4.0).min(1.0),
-                        max_bpr_utilization: 0.80,
-                        max_single_trade_bpr_pct: 0.20,
-                        max_contracts_per_trade: None,
-                    }
+                    RiskTargetPolicy::preset_fixed_fractional(val)
                 }
                 RiskSweepPolicyArg::BprCapped => {
                     ensure!(
                         val <= 1.0,
                         "bpr-capped --target-grid values must be in (0, 1], got {val}"
                     );
-                    RiskTargetPolicy::BprCapped {
-                        max_bpr_utilization: val,
-                        max_single_trade_bpr_pct: (val * 0.5).clamp(0.01_f64.min(val), val),
-                        max_contracts_per_trade: None,
-                    }
+                    RiskTargetPolicy::preset_bpr_capped(val)
                 }
             };
             policy.validate().map_err(anyhow::Error::msg)?;

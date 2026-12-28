@@ -19,7 +19,26 @@ pub enum UnitRiskMeasure {
     },
 }
 
+pub const DEFAULT_ROLLING_VOL_WINDOW: usize = 20;
+pub const DEFAULT_ROLLING_VOL_MIN_CLOSED_TRADES: usize = 20;
+pub const DEFAULT_ASSUMED_PAIRWISE_CORR: f64 = 0.35;
+pub const DEFAULT_MAX_BPR_UTILIZATION: f64 = 0.80;
+pub const DEFAULT_MAX_SINGLE_TRADE_BPR_PCT: f64 = 0.20;
+pub const DEFAULT_STRESS_TO_SIGMA_DIVISOR: f64 = 2.5;
+/// Fixed-fractional: open risk allowed, as a multiple of the per-trade risk.
+pub const DEFAULT_OPEN_RISK_MULTIPLIER: f64 = 4.0;
+/// BPR-capped: single-trade cap as a share of the utilization cap, and its floor.
+pub const DEFAULT_BPR_SINGLE_TRADE_RATIO: f64 = 0.5;
+pub const DEFAULT_BPR_SINGLE_TRADE_MIN_PCT: f64 = 0.01;
+
 impl UnitRiskMeasure {
+    pub fn causal_rolling_vol_default() -> Self {
+        Self::CausalRollingVol {
+            window_trades: Some(DEFAULT_ROLLING_VOL_WINDOW),
+            min_closed_trades: DEFAULT_ROLLING_VOL_MIN_CLOSED_TRADES,
+        }
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         match self {
             Self::BsStressLoss | Self::MaxLossOrMargin => Ok(()),
@@ -72,6 +91,39 @@ pub enum RiskTargetPolicy {
 }
 
 impl RiskTargetPolicy {
+    pub fn preset_target_vol(target_ann_vol: f64) -> Self {
+        Self::TargetAnnualizedVol {
+            target_ann_vol,
+            assumed_pairwise_corr: DEFAULT_ASSUMED_PAIRWISE_CORR,
+            max_bpr_utilization: DEFAULT_MAX_BPR_UTILIZATION,
+            max_single_trade_bpr_pct: DEFAULT_MAX_SINGLE_TRADE_BPR_PCT,
+            stress_to_sigma_divisor: DEFAULT_STRESS_TO_SIGMA_DIVISOR,
+            max_contracts_per_trade: None,
+        }
+    }
+
+    pub fn preset_fixed_fractional(risk_pct_per_trade: f64) -> Self {
+        Self::FixedFractionalRisk {
+            risk_pct_per_trade,
+            max_open_risk_pct: (risk_pct_per_trade * DEFAULT_OPEN_RISK_MULTIPLIER).min(1.0),
+            max_bpr_utilization: DEFAULT_MAX_BPR_UTILIZATION,
+            max_single_trade_bpr_pct: DEFAULT_MAX_SINGLE_TRADE_BPR_PCT,
+            max_contracts_per_trade: None,
+        }
+    }
+
+    pub fn preset_bpr_capped(max_bpr_utilization: f64) -> Self {
+        // max/min rather than clamp: clamp panics on NaN, which validate() must get to reject.
+        let max_single_trade_bpr_pct = (max_bpr_utilization * DEFAULT_BPR_SINGLE_TRADE_RATIO)
+            .max(DEFAULT_BPR_SINGLE_TRADE_MIN_PCT.min(max_bpr_utilization))
+            .min(max_bpr_utilization);
+        Self::BprCapped {
+            max_bpr_utilization,
+            max_single_trade_bpr_pct,
+            max_contracts_per_trade: None,
+        }
+    }
+
     /// Validate policy bounds and finiteness (no silent clamping).
     pub fn validate(&self) -> Result<(), String> {
         let validate_bpr = |max_bpr_util: f64,
@@ -311,6 +363,64 @@ pub struct RiskResponseCurve {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn research_presets_pin_their_values_and_validate() {
+        use super::{RiskTargetPolicy as P, UnitRiskMeasure as U};
+        assert_eq!(
+            U::causal_rolling_vol_default(),
+            U::CausalRollingVol {
+                window_trades: Some(20),
+                min_closed_trades: 20
+            }
+        );
+        let vol = P::preset_target_vol(0.15);
+        assert_eq!(
+            vol,
+            P::TargetAnnualizedVol {
+                target_ann_vol: 0.15,
+                assumed_pairwise_corr: 0.35,
+                max_bpr_utilization: 0.80,
+                max_single_trade_bpr_pct: 0.20,
+                stress_to_sigma_divisor: 2.5,
+                max_contracts_per_trade: None,
+            }
+        );
+        // Open risk is 4x the per-trade risk, capped at all of equity.
+        for (risk, open) in [(0.05, 0.2), (0.5, 1.0)] {
+            assert_eq!(
+                P::preset_fixed_fractional(risk),
+                P::FixedFractionalRisk {
+                    risk_pct_per_trade: risk,
+                    max_open_risk_pct: open,
+                    max_bpr_utilization: 0.80,
+                    max_single_trade_bpr_pct: 0.20,
+                    max_contracts_per_trade: None,
+                }
+            );
+        }
+        // Half the utilization cap, floored at 1% but never above the cap itself.
+        for (cap, single) in [(0.5, 0.25), (0.015, 0.01), (0.005, 0.005)] {
+            assert_eq!(
+                P::preset_bpr_capped(cap),
+                P::BprCapped {
+                    max_bpr_utilization: cap,
+                    max_single_trade_bpr_pct: single,
+                    max_contracts_per_trade: None,
+                }
+            );
+        }
+        for policy in [
+            vol,
+            P::preset_fixed_fractional(0.05),
+            P::preset_bpr_capped(0.5),
+        ] {
+            policy.validate().expect("preset is a valid policy");
+        }
+        U::causal_rolling_vol_default()
+            .validate()
+            .expect("preset is a valid measure");
+    }
+
     use super::*;
 
     #[test]

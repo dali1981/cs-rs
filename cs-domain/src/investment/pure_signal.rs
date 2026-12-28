@@ -95,7 +95,7 @@ pub struct ReturnDistribution {
 
 /// Empirical distribution of an underlying market mechanism metric relative to a threshold.
 ///
-/// Mirrors `cs_analytics::investment::MechanismDistributionSummary` without coupling
+/// Mirrors `cs_investment_math::MechanismDistributionSummary` without coupling
 /// `cs-domain` to `cs-analytics`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MechanismDistribution {
@@ -137,7 +137,7 @@ pub struct InferenceSummary {
 
 /// Hypothesis-first evaluation pairing a market mechanism distribution with conditional payoffs.
 ///
-/// Mirrors `cs_analytics::investment::HypothesisEvaluationSummary` without coupling
+/// Mirrors `cs_investment_math::HypothesisEvaluationSummary` without coupling
 /// `cs-domain` to `cs-analytics`.
 /// When `expect_above == true`, the mechanism fires strictly above `threshold` (`v > threshold`);
 /// when `expect_above == false`, it fires strictly below `threshold` (`v < threshold`).
@@ -228,6 +228,9 @@ pub struct PureSignalConfig {
     pub cost_ladder: Vec<CostStressSpec>,
 }
 
+/// `f64` twin of `PureSignalConfig::default().min_capital_floor`, for front ends that take floats.
+pub const DEFAULT_MIN_CAPITAL_FLOOR_F64: f64 = 50.0;
+
 impl Default for PureSignalConfig {
     fn default() -> Self {
         Self {
@@ -304,6 +307,14 @@ pub struct PureSignalReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn min_capital_floor_default_matches_its_f64_twin() {
+        assert_eq!(
+            Decimal::try_from(DEFAULT_MIN_CAPITAL_FLOOR_F64).unwrap(),
+            PureSignalConfig::default().min_capital_floor
+        );
+    }
 
     #[test]
     fn pure_signal_config_validation() {

@@ -1,5 +1,7 @@
 //! Covariance shrinkage, downside tail correlation, and constrained portfolio allocators.
 
+use crate::InvestmentMathError;
+
 /// Output of Ledoit-Wolf constant-correlation shrinkage covariance estimation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShrinkageCovResult {
@@ -9,28 +11,32 @@ pub struct ShrinkageCovResult {
     pub correlation: Vec<Vec<f64>>,
 }
 
-fn validate_returns_matrix(returns_matrix: &[Vec<f64>]) -> Result<(usize, usize), String> {
+fn validate_returns_matrix(
+    returns_matrix: &[Vec<f64>],
+) -> Result<(usize, usize), InvestmentMathError> {
     let t = returns_matrix.len();
     if t < 2 {
-        return Err(format!(
+        return Err(InvestmentMathError::InvalidInput(format!(
             "returns_matrix requires >= 2 observations, got {t}"
-        ));
+        )));
     }
     let m = returns_matrix[0].len();
     if m == 0 {
-        return Err("returns_matrix must have >= 1 column".to_string());
+        return Err(InvestmentMathError::InvalidInput(
+            "returns_matrix must have >= 1 column".to_string(),
+        ));
     }
     for (r_idx, row) in returns_matrix.iter().enumerate() {
         if row.len() != m {
-            return Err(format!(
+            return Err(InvestmentMathError::DimensionMismatch(format!(
                 "returns_matrix row {r_idx} has length {}, expected {m}",
                 row.len()
-            ));
+            )));
         }
         if let Some((c_idx, val)) = row.iter().enumerate().find(|(_, v)| !v.is_finite()) {
-            return Err(format!(
+            return Err(InvestmentMathError::NonFinite(format!(
                 "returns_matrix[{r_idx}][{c_idx}] is non-finite ({val})"
-            ));
+            )));
         }
     }
     Ok((t, m))
@@ -38,7 +44,7 @@ fn validate_returns_matrix(returns_matrix: &[Vec<f64>]) -> Result<(usize, usize)
 
 /// Check positive semi-definiteness via symmetric pivoted `L D L^T` Cholesky decomposition.
 /// Allows rank-deficient PSD matrices (pivots `>= -1e-12 * max_diag`) while rejecting strictly negative eigenvalues.
-fn validate_psd(cov: &[Vec<f64>]) -> Result<(), String> {
+fn validate_psd(cov: &[Vec<f64>]) -> Result<(), InvestmentMathError> {
     let m = cov.len();
     let max_diag = (0..m).map(|i| cov[i][i]).fold(0.0_f64, f64::max);
     let tol = 1e-12 * max_diag.max(1e-18);
@@ -51,22 +57,26 @@ fn validate_psd(cov: &[Vec<f64>]) -> Result<(), String> {
             .iter()
             .enumerate()
             .max_by(|(_, &i), (_, &j)| a[i][i].total_cmp(&a[j][j]))
-            .ok_or_else(|| "empty Schur complement during PSD check".to_string())?;
+            .ok_or_else(|| {
+                InvestmentMathError::NumericalFailure(
+                    "empty Schur complement during PSD check".to_string(),
+                )
+            })?;
         let piv = a[piv_idx][piv_idx];
         if piv < -tol {
-            return Err(format!(
-                "covariance matrix is not positive semi-definite (negative pivot {piv:.3e})"
-            ));
+            return Err(InvestmentMathError::NotPositiveSemiDefinite(format!(
+                "(negative pivot {piv:.3e})"
+            )));
         }
         // Reject off-diagonal residual when the largest remaining diagonal is zero
         if piv <= tol {
             for &i in &remaining[step..] {
                 for &j in &remaining[step..] {
                     if a[i][j].abs() > tol {
-                        return Err(format!(
-                            "covariance matrix is not positive semi-definite (residual {i},{j} = {:.3e})",
+                        return Err(InvestmentMathError::NotPositiveSemiDefinite(format!(
+                            "(residual {i},{j} = {:.3e})",
                             a[i][j]
-                        ));
+                        )));
                     }
                 }
             }
@@ -85,44 +95,50 @@ fn validate_psd(cov: &[Vec<f64>]) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_cov_matrix(cov: &[Vec<f64>]) -> Result<usize, String> {
+fn validate_cov_matrix(cov: &[Vec<f64>]) -> Result<usize, InvestmentMathError> {
     let m = cov.len();
     if m == 0 {
-        return Err("covariance matrix must be non-empty".to_string());
+        return Err(InvestmentMathError::InvalidInput(
+            "covariance matrix must be non-empty".to_string(),
+        ));
     }
     for (i, row) in cov.iter().enumerate() {
         if row.len() != m {
-            return Err(format!(
+            return Err(InvestmentMathError::DimensionMismatch(format!(
                 "covariance row {i} has length {}, expected {m}",
                 row.len()
-            ));
+            )));
         }
         for (j, &val) in row.iter().enumerate() {
             if !val.is_finite() {
-                return Err(format!("covariance[{i}][{j}] is non-finite ({val})"));
+                return Err(InvestmentMathError::NonFinite(format!(
+                    "covariance[{i}][{j}] is non-finite ({val})"
+                )));
             }
             if (val - cov[j][i]).abs() > 1e-9 * (1.0 + val.abs().max(cov[j][i].abs())) {
-                return Err(format!(
+                return Err(InvestmentMathError::InvalidInput(format!(
                     "covariance matrix is asymmetric at ({i},{j}): {val} vs {}",
                     cov[j][i]
-                ));
+                )));
             }
         }
         if cov[i][i] < 0.0 {
-            return Err(format!(
+            return Err(InvestmentMathError::InvalidInput(format!(
                 "covariance diagonal [{i}][{i}] must be >= 0, got {}",
                 cov[i][i]
-            ));
+            )));
         }
     }
     validate_psd(cov)?;
     Ok(m)
 }
 
-fn validate_max_weight(max_weight: Option<f64>) -> Result<f64, String> {
+fn validate_max_weight(max_weight: Option<f64>) -> Result<f64, InvestmentMathError> {
     let w_max = max_weight.unwrap_or(1.0);
     if !w_max.is_finite() || !(0.0 < w_max && w_max <= 1.0) {
-        return Err(format!("max_weight must be finite in (0, 1], got {w_max}"));
+        return Err(InvestmentMathError::InvalidInput(format!(
+            "max_weight must be finite in (0, 1], got {w_max}"
+        )));
     }
     Ok(w_max)
 }
@@ -146,7 +162,7 @@ fn column_means(returns_matrix: &[Vec<f64>], m: usize) -> Vec<f64> {
 /// `returns_matrix` is `T` observations × `M` assets. Rejects zero-variance columns explicitly.
 pub fn ledoit_wolf_constant_corr(
     returns_matrix: &[Vec<f64>],
-) -> Result<ShrinkageCovResult, String> {
+) -> Result<ShrinkageCovResult, InvestmentMathError> {
     let (t, m) = validate_returns_matrix(returns_matrix)?;
     let tf = t as f64;
     let means = column_means(returns_matrix, m);
@@ -180,7 +196,10 @@ pub fn ledoit_wolf_constant_corr(
 
     for (i, row) in s_mle.iter().enumerate() {
         if row[i] <= 1e-18 {
-            return Err(format!("asset {i} has zero variance ({})", row[i]));
+            return Err(InvestmentMathError::InvalidInput(format!(
+                "asset {i} has zero variance ({})",
+                row[i]
+            )));
         }
     }
 
@@ -296,7 +315,7 @@ pub fn ledoit_wolf_constant_corr(
 /// Returns `None` for entries when fewer than 2 downside days exist or either column has zero variance.
 pub fn downside_correlation_matrix(
     returns_matrix: &[Vec<f64>],
-) -> Result<Vec<Vec<Option<f64>>>, String> {
+) -> Result<Vec<Vec<Option<f64>>>, InvestmentMathError> {
     let (_, m) = validate_returns_matrix(returns_matrix)?;
     let downside_rows: Vec<&Vec<f64>> = returns_matrix
         .iter()
@@ -348,9 +367,11 @@ pub fn downside_correlation_matrix(
 }
 
 /// Equal-weight allocation capped at `max_weight` per sleeve (remainder held in cash).
-pub fn equal_weight(n: usize, max_weight: Option<f64>) -> Result<Vec<f64>, String> {
+pub fn equal_weight(n: usize, max_weight: Option<f64>) -> Result<Vec<f64>, InvestmentMathError> {
     if n == 0 {
-        return Err("number of assets must be >= 1".to_string());
+        return Err(InvestmentMathError::InvalidInput(
+            "number of assets must be >= 1".to_string(),
+        ));
     }
     let w_max = validate_max_weight(max_weight)?;
     let w = (1.0 / n as f64).min(w_max);
@@ -393,15 +414,18 @@ fn cap_proportional(scores: &[f64], w_max: f64) -> Vec<f64> {
 }
 
 /// Inverse-volatility allocation capped at `max_weight` per sleeve.
-pub fn inverse_volatility(cov: &[Vec<f64>], max_weight: Option<f64>) -> Result<Vec<f64>, String> {
+pub fn inverse_volatility(
+    cov: &[Vec<f64>],
+    max_weight: Option<f64>,
+) -> Result<Vec<f64>, InvestmentMathError> {
     let m = validate_cov_matrix(cov)?;
     let w_max = validate_max_weight(max_weight)?;
     let mut inv_vol = Vec::with_capacity(m);
     for (i, row) in cov.iter().enumerate() {
         if row[i] <= 1e-18 {
-            return Err(format!(
+            return Err(InvestmentMathError::InvalidInput(format!(
                 "covariance diagonal [{i}][{i}] must be > 0 for IVP"
-            ));
+            )));
         }
         inv_vol.push(1.0 / row[i].sqrt());
     }
@@ -419,7 +443,7 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 }
 
 /// Solve linear system `A x = b` via Gaussian elimination with partial pivoting and scale-relative tolerance.
-fn solve_linear(a: &[Vec<f64>], b: &[f64]) -> Result<Vec<f64>, String> {
+fn solve_linear(a: &[Vec<f64>], b: &[f64]) -> Result<Vec<f64>, InvestmentMathError> {
     let n = b.len();
     let max_abs = a
         .iter()
@@ -444,7 +468,9 @@ fn solve_linear(a: &[Vec<f64>], b: &[f64]) -> Result<Vec<f64>, String> {
             }
         }
         if pivot_abs <= pivot_tol || !pivot_abs.is_finite() {
-            return Err("matrix is singular or numerically ill-conditioned".to_string());
+            return Err(InvestmentMathError::SingularMatrix(
+                "matrix is singular or numerically ill-conditioned".to_string(),
+            ));
         }
         if pivot_row != col {
             aug.swap(col, pivot_row);
@@ -467,25 +493,32 @@ fn solve_linear(a: &[Vec<f64>], b: &[f64]) -> Result<Vec<f64>, String> {
         }
         x[i] = sum / aug[i][i];
         if !x[i].is_finite() {
-            return Err("linear solver produced non-finite value".to_string());
+            return Err(InvestmentMathError::NonFinite(
+                "linear solver produced non-finite value".to_string(),
+            ));
         }
     }
     Ok(x)
 }
 
 /// Risk contribution share `w_i * (Sigma w)_i / (w^T Sigma w)` for each asset.
-pub fn risk_contributions(cov: &[Vec<f64>], weights: &[f64]) -> Result<Vec<f64>, String> {
+pub fn risk_contributions(
+    cov: &[Vec<f64>],
+    weights: &[f64],
+) -> Result<Vec<f64>, InvestmentMathError> {
     let m = validate_cov_matrix(cov)?;
     if weights.len() != m {
-        return Err(format!(
+        return Err(InvestmentMathError::DimensionMismatch(format!(
             "weights length {} does not match covariance size {m}",
             weights.len()
-        ));
+        )));
     }
     let sigma_w = mat_vec(cov, weights);
     let total_var = dot(weights, &sigma_w);
     if !total_var.is_finite() || total_var <= 1e-24 {
-        return Err("portfolio variance is zero or non-finite".to_string());
+        return Err(InvestmentMathError::NumericalFailure(
+            "portfolio variance is zero or non-finite".to_string(),
+        ));
     }
     Ok(weights
         .iter()
@@ -503,7 +536,7 @@ fn solve_erc_subproblem(
     free: &[usize],
     w_fixed: &[f64],
     target_sum: f64,
-) -> Result<Vec<f64>, String> {
+) -> Result<Vec<f64>, InvestmentMathError> {
     let k = free.len();
     if k == 0 {
         return Ok(Vec::new());
@@ -623,7 +656,9 @@ fn solve_erc_subproblem(
         }
     }
 
-    Err("constrained ERC Newton solver failed to converge".to_string())
+    Err(InvestmentMathError::NumericalFailure(
+        "constrained ERC Newton solver failed to converge".to_string(),
+    ))
 }
 
 /// Exact Equal Risk Contribution (Risk Parity) via active-set Spinu (2013) damped Newton solver.
@@ -635,14 +670,14 @@ fn solve_erc_subproblem(
 pub fn equal_risk_contribution(
     cov: &[Vec<f64>],
     max_weight: Option<f64>,
-) -> Result<Vec<f64>, String> {
+) -> Result<Vec<f64>, InvestmentMathError> {
     let m = validate_cov_matrix(cov)?;
     let w_max = validate_max_weight(max_weight)?;
     for (i, row) in cov.iter().enumerate() {
         if row[i] <= 1e-18 {
-            return Err(format!(
+            return Err(InvestmentMathError::InvalidInput(format!(
                 "covariance diagonal [{i}][{i}] must be > 0 for ERC"
-            ));
+            )));
         }
     }
     if m == 1 || (m as f64) * w_max <= 1.0 + 1e-12 {
@@ -692,14 +727,16 @@ pub fn equal_risk_contribution(
             .map(|rc| (rc - mean_free_rc).abs())
             .fold(0.0_f64, f64::max);
         if max_err >= 1e-8 {
-            return Err(format!(
+            return Err(InvestmentMathError::NumericalFailure(format!(
                 "ERC solver failed to meet 1e-8 risk-parity tolerance on free assets (max_err={max_err:.3e})"
-            ));
+            )));
         }
         return Ok(w);
     }
 
-    Err("ERC active-set loop exhausted without convergence".to_string())
+    Err(InvestmentMathError::NumericalFailure(
+        "ERC active-set loop exhausted without convergence".to_string(),
+    ))
 }
 
 /// Exact Euclidean projection of `v` onto `{0 <= w_i <= w_max, sum(w) <= 1.0}`.
@@ -725,7 +762,10 @@ fn project_capped_simplex(v: &[f64], w_max: f64) -> Vec<f64> {
 /// Jorion (1986) Bayes-Stein shrunk expected return vector.
 ///
 /// Propagates singular/ill-conditioned covariance errors explicitly instead of silently falling back.
-fn bayes_stein_mean(returns_matrix: &[Vec<f64>], cov: &[Vec<f64>]) -> Result<Vec<f64>, String> {
+fn bayes_stein_mean(
+    returns_matrix: &[Vec<f64>],
+    cov: &[Vec<f64>],
+) -> Result<Vec<f64>, InvestmentMathError> {
     let t = returns_matrix.len() as f64;
     let m = cov.len();
     let mu_bar = column_means(returns_matrix, m);
@@ -733,16 +773,24 @@ fn bayes_stein_mean(returns_matrix: &[Vec<f64>], cov: &[Vec<f64>]) -> Result<Vec
         return Ok(mu_bar);
     }
     let ones = vec![1.0; m];
-    let inv_cov_1 = solve_linear(cov, &ones)
-        .map_err(|e| format!("Bayes-Stein shrinkage failed inverting covariance: {e}"))?;
+    let inv_cov_1 = solve_linear(cov, &ones).map_err(|e| {
+        InvestmentMathError::SingularMatrix(format!(
+            "Bayes-Stein shrinkage failed inverting covariance: {e}"
+        ))
+    })?;
     let denom = dot(&ones, &inv_cov_1);
     if denom <= 1e-18 || !denom.is_finite() {
-        return Err("Bayes-Stein GMV denominator is zero or non-finite".to_string());
+        return Err(InvestmentMathError::NumericalFailure(
+            "Bayes-Stein GMV denominator is zero or non-finite".to_string(),
+        ));
     }
     let gmv_mean = dot(&mu_bar, &inv_cov_1) / denom;
     let diff: Vec<f64> = mu_bar.iter().map(|&x| x - gmv_mean).collect();
-    let inv_cov_diff = solve_linear(cov, &diff)
-        .map_err(|e| format!("Bayes-Stein shrinkage failed solving quadratic form: {e}"))?;
+    let inv_cov_diff = solve_linear(cov, &diff).map_err(|e| {
+        InvestmentMathError::SingularMatrix(format!(
+            "Bayes-Stein shrinkage failed solving quadratic form: {e}"
+        ))
+    })?;
     let quad = dot(&diff, &inv_cov_diff).max(0.0);
     let num = (m + 2) as f64;
     let phi = (num / (num + t * quad)).clamp(0.0, 1.0);
@@ -762,18 +810,18 @@ pub fn shrinkage_mean_variance(
     cov: &[Vec<f64>],
     risk_aversion: f64,
     max_weight: Option<f64>,
-) -> Result<Vec<f64>, String> {
+) -> Result<Vec<f64>, InvestmentMathError> {
     let (_, m) = validate_returns_matrix(returns_matrix)?;
     let cm = validate_cov_matrix(cov)?;
     if m != cm {
-        return Err(format!(
+        return Err(InvestmentMathError::DimensionMismatch(format!(
             "returns columns ({m}) do not match covariance dimension ({cm})"
-        ));
+        )));
     }
     if !risk_aversion.is_finite() || risk_aversion <= 0.0 {
-        return Err(format!(
+        return Err(InvestmentMathError::InvalidInput(format!(
             "risk_aversion must be finite and > 0, got {risk_aversion}"
-        ));
+        )));
     }
     let w_max = validate_max_weight(max_weight)?;
     let mu_bs = bayes_stein_mean(returns_matrix, cov)?;
@@ -841,7 +889,9 @@ pub fn shrinkage_mean_variance(
         w = w_next;
     }
 
-    Err("FISTA shrinkage mean-variance solver failed to converge within max_iter".to_string())
+    Err(InvestmentMathError::NumericalFailure(
+        "FISTA shrinkage mean-variance solver failed to converge within max_iter".to_string(),
+    ))
 }
 
 /// Compute exact empirical CVaR_alpha of portfolio weights `w` on `returns_matrix`.
@@ -866,19 +916,23 @@ pub fn cvar_constrained_allocation(
     alpha: f64,
     max_cvar: f64,
     max_weight: Option<f64>,
-) -> Result<Vec<f64>, String> {
+) -> Result<Vec<f64>, InvestmentMathError> {
     let (t, m) = validate_returns_matrix(returns_matrix)?;
     let cm = validate_cov_matrix(cov)?;
     if m != cm {
-        return Err(format!(
+        return Err(InvestmentMathError::DimensionMismatch(format!(
             "returns columns ({m}) do not match covariance dimension ({cm})"
-        ));
+        )));
     }
     if !alpha.is_finite() || !(0.5..1.0).contains(&alpha) {
-        return Err(format!("alpha must be finite in [0.5, 1), got {alpha}"));
+        return Err(InvestmentMathError::InvalidInput(format!(
+            "alpha must be finite in [0.5, 1), got {alpha}"
+        )));
     }
     if !max_cvar.is_finite() || max_cvar <= 0.0 {
-        return Err(format!("max_cvar must be finite and > 0, got {max_cvar}"));
+        return Err(InvestmentMathError::InvalidInput(format!(
+            "max_cvar must be finite and > 0, got {max_cvar}"
+        )));
     }
     let w_max = validate_max_weight(max_weight)?;
 

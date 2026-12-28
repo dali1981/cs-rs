@@ -8,11 +8,6 @@ use cs_domain::investment::{
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
-use cs_analytics::investment::{
-    cvar_constrained_allocation, downside_correlation_matrix, downside_deviation,
-    equal_risk_contribution, equal_weight, inverse_volatility, ledoit_wolf_constant_corr, mean,
-    risk_contributions, sample_std, shrinkage_mean_variance,
-};
 use cs_domain::datetime::EASTERN;
 use cs_domain::investment::{
     AllocationPolicy, CalendarSeriesMode, CostStressSpec, DependenceMatrix, EntryOrdering,
@@ -22,6 +17,11 @@ use cs_domain::investment::{
     SleeveWeight, TradeUnitSnapshot, UnitRiskMeasure,
 };
 use cs_domain::TradingCalendar;
+use cs_investment_math::{
+    cvar_constrained_allocation, downside_correlation_matrix, downside_deviation,
+    equal_risk_contribution, equal_weight, inverse_volatility, ledoit_wolf_constant_corr, mean,
+    risk_contributions, sample_std, shrinkage_mean_variance,
+};
 use cs_position::sizing::{
     compute_entry_min_capital_floor, entry_hygiene_flags_for_snapshot,
     stress_round_trip_cost_for_contracts, validate_policy_and_risk_measure, ClosedUnitReturn,
@@ -860,9 +860,8 @@ fn filter_nonzero_variance_series(
 fn compute_dependence_matrix(
     aligned: &AlignedSeries,
 ) -> Result<(DependenceMatrix, Vec<Vec<f64>>), InvestmentError> {
-    let lw = ledoit_wolf_constant_corr(&aligned.matrix).map_err(InvestmentError::Optimization)?;
-    let downside =
-        downside_correlation_matrix(&aligned.matrix).map_err(InvestmentError::Optimization)?;
+    let lw = ledoit_wolf_constant_corr(&aligned.matrix)?;
+    let downside = downside_correlation_matrix(&aligned.matrix)?;
     let shrunk = lw.shrunk_covariance.clone();
     Ok((
         DependenceMatrix {
@@ -940,21 +939,14 @@ fn optimize_weights(
 ) -> Result<Vec<f64>, InvestmentError> {
     let m = cov.len();
     let raw = match policy {
-        AllocationPolicy::EqualWeight => {
-            equal_weight(m, max_sleeve_weight).map_err(InvestmentError::Optimization)?
-        }
-        AllocationPolicy::InverseVolatility => {
-            inverse_volatility(cov, max_sleeve_weight).map_err(InvestmentError::Optimization)?
-        }
-        AllocationPolicy::EqualRiskContribution => equal_risk_contribution(cov, max_sleeve_weight)
-            .map_err(InvestmentError::Optimization)?,
+        AllocationPolicy::EqualWeight => equal_weight(m, max_sleeve_weight)?,
+        AllocationPolicy::InverseVolatility => inverse_volatility(cov, max_sleeve_weight)?,
+        AllocationPolicy::EqualRiskContribution => equal_risk_contribution(cov, max_sleeve_weight)?,
         AllocationPolicy::ShrinkageMeanVariance { risk_aversion } => {
-            shrinkage_mean_variance(returns_matrix, cov, *risk_aversion, max_sleeve_weight)
-                .map_err(InvestmentError::Optimization)?
+            shrinkage_mean_variance(returns_matrix, cov, *risk_aversion, max_sleeve_weight)?
         }
         AllocationPolicy::CvarConstrained { alpha, max_cvar } => {
-            cvar_constrained_allocation(returns_matrix, cov, *alpha, *max_cvar, max_sleeve_weight)
-                .map_err(InvestmentError::Optimization)?
+            cvar_constrained_allocation(returns_matrix, cov, *alpha, *max_cvar, max_sleeve_weight)?
         }
     };
 

@@ -41,7 +41,7 @@ def fake_node(pkg_id: str, dep_ids: list[str]) -> dict:
     }
 
 
-def clean_14_crate_metadata() -> dict:
+def clean_15_crate_metadata() -> dict:
     packages = []
     members = []
     nodes = []
@@ -56,12 +56,12 @@ def clean_14_crate_metadata() -> dict:
 
 
 class CheckInternalDependenciesTests(unittest.TestCase):
-    def test_clean_14_crate_workspace_passes(self) -> None:
-        metadata = clean_14_crate_metadata()
+    def test_clean_15_crate_workspace_passes(self) -> None:
+        metadata = clean_15_crate_metadata()
         self.assertEqual(check_dependencies.check_internal_dependencies(metadata), [])
 
     def test_unlisted_workspace_crate_fails_closed(self) -> None:
-        metadata = clean_14_crate_metadata()
+        metadata = clean_15_crate_metadata()
         metadata["packages"].append(fake_package("cs-mystery-id", "cs-mystery", []))
         metadata["workspace_members"].append("cs-mystery-id")
         violations = check_dependencies.check_internal_dependencies(metadata)
@@ -71,7 +71,7 @@ class CheckInternalDependenciesTests(unittest.TestCase):
         )
 
     def test_stale_allow_list_entry_fails_closed(self) -> None:
-        metadata = clean_14_crate_metadata()
+        metadata = clean_15_crate_metadata()
         metadata["packages"] = [
             p for p in metadata["packages"] if p["name"] != "cs-studies"
         ]
@@ -88,7 +88,7 @@ class CheckInternalDependenciesTests(unittest.TestCase):
         )
 
     def test_disallowed_direct_internal_dep_fails_all_kinds(self) -> None:
-        metadata = clean_14_crate_metadata()
+        metadata = clean_15_crate_metadata()
         for pkg in metadata["packages"]:
             if pkg["name"] == "cs-domain":
                 pkg["dependencies"].extend(
@@ -108,7 +108,7 @@ class CheckInternalDependenciesTests(unittest.TestCase):
         self.assertIn("cs-pricing (build)", joined)
 
     def test_disallowed_transitive_internal_dep_fails(self) -> None:
-        metadata = clean_14_crate_metadata()
+        metadata = clean_15_crate_metadata()
         # Inject a transitive path cs-domain -> external-bridge -> cs-cli in resolve graph.
         metadata["packages"].append(
             fake_package("ext-bridge-id", "ext-bridge", [fake_dep("cs-cli")])
@@ -150,6 +150,7 @@ class CheckExternalDependenciesTests(unittest.TestCase):
         forbidden = [
             "cs-domain",
             "cs-analytics",
+            "cs-investment-math",
             "cs-pricing",
             "cs-strategy",
             "cs-position",

@@ -5,10 +5,10 @@
 
 use rust_decimal::Decimal;
 
-use super::CONTRACT_MULTIPLIER;
 use crate::trading_costs::{
     TradeSide, TradingContext, TradingCost, TradingCostBreakdown, TradingCostCalculator,
 };
+use crate::CONTRACT_MULTIPLIER;
 
 /// IV-based slippage model
 ///
@@ -52,7 +52,7 @@ impl IVBasedSlippage {
             base_spread_pct,
             iv_multiplier,
             max_spread_pct: 0.20, // 20% max spread
-            multiplier: CONTRACT_MULTIPLIER,
+            multiplier: CONTRACT_MULTIPLIER as u32,
         }
     }
 

@@ -32,3 +32,9 @@ pub enum InvestmentError {
     #[error("numeric overflow in {context}")]
     NumericOverflow { context: &'static str },
 }
+
+impl From<cs_investment_math::InvestmentMathError> for InvestmentError {
+    fn from(err: cs_investment_math::InvestmentMathError) -> Self {
+        Self::Optimization(err.to_string())
+    }
+}

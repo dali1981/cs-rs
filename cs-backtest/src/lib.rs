@@ -4,6 +4,7 @@ pub mod artifacts;
 pub mod config;
 pub mod engine;
 pub mod investment;
+pub mod reporting;
 
 // Preserve flat module paths for internal and external callers
 pub use engine::{backtest_use_case, batch, matrix, runner, trade_simulator, trade_view};
@@ -19,6 +20,7 @@ pub use backtest_use_case::{
     BacktestError, BacktestResult, BacktestUseCase, TradeGenerationError, TradeResultMethods,
 };
 pub use matrix::MatrixBacktestResult;
+pub use reporting::{BprMetricsSummary, MatrixSummary, VehicleMatrixSummary};
 pub use trade_view::{LegExecutionView, TradeResultView};
 
 // Execution framework

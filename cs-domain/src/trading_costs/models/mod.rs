@@ -25,6 +25,3 @@ pub use half_spread::HalfSpreadSlippage;
 pub use iv_based::IVBasedSlippage;
 pub use no_cost::NoCost;
 pub use percentage::PercentageOfPremiumSlippage;
-
-/// Standard options contract multiplier
-const CONTRACT_MULTIPLIER: u32 = 100;

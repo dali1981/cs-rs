@@ -1,15 +1,11 @@
 //! Shared-snapshot multi-vehicle matrix command handler.
 
-use std::collections::HashMap;
-
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use console::style;
 use cs_backtest::MatrixBacktestResult;
-use cs_domain::{HasAccounting, ReturnBasis, TradingPeriodSpec};
+use cs_domain::TradingPeriodSpec;
 use cs_strategy::{RuleEvaluator, SignalSpec};
-use rust_decimal::prelude::ToPrimitive;
-use rust_decimal::Decimal;
 use tabled::{Table, Tabled};
 
 use cs_app::artifacts;
@@ -87,95 +83,39 @@ fn infer_signal_name(spec: &TradingPeriodSpec) -> String {
 }
 
 fn print_summary_table(result: &MatrixBacktestResult) {
-    let mut drop_counts: HashMap<&str, usize> = HashMap::new();
-    for (vehicle_id, _) in &result.dropped_events {
-        *drop_counts.entry(vehicle_id.as_str()).or_insert(0) += 1;
-    }
-
-    let rows: Vec<VehicleSummaryRow> = result
+    let summary = result.summary();
+    let rows: Vec<VehicleSummaryRow> = summary
         .vehicles
         .iter()
-        .map(|vehicle_id| {
-            let trades: Vec<_> = result
-                .results
-                .iter()
-                .filter(|r| &r.vehicle_id == vehicle_id)
-                .collect();
-            let n = trades.len();
-            let wins = trades
-                .iter()
-                .filter(|r| r.total_pnl_with_hedge.unwrap_or(r.pnl) > Decimal::ZERO)
-                .count();
-            let total_pnl: Decimal = trades
-                .iter()
-                .map(|r| r.total_pnl_with_hedge.unwrap_or(r.pnl))
-                .sum();
-            let mean_pnl = (n > 0).then(|| total_pnl / Decimal::from(n));
-            let ret_vals: Vec<f64> = trades
-                .iter()
-                .filter_map(|r| {
-                    let denom = r.return_basis_value_with(
-                        ReturnBasis::CapitalRequired,
-                        result.hedge_capital_basis,
-                        result.hedge_margin_rate,
-                    )?;
-                    if denom <= Decimal::ZERO {
-                        return None;
-                    }
-                    let pnl = r.total_pnl_with_hedge.unwrap_or(r.pnl);
-                    (pnl / denom * Decimal::from(100)).to_f64()
-                })
-                .collect();
-            let mean_ret = if ret_vals.is_empty() {
-                None
-            } else {
-                Some(ret_vals.iter().sum::<f64>() / ret_vals.len() as f64)
-            };
-            let all_print = trades
-                .iter()
-                .filter(|r| {
-                    r.n_legs > 0
-                        && usize::from(r.entry_leg_sources.print) == r.n_legs
-                        && usize::from(r.exit_leg_sources.print) == r.n_legs
-                })
-                .count();
-            let arb = trades.iter().filter(|r| r.has_static_arb_violation).count();
-            let dte0 = trades.iter().filter(|r| r.is_0dte_exit).count();
-            let drops = drop_counts.get(vehicle_id.as_str()).copied().unwrap_or(0);
-
-            VehicleSummaryRow {
-                vehicle: vehicle_id.clone(),
-                n,
-                win_pct: if n > 0 {
-                    format!("{:.1}%", wins as f64 / n as f64 * 100.0)
-                } else {
-                    "n/a".to_string()
-                },
-                total_pnl: format!("${total_pnl:.2}"),
-                mean_pnl: match mean_pnl {
-                    Some(m) => format!("${m:.2}"),
-                    None => "n/a".to_string(),
-                },
-                mean_ret_pct: output::or_na(mean_ret, 2, "%"),
-                all_print,
-                arb,
-                dte0,
-                drops,
-            }
+        .map(|v| VehicleSummaryRow {
+            vehicle: v.vehicle_id.clone(),
+            n: v.n,
+            win_pct: match v.win_rate {
+                Some(rate) => format!("{:.1}%", rate * 100.0),
+                None => "n/a".to_string(),
+            },
+            total_pnl: format!("${:.2}", v.total_pnl),
+            mean_pnl: match v.mean_pnl {
+                Some(m) => format!("${m:.2}"),
+                None => "n/a".to_string(),
+            },
+            mean_ret_pct: output::or_na(v.mean_return_pct, 2, "%"),
+            all_print: v.all_print,
+            arb: v.arb_violations,
+            dte0: v.dte0_exits,
+            drops: v.drops,
         })
         .collect();
 
     println!("{}", style("Matrix Results:").bold().green());
-    println!("  Signal: {}", style(&result.signal_name).cyan());
+    println!("  Signal: {}", style(&summary.signal_name).cyan());
     println!(
         "  Opportunities: {} | Executed: {} | Dropped: {}",
-        result.total_opportunities,
-        result.results.len(),
-        result.dropped_events.len()
+        summary.total_opportunities, summary.executed_trades, summary.dropped_trades
     );
-    let degraded = result.degraded_enrichment_counts();
+    let degraded = &summary.degraded_enrichments;
     if !degraded.is_empty() {
-        let summary = degraded
+        let counts = degraded
             .iter()
             .map(|(tag, count)| format!("{tag}={count}"))
             .collect::<Vec<_>>()
@@ -183,8 +123,8 @@ fn print_summary_table(result: &MatrixBacktestResult) {
         println!(
             "  {}",
             style(format!(
-                "Degraded enrichments ({} trade(s)): {summary}",
-                result.degraded_trade_count()
+                "Degraded enrichments ({} trade(s)): {counts}",
+                summary.degraded_trade_count
             ))
             .yellow()
         );

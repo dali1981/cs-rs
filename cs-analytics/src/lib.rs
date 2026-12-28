@@ -6,7 +6,6 @@ pub mod atm_iv_computer;
 pub mod black_scholes;
 pub mod delta_surface;
 pub mod greeks;
-pub mod investment;
 pub mod iv_model;
 pub mod iv_surface;
 pub mod math_utils;
@@ -15,6 +14,7 @@ pub mod pnl_attribution;
 pub mod realized_volatility;
 pub mod selection_model;
 pub mod straddle;
+pub mod stress_loss;
 pub mod svi;
 pub mod svi_fitter;
 pub mod vol_slice;
@@ -43,6 +43,7 @@ pub use selection_model::{
     DeltaSpaceSelection, SelectionIVPair, SelectionIVProvider, SelectionModel, StrikeSpaceSelection,
 };
 pub use straddle::{StraddlePrice, StraddlePriceComputer};
+pub use stress_loss::{compute_bs_stress_loss, StressLegInput, StressLossError};
 pub use svi::{SVIError, SVIParams};
 pub use svi_fitter::{SVIFitter, SVIFitterConfig};
 pub use vol_slice::{delta_to_strike_with_iv, InterpolationMode, OptionDelta, VolSlice};

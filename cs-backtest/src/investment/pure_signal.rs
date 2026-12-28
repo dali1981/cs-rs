@@ -4,16 +4,16 @@ use super::error::InvestmentError;
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
-use cs_analytics::investment::{
-    compute_inference_summary, compute_return_distribution, mean, newey_west_se, sample_std,
-    ReturnDistributionSummary,
-};
 use cs_domain::investment::{
     CalendarBookSummary, CalendarReturnPoint, CalendarSeriesMode, CostStressOutcome,
     CostStressSpec, HygieneAudit, InferenceSummary, PureSignalConfig, PureSignalReport,
     QuantileSummary, ReturnDistribution, TradeUnitSnapshot, UnitEconomics, UnitHygieneFlag,
 };
 use cs_domain::{HedgeCapitalBasis, StructuredTradeResult, TradingCalendar, CONTRACT_MULTIPLIER};
+use cs_investment_math::{
+    compute_inference_summary, compute_return_distribution, mean, newey_west_se, sample_std,
+    ReturnDistributionSummary,
+};
 use cs_position::sizing::{
     compute_expected_move_100x, compute_min_capital_floor, hygiene_flags_for_snapshot,
     stress_round_trip_cost_for_contracts, unit_snapshot_from_structured_result,

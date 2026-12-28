@@ -1,5 +1,6 @@
 //! Pure statistical distribution, tail-risk, cluster-SE, HAC, and PSR/DSR kernels.
 
+use crate::InvestmentMathError;
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Datelike, NaiveDate};
@@ -361,15 +362,17 @@ fn epoch_day(date: NaiveDate) -> i64 {
 fn validate_trial_params(
     trial_count: usize,
     sr_variance_across_trials: Option<f64>,
-) -> Result<(), String> {
+) -> Result<(), InvestmentMathError> {
     if trial_count == 0 {
-        return Err("trial_count must be >= 1".to_string());
+        return Err(InvestmentMathError::InvalidInput(
+            "trial_count must be >= 1".to_string(),
+        ));
     }
     if let Some(var) = sr_variance_across_trials {
         if !var.is_finite() || var < 0.0 {
-            return Err(format!(
+            return Err(InvestmentMathError::InvalidInput(format!(
                 "sr_variance_across_trials must be finite and >= 0, got {var}"
-            ));
+            )));
         }
     }
     Ok(())
@@ -566,12 +569,15 @@ pub fn compute_inference_summary(
     }
 }
 
-fn validate_date_order(entry_dates: &[NaiveDate], exit_dates: &[NaiveDate]) -> Result<(), String> {
+fn validate_date_order(
+    entry_dates: &[NaiveDate],
+    exit_dates: &[NaiveDate],
+) -> Result<(), InvestmentMathError> {
     for (i, (&entry, &exit)) in entry_dates.iter().zip(exit_dates.iter()).enumerate() {
         if exit < entry {
-            return Err(format!(
+            return Err(InvestmentMathError::InvalidInput(format!(
                 "exit_dates[{i}] ({exit}) < entry_dates[{i}] ({entry})"
-            ));
+            )));
         }
     }
     Ok(())
@@ -584,20 +590,24 @@ pub fn compute_date_clustered_inference(
     exit_dates: &[NaiveDate],
     trial_count: usize,
     sr_variance_across_trials: Option<f64>,
-) -> Result<DateClusteredInferenceSummary, String> {
+) -> Result<DateClusteredInferenceSummary, InvestmentMathError> {
     if returns.is_empty() {
-        return Err("returns must be non-empty".to_string());
+        return Err(InvestmentMathError::InvalidInput(
+            "returns must be non-empty".to_string(),
+        ));
     }
     if returns.len() != entry_dates.len() || returns.len() != exit_dates.len() {
-        return Err(format!(
+        return Err(InvestmentMathError::DimensionMismatch(format!(
             "mismatched slice lengths: returns={}, entry_dates={}, exit_dates={}",
             returns.len(),
             entry_dates.len(),
             exit_dates.len()
-        ));
+        )));
     }
     if !all_finite(returns) {
-        return Err("returns contains non-finite value".to_string());
+        return Err(InvestmentMathError::NonFinite(
+            "returns contains non-finite value".to_string(),
+        ));
     }
     validate_date_order(entry_dates, exit_dates)?;
     validate_trial_params(trial_count, sr_variance_across_trials)?;
@@ -629,38 +639,51 @@ pub fn evaluate_hypothesis_mechanism(
     expect_above: bool,
     trial_count: usize,
     sr_variance_across_trials: Option<f64>,
-) -> Result<HypothesisEvaluationSummary, String> {
+) -> Result<HypothesisEvaluationSummary, InvestmentMathError> {
     if mechanism_values.is_empty() {
-        return Err("mechanism_values and returns must be non-empty".to_string());
+        return Err(InvestmentMathError::InvalidInput(
+            "mechanism_values and returns must be non-empty".to_string(),
+        ));
     }
     if mechanism_values.len() != returns.len()
         || mechanism_values.len() != entry_dates.len()
         || mechanism_values.len() != exit_dates.len()
     {
-        return Err(format!(
+        return Err(InvestmentMathError::DimensionMismatch(format!(
             "mismatched slice lengths: mechanism_values={}, returns={}, entry_dates={}, exit_dates={}",
             mechanism_values.len(),
             returns.len(),
             entry_dates.len(),
             exit_dates.len()
-        ));
+        )));
     }
     if !threshold.is_finite() {
-        return Err(format!("threshold must be finite, got {threshold}"));
+        return Err(InvestmentMathError::NonFinite(format!(
+            "threshold must be finite, got {threshold}"
+        )));
     }
     if !all_finite(mechanism_values) {
-        return Err("mechanism_values contains non-finite value".to_string());
+        return Err(InvestmentMathError::NonFinite(
+            "mechanism_values contains non-finite value".to_string(),
+        ));
     }
     if !all_finite(returns) {
-        return Err("returns contains non-finite value".to_string());
+        return Err(InvestmentMathError::NonFinite(
+            "returns contains non-finite value".to_string(),
+        ));
     }
     validate_date_order(entry_dates, exit_dates)?;
     validate_trial_params(trial_count, sr_variance_across_trials)?;
 
-    let mechanism_dist = compute_mechanism_distribution(mechanism_values, threshold)
-        .ok_or_else(|| "failed to compute mechanism distribution".to_string())?;
-    let payoff_dist = compute_return_distribution(returns)
-        .ok_or_else(|| "failed to compute payoff distribution".to_string())?;
+    let mechanism_dist =
+        compute_mechanism_distribution(mechanism_values, threshold).ok_or_else(|| {
+            InvestmentMathError::NumericalFailure(
+                "failed to compute mechanism distribution".to_string(),
+            )
+        })?;
+    let payoff_dist = compute_return_distribution(returns).ok_or_else(|| {
+        InvestmentMathError::NumericalFailure("failed to compute payoff distribution".to_string())
+    })?;
 
     let mut fired_returns = Vec::new();
     let mut failed_returns = Vec::new();

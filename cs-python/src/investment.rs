@@ -4,15 +4,15 @@
 //! `cs-backtest::investment::pure_signal` with zero duplicated formulas.
 
 use chrono::NaiveDate;
-use cs_analytics::investment::{
-    compute_date_clustered_inference, compute_mechanism_distribution, compute_return_distribution,
-    evaluate_hypothesis_mechanism, DateClusteredInferenceSummary, HypothesisEvaluationSummary,
-    MechanismDistributionSummary, QuantileSummary, ReturnDistributionSummary,
-};
 use cs_backtest::investment::{
     compute_cost_stress_report, cross_trial_sr_variance, CostStressRungSummary, UnitCostInput,
 };
 use cs_domain::investment::CostStressSpec;
+use cs_investment_math::{
+    compute_date_clustered_inference, compute_mechanism_distribution, compute_return_distribution,
+    evaluate_hypothesis_mechanism, DateClusteredInferenceSummary, HypothesisEvaluationSummary,
+    MechanismDistributionSummary, QuantileSummary, ReturnDistributionSummary,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -690,7 +690,7 @@ pub fn py_date_clustered_inference(
         sr_variance_across_trials,
     )
     .map(PyInferenceSummary::from)
-    .map_err(PyValueError::new_err)
+    .map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
 /// Evaluate a market hypothesis by pairing its mechanism distribution with conditional payoffs.
@@ -719,7 +719,7 @@ pub fn py_evaluate_hypothesis(
         sr_variance_across_trials,
     )
     .map(PyHypothesisEvaluation::from)
-    .map_err(PyValueError::new_err)
+    .map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
 /// Compute parametric cost-stress ladder rungs and exact breakeven commission / half-spread.

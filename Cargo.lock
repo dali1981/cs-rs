@@ -1043,6 +1043,7 @@ dependencies = [
  "chrono",
  "cs-analytics",
  "cs-domain",
+ "cs-investment-math",
  "cs-position",
  "cs-pricing",
  "cs-strategy",
@@ -1163,6 +1164,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cs-investment-math"
+version = "0.1.0"
+dependencies = [
+ "approx",
+ "chrono",
+ "statrs",
+ "thiserror 1.0.69",
+]
+
+[[package]]
 name = "cs-position"
 version = "0.1.0"
 dependencies = [
@@ -1202,6 +1213,7 @@ dependencies = [
  "cs-app",
  "cs-backtest",
  "cs-domain",
+ "cs-investment-math",
  "pyo3",
  "pyo3-build-config",
  "rust_decimal",

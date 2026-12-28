@@ -19,7 +19,24 @@ pub enum AllocationPolicy {
     CvarConstrained { alpha: f64, max_cvar: f64 },
 }
 
+pub const DEFAULT_MV_RISK_AVERSION: f64 = 2.0;
+pub const DEFAULT_CVAR_ALPHA: f64 = 0.95;
+pub const DEFAULT_CVAR_MAX_LOSS: f64 = 0.05;
+
 impl AllocationPolicy {
+    pub fn shrinkage_mean_variance_default() -> Self {
+        Self::ShrinkageMeanVariance {
+            risk_aversion: DEFAULT_MV_RISK_AVERSION,
+        }
+    }
+
+    pub fn cvar_constrained_default() -> Self {
+        Self::CvarConstrained {
+            alpha: DEFAULT_CVAR_ALPHA,
+            max_cvar: DEFAULT_CVAR_MAX_LOSS,
+        }
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         match *self {
             Self::EqualWeight | Self::InverseVolatility | Self::EqualRiskContribution => Ok(()),
@@ -247,6 +264,23 @@ pub struct PortfolioAllocationResult {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn allocation_presets_pin_their_values_and_validate() {
+        use super::AllocationPolicy as A;
+        let mv = A::shrinkage_mean_variance_default();
+        let cvar = A::cvar_constrained_default();
+        assert_eq!(mv, A::ShrinkageMeanVariance { risk_aversion: 2.0 });
+        assert_eq!(
+            cvar,
+            A::CvarConstrained {
+                alpha: 0.95,
+                max_cvar: 0.05
+            }
+        );
+        mv.validate().expect("preset is valid");
+        cvar.validate().expect("preset is valid");
+    }
+
     use super::*;
 
     #[test]

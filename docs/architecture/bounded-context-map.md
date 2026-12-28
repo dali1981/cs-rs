@@ -1,6 +1,6 @@
-# Bounded Context Map (14-Crate Workspace)
+# Bounded Context Map (15-Crate Workspace)
 
-This repository is organized as a strict 14-crate DAG separating **pure domain/library axes** from **shared and per-vendor data adapters**, **composition/wiring (`cs-app`)**, and **program entrypoints**.
+This repository is organized as a strict 15-crate DAG separating **pure domain/library axes** from **shared and per-vendor data adapters**, **composition/wiring (`cs-app`)**, and **program entrypoints**.
 
 ## Crate Dependency Layers
 
@@ -27,6 +27,7 @@ cs-pos cs-str cs-prc   (demo,    (finq-sdk)  (ib-data-    (earnings-rs)
 |---|---|---|---|
 | `cs-domain` | Entities, value objects, repository traits, trading periods, cost traits | Standard/math/time/serde | all other workspace crates, `clap`, `polars`, vendor crates |
 | `cs-analytics` | Black-Scholes, IV solver, Greeks, SVI/vol surfaces | `cs-domain` | `cs-data*`, `cs-pricing`, `cs-strategy`, `cs-position`, `cs-studies`, `cs-backtest`, `cs-app`, `cs-cli`, `cs-python`, `polars`, vendor crates |
+| `cs-investment-math` | Return distributions and portfolio allocation mathematics | Standard/math/time (leaf crate; used by `cs-backtest` and `cs-python`) | all other workspace crates, `clap`, `polars`, vendor crates |
 | `cs-data` | Vendor-free demo repos, custom-file/Parquet earnings repos, shared `option_bar_conversions` and non-vendor mappers | `cs-domain`, `polars` | `cs-analytics`, `cs-data-finq`, `cs-data-ib`, `cs-data-earnings`, `cs-pricing`, `cs-strategy`, `cs-position`, `cs-studies`, `cs-backtest`, `cs-app`, `cs-cli`, `cs-python`, `clap`, vendor crates |
 | `cs-data-finq` | Finq market-data adapter (`FinqOptionsRepository`, `FinqEquityRepository`) | `cs-domain`, `cs-data`, `finq-sdk`, `polars` | `cs-analytics`, `cs-data-ib`, `cs-data-earnings`, `cs-pricing`, `cs-strategy`, `cs-position`, `cs-studies`, `cs-backtest`, `cs-app`, `cs-cli`, `cs-python`, `clap`, non-SDK `finq-*`, other vendors |
 | `cs-data-ib` | IB market-data adapter (`IbOptionsRepository`, `IbEquityRepository`) | `cs-domain`, `ib-data-collector` | `cs-analytics`, `cs-data`, `cs-data-finq`, `cs-data-earnings`, `cs-pricing`, `cs-strategy`, `cs-position`, `cs-studies`, `cs-backtest`, `cs-app`, `cs-cli`, `cs-python`, `clap`, other vendors |
@@ -50,4 +51,4 @@ cs-pos cs-str cs-prc   (demo,    (finq-sdk)  (ib-data-    (earnings-rs)
 - **Dependency DAG, Vendor Boundary & Wiring:** `python3 scripts/check_dependencies.py` (126 forbidden-edge rules + per-vendor owner gate allowing `finq-sdk` only in `cs-data-finq`, `ib-data-collector` only in `cs-data-ib`, `earnings-rs` only in `cs-data-earnings` + adapter-wiring gate allowing `cs-data-finq`/`cs-data-ib`/`cs-data-earnings` only in `cs-app`; ADR-0013), tested by `python3 scripts/test_check_dependencies.py`
 - **Domain Purity:** `bash scripts/check_public_api.sh`
 - **Vocabulary, `clap`/`polars` & Leakage:** `bash scripts/check_arch.sh`
-- **Compiler Warnings:** `python3 scripts/check_warning_budget.py` (0 warnings across all 14 crates)
+- **Compiler Warnings:** `python3 scripts/check_warning_budget.py` (0 warnings across all 15 crates)

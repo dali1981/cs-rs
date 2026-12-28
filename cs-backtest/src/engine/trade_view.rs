@@ -180,7 +180,7 @@ impl TradeResultView {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use chrono::{NaiveDate, TimeZone, Utc};
     use cs_domain::{
@@ -216,7 +216,7 @@ mod tests {
         }
     }
 
-    fn make_result(
+    pub(crate) fn make_result(
         kind: StructureKind,
         direction: TradeDirection,
         legs: Vec<LegExecutionRecord>,

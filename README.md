@@ -67,6 +67,7 @@ cargo run --release -- backtest \
 ```
 cs-rs/
 ├── cs-analytics/   # Black-Scholes, Greeks, IV surface interpolation
+├── cs-investment-math/  # Return distributions, portfolio allocation
 ├── cs-domain/      # Domain models, strategy traits, repository interfaces
 ├── cs-backtest/    # Execution engine, pricers, use cases
 ├── cs-cli/         # Command-line interface

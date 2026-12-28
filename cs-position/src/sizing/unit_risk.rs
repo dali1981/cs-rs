@@ -1,12 +1,12 @@
 //! Strictly causal ex-ante 1-contract unit risk estimation and snapshot conversion.
 
-use cs_analytics::investment::{compute_bs_stress_loss, sample_std, StressLegInput};
+use cs_analytics::stress_loss::{compute_bs_stress_loss, StressLegInput};
 use cs_domain::datetime::EASTERN;
 use cs_domain::investment::{
     RiskEstimateSource, TradeUnitSnapshot, UnitHygieneFlag, UnitRiskMeasure,
 };
 use cs_domain::{
-    has_entry_static_arb_violation, CallPut, HedgeCapitalBasis, LegPosition, OptionLeg,
+    has_entry_static_arb_violation, sample_std, CallPut, HedgeCapitalBasis, LegPosition, OptionLeg,
     StructuredTradeResult, TradingCalendar, CONTRACT_MULTIPLIER,
 };
 use rust_decimal::prelude::ToPrimitive;
@@ -410,6 +410,7 @@ fn compute_bs_stress_from_result(
         hold_trading_days,
         hold_calendar_days,
         risk_free_rate,
+        f64::from(CONTRACT_MULTIPLIER),
         &stress_legs,
         max_loss_f64,
     )

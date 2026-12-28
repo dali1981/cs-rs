@@ -1,9 +1,12 @@
-//! Isolated investment-process mathematical kernels (`return_distribution`, `unit_risk`, `portfolio_math`).
+//! Pure investment-process mathematics: return distributions and portfolio allocation.
+//!
+//! A leaf crate: it depends on no other workspace crate.
 
+pub mod error;
 pub mod portfolio_math;
 pub mod return_distribution;
-pub mod unit_risk;
 
+pub use error::InvestmentMathError;
 pub use portfolio_math::{
     cvar_constrained_allocation, downside_correlation_matrix, equal_risk_contribution,
     equal_weight, inverse_volatility, ledoit_wolf_constant_corr, portfolio_empirical_cvar,
@@ -19,4 +22,3 @@ pub use return_distribution::{
     HypothesisEvaluationSummary, MechanismDistributionSummary, QuantileSummary,
     ReturnDistributionSummary,
 };
-pub use unit_risk::{compute_bs_stress_loss, StressLegInput, CONTRACT_MULTIPLIER};

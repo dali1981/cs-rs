@@ -6,10 +6,10 @@
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
-use super::CONTRACT_MULTIPLIER;
 use crate::trading_costs::{
     TradeSide, TradingContext, TradingCost, TradingCostBreakdown, TradingCostCalculator,
 };
+use crate::CONTRACT_MULTIPLIER;
 
 /// Half-spread model (most realistic)
 ///
@@ -49,7 +49,7 @@ impl HalfSpreadSlippage {
         Self {
             spread_pct,
             min_spread: dec!(0.01), // $0.01 minimum spread
-            multiplier: CONTRACT_MULTIPLIER,
+            multiplier: CONTRACT_MULTIPLIER as u32,
         }
     }
 
