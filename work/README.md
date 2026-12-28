@@ -80,7 +80,7 @@ Every initiative inside `input/`, `active/`, `blocked/`, or `archived/` follows 
 
 | Initiative | Program | Spec | Plan | Status |
 |---|---|---|---|---|
-| [05-layers-hold](input/05-layers-hold/README.md) | [Review Program #5](specs/PROGRAM-review-remediation.md) | [SPEC-layers-hold.md](specs/SPEC-layers-hold.md) | [PLAN.md](input/05-layers-hold/PLAN.md) (`S01`–`S06`) | Staged (`D2`–`D5` approved; awaiting `D1`) |
+| [05-layers-hold](input/05-layers-hold/README.md) | [Review Program #5](specs/PROGRAM-review-remediation.md) | [SPEC-layers-hold.md](specs/SPEC-layers-hold.md) | [PLAN.md](input/05-layers-hold/PLAN.md) (`S01`–`S06`) | Staged (`D1`–`D5` approved; ready to activate) |
 | [06-nothing-stale](input/06-nothing-stale/README.md) | [Review Program #6](specs/PROGRAM-review-remediation.md) | _After #5_ | _After #5_ | Staged (queued after #5; 14 findings + 3 handoffs) |
 | [07-sizing-and-allocation-architecture](input/07-sizing-and-allocation-architecture/README.md) | [Review Program #7](specs/PROGRAM-review-remediation.md) | _After #6 / boundary decision_ | _After #6_ | Staged (queued after #6; `APP-17` single capital ledger) |
 

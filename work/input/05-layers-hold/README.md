@@ -1,6 +1,6 @@
 # Initiative 05: layers hold (programs only parse and print)
 
-- **State:** `staged` (`work/input/05-layers-hold/`) — `D2`–`D5` approved 2026-12-28; awaiting `D1`
+- **State:** `staged` (`work/input/05-layers-hold/`) — `D1`–`D5` approved 2026-12-28; ready to activate
 - **Implements Spec:** [`SPEC-layers-hold.md`](../../specs/SPEC-layers-hold.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md) — **Initiative 5 of 7** (2026-12-26 codebase review remediation)
 - **Starts after:** [`one-definition`](../../archived/one-definition/README.md) (`29986c8` / `2b548da`)
@@ -48,7 +48,7 @@ Make `cs-cli` and `cs-python` thin entry points that only parse inputs, call the
 
 ## Decisions (see [`SPEC-layers-hold.md`](../../specs/SPEC-layers-hold.md))
 
-- **D1 (Open):** Matrix/investment Parquet & JSON I/O home — `cs-app::artifacts` (**A**) vs. dedicated `cs-io` crate (**B**).
+- **D1 (Approved `cs-data`, 2026-12-28):** Matrix/investment Parquet & JSON reading/writing moves to `cs-data` over flat `cs-domain` record types (`cs-backtest` builds the rows, `cs-data` stays strictly `cs-domain`-only, `polars` removed from `cs-cli`).
 - **D2 (Approved `A`, 2026-12-28):** Align `cs-python` default times (`09:35/15:55` → `10:00/15:45`) strictly as user-overridable defaults, add clean `#[pyo3(name = ...)]` exports + `pyproject.toml`.
 - **D3 (Approved `B`, 2026-12-28):** Clean break on `DeltaComputation` (`_marker: ()` → unit variants) and `HedgeStrategy` (`rename_all`); no legacy serde aliases.
 - **D4 (Approved `B`, 2026-12-28):** Extract `cs-analytics/src/investment/` into a dedicated `cs-investment-math` crate now.
