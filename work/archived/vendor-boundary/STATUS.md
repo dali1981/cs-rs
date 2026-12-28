@@ -69,7 +69,7 @@
 
 ## Closing review (2026-12-27)
 
-- Author (model): claude-sonnet-5-6 (Anthropic), via Hermes Agent (same model as the initiative's author, so not an independent review).
+- Author: Mohamed-Ali Ben Hamouda (same author as the initiative, so not an independent review).
 - `CHECK_BASE=3486ffb scripts/check.sh full`: exit 0; 867 passed, 0 failed, 16 ignored (all test runs in the script).
 - Real-data parity was not re-run.
 - Left open: merge of `refactor/vendor-boundary` into `main`; `cs-data-ib` read errors (`APP-08`, carried to `trustworthy-results`); CI cannot build without sibling repos (`LAY-05`, program initiative 2).

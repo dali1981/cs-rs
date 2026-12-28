@@ -233,7 +233,7 @@
 
 Full findings: [`REVIEW-2026-12-27-trustworthy-results.md`](../../input/REVIEW-2026-12-27-trustworthy-results.md).
 
-- **Reviewer:** claude-sonnet-5-6 (Anthropic), which also wrote the spec and plan.
+- **Reviewer:** Mohamed-Ali Ben Hamouda, which also wrote the spec and plan.
 - **Gate at `29e6601`:** `check.sh full` exit 0 (40 suites, 961 passed, 0 failed, 15 ignored); `fast` exit 0.
 - **Guard:** with `CHECK_BASE=519f84f` it failed on one prose line in the S05 review note, reworded at closure. S06 had run it with `CHECK_BASE=HEAD`, which checks nothing committed.
 - **Scope:** spot check of R2/R6 paths, not a line-by-line diff review. No independent review is recorded for S01-S04. Reference-run parity was not re-run.

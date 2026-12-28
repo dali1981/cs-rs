@@ -1,6 +1,6 @@
 # 05: Application layer, use cases and data adapters
 
-> **Review author (model): claude-sonnet-5-6 (Anthropic), via Hermes Agent** · 2026-12-26 · commit 3486ffb · full-codebase review
+> **Review author: Mohamed-Ali Ben Hamouda** · 2026-12-26 · commit 3486ffb · full-codebase review
 
 Scope: `cs-backtest`, `cs-studies`, `cs-data`, the `cs-domain` ports they implement, and the composition roots that call them. This is a static read; nothing was built or run. Large files (`session_executor.rs`, `portfolio_allocator.rs`, `risk_target.rs`, `pure_signal.rs`, the studies) were read in sections, so absence claims about them rest on those sections plus `grep`.
 

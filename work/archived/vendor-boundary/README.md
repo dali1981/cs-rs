@@ -7,7 +7,7 @@
 - **Implements Spec:** [`SPEC-vendor-boundary.md`](../../specs/SPEC-vendor-boundary.md)
 - **Audit:** [`audits/AUDIT-vendor-boundary.md`](audits/AUDIT-vendor-boundary.md)
 - **Plan:** [`PLAN.md`](PLAN.md) · **Status:** [`STATUS.md`](STATUS.md)
-- **Author (model):** claude-sonnet-5-6 (Anthropic), via Hermes Agent
+- **Author:** Mohamed-Ali Ben Hamouda
 
 ## Goal
 

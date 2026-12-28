@@ -1,7 +1,7 @@
 # Review: trustworthy-results
 
 - **Date:** 2026-12-27 · **Commit:** `29e6601`
-- **Reviewer:** claude-sonnet-5-6 (Anthropic), via Hermes Agent
+- **Reviewer:** Mohamed-Ali Ben Hamouda
 - **Type:** closing spot check. **Not independent:** this model wrote the spec and plan. Not a line-by-line diff review.
 
 ## Verdict

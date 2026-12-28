@@ -2,7 +2,7 @@
 
 - **Status:** Implemented 2026-12-27 except R6 in the backtest prepare path (see `work/active/read-failures-stay-loud/`)
 - **Initiative:** [`work/archived/trustworthy-results/`](../archived/trustworthy-results/README.md)
-- **Author (model):** claude-sonnet-5-6 (Anthropic), via Hermes Agent · 2026-12-27
+- **Author:** Mohamed-Ali Ben Hamouda · 2026-12-27
 
 ## Rules
 

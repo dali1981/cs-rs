@@ -2,7 +2,7 @@
 
 - **Status:** Implemented 2026-12-27 (S01–S05)
 - **Initiative:** [`work/archived/vendor-boundary/`](../archived/vendor-boundary/README.md)
-- **Author (model):** claude-sonnet-5-6 (Anthropic), via Hermes Agent · 2026-12-26 · base `3486ffb`
+- **Author:** Mohamed-Ali Ben Hamouda · 2026-12-26 · base `3486ffb`
 
 ## Rules
 

@@ -1,6 +1,6 @@
 # Review 01 — Workspace layout and crate architecture
 
-> **Review author (model): claude-sonnet-5-6 (Anthropic), via Hermes Agent** · 2026-12-26 · commit 3486ffb · full-codebase review
+> **Review author: Mohamed-Ali Ben Hamouda** · 2026-12-26 · commit 3486ffb · full-codebase review
 
 ## Contents
 

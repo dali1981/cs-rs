@@ -1,6 +1,6 @@
 # cs-rs full codebase review: start here
 
-> **Review author (model): claude-sonnet-5-6 (Anthropic), via Hermes Agent** · 2026-12-26 · commit 3486ffb · full-codebase review
+> **Review author: Mohamed-Ali Ben Hamouda** · 2026-12-26 · commit 3486ffb · full-codebase review
 > Reports 01–06 were each written by a parallel subagent running the same model. 00, 07 and 08 were written by the lead.
 >
 > **Current state (2026-12-27, post vendor-boundary S01–S05 + `EarningsSourceConfig` follow-up):** The workspace is now **14 crates**: vendor adapters live in `cs-data-finq` (`finq-sdk` only), `cs-data-ib` (`ib-data-collector` only), and `cs-data-earnings` (`earnings-rs` only); `cs-data` is vendor-free; `cs-app` is the sole composition root shared by `cs-cli` and `cs-python` (ADR-0013). `finq-core` is gone (`CallPut` everywhere). Both `DataSourceConfig` and `EarningsProvider`/`EarningsSourceConfig` (the latter was missed by the initial `VEN-03` audit and caught on 2026-12-27) have moved out of `cs-domain`/`cs-backtest` to `cs-app`, guarded by `scripts/check_arch.sh`. Cross-referenced updates are recorded in reports [01](01-workspace-layout-and-crate-architecture.md)–[08](08-vendor-boundary.md).

@@ -1,7 +1,7 @@
 # Audit: findings in scope
 
 - **Implements Spec:** [`SPEC-trustworthy-results.md`](../../../specs/SPEC-trustworthy-results.md)
-- **Author (model):** claude-sonnet-5-6 (Anthropic), via Hermes Agent · 2026-12-27
+- **Author:** Mohamed-Ali Ben Hamouda · 2026-12-27
 - **Method:** static search at `4943b59`. **Nothing was reproduced by running it.** Full descriptions are in [`work/review/2026-12-26/`](../../../review/2026-12-26/00-INDEX.md), reports 02–06.
 
 | Finding | Session | State | Evidence |

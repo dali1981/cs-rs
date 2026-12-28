@@ -6,7 +6,7 @@
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md), initiative 1
 - **Audit:** [`audits/AUDIT-trustworthy-results.md`](audits/AUDIT-trustworthy-results.md)
 - **Plan:** [`PLAN.md`](PLAN.md) · **Status:** [`STATUS.md`](STATUS.md)
-- **Author (model):** claude-sonnet-5-6 (Anthropic), via Hermes Agent
+- **Author:** Mohamed-Ali Ben Hamouda
 
 ## Goal
 

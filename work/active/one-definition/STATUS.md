@@ -8,8 +8,8 @@
 
 | Session | Content | Numbers move | State |
 |---|---|---|---|
-| [S01](sessions/S01-delete-dead-second-definitions.md) | Delete dead second definitions | No | Done (`f660ae3`) |
-| [S02](sessions/S02-pricing-constants-and-checked-conversions.md) | One set of pricing constants; no substituted values | No | Done (`c849c21`) |
+| [S01](sessions/S01-delete-dead-second-definitions.md) | Delete dead second definitions | No | Done (`e52f7a9`) |
+| [S02](sessions/S02-pricing-constants-and-checked-conversions.md) | One set of pricing constants; no substituted values | No | Done (`4aabfdf`) |
 | [S03](sessions/S03-surface-builder-and-total-variance-time-rule.md) | One surface builder and time rule; `price_leg` request | Yes (D2) | Not started |
 | [S04](sessions/S04-single-structure-definition-and-margin-rules.md) | One definition per structure | No | Not started |
 | [S05](sessions/S05-per-structure-entry-rules-and-single-timing-owner.md) | One owner for entry rules and timing | Yes (`cs matrix`) | Not started |
@@ -23,7 +23,7 @@ Owner decisions: D1 approved (`A`, 2026-12-28); D2–D5 open.
   - **`fixtures/demo_golden.txt`:** SHA-256 `2697015c6aba710b1ed93ea9295e8a7800eab51a934a866e29c1f0c079c50a6c` (byte-identical anchor pinned by `demo_smoke`).
   - **`configs/reference.toml`** (`2025-07-21..2025-07-25`, 10 symbols, `--no-parallel`): `9` opportunities, `8` trades entered, `1` dropped (`SELECTION_FAILED`), Win Rate `50.00%`, Option/Total P&L `$-94.96`, Avg P&L `$-11.87`, Mean Return `-13.77%`, Std Dev `91.69%`, Sharpe (per trade) `-0.15`, Daily-Normalized Sharpe `-1.86`, Profit Factor `0.85`, `premium`/`capital-required` `$2131.37` (`8/8`).
 
-## S01 Notes (`f660ae3`)
+## S01 Notes (`e52f7a9`)
 
 - **Owner decisions (2026-12-28):**
   - `D-S01-1 = A`: deleted the `TradeTiming` trait and its 3 forwarding impls now. This settles the `TradeTiming` part of D4; the rest of D4 stays open for S05.
@@ -38,7 +38,7 @@ Owner decisions: D1 approved (`A`, 2026-12-28); D2–D5 open.
   - `fixtures/demo_golden.txt` SHA-256 unchanged (`2697015c...0a6c`).
   - `configs/reference.toml` run (10 symbols, `--no-parallel`): every anchor metric matches.
 
-## S02 Notes (`c849c21`)
+## S02 Notes (`4aabfdf`)
 
 - **Owner decisions (2026-12-28):** `D1 = A` (newtypes deferred to Initiative #6); `D-S02-1 = A` (`MarketTime::MARKET_CLOSE` is the one market close); `D-S02-2 = A` (`Strike::to_f64` replaces `From<Strike> for f64`); `D-S02-3 = A` (Python signatures use the constant).
 - **`Strike` conversion:** `Decimal -> f64` cannot fail for any constructible `Strike`, so it has no failing test; the `0.0` substitute is removed all the same.

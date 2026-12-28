@@ -3,8 +3,8 @@
 - **Session Card:** [`S02-pricing-constants-and-checked-conversions.md`](S02-pricing-constants-and-checked-conversions.md)
 - **Implements Spec:** [`SPEC-one-definition.md`](../../../specs/SPEC-one-definition.md) (R2, R6 rate, R8)
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-one-definition.md`](../audits/AUDIT-one-definition.md) · **Status:** [`../STATUS.md`](../STATUS.md)
-- **State:** Committed (`c849c21`)
-- **Target Branch:** `refactor/one-definition` · **Base Commit:** `7ecd2e4` (`CHECK_BASE=0917d9c`)
+- **State:** Committed (`4aabfdf`)
+- **Target Branch:** `refactor/one-definition` · **Base Commit:** `06553b6` (`CHECK_BASE=0917d9c`)
 - **Numbers Move:** No (strict parity session)
 - **Planner:** Gemini Neon (Agent Session 1) · **Implementer:** Agent Session 2 · **Validator:** Gemini Neon (Agent Session 3)
 
@@ -74,7 +74,7 @@ Every crate that references risk-free rate (`cs-analytics`, `cs-pricing`, `cs-st
 #### 3. IV Solver Bounds (`BSConfig`) vs. Surface Acceptance Bounds (`IVValidator`)
 
 - **Solver bounds (`0.0001..5.0`):** owned solely by `BSConfig` in `cs-analytics/src/black_scholes.rs:29-30`. Add associated constants `BSConfig::DEFAULT_MIN_IV = 0.0001` and `BSConfig::DEFAULT_MAX_IV = 5.0` and use them in `BSConfig::default()`. Verified zero other production occurrences (`atm_iv_computer.rs` already reads `self.bs_config.min_iv`/`max_iv`).
-- **Surface acceptance bounds (`0.01..5.0`):** owned solely by `IVValidator` in `cs-pricing/src/iv_validation.rs:24-29` (the inline copy in `SpreadPricer::build_iv_surface` was already deleted in S01 `f660ae3`). Add `IVValidator::DEFAULT_MIN_IV = 0.01` and `IVValidator::DEFAULT_MAX_IV = 5.0`, use them in `IVValidator::default()`, and update the hardcoded log literal in `cs-pricing/src/iv_surface_builder.rs:232` to interpolate `IVValidator::DEFAULT_MIN_IV` / `IVValidator::DEFAULT_MAX_IV`.
+- **Surface acceptance bounds (`0.01..5.0`):** owned solely by `IVValidator` in `cs-pricing/src/iv_validation.rs:24-29` (the inline copy in `SpreadPricer::build_iv_surface` was already deleted in S01 `e52f7a9`). Add `IVValidator::DEFAULT_MIN_IV = 0.01` and `IVValidator::DEFAULT_MAX_IV = 5.0`, use them in `IVValidator::default()`, and update the hardcoded log literal in `cs-pricing/src/iv_surface_builder.rs:232` to interpolate `IVValidator::DEFAULT_MIN_IV` / `IVValidator::DEFAULT_MAX_IV`.
 
 #### 4. Silent Numeric Conversion Fallbacks (Surface, Model, and Strike Paths)
 
@@ -238,7 +238,7 @@ Update the following docs as `Implemented (uncommitted, awaiting validation)`:
 ## Implementation Report
 
 - **Implementer Model / Session:** Agent Session 2, 2026-12-28.
-- **Git State:** `HEAD == 7ecd2e4`; all changes uncommitted.
+- **Git State:** `HEAD == 06553b6`; all changes uncommitted.
 - **Red-Phase Evidence:**
   - Guards added with no source change: 6 of the 8 new `check_arch.sh` guards failed, listing exactly the planned sites and no test literals. The solver-bounds and surface-bounds guards passed, as each already had one home.
   - `cargo test -p cs-analytics --lib`: 152 passed, 6 failed. `non_positive_underlying_is_never_atm`; `overflowing_moneyness_is_not_atm_and_does_not_panic` (panic in `rust_decimal` division); `moneyness_lookup_without_a_spot_is_none` (`Some(0.3)`); `overflowing_strike_bracket_is_none` (panic in subtraction); `surface_without_a_positive_spot_has_no_slices`; `point_without_underlying_is_not_treated_as_atm` (`Some(0.9)`, expected `Some(0.3)`).
@@ -266,7 +266,7 @@ Update the following docs as `Implemented (uncommitted, awaiting validation)`:
 
 - **Validator Model / Session:** Gemini Neon (Agent Session 3), 2026-12-28.
 - **Verdict:** `PASS`
-- **Git State Verified:** Branch `refactor/one-definition`, `HEAD == 7ecd2e4` (matches `Base Commit`), all changes uncommitted (`41` tracked files modified + `.claude/`, `S02-plan.md`, `work/review/2026-12-28/`).
+- **Git State Verified:** Branch `refactor/one-definition`, `HEAD == 06553b6` (matches `Base Commit`), all changes uncommitted (`41` tracked files modified + `.claude/`, `S02-plan.md`, `work/review/2026-12-28/`).
 - **Audit Checklist:**
   - **Owner Decisions (`D1`, `D-S02-1..3`):** All 4 implemented faithfully. `D1 = A` respected (zero money/unit newtypes added); `D-S02-1 = A` (`cs_domain::MarketTime::MARKET_CLOSE` sole owner, all 6 production `MarketTime::new(16, 0)` sites replaced); `D-S02-2 = A` (`From<Strike> for f64` removed, `Strike::to_f64` added, all production + test callers updated including `cs-strategy/src/vehicle.rs:1176`, `delta_providers/common.rs` returns `Result<f64, String>` mapped to `HedgeError::Unavailable`); `D-S02-3 = A` (`cs-python/src/analytics.rs:17,84` use `DEFAULT_RISK_FREE_RATE` in `#[pyo3(signature = ...)]`).
   - **Spec Rules (`R2`, `R6` rate, `R8`) & Acceptance Invariants:** Single canonical home each for risk-free rate (`cs-analytics/src/black_scholes.rs`), market close (`cs-domain/src/datetime.rs`), solver IV bounds (`BSConfig`), and surface IV bounds (`IVValidator`). Zero silent `0.0`/`0.5`/`1.0` fallbacks in surface, model, or strike paths.
