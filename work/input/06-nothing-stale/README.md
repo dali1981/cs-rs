@@ -2,7 +2,7 @@
 
 - **State:** `staged` (`work/input/06-nothing-stale/`) — **queued after Initiative 05 (`05-layers-hold`)**
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md) — **Initiative 6 of 7** (2026-12-26 codebase review remediation)
-- **Starts after:** [`05-layers-hold`](../05-layers-hold/README.md)
+- **Starts after:** [`layers-hold`](../../active/layers-hold/README.md)
 - **Spec:** _To be written after `05-layers-hold` lands (only the current initiative is audited and planned in detail)._
 - **Status:** [`STATUS.md`](STATUS.md)
 

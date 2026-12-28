@@ -1,6 +1,6 @@
 # Initiative 05: layers hold (programs only parse and print)
 
-- **State:** `staged` (`work/input/05-layers-hold/`) — `D1`–`D5` approved 2026-12-28; ready to activate
+- **State:** `active` (`work/active/layers-hold/`, branch `refactor/layers-hold`) — `D1`–`D5` approved 2026-12-28
 - **Implements Spec:** [`SPEC-layers-hold.md`](../../specs/SPEC-layers-hold.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md) — **Initiative 5 of 7** (2026-12-26 codebase review remediation)
 - **Starts after:** [`one-definition`](../../archived/one-definition/README.md) (`29986c8` / `2b548da`)
@@ -58,7 +58,7 @@ Make `cs-cli` and `cs-python` thin entry points that only parse inputs, call the
 
 | Session | Scope | Findings | Spec Rules | Status |
 |---|---|---|---|---|
-| [S01](sessions/S01-domain-ports-and-infra-cleanup.md) | Clean `RepositoryError`, gate `cs-domain::testing`, split `OptionsDataRepository`, tighten earnings adapters | `LAY-12` · `DOM-07, 11` · `APP-09, 10` | R1, R7 | Planned |
+| [S01](sessions/S01-domain-ports-and-infra-cleanup.md) | Clean `RepositoryError`, gate `cs-domain::testing`, split `OptionsDataRepository`, tighten earnings adapters | `LAY-12` · `DOM-07, 11` · `APP-09, 10` | R1, R7 | Done |
 | [S02](sessions/S02-artifact-io-and-typed-investment-usecases.md) | Move matrix/investment Parquet & JSON I/O to library with `schema_version`; add typed `InvestmentError` | `PRG-01` · `LAY-13` · `APP-19` | R2, R7 | Planned |
 | [S03](sessions/S03-reporting-maths-and-research-policy.md) | Move BPR/matrix summary maths and hard-coded research policy out of `cs-cli`; single `CONTRACT_MULTIPLIER` | `PRG-08, 09` · `PRC-12` | R3, R7 | Planned |
 | [S04](sessions/S04-app-facade-config-layering-and-cli-thinning.md) | Add `cs-app` run facade, unify config layering, `CommonRunArgs`, `--data-source` enum, thin `cs-cli/src/lib.rs` | `PRG-02, 07, 13, 15, 16` · `APP-14` | R4, R7 | Planned |

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use cs_analytics::PricingModel;
-use cs_domain::{CompositeTrade, EquityDataRepository, OptionsDataRepository, VolatilitySource};
+use cs_domain::{CompositeTrade, EquityDataRepository, OptionChainRepository, VolatilitySource};
 use cs_pricing::historical_volatility::historical_volatility;
 use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
 
@@ -20,7 +20,7 @@ pub enum SnapshotValuator {
     FixedVol { volatility: f64 },
     /// Per-snapshot IV surface valuation (`CurrentMarketIV`).
     CurrentMarketIV {
-        options_repo: Arc<dyn OptionsDataRepository>,
+        options_repo: Arc<dyn OptionChainRepository>,
         equity_repo: Arc<dyn EquityDataRepository>,
         symbol: String,
         pricing_model: PricingModel,
@@ -44,7 +44,7 @@ impl SnapshotValuator {
         vol_source: &VolatilitySource,
         entry_iv: Option<f64>,
         entry_time: DateTime<Utc>,
-        options_repo: Arc<dyn OptionsDataRepository>,
+        options_repo: Arc<dyn OptionChainRepository>,
         equity_repo: Arc<dyn EquityDataRepository>,
         symbol: String,
         pricing_model: PricingModel,

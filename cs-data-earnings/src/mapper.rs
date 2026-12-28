@@ -23,11 +23,28 @@ pub fn normalize_earnings_event(
 ) -> Result<EarningsEvent, RepositoryError> {
     let earnings_time = report_time_to_earnings_time(ext.report_time);
 
-    let market_cap = ext.market_cap_millions.and_then(|cap_millions| {
-        (cap_millions * rust_decimal::Decimal::from(1_000_000u32))
-            .round()
-            .to_u64()
-    });
+    if ext.symbol.trim().is_empty() {
+        return Err(RepositoryError::Parse(format!(
+            "earnings row on {} has no symbol",
+            ext.report_date
+        )));
+    }
+
+    let market_cap = ext
+        .market_cap_millions
+        .map(|millions| {
+            millions
+                .checked_mul(rust_decimal::Decimal::from(1_000_000u32))
+                .filter(|_| !millions.is_sign_negative())
+                .and_then(|dollars| dollars.round().to_u64())
+                .ok_or_else(|| {
+                    RepositoryError::Parse(format!(
+                        "{}: invalid market cap {millions} million",
+                        ext.symbol
+                    ))
+                })
+        })
+        .transpose()?;
 
     let mut event = EarningsEvent::new(ext.symbol, ext.report_date, earnings_time);
 
@@ -70,6 +87,34 @@ mod tests {
                 normalize_earnings_event(ext).unwrap().market_cap,
                 Some(dollars)
             );
+        }
+    }
+
+    #[test]
+    fn malformed_event_is_a_parse_error() {
+        let good = earnings_rs::EarningsEvent {
+            symbol: "X".into(),
+            company_name: "".into(),
+            report_date: NaiveDate::from_ymd_opt(2024, 1, 2).unwrap(),
+            report_time: earnings_rs::ReportTime::BeforeMarket,
+            fiscal_quarter_ending: None,
+            eps_forecast: None,
+            eps_actual: None,
+            last_year_eps: None,
+            surprise_pct: None,
+            market_cap_millions: None,
+            num_of_estimates: None,
+        };
+        let mut blank = good.clone();
+        blank.symbol = "  ".into();
+        let mut negative = good;
+        negative.market_cap_millions = Some(rust_decimal::Decimal::from(-1));
+
+        for bad in [blank, negative] {
+            assert!(matches!(
+                normalize_earnings_event(bad),
+                Err(RepositoryError::Parse(_))
+            ));
         }
     }
 

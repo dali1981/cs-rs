@@ -6,7 +6,7 @@ use ib_data_collector::Error as IbError;
 pub(crate) fn map_ib_error(err: IbError, context: &str) -> RepositoryError {
     match err {
         IbError::NoData(msg) => RepositoryError::NotFound(format!("{context}: {msg}")),
-        IbError::Io(io_err) => RepositoryError::Io(io_err),
+        IbError::Io(io_err) => RepositoryError::Storage(format!("IO error: {io_err}")),
         IbError::Json(e) => RepositoryError::Parse(format!("{context}: {e}")),
         IbError::Toml(e) => RepositoryError::Parse(format!("{context}: {e}")),
         IbError::Parquet(e) => RepositoryError::Storage(format!("{context}: parquet error: {e}")),

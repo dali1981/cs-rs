@@ -74,13 +74,12 @@ Every initiative inside `input/`, `active/`, `blocked/`, or `archived/` follows 
 | [SPEC-believable-gates.md](specs/SPEC-believable-gates.md) | — | Active in `work/active/` (`S01`–`S03`) | Fail-closed local gates, 14-crate dependency allow-list, directory `.gitignore`, zero `.ipynb`, additive features, hermetic demo, pinned sibling repos with committed lockfiles, single-entrypoint CI |
 | [SPEC-one-execution-path.md](specs/SPEC-one-execution-path.md) | — | Implemented (`S01`–`S04`) | Single trade engine (`StructuredTrade` + `CompositePricer` + main runner), campaign and legacy stack retirement, 4-strike `Condor`/`IronCondor` on `StructureKind` with localized geometry, single `BacktestConfig` boundary |
 | [SPEC-one-definition.md](specs/SPEC-one-definition.md) | — | Implemented (`S01`–`S06`) | One structure table, one capital rule per structure, one pricing constant set, one surface builder and interpolation rule, one owner for entry rules |
-| [SPEC-layers-hold.md](specs/SPEC-layers-hold.md) | — | Proposed (`S01`–`S06`) | Programs only parse and print: clean domain ports, library artifact I/O (`schema_version`), typed investment errors, reporting summaries & policy in library, unified `cs-app` run facade, aligned Python bindings, 3 library examples |
+| [SPEC-layers-hold.md](specs/SPEC-layers-hold.md) | — | Active in `work/active/` (`S01`–`S06`) | Programs only parse and print: clean domain ports, library artifact I/O (`schema_version`), typed investment errors, reporting summaries & policy in library, unified `cs-app` run facade, aligned Python bindings, 3 library examples |
 
 ### Staged Input (`work/input/`)
 
 | Initiative | Program | Spec | Plan | Status |
 |---|---|---|---|---|
-| [05-layers-hold](input/05-layers-hold/README.md) | [Review Program #5](specs/PROGRAM-review-remediation.md) | [SPEC-layers-hold.md](specs/SPEC-layers-hold.md) | [PLAN.md](input/05-layers-hold/PLAN.md) (`S01`–`S06`) | Staged (`D1`–`D5` approved; ready to activate) |
 | [06-nothing-stale](input/06-nothing-stale/README.md) | [Review Program #6](specs/PROGRAM-review-remediation.md) | _After #5_ | _After #5_ | Staged (queued after #5; 14 findings + 3 handoffs) |
 | [07-sizing-and-allocation-architecture](input/07-sizing-and-allocation-architecture/README.md) | [Review Program #7](specs/PROGRAM-review-remediation.md) | _After #6 / boundary decision_ | _After #6_ | Staged (queued after #6; `APP-17` single capital ledger) |
 
@@ -90,6 +89,7 @@ Review of earlier closed initiative: [2026-12-27, trustworthy-results](input/REV
 
 | Initiative | Program | Spec | Plan | Sessions | Status |
 |---|---|---|---|---|---|
+| [layers-hold](active/layers-hold/README.md) | [Review Program #5](specs/PROGRAM-review-remediation.md) | [SPEC-layers-hold.md](specs/SPEC-layers-hold.md) | [PLAN.md](active/layers-hold/PLAN.md) | `S01`–`S06` | Active (`S01` planning) |
 | [believable-gates](active/believable-gates/README.md) | [Review Program #2](specs/PROGRAM-review-remediation.md) | [SPEC-believable-gates.md](specs/SPEC-believable-gates.md) | [PLAN.md](active/believable-gates/PLAN.md) | `S01`–`S03` | Validated 2026-12-27 (live CI secret pending); [known gaps](review/2026-12-27/believable-gates-and-read-failures-known-gaps.md) |
 | [backtest-pricing-selection-and-pnl-attribution](active/backtest-pricing-selection-and-pnl-attribution/README.md) | — | [SPEC-backtest-pricing-selection-and-attribution.md](specs/SPEC-backtest-pricing-selection-and-attribution.md) | [PLAN.md](active/backtest-pricing-selection-and-pnl-attribution/PLAN.md) | Groups A–D (`S01`–`S04`) | In Progress |
 | [signal-structure-decoupling](active/signal-structure-decoupling/README.md) | — | [SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md](specs/SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md) | [PLAN.md](active/signal-structure-decoupling/PLAN.md) | Rounds 1–3 (`S01`–`S03`) | Done (`b48e653`) |

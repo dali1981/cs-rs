@@ -128,7 +128,7 @@ fn build_bpr_contexts(
 pub(crate) async fn prepare_density_entry_window(
     symbol: &str,
     fill_policy: FillPolicy,
-    options_repo: &dyn OptionsDataRepository,
+    options_repo: &dyn OptionChainRepository,
     equity_repo: &dyn EquityDataRepository,
     event: &EarningsEvent,
     entry_time: DateTime<Utc>,
@@ -174,7 +174,7 @@ pub(crate) async fn price_entry_with_fill_policy<T>(
     pricer: &CompositePricer,
     data: &PreparedData,
     long_window: Option<&(Vec<OptionBar>, Option<cs_analytics::IVSurface>)>,
-    options_repo: &dyn OptionsDataRepository,
+    options_repo: &dyn OptionChainRepository,
     equity_repo: &dyn EquityDataRepository,
     event: &EarningsEvent,
     entry_time: DateTime<Utc>,
@@ -252,7 +252,7 @@ where
     let sim = match simulate_with_hedging_prepriced(
         &trade,
         pricer,
-        Arc::clone(&options_repo),
+        options_repo.clone(),
         Arc::clone(&equity_repo),
         entry_time,
         exit_time,
@@ -642,7 +642,7 @@ mod tests {
     }
 
     #[async_trait::async_trait]
-    impl OptionsDataRepository for FixedMarket {
+    impl OptionChainRepository for FixedMarket {
         async fn get_option_bars_at_time_within(
             &self,
             _: &str,
@@ -654,20 +654,6 @@ mod tests {
             } else {
                 Ok(self.chain.clone())
             }
-        }
-        async fn get_option_bars(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            not_found()
-        }
-        async fn get_option_minute_bars(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            not_found()
         }
         async fn get_option_bars_at_time(
             &self,
@@ -692,19 +678,22 @@ mod tests {
                 not_found()
             }
         }
-        async fn get_available_expirations(
+    }
+
+    #[async_trait::async_trait]
+    impl OptionBarRepository for FixedMarket {
+        async fn get_option_bars(
             &self,
             _: &str,
             _: NaiveDate,
-        ) -> Result<Vec<NaiveDate>, RepositoryError> {
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
             not_found()
         }
-        async fn get_available_strikes(
+        async fn get_option_minute_bars(
             &self,
             _: &str,
             _: NaiveDate,
-            _: NaiveDate,
-        ) -> Result<Vec<Strike>, RepositoryError> {
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
             not_found()
         }
     }

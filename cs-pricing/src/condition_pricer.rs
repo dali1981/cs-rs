@@ -11,7 +11,7 @@ use cs_analytics::{
 use cs_domain::trade::LegPosition;
 use cs_domain::{
     datetime::EASTERN, eastern_to_utc, CalendarArbPolicy, CallPut, DeepItmPolicy,
-    EquityDataRepository, MissingQuotePolicy, OptionBar, OptionLeg, OptionsDataRepository,
+    EquityDataRepository, MissingQuotePolicy, OptionBar, OptionChainRepository, OptionLeg,
     PriceSource, PricingConditionTag, ReadFailure, RepositoryError, Strike,
 };
 use rust_decimal::Decimal;
@@ -439,7 +439,7 @@ pub async fn price_trade_with_same_day_fallback<T: cs_domain::trade::CompositeTr
     pricer: &CompositePricer,
     trade: &T,
     input: SameDayPricingInput<'_>,
-    options_repo: &dyn OptionsDataRepository,
+    options_repo: &dyn OptionChainRepository,
     equity_repo: &dyn EquityDataRepository,
 ) -> Result<CompositePricing, PricingError> {
     match pricer.price(

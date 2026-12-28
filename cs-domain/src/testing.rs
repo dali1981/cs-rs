@@ -30,8 +30,10 @@ use rust_decimal::Decimal;
 
 use crate::datetime::{eastern_to_utc, EASTERN};
 use crate::entities::EarningsEvent;
-use crate::repositories::{EquityDataRepository, OptionsDataRepository, RepositoryError};
-use crate::value_objects::{EarningsTime, EquityBar, OptionBar, SpotPrice, Strike};
+use crate::repositories::{
+    EquityDataRepository, OptionBarRepository, OptionChainRepository, RepositoryError,
+};
+use crate::value_objects::{EarningsTime, EquityBar, OptionBar, SpotPrice};
 
 // ── EarningsEventBuilder ──────────────────────────────────────────────────────
 
@@ -134,10 +136,6 @@ type OptionsAtOrAfterFn = Arc<
         + Send
         + Sync,
 >;
-type ExpirationsFn =
-    Arc<dyn Fn(&str, NaiveDate) -> Result<Vec<NaiveDate>, RepositoryError> + Send + Sync>;
-type StrikesFn =
-    Arc<dyn Fn(&str, NaiveDate, NaiveDate) -> Result<Vec<Strike>, RepositoryError> + Send + Sync>;
 type EquitySpotFn =
     Arc<dyn Fn(&str, DateTime<Utc>) -> Result<SpotPrice, RepositoryError> + Send + Sync>;
 type EquityBarsFn =
@@ -165,8 +163,6 @@ pub struct StubOptionsRepo {
     at_time: Option<OptionsAtTimeFn>,
     at_time_within: Option<OptionsWithinFn>,
     at_or_after: Option<OptionsAtOrAfterFn>,
-    expirations: Option<ExpirationsFn>,
-    strikes: Option<StrikesFn>,
 }
 
 impl StubOptionsRepo {
@@ -180,8 +176,6 @@ impl StubOptionsRepo {
             .with_bars(|_, _| Ok(Vec::new()))
             .with_minute_bars(|_, _| Ok(Vec::new()))
             .with_at_time(|_, _| Ok(Vec::new()))
-            .with_expirations(|_, _| Ok(Vec::new()))
-            .with_strikes(|_, _, _| Ok(Vec::new()))
     }
 
     /// Return `Err(make_err())` from every repository method.
@@ -192,16 +186,12 @@ impl StubOptionsRepo {
         let err_at_time = Arc::clone(&make_err);
         let err_within = Arc::clone(&make_err);
         let err_after = Arc::clone(&make_err);
-        let err_exp = Arc::clone(&make_err);
-        let err_strikes = make_err;
         Self::new()
             .with_bars(move |_, _| Err(err_bars()))
             .with_minute_bars(move |_, _| Err(err_minute()))
             .with_at_time(move |_, _| Err(err_at_time()))
             .with_at_time_within(move |_, _, _| Err(err_within()))
             .with_at_or_after(move |_, _, _| Err(err_after()))
-            .with_expirations(move |_, _| Err(err_exp()))
-            .with_strikes(move |_, _, _| Err(err_strikes()))
     }
 
     pub fn with_bars(
@@ -261,51 +251,10 @@ impl StubOptionsRepo {
         self.at_or_after = Some(Arc::new(f));
         self
     }
-
-    pub fn with_expirations(
-        mut self,
-        f: impl Fn(&str, NaiveDate) -> Result<Vec<NaiveDate>, RepositoryError> + Send + Sync + 'static,
-    ) -> Self {
-        self.expirations = Some(Arc::new(f));
-        self
-    }
-
-    pub fn with_strikes(
-        mut self,
-        f: impl Fn(&str, NaiveDate, NaiveDate) -> Result<Vec<Strike>, RepositoryError>
-            + Send
-            + Sync
-            + 'static,
-    ) -> Self {
-        self.strikes = Some(Arc::new(f));
-        self
-    }
 }
 
 #[async_trait]
-impl OptionsDataRepository for StubOptionsRepo {
-    async fn get_option_bars(
-        &self,
-        underlying: &str,
-        date: NaiveDate,
-    ) -> Result<Vec<OptionBar>, RepositoryError> {
-        match &self.bars {
-            Some(f) => f(underlying, date),
-            None => Err(stub_not_found()),
-        }
-    }
-
-    async fn get_option_minute_bars(
-        &self,
-        underlying: &str,
-        date: NaiveDate,
-    ) -> Result<Vec<OptionBar>, RepositoryError> {
-        match &self.minute_bars {
-            Some(f) => f(underlying, date),
-            None => Err(stub_not_found()),
-        }
-    }
-
+impl OptionChainRepository for StubOptionsRepo {
     async fn get_option_bars_at_time(
         &self,
         underlying: &str,
@@ -343,26 +292,28 @@ impl OptionsDataRepository for StubOptionsRepo {
             None => Err(stub_not_found()),
         }
     }
+}
 
-    async fn get_available_expirations(
+#[async_trait]
+impl OptionBarRepository for StubOptionsRepo {
+    async fn get_option_bars(
         &self,
         underlying: &str,
-        as_of_date: NaiveDate,
-    ) -> Result<Vec<NaiveDate>, RepositoryError> {
-        match &self.expirations {
-            Some(f) => f(underlying, as_of_date),
+        date: NaiveDate,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        match &self.bars {
+            Some(f) => f(underlying, date),
             None => Err(stub_not_found()),
         }
     }
 
-    async fn get_available_strikes(
+    async fn get_option_minute_bars(
         &self,
         underlying: &str,
-        expiration: NaiveDate,
-        as_of_date: NaiveDate,
-    ) -> Result<Vec<Strike>, RepositoryError> {
-        match &self.strikes {
-            Some(f) => f(underlying, expiration, as_of_date),
+        date: NaiveDate,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        match &self.minute_bars {
+            Some(f) => f(underlying, date),
             None => Err(stub_not_found()),
         }
     }
@@ -519,26 +470,7 @@ impl<R> FaultInjectingOptionsRepo<R> {
 }
 
 #[async_trait]
-impl<R: OptionsDataRepository> OptionsDataRepository for FaultInjectingOptionsRepo<R> {
-    async fn get_option_bars(
-        &self,
-        underlying: &str,
-        date: NaiveDate,
-    ) -> Result<Vec<OptionBar>, RepositoryError> {
-        if let Some(err) = self.fail_bars.as_ref().and_then(|f| f(underlying, date)) {
-            return Err(err);
-        }
-        self.inner.get_option_bars(underlying, date).await
-    }
-
-    async fn get_option_minute_bars(
-        &self,
-        underlying: &str,
-        date: NaiveDate,
-    ) -> Result<Vec<OptionBar>, RepositoryError> {
-        self.inner.get_option_minute_bars(underlying, date).await
-    }
-
+impl<R: OptionChainRepository> OptionChainRepository for FaultInjectingOptionsRepo<R> {
     async fn get_option_bars_at_time(
         &self,
         underlying: &str,
@@ -591,26 +523,27 @@ impl<R: OptionsDataRepository> OptionsDataRepository for FaultInjectingOptionsRe
             .get_option_bars_at_or_after_time(underlying, target_time, max_forward_minutes)
             .await
     }
+}
 
-    async fn get_available_expirations(
+#[async_trait]
+impl<R: OptionBarRepository> OptionBarRepository for FaultInjectingOptionsRepo<R> {
+    async fn get_option_bars(
         &self,
         underlying: &str,
-        as_of_date: NaiveDate,
-    ) -> Result<Vec<NaiveDate>, RepositoryError> {
-        self.inner
-            .get_available_expirations(underlying, as_of_date)
-            .await
+        date: NaiveDate,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        if let Some(err) = self.fail_bars.as_ref().and_then(|f| f(underlying, date)) {
+            return Err(err);
+        }
+        self.inner.get_option_bars(underlying, date).await
     }
 
-    async fn get_available_strikes(
+    async fn get_option_minute_bars(
         &self,
         underlying: &str,
-        expiration: NaiveDate,
-        as_of_date: NaiveDate,
-    ) -> Result<Vec<Strike>, RepositoryError> {
-        self.inner
-            .get_available_strikes(underlying, expiration, as_of_date)
-            .await
+        date: NaiveDate,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        self.inner.get_option_minute_bars(underlying, date).await
     }
 }
 

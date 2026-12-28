@@ -3,13 +3,13 @@
 - **Implements Spec:** [`SPEC-layers-hold.md`](../../specs/SPEC-layers-hold.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md) — **Initiative 5 of 7**
 - **Home:** [`README.md`](README.md) · **Plan:** [`PLAN.md`](PLAN.md) · **Audit:** [`audits/AUDIT-layers-hold.md`](audits/AUDIT-layers-hold.md)
-- **Branch:** _To be cut as `refactor/layers-hold` from `refactor/one-definition` on owner approval_
+- **Branch:** `refactor/layers-hold` (cut from `refactor/one-definition` at `0c283bd`)
 
 ## Sessions
 
 | Session | Content | Numbers move | State |
 |---|---|---|---|
-| [S01](sessions/S01-domain-ports-and-infra-cleanup.md) | Domain ports, `RepositoryError`, `test-support`, earnings adapters | No | Planned |
+| [S01](sessions/S01-domain-ports-and-infra-cleanup.md) | Domain ports, `RepositoryError`, `test-support`, earnings adapters | No | Done |
 | [S02](sessions/S02-artifact-io-and-typed-investment-usecases.md) | Library artifact I/O (`schema_version`) & typed `InvestmentError` | No | Planned |
 | [S03](sessions/S03-reporting-maths-and-research-policy.md) | Reporting summaries & research policy moved out of `cs-cli` | No | Planned |
 | [S04](sessions/S04-app-facade-config-layering-and-cli-thinning.md) | `cs-app` run facade, config layering, `CommonRunArgs`, thin `cs-cli` | No (check D5) | Planned |

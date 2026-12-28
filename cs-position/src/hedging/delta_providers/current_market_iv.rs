@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use cs_domain::hedging::{DeltaProvider, HedgeError};
 use cs_domain::repositories::{
-    EquityDataRepository, OptionsDataRepository, ReadFailure, RepositoryError,
+    EquityDataRepository, OptionChainRepository, ReadFailure, RepositoryError,
 };
 use cs_domain::trade::CompositeTrade;
 use cs_pricing::iv_surface_builder::build_iv_surface;
@@ -24,7 +24,7 @@ use std::sync::Arc;
 /// Returns per-share delta (e.g., 0.5 for ATM call, NOT 50)
 pub struct CurrentMarketIVProvider<T: CompositeTrade> {
     trade: T,
-    options_repo: Arc<dyn OptionsDataRepository>,
+    options_repo: Arc<dyn OptionChainRepository>,
     #[allow(dead_code)]
     equity_repo: Arc<dyn EquityDataRepository>,
     symbol: String,
@@ -42,7 +42,7 @@ impl<T: CompositeTrade> CurrentMarketIVProvider<T> {
     /// * `risk_free_rate` - Risk-free rate for Black-Scholes
     pub fn new(
         trade: T,
-        options_repo: Arc<dyn OptionsDataRepository>,
+        options_repo: Arc<dyn OptionChainRepository>,
         equity_repo: Arc<dyn EquityDataRepository>,
         symbol: String,
         risk_free_rate: f64,
@@ -151,7 +151,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl OptionsDataRepository for Snapshot {
+    impl OptionChainRepository for Snapshot {
         async fn get_option_bars_at_time_within(
             &self,
             _: &str,
@@ -159,21 +159,6 @@ mod tests {
             _: chrono::Duration,
         ) -> Result<Vec<OptionBar>, RepositoryError> {
             Err(RepositoryError::NotFound("mock".into()))
-        }
-
-        async fn get_option_bars(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            panic!("day bars hold the close, after the check time")
-        }
-        async fn get_option_minute_bars(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            panic!("not used")
         }
         async fn get_option_bars_at_time(
             &self,
@@ -210,21 +195,6 @@ mod tests {
             _: DateTime<Utc>,
             _: u32,
         ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
-            panic!("not used")
-        }
-        async fn get_available_expirations(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<NaiveDate>, RepositoryError> {
-            panic!("not used")
-        }
-        async fn get_available_strikes(
-            &self,
-            _: &str,
-            _: NaiveDate,
-            _: NaiveDate,
-        ) -> Result<Vec<Strike>, RepositoryError> {
             panic!("not used")
         }
     }

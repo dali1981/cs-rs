@@ -228,6 +228,22 @@ impl StructuredTradeResult {
     }
 }
 
+impl StructuredTradeResult {
+    /// Store the results of a finished hedging simulation.
+    pub fn apply_hedge_results(
+        &mut self,
+        position: HedgePosition,
+        hedge_pnl: Decimal,
+        total_pnl: Decimal,
+        attribution: Option<PositionAttribution>,
+    ) {
+        self.hedge_position = Some(position);
+        self.hedge_pnl = Some(hedge_pnl);
+        self.total_pnl_with_hedge = Some(total_pnl);
+        self.position_attribution = attribution;
+    }
+}
+
 impl TradeResult for StructuredTradeResult {
     fn symbol(&self) -> &str {
         &self.symbol
@@ -301,19 +317,6 @@ impl TradeResult for StructuredTradeResult {
 
     fn hedge_position(&self) -> Option<&HedgePosition> {
         self.hedge_position.as_ref()
-    }
-
-    fn apply_hedge_results(
-        &mut self,
-        position: HedgePosition,
-        hedge_pnl: Decimal,
-        total_pnl: Decimal,
-        attribution: Option<PositionAttribution>,
-    ) {
-        self.hedge_position = Some(position);
-        self.hedge_pnl = Some(hedge_pnl);
-        self.total_pnl_with_hedge = Some(total_pnl);
-        self.position_attribution = attribution;
     }
 }
 

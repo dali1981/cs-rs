@@ -5,7 +5,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Timelike, Utc};
 use cs_domain::{
     CompositeTrade, EnrichmentDegradation, EquityDataRepository, HedgePosition, MarginMode,
-    OptionsDataRepository, SnapshotTimes, StructuredTradeResult, CONTRACT_MULTIPLIER,
+    OptionChainRepository, SnapshotTimes, StructuredTradeResult, CONTRACT_MULTIPLIER,
 };
 use cs_position::{
     build_bpr_timeline, collect_daily_marks, compute_position_attribution, BprPricingContext,
@@ -19,7 +19,7 @@ pub(crate) async fn attach_bpr_timeline<T>(
     result: &mut StructuredTradeResult,
     trade: &T,
     pricer: &CompositePricer,
-    options_repo: &dyn OptionsDataRepository,
+    options_repo: &dyn OptionChainRepository,
     equity_repo: &dyn EquityDataRepository,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
@@ -76,7 +76,7 @@ async fn attach_position_attribution<T>(
     result: &mut StructuredTradeResult,
     trade: &T,
     pricer: &CompositePricer,
-    options_repo: Arc<dyn OptionsDataRepository>,
+    options_repo: Arc<dyn OptionChainRepository>,
     equity_repo: Arc<dyn EquityDataRepository>,
     scheduled_entry_time: DateTime<Utc>,
     scheduled_exit_time: DateTime<Utc>,
@@ -132,7 +132,7 @@ async fn attach_daily_marks<T>(
     result: &mut StructuredTradeResult,
     trade: &T,
     pricer: &CompositePricer,
-    options_repo: &dyn OptionsDataRepository,
+    options_repo: &dyn OptionChainRepository,
     equity_repo: &dyn EquityDataRepository,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
@@ -218,7 +218,7 @@ pub(crate) async fn attach_post_trade_enrichments<T>(
     result: &mut StructuredTradeResult,
     trade: &T,
     pricer: &CompositePricer,
-    options_repo: Arc<dyn OptionsDataRepository>,
+    options_repo: Arc<dyn OptionChainRepository>,
     equity_repo: Arc<dyn EquityDataRepository>,
     ctx: PostTradeEnrichmentContext<'_>,
     exec_config: &ExecutionConfig,

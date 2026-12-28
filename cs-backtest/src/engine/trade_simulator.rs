@@ -24,7 +24,7 @@ pub enum PrepareError {
 
 /// Encapsulates parameters needed to prepare market data for a trade.
 pub struct TradeSimulator<'a> {
-    pub options_repo: &'a dyn OptionsDataRepository,
+    pub options_repo: &'a dyn OptionChainRepository,
     pub equity_repo: &'a dyn EquityDataRepository,
     pub symbol: &'a str,
     pub entry_time: DateTime<Utc>,
@@ -35,7 +35,7 @@ pub struct TradeSimulator<'a> {
 impl<'a> TradeSimulator<'a> {
     /// Create a new trade simulator
     pub fn new(
-        options_repo: &'a dyn OptionsDataRepository,
+        options_repo: &'a dyn OptionChainRepository,
         equity_repo: &'a dyn EquityDataRepository,
         symbol: &'a str,
         entry_time: DateTime<Utc>,

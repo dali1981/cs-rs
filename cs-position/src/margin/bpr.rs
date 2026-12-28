@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 
 use cs_domain::{
     margin_engine_for_config, BprInputs, BprSnapshot, BprTimeline, CompositeTrade,
-    EquityDataRepository, HedgeInput, HedgePosition, MarginConfig, MarginMode, OptionLegInput,
-    OptionRight, OptionsDataRepository, StructuredTradeResult, TradeResult,
+    EquityDataRepository, HedgeInput, HedgePosition, MarginConfig, MarginMode,
+    OptionChainRepository, OptionLegInput, OptionRight, StructuredTradeResult, TradeResult,
 };
 
 /// Result of attaching optional BPR timeline snapshots, including any skipped timestamps.
@@ -40,7 +40,7 @@ fn hedge_shares_at(pos: &HedgePosition, ts: DateTime<Utc>) -> i32 {
 pub async fn build_bpr_timeline<T>(
     trade: &T,
     pricer: &CompositePricer,
-    options_repo: &dyn OptionsDataRepository,
+    options_repo: &dyn OptionChainRepository,
     equity_repo: &dyn EquityDataRepository,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,

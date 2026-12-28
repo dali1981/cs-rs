@@ -2,17 +2,16 @@ use async_trait::async_trait;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use finq_sdk::Finq;
 use polars::prelude::*;
-use rust_decimal::Decimal;
 use std::path::PathBuf;
 
 use super::finq_error::map_finq_error;
 use cs_data::option_bar_conversions::dataframe_to_option_bars;
 use cs_domain::datetime::TradingTimestamp;
 use cs_domain::repositories::{
-    snapshot_time, sort_option_bars, OptionsDataRepository, RepositoryError,
+    snapshot_time, sort_option_bars, OptionBarRepository, OptionChainRepository, RepositoryError,
     DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
 };
-use cs_domain::value_objects::{OptionBar, Strike};
+use cs_domain::value_objects::OptionBar;
 
 /// The `timestamp` column of the flatfile bars is `Datetime(Milliseconds, UTC)`,
 /// while `TradingTimestamp::to_nanos()` is nanoseconds since epoch. Comparing the
@@ -71,7 +70,7 @@ impl FinqOptionsRepository {
 }
 
 #[async_trait]
-impl OptionsDataRepository for FinqOptionsRepository {
+impl OptionChainRepository for FinqOptionsRepository {
     async fn get_option_bars_at_time_within(
         &self,
         underlying: &str,
@@ -80,48 +79,6 @@ impl OptionsDataRepository for FinqOptionsRepository {
     ) -> Result<Vec<OptionBar>, RepositoryError> {
         cs_domain::repositories::within_from_minute_bars(self, underlying, target_time, max_age)
             .await
-    }
-
-    async fn get_option_bars(
-        &self,
-        underlying: &str,
-        date: NaiveDate,
-    ) -> Result<Vec<OptionBar>, RepositoryError> {
-        let df = self
-            .client
-            .options()
-            .chain_df(underlying, date)
-            .await
-            .map_err(|e| {
-                map_finq_error(
-                    e,
-                    &format!("Failed to load option bars for {underlying} on {date}"),
-                )
-            })?;
-        let mut bars = dataframe_to_option_bars(&df)?;
-        sort_option_bars(&mut bars);
-        Ok(bars)
-    }
-
-    async fn get_option_minute_bars(
-        &self,
-        underlying: &str,
-        date: NaiveDate,
-    ) -> Result<Vec<OptionBar>, RepositoryError> {
-        let df = self
-            .client
-            .options()
-            .bars_minute(underlying, date, date)
-            .await
-            .map_err(|e| {
-                map_finq_error(
-                    e,
-                    &format!("Failed to load minute option bars for {underlying} on {date}"),
-                )
-            })?;
-        let mut bars = dataframe_to_option_bars(&df)?;
-        sort_option_bars(&mut bars);
-        Ok(bars)
     }
 
     /// Returns each contract's latest 1-minute bar closed by `target_time`
@@ -170,7 +127,7 @@ impl OptionsDataRepository for FinqOptionsRepository {
                 col("timestamp").first().alias("timestamp"),
             ])
             .collect()
-            .map_err(|e| RepositoryError::Polars(e.to_string()))?;
+            .map_err(|e| RepositoryError::Storage(e.to_string()))?;
 
         if filtered.is_empty() {
             return Err(RepositoryError::NotFound(format!(
@@ -231,7 +188,7 @@ impl OptionsDataRepository for FinqOptionsRepository {
                 col("timestamp").first().alias("timestamp"),
             ])
             .collect()
-            .map_err(|e| RepositoryError::Polars(e.to_string()))?;
+            .map_err(|e| RepositoryError::Storage(e.to_string()))?;
 
         if !backward.is_empty() {
             let mut bars = dataframe_to_option_bars(&backward)?;
@@ -262,7 +219,7 @@ impl OptionsDataRepository for FinqOptionsRepository {
                 col("timestamp").first().alias("timestamp"),
             ])
             .collect()
-            .map_err(|e| RepositoryError::Polars(e.to_string()))?;
+            .map_err(|e| RepositoryError::Storage(e.to_string()))?;
 
         if forward.is_empty() {
             return Err(RepositoryError::NotFound(format!(
@@ -287,44 +244,50 @@ impl OptionsDataRepository for FinqOptionsRepository {
 
         Ok((bars, actual_snapshot_time))
     }
+}
 
-    async fn get_available_expirations(
+#[async_trait]
+impl OptionBarRepository for FinqOptionsRepository {
+    async fn get_option_bars(
         &self,
         underlying: &str,
-        as_of_date: NaiveDate,
-    ) -> Result<Vec<NaiveDate>, RepositoryError> {
-        let bars = self.get_option_bars(underlying, as_of_date).await?;
-        let mut result: Vec<NaiveDate> = bars
-            .iter()
-            .map(|b| b.expiration)
-            .filter(|&exp| exp > as_of_date)
-            .collect::<std::collections::HashSet<_>>()
-            .into_iter()
-            .collect();
-        result.sort();
-        Ok(result)
+        date: NaiveDate,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        let df = self
+            .client
+            .options()
+            .chain_df(underlying, date)
+            .await
+            .map_err(|e| {
+                map_finq_error(
+                    e,
+                    &format!("Failed to load option bars for {underlying} on {date}"),
+                )
+            })?;
+        let mut bars = dataframe_to_option_bars(&df)?;
+        sort_option_bars(&mut bars);
+        Ok(bars)
     }
 
-    async fn get_available_strikes(
+    async fn get_option_minute_bars(
         &self,
         underlying: &str,
-        expiration: NaiveDate,
-        as_of_date: NaiveDate,
-    ) -> Result<Vec<Strike>, RepositoryError> {
-        let bars = self.get_option_bars(underlying, as_of_date).await?;
-        let mut result: Vec<Strike> = bars
-            .iter()
-            .filter(|b| b.expiration == expiration)
-            .filter_map(|b| {
-                Decimal::try_from(b.strike)
-                    .ok()
-                    .and_then(|d| Strike::new(d).ok())
-            })
-            .collect::<std::collections::HashSet<_>>()
-            .into_iter()
-            .collect();
-        result.sort();
-        Ok(result)
+        date: NaiveDate,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        let df = self
+            .client
+            .options()
+            .bars_minute(underlying, date, date)
+            .await
+            .map_err(|e| {
+                map_finq_error(
+                    e,
+                    &format!("Failed to load minute option bars for {underlying} on {date}"),
+                )
+            })?;
+        let mut bars = dataframe_to_option_bars(&df)?;
+        sort_option_bars(&mut bars);
+        Ok(bars)
     }
 }
 
@@ -354,9 +317,10 @@ mod tests {
         ));
 
         let date = NaiveDate::from_ymd_opt(2024, 1, 2).unwrap();
-        let result = repo.get_available_expirations("AAPL", date).await;
+        let result = repo.get_option_bars("AAPL", date).await;
 
-        let expirations = result.expect("AAPL expirations for 2024-01-02 (set FINQ_DATA_DIR)");
+        let bars = result.expect("AAPL option bars for 2024-01-02 (set FINQ_DATA_DIR)");
+        let expirations = cs_domain::repositories::available_expirations(&bars, date);
         assert!(!expirations.is_empty());
         for i in 1..expirations.len() {
             assert!(expirations[i] > expirations[i - 1]);

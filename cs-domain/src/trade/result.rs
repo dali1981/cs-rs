@@ -5,7 +5,6 @@ use rust_decimal::Decimal;
 
 use crate::hedging::HedgePosition;
 use crate::trade::{CompositeIV, CompositeIVChange};
-use crate::PositionAttribution;
 
 /// Common interface for trade execution results
 ///
@@ -87,15 +86,4 @@ pub trait TradeResult: Send + Sync {
     fn hedge_position(&self) -> Option<&HedgePosition> {
         None
     }
-
-    /// Apply hedge results to this trade result
-    ///
-    /// This is called after hedging simulation completes to store the results.
-    fn apply_hedge_results(
-        &mut self,
-        position: HedgePosition,
-        hedge_pnl: Decimal,
-        total_pnl: Decimal,
-        attribution: Option<PositionAttribution>,
-    );
 }

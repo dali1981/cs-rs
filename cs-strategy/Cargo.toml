@@ -13,3 +13,6 @@ chrono = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
+
+[dev-dependencies]
+cs-domain = { workspace = true, features = ["test-support"] }

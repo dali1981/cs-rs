@@ -26,7 +26,7 @@ use rust_decimal::Decimal;
 
 use cs_analytics::{bs_price, BSConfig, IVPoint, IVSurface, PricingModel};
 use cs_domain::datetime::eastern_to_utc;
-use cs_domain::repositories::{session_spot_bar, EquityDataRepository, OptionsDataRepository};
+use cs_domain::repositories::{session_spot_bar, EquityDataRepository, OptionBarRepository};
 use cs_domain::{CallPut, EquityBar, MarketTime, OptionBar, RepositoryError, TradingCalendar};
 use cs_pricing::iv_surface_builder::{build_iv_surface_with_spots, calculate_ttm};
 
@@ -351,7 +351,7 @@ pub fn rows_for_sample(
 /// Run the study over the configured symbols and days
 pub async fn run(
     cfg: &StudyConfig,
-    options_repo: &dyn OptionsDataRepository,
+    options_repo: &dyn OptionBarRepository,
     equity_repo: &dyn EquityDataRepository,
 ) -> Result<(Vec<Row>, StudyCounts), StudyError> {
     let mut rows = Vec::new();
@@ -394,7 +394,7 @@ pub async fn run(
 
 /// A day with no option or equity file is skipped; any other error stops the run
 async fn read_day(
-    options_repo: &dyn OptionsDataRepository,
+    options_repo: &dyn OptionBarRepository,
     equity_repo: &dyn EquityDataRepository,
     symbol: &str,
     day: NaiveDate,

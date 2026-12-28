@@ -4,7 +4,10 @@ use chrono::{Duration, NaiveDate, TimeZone, Utc};
 use cs_data::{DemoEquityRepository, DemoOptionsRepository};
 use cs_data_finq::{FinqEquityRepository, FinqOptionsRepository};
 use cs_domain::datetime::TradingDate;
-use cs_domain::repositories::{EquityDataRepository, OptionsDataRepository, RepositoryError};
+use cs_domain::repositories::{
+    available_expirations, available_strikes, EquityDataRepository, OptionBarRepository,
+    OptionChainRepository, RepositoryError,
+};
 use cs_domain::{OptionBar, Strike};
 use polars::prelude::*;
 use rust_decimal::Decimal;
@@ -290,7 +293,7 @@ fn exact_bars(bars: &[OptionBar]) -> Vec<(u64, NaiveDate, bool, Option<u64>, Opt
         .collect()
 }
 
-/// Full-port contract suite covering all 7 `OptionsDataRepository` methods between Finq and Demo.
+/// Full-port contract suite for the chain and bar ports, plus the listing helpers, between Finq and Demo.
 #[tokio::test]
 async fn app07_finq_and_demo_agree_on_all_options_port_methods() {
     // 2025-02-25 is EST (UTC-5): 11:00 ET = 16:00Z
@@ -317,7 +320,7 @@ async fn app07_finq_and_demo_agree_on_all_options_port_methods() {
         bar(105.0, exp1, "put", -2, None),
         // 110 C: stale bar (closed t-29, 29 min old > 15m default)
         bar(110.0, exp2, "call", -30, Some(4.50)),
-        // Expiring today (excluded by get_available_expirations)
+        // Expiring today (excluded by available_expirations)
         bar(95.0, exp_past, "put", -2, Some(0.50)),
     ];
 
@@ -462,27 +465,29 @@ async fn app07_finq_and_demo_agree_on_all_options_port_methods() {
         Err(RepositoryError::NotFound(_))
     ));
 
-    // 6. get_available_expirations
+    // 6. available_expirations over each adapter's day bars
+    let demo_day = demo.get_option_bars("NVDA", date).await.unwrap();
+    let finq_day = finq.get_option_bars("NVDA", date).await.unwrap();
     assert_eq!(
-        demo.get_available_expirations("NVDA", date).await.unwrap(),
-        finq.get_available_expirations("NVDA", date).await.unwrap()
+        available_expirations(&demo_day, date),
+        available_expirations(&finq_day, date)
     );
     assert_eq!(
-        demo.get_available_expirations("NVDA", date).await.unwrap(),
+        available_expirations(&demo_day, date),
         vec![
             NaiveDate::from_ymd_opt(2025, 3, 21).unwrap(),
             NaiveDate::from_ymd_opt(2025, 4, 18).unwrap(),
         ]
     );
 
-    // 7. get_available_strikes
+    // 7. available_strikes
     let e1 = NaiveDate::from_ymd_opt(2025, 3, 21).unwrap();
     assert_eq!(
-        demo.get_available_strikes("NVDA", e1, date).await.unwrap(),
-        finq.get_available_strikes("NVDA", e1, date).await.unwrap()
+        available_strikes(&demo_day, e1),
+        available_strikes(&finq_day, e1)
     );
     assert_eq!(
-        demo.get_available_strikes("NVDA", e1, date).await.unwrap(),
+        available_strikes(&demo_day, e1),
         vec![
             Strike::new(Decimal::from(100)).unwrap(),
             Strike::new(Decimal::from(105)).unwrap(),

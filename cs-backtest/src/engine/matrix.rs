@@ -454,9 +454,10 @@ mod tests {
         AttributionConfig, CallPut, ConditionPricingConfig, DensityFill, EarningsEvent,
         EarningsRepository, EarningsTime, EquityBar, EquityDataRepository, FillPolicy,
         FilterCriteria, HedgeCapitalBasis, HedgeConfig, HedgeStrategy, MarginConfig, MarginMode,
-        MarketRule, MarketTime, OptionBar, OptionsDataRepository, RepositoryError, RulesConfig,
-        SpotPrice, Strike, TimingConfig, TradeResult, TradingCostConfig, TradingPeriodSpec,
-        TradingRange, WingWidthSpec, DEFAULT_HEDGE_MARGIN_RATE,
+        MarketRule, MarketTime, OptionBar, OptionBarRepository, OptionChainRepository,
+        RepositoryError, RulesConfig, SpotPrice, Strike, TimingConfig, TradeResult,
+        TradingCostConfig, TradingPeriodSpec, TradingRange, WingWidthSpec,
+        DEFAULT_HEDGE_MARGIN_RATE,
     };
     use cs_position::{settlement::MinEntryCost, ExecutionConfig};
     use cs_strategy::{selection::ATMStrategy, RuleEvaluator};
@@ -559,21 +560,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl OptionsDataRepository for SyntheticMarket {
-        async fn get_option_bars(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            Err(RepositoryError::NotFound("unused".into()))
-        }
-        async fn get_option_minute_bars(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            Err(RepositoryError::NotFound("unused".into()))
-        }
+    impl OptionChainRepository for SyntheticMarket {
         async fn get_option_bars_at_time(
             &self,
             _: &str,
@@ -603,23 +590,22 @@ mod tests {
         ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
             Ok((self.build_chain(time), time))
         }
-        async fn get_available_expirations(
+    }
+
+    #[async_trait]
+    impl OptionBarRepository for SyntheticMarket {
+        async fn get_option_bars(
             &self,
             _: &str,
             _: NaiveDate,
-        ) -> Result<Vec<NaiveDate>, RepositoryError> {
-            let mut exps = vec![self.front_exp, self.back_exp];
-            if let Some((extra, _)) = self.extra_expiry {
-                exps.push(extra);
-            }
-            Ok(exps)
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            Err(RepositoryError::NotFound("unused".into()))
         }
-        async fn get_available_strikes(
+        async fn get_option_minute_bars(
             &self,
             _: &str,
             _: NaiveDate,
-            _: NaiveDate,
-        ) -> Result<Vec<Strike>, RepositoryError> {
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
             Err(RepositoryError::NotFound("unused".into()))
         }
     }
@@ -1255,21 +1241,7 @@ mod tests {
         }
 
         #[async_trait]
-        impl OptionsDataRepository for ExitCountingMarket {
-            async fn get_option_bars(
-                &self,
-                s: &str,
-                d: NaiveDate,
-            ) -> Result<Vec<OptionBar>, RepositoryError> {
-                self.inner.get_option_bars(s, d).await
-            }
-            async fn get_option_minute_bars(
-                &self,
-                s: &str,
-                d: NaiveDate,
-            ) -> Result<Vec<OptionBar>, RepositoryError> {
-                self.inner.get_option_minute_bars(s, d).await
-            }
+        impl OptionChainRepository for ExitCountingMarket {
             async fn get_option_bars_at_time(
                 &self,
                 s: &str,
@@ -1304,20 +1276,23 @@ mod tests {
                     .get_option_bars_at_or_after_time(s, time, m)
                     .await
             }
-            async fn get_available_expirations(
+        }
+
+        #[async_trait]
+        impl OptionBarRepository for ExitCountingMarket {
+            async fn get_option_bars(
                 &self,
                 s: &str,
                 d: NaiveDate,
-            ) -> Result<Vec<NaiveDate>, RepositoryError> {
-                self.inner.get_available_expirations(s, d).await
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
+                self.inner.get_option_bars(s, d).await
             }
-            async fn get_available_strikes(
+            async fn get_option_minute_bars(
                 &self,
                 s: &str,
-                e: NaiveDate,
                 d: NaiveDate,
-            ) -> Result<Vec<Strike>, RepositoryError> {
-                self.inner.get_available_strikes(s, e, d).await
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
+                self.inner.get_option_minute_bars(s, d).await
             }
         }
 
@@ -1397,21 +1372,7 @@ mod tests {
             let market = Arc::new(market);
             struct SharedMarket(Arc<ExitCountingMarket>);
             #[async_trait]
-            impl OptionsDataRepository for SharedMarket {
-                async fn get_option_bars(
-                    &self,
-                    s: &str,
-                    d: NaiveDate,
-                ) -> Result<Vec<OptionBar>, RepositoryError> {
-                    self.0.get_option_bars(s, d).await
-                }
-                async fn get_option_minute_bars(
-                    &self,
-                    s: &str,
-                    d: NaiveDate,
-                ) -> Result<Vec<OptionBar>, RepositoryError> {
-                    self.0.get_option_minute_bars(s, d).await
-                }
+            impl OptionChainRepository for SharedMarket {
                 async fn get_option_bars_at_time(
                     &self,
                     s: &str,
@@ -1435,20 +1396,23 @@ mod tests {
                 ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
                     self.0.get_option_bars_at_or_after_time(s, t, m).await
                 }
-                async fn get_available_expirations(
+            }
+
+            #[async_trait]
+            impl OptionBarRepository for SharedMarket {
+                async fn get_option_bars(
                     &self,
                     s: &str,
                     d: NaiveDate,
-                ) -> Result<Vec<NaiveDate>, RepositoryError> {
-                    self.0.get_available_expirations(s, d).await
+                ) -> Result<Vec<OptionBar>, RepositoryError> {
+                    self.0.get_option_bars(s, d).await
                 }
-                async fn get_available_strikes(
+                async fn get_option_minute_bars(
                     &self,
                     s: &str,
-                    e: NaiveDate,
                     d: NaiveDate,
-                ) -> Result<Vec<Strike>, RepositoryError> {
-                    self.0.get_available_strikes(s, e, d).await
+                ) -> Result<Vec<OptionBar>, RepositoryError> {
+                    self.0.get_option_minute_bars(s, d).await
                 }
             }
             #[async_trait]
@@ -1973,21 +1937,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl OptionsDataRepository for CustomStrikeMarket {
-        async fn get_option_bars(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            Err(RepositoryError::NotFound("unused".into()))
-        }
-        async fn get_option_minute_bars(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            Err(RepositoryError::NotFound("unused".into()))
-        }
+    impl OptionChainRepository for CustomStrikeMarket {
         async fn get_option_bars_at_time(
             &self,
             _: &str,
@@ -2014,21 +1964,22 @@ mod tests {
                 time,
             ))
         }
-        async fn get_available_expirations(
+    }
+
+    #[async_trait]
+    impl OptionBarRepository for CustomStrikeMarket {
+        async fn get_option_bars(
             &self,
             _: &str,
             _: NaiveDate,
-        ) -> Result<Vec<NaiveDate>, RepositoryError> {
-            self.inner
-                .get_available_expirations("", ymd(2025, 2, 1))
-                .await
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            Err(RepositoryError::NotFound("unused".into()))
         }
-        async fn get_available_strikes(
+        async fn get_option_minute_bars(
             &self,
             _: &str,
             _: NaiveDate,
-            _: NaiveDate,
-        ) -> Result<Vec<Strike>, RepositoryError> {
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
             Err(RepositoryError::NotFound("unused".into()))
         }
     }

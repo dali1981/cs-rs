@@ -241,7 +241,7 @@ mod tests {
     use async_trait::async_trait;
     use chrono::{TimeZone, Timelike};
     use cs_domain::{
-        AttributionConfig, EquityBar, LegPosition, OptionBar, OptionLeg, OptionsDataRepository,
+        AttributionConfig, EquityBar, LegPosition, OptionBar, OptionChainRepository, OptionLeg,
         RepositoryError, SpotPrice, Strike, VolatilitySource,
     };
 
@@ -265,7 +265,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl OptionsDataRepository for NoData {
+    impl OptionChainRepository for NoData {
         async fn get_option_bars_at_time_within(
             &self,
             _: &str,
@@ -273,21 +273,6 @@ mod tests {
             _: chrono::Duration,
         ) -> Result<Vec<OptionBar>, RepositoryError> {
             Err(RepositoryError::NotFound("mock".into()))
-        }
-
-        async fn get_option_bars(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            no_data()
-        }
-        async fn get_option_minute_bars(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            no_data()
         }
         async fn get_option_bars_at_time(
             &self,
@@ -302,21 +287,6 @@ mod tests {
             _: DateTime<Utc>,
             _: u32,
         ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
-            no_data()
-        }
-        async fn get_available_expirations(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<NaiveDate>, RepositoryError> {
-            no_data()
-        }
-        async fn get_available_strikes(
-            &self,
-            _: &str,
-            _: NaiveDate,
-            _: NaiveDate,
-        ) -> Result<Vec<Strike>, RepositoryError> {
             no_data()
         }
     }
@@ -447,28 +417,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl OptionsDataRepository for BarCloseMockRepo {
-        async fn get_option_bars(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            Ok(self.option_bars.clone())
-        }
-
-        async fn get_option_minute_bars(
-            &self,
-            _: &str,
-            date: NaiveDate,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            Ok(self
-                .option_bars
-                .iter()
-                .filter(|b| b.timestamp.is_some_and(|ts| ts.date_naive() == date))
-                .cloned()
-                .collect())
-        }
-
+    impl OptionChainRepository for BarCloseMockRepo {
         async fn get_option_bars_at_time(
             &self,
             underlying: &str,
@@ -499,23 +448,6 @@ mod tests {
             _: DateTime<Utc>,
             _: u32,
         ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
-            no_data()
-        }
-
-        async fn get_available_expirations(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<NaiveDate>, RepositoryError> {
-            no_data()
-        }
-
-        async fn get_available_strikes(
-            &self,
-            _: &str,
-            _: NaiveDate,
-            _: NaiveDate,
-        ) -> Result<Vec<Strike>, RepositoryError> {
             no_data()
         }
     }
@@ -877,5 +809,29 @@ mod tests {
             .get_iv(&surface, Decimal::new(100, 0), exp, true)
             .unwrap();
         assert!((runs[0].iv_open - direct).abs() < 1e-9);
+    }
+
+    #[async_trait]
+    impl cs_domain::OptionBarRepository for BarCloseMockRepo {
+        async fn get_option_bars(
+            &self,
+            _: &str,
+            _: NaiveDate,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            Ok(self.option_bars.clone())
+        }
+
+        async fn get_option_minute_bars(
+            &self,
+            _: &str,
+            date: NaiveDate,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            Ok(self
+                .option_bars
+                .iter()
+                .filter(|b| b.timestamp.is_some_and(|ts| ts.date_naive() == date))
+                .cloned()
+                .collect())
+        }
     }
 }

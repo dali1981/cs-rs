@@ -1,7 +1,7 @@
 # SPEC: layers hold (programs only parse and print)
 
-- **Status:** Proposed (D1–D5 approved 2026-12-28; ready to activate)
-- **Initiative:** [`work/input/05-layers-hold/`](../input/05-layers-hold/README.md)
+- **Status:** Active (D1–D5 approved 2026-12-28; `refactor/layers-hold`)
+- **Initiative:** [`work/active/layers-hold/`](../active/layers-hold/README.md)
 - **Program:** [`PROGRAM-review-remediation.md`](PROGRAM-review-remediation.md) — **Initiative 5 of 7**
 - **Sources:** reports [`01`](../review/2026-12-26/01-workspace-layout-and-crate-architecture.md), [`02`](../review/2026-12-26/02-domain-model.md), [`03`](../review/2026-12-26/03-analytics-and-pricing.md), [`05`](../review/2026-12-26/05-application-layer-usecases-and-data-adapters.md), [`06`](../review/2026-12-26/06-program-library-examples-and-python.md); [`s05-deferred-dom07-interface-hygiene.md`](../review/2026-12-28/s05-deferred-dom07-interface-hygiene.md)
 - **Findings:** `LAY-10, 12, 13` · `DOM-07, 11, 13` · `PRG-01, 02, 07–09, 12–16` · `APP-09, 10, 14, 19` · `PRC-12`

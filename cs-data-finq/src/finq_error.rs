@@ -17,12 +17,11 @@ pub(crate) fn map_finq_error(err: SdkError, context: &str) -> RepositoryError {
             FlatfileError::NoDataAvailable { .. } | FlatfileError::FileNotFound { .. } => {
                 RepositoryError::NotFound(format!("{context}: {flat_err}"))
             }
-            FlatfileError::Io(io_err) => RepositoryError::Io(std::io::Error::new(
-                io_err.kind(),
-                format!("{context}: {io_err}"),
-            )),
+            FlatfileError::Io(io_err) => {
+                RepositoryError::Storage(format!("{context}: IO error: {io_err}"))
+            }
             FlatfileError::Parquet(polars_err) => {
-                RepositoryError::Polars(format!("{context}: {polars_err}"))
+                RepositoryError::Storage(format!("{context}: {polars_err}"))
             }
             FlatfileError::SchemaMismatch(msg) => {
                 RepositoryError::Parse(format!("{context}: {msg}"))
@@ -178,11 +177,8 @@ mod tests {
         for (err, expected) in cases {
             let mapped = map_finq_error(err, "ctx");
             let matches_expected = match expected {
-                "io" => matches!(
-                    &mapped,
-                    RepositoryError::Io(e) if e.kind() == std::io::ErrorKind::PermissionDenied
-                ),
-                "polars" => matches!(mapped, RepositoryError::Polars(_)),
+                "io" => matches!(&mapped, RepositoryError::Storage(m) if m.contains("denied")),
+                "polars" => matches!(&mapped, RepositoryError::Storage(m) if m.contains("corrupt")),
                 "parse" => matches!(mapped, RepositoryError::Parse(_)),
                 "unsupported" => matches!(mapped, RepositoryError::Unsupported(_)),
                 "storage" => matches!(mapped, RepositoryError::Storage(_)),

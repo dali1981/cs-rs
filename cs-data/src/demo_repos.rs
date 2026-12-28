@@ -9,18 +9,18 @@ use async_trait::async_trait;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use polars::prelude::*;
 use rust_decimal::Decimal;
-use std::collections::HashSet;
 use std::path::PathBuf;
 
 use super::option_bar_conversions::{dataframe_to_equity_bars, dataframe_to_option_bars};
+use crate::mappers::earnings::{matches_symbol_filter, parse_earnings_time};
 use cs_domain::entities::EarningsEvent;
 use cs_domain::repositories::{
     first_after_within, latest_closed_within, session_spot_bar, snapshot_time, sort_option_bars,
-    EarningsRepository, EquityDataRepository, OptionsDataRepository, RepositoryError,
-    DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
+    EarningsRepository, EquityDataRepository, OptionBarRepository, OptionChainRepository,
+    RepositoryError, DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
 };
 use cs_domain::timing::TradingCalendar;
-use cs_domain::value_objects::{EarningsTime, EquityBar, OptionBar, SpotPrice, Strike};
+use cs_domain::value_objects::{EquityBar, OptionBar, SpotPrice};
 
 /// Get the demo fixtures directory path (`DEMO_FIXTURES_DIR`, else `./fixtures`).
 pub fn demo_fixtures_dir() -> PathBuf {
@@ -52,9 +52,9 @@ impl DemoOptionsRepository {
         }
         tracing::debug!("Loading demo options from {:?}", path);
         let options_df = LazyFrame::scan_parquet(&path, Default::default())
-            .map_err(|e| RepositoryError::Polars(e.to_string()))?
+            .map_err(|e| RepositoryError::Storage(e.to_string()))?
             .collect()
-            .map_err(|e| RepositoryError::Polars(e.to_string()))?;
+            .map_err(|e| RepositoryError::Storage(e.to_string()))?;
 
         tracing::info!("Demo options loaded: {} rows", options_df.height());
         Ok(Self {
@@ -79,7 +79,7 @@ impl Default for DemoOptionsRepository {
 }
 
 #[async_trait]
-impl OptionsDataRepository for DemoOptionsRepository {
+impl OptionChainRepository for DemoOptionsRepository {
     async fn get_option_bars_at_time_within(
         &self,
         underlying: &str,
@@ -88,53 +88,6 @@ impl OptionsDataRepository for DemoOptionsRepository {
     ) -> Result<Vec<OptionBar>, RepositoryError> {
         cs_domain::repositories::within_from_minute_bars(self, underlying, target_time, max_age)
             .await
-    }
-
-    async fn get_option_bars(
-        &self,
-        underlying: &str,
-        date: NaiveDate,
-    ) -> Result<Vec<OptionBar>, RepositoryError> {
-        tracing::debug!(
-            "DemoOptionsRepository::get_option_bars({}, {})",
-            underlying,
-            date
-        );
-
-        // Filter to requested underlying and date using polars
-        let filtered = self
-            .options_df
-            .clone()
-            .lazy()
-            .filter(
-                col("underlying")
-                    .eq(lit(underlying))
-                    .and(col("timestamp").dt().date().eq(lit(date))),
-            )
-            .collect()
-            .map_err(|e| RepositoryError::Polars(e.to_string()))?;
-
-        tracing::debug!("  -> found {} rows", filtered.height());
-
-        if filtered.is_empty() {
-            return Err(RepositoryError::NotFound(format!(
-                "No demo option bars for {} on {} (demo data only contains NVDA for Nov 2024)",
-                underlying, date
-            )));
-        }
-
-        let mut bars = dataframe_to_option_bars(&filtered)?;
-        sort_option_bars(&mut bars);
-        Ok(bars)
-    }
-
-    async fn get_option_minute_bars(
-        &self,
-        underlying: &str,
-        date: NaiveDate,
-    ) -> Result<Vec<OptionBar>, RepositoryError> {
-        // Demo data is already minute-level snapshots
-        self.get_option_bars(underlying, date).await
     }
 
     async fn get_option_bars_at_time(
@@ -195,44 +148,55 @@ impl OptionsDataRepository for DemoOptionsRepository {
         let actual_snapshot_time = snapshot_time(&result, target_time);
         Ok((result, actual_snapshot_time))
     }
+}
 
-    async fn get_available_expirations(
+#[async_trait]
+impl OptionBarRepository for DemoOptionsRepository {
+    async fn get_option_bars(
         &self,
         underlying: &str,
-        as_of_date: NaiveDate,
-    ) -> Result<Vec<NaiveDate>, RepositoryError> {
-        let bars = self.get_option_bars(underlying, as_of_date).await?;
-        let mut result: Vec<NaiveDate> = bars
-            .iter()
-            .map(|b| b.expiration)
-            .filter(|&exp| exp > as_of_date)
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
-        result.sort();
-        Ok(result)
+        date: NaiveDate,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        tracing::debug!(
+            "DemoOptionsRepository::get_option_bars({}, {})",
+            underlying,
+            date
+        );
+
+        // Filter to requested underlying and date using polars
+        let filtered = self
+            .options_df
+            .clone()
+            .lazy()
+            .filter(
+                col("underlying")
+                    .eq(lit(underlying))
+                    .and(col("timestamp").dt().date().eq(lit(date))),
+            )
+            .collect()
+            .map_err(|e| RepositoryError::Storage(e.to_string()))?;
+
+        tracing::debug!("  -> found {} rows", filtered.height());
+
+        if filtered.is_empty() {
+            return Err(RepositoryError::NotFound(format!(
+                "No demo option bars for {} on {} (demo data only contains NVDA for Nov 2024)",
+                underlying, date
+            )));
+        }
+
+        let mut bars = dataframe_to_option_bars(&filtered)?;
+        sort_option_bars(&mut bars);
+        Ok(bars)
     }
 
-    async fn get_available_strikes(
+    async fn get_option_minute_bars(
         &self,
         underlying: &str,
-        expiration: NaiveDate,
-        as_of_date: NaiveDate,
-    ) -> Result<Vec<Strike>, RepositoryError> {
-        let bars = self.get_option_bars(underlying, as_of_date).await?;
-        let mut result: Vec<Strike> = bars
-            .iter()
-            .filter(|b| b.expiration == expiration)
-            .filter_map(|b| {
-                Decimal::try_from(b.strike)
-                    .ok()
-                    .and_then(|d| Strike::new(d).ok())
-            })
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
-        result.sort();
-        Ok(result)
+        date: NaiveDate,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        // Demo data is already minute-level snapshots
+        self.get_option_bars(underlying, date).await
     }
 }
 
@@ -254,9 +218,9 @@ impl DemoEquityRepository {
             )));
         }
         let equity_df = LazyFrame::scan_parquet(&path, Default::default())
-            .map_err(|e| RepositoryError::Polars(e.to_string()))?
+            .map_err(|e| RepositoryError::Storage(e.to_string()))?
             .collect()
-            .map_err(|e| RepositoryError::Polars(e.to_string()))?;
+            .map_err(|e| RepositoryError::Storage(e.to_string()))?;
 
         Ok(Self { equity_df })
     }
@@ -311,7 +275,7 @@ impl EquityDataRepository for DemoEquityRepository {
                     .and(col("timestamp").dt().date().eq(lit(date))),
             )
             .collect()
-            .map_err(|e| RepositoryError::Polars(e.to_string()))?;
+            .map_err(|e| RepositoryError::Storage(e.to_string()))?;
 
         if filtered.is_empty() {
             return Err(RepositoryError::NotFound(format!(
@@ -350,9 +314,9 @@ impl DemoEarningsRepository {
         let df = LazyCsvReader::new(&path)
             .with_has_header(true)
             .finish()
-            .map_err(|e| RepositoryError::Polars(e.to_string()))?
+            .map_err(|e| RepositoryError::Storage(e.to_string()))?
             .collect()
-            .map_err(|e| RepositoryError::Polars(e.to_string()))?;
+            .map_err(|e| RepositoryError::Storage(e.to_string()))?;
 
         let mut earnings = Vec::new();
 
@@ -395,7 +359,7 @@ impl DemoEarningsRepository {
             let time_str = times
                 .get(i)
                 .ok_or_else(|| RepositoryError::Parse("Missing time".into()))?;
-            let earnings_time = EarningsTime::parse(time_str);
+            let earnings_time = parse_earnings_time(time_str);
 
             let mut event = EarningsEvent::new(symbol, earnings_date, earnings_time);
 
@@ -437,7 +401,7 @@ impl EarningsRepository for DemoEarningsRepository {
             .earnings
             .iter()
             .filter(|e| e.earnings_date >= start_date && e.earnings_date <= end_date)
-            .filter(|e| symbols.is_none_or(|s| s.contains(&e.symbol)))
+            .filter(|e| matches_symbol_filter(&e.symbol, symbols))
             .cloned()
             .collect();
 
@@ -448,6 +412,24 @@ impl EarningsRepository for DemoEarningsRepository {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cs_domain::value_objects::EarningsTime;
+
+    #[tokio::test]
+    async fn demo_earnings_symbol_filter_ignores_case() {
+        let date = NaiveDate::from_ymd_opt(2024, 11, 14).unwrap();
+        let repo = DemoEarningsRepository {
+            earnings: vec![EarningsEvent::new(
+                "NVDA".to_string(),
+                date,
+                EarningsTime::AfterMarketClose,
+            )],
+        };
+        let events = repo
+            .load_earnings(date, date, Some(&["nvda".to_string()]))
+            .await
+            .unwrap();
+        assert_eq!(events.len(), 1);
+    }
 
     #[tokio::test]
     #[ignore] // Requires fixtures directory

@@ -2,7 +2,9 @@ mod common;
 
 use chrono::{Duration, NaiveDate, TimeZone, Utc};
 use cs_data_finq::{FinqEquityRepository, FinqOptionsRepository};
-use cs_domain::repositories::{EquityDataRepository, OptionsDataRepository, RepositoryError};
+use cs_domain::repositories::{
+    EquityDataRepository, OptionBarRepository, OptionChainRepository, RepositoryError,
+};
 
 const SYMBOL: &str = "AAPL";
 
@@ -21,10 +23,6 @@ fn target_time() -> chrono::DateTime<Utc> {
         .expect("valid timestamp")
 }
 
-fn expiration() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2025, 3, 21).expect("valid expiration")
-}
-
 fn assert_not_found(err: RepositoryError, ctx: &str) {
     assert!(
         matches!(err, RepositoryError::NotFound(_)),
@@ -38,10 +36,7 @@ fn assert_read_or_parse_error(err: RepositoryError, ctx: &str) {
         "{ctx}: corrupt file must not report NotFound, got {err:?}"
     );
     assert!(
-        matches!(
-            err,
-            RepositoryError::Polars(_) | RepositoryError::Parse(_) | RepositoryError::Io(_)
-        ),
+        matches!(err, RepositoryError::Storage(_) | RepositoryError::Parse(_)),
         "{ctx}: expected Polars/Parse/Io error, got {err:?}"
     );
 }
@@ -78,18 +73,6 @@ async fn options_absent_file_returns_not_found() {
             .await
             .unwrap_err(),
         "get_option_bars_at_or_after_time",
-    );
-    assert_not_found(
-        repo.get_available_expirations(SYMBOL, date)
-            .await
-            .unwrap_err(),
-        "get_available_expirations",
-    );
-    assert_not_found(
-        repo.get_available_strikes(SYMBOL, expiration(), date)
-            .await
-            .unwrap_err(),
-        "get_available_strikes",
     );
 }
 
@@ -137,18 +120,6 @@ async fn options_corrupt_file_returns_read_or_parse_error_not_not_found() {
             .await
             .unwrap_err(),
         "get_option_bars_at_or_after_time",
-    );
-    assert_read_or_parse_error(
-        repo.get_available_expirations(SYMBOL, date)
-            .await
-            .unwrap_err(),
-        "get_available_expirations",
-    );
-    assert_read_or_parse_error(
-        repo.get_available_strikes(SYMBOL, expiration(), date)
-            .await
-            .unwrap_err(),
-        "get_available_strikes",
     );
 }
 

@@ -4,16 +4,16 @@ use ib_data_collector::database::{DatabaseRepository, ParquetDatabase};
 use ib_data_collector::domain::{BarType, Contract, OptionType as IbOptionType};
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 
 use super::ib_error::map_ib_error;
 use cs_domain::datetime::EASTERN;
 use cs_domain::repositories::{
-    snapshot_time, sort_option_bars, OptionsDataRepository, RepositoryError,
+    snapshot_time, sort_option_bars, OptionBarRepository, OptionChainRepository, RepositoryError,
     DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
 };
-use cs_domain::value_objects::{CallPut, OptionBar, Strike};
+use cs_domain::value_objects::{CallPut, OptionBar};
 
 /// Contracts grouped by (expiration, strike, option type)
 type ContractGroups = HashMap<(NaiveDate, Decimal, IbOptionType), Vec<Contract>>;
@@ -186,29 +186,7 @@ fn snapshots_to_option_bars(snapshots: Vec<OptionSnapshot>) -> Vec<OptionBar> {
 }
 
 #[async_trait]
-impl OptionsDataRepository for IbOptionsRepository {
-    async fn get_option_bars(
-        &self,
-        _underlying: &str,
-        _date: NaiveDate,
-    ) -> Result<Vec<OptionBar>, RepositoryError> {
-        // Not implemented for IB - daily bars not typically used in backtests
-        Err(RepositoryError::Unsupported(
-            "Daily option bars not implemented for IB data source".to_string(),
-        ))
-    }
-
-    async fn get_option_minute_bars(
-        &self,
-        _underlying: &str,
-        _date: NaiveDate,
-    ) -> Result<Vec<OptionBar>, RepositoryError> {
-        // Not implemented for IB - use get_option_bars_at_time instead
-        Err(RepositoryError::Unsupported(
-            "Minute option bars not implemented for IB data source".to_string(),
-        ))
-    }
-
+impl OptionChainRepository for IbOptionsRepository {
     async fn get_option_bars_at_time(
         &self,
         underlying: &str,
@@ -268,62 +246,30 @@ impl OptionsDataRepository for IbOptionsRepository {
             underlying, max_forward_minutes, target_time
         )))
     }
+}
 
-    async fn get_available_expirations(
+#[async_trait]
+impl OptionBarRepository for IbOptionsRepository {
+    async fn get_option_bars(
         &self,
-        underlying: &str,
-        as_of_date: NaiveDate,
-    ) -> Result<Vec<NaiveDate>, RepositoryError> {
-        let contracts = self
-            .db
-            .get_symbol_contracts(underlying)
-            .map_err(|e| map_ib_error(e, &format!("Failed to get contracts for {underlying}")))?;
-        if contracts.is_empty() {
-            return Err(RepositoryError::NotFound(format!(
-                "No contracts found for {underlying}"
-            )));
-        }
-
-        let expirations: HashSet<NaiveDate> = contracts
-            .iter()
-            .map(|c| c.contract.expiration)
-            .filter(|&exp| exp > as_of_date)
-            .collect();
-
-        let mut result: Vec<NaiveDate> = expirations.into_iter().collect();
-        result.sort();
-        Ok(result)
+        _underlying: &str,
+        _date: NaiveDate,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        // Not implemented for IB - daily bars not typically used in backtests
+        Err(RepositoryError::Unsupported(
+            "Daily option bars not implemented for IB data source".to_string(),
+        ))
     }
 
-    async fn get_available_strikes(
+    async fn get_option_minute_bars(
         &self,
-        underlying: &str,
-        expiration: NaiveDate,
-        _as_of_date: NaiveDate,
-    ) -> Result<Vec<Strike>, RepositoryError> {
-        let contracts = self
-            .db
-            .get_symbol_contracts(underlying)
-            .map_err(|e| map_ib_error(e, &format!("Failed to get contracts for {underlying}")))?;
-        if contracts.is_empty() {
-            return Err(RepositoryError::NotFound(format!(
-                "No contracts found for {underlying}"
-            )));
-        }
-
-        let strikes: HashSet<Decimal> = contracts
-            .iter()
-            .filter(|c| c.contract.expiration == expiration)
-            .map(|c| c.contract.strike)
-            .collect();
-
-        let mut result: Vec<Strike> = strikes
-            .into_iter()
-            .filter_map(|d| Strike::new(d).ok())
-            .collect();
-
-        result.sort();
-        Ok(result)
+        _underlying: &str,
+        _date: NaiveDate,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        // Not implemented for IB - use get_option_bars_at_time instead
+        Err(RepositoryError::Unsupported(
+            "Minute option bars not implemented for IB data source".to_string(),
+        ))
     }
 }
 

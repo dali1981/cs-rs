@@ -18,7 +18,7 @@ pub use valuation::SnapshotValuator;
 use chrono::{DateTime, Utc};
 use cs_analytics::{PricingModel, DEFAULT_RISK_FREE_RATE};
 use cs_domain::{
-    AttributionConfig, CompositeTrade, EquityDataRepository, HedgePosition, OptionsDataRepository,
+    AttributionConfig, CompositeTrade, EquityDataRepository, HedgePosition, OptionChainRepository,
     PositionAttribution,
 };
 use rust_decimal::Decimal;
@@ -53,7 +53,7 @@ pub async fn compute_position_attribution<T: CompositeTrade + Clone>(
     actual_pnl: Decimal,
     attribution_config: &AttributionConfig,
     entry_iv: Option<f64>,
-    options_repo: Arc<dyn OptionsDataRepository>,
+    options_repo: Arc<dyn OptionChainRepository>,
     equity_repo: Arc<dyn EquityDataRepository>,
     contract_multiplier: i32,
     pricing_model: PricingModel,

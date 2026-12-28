@@ -22,4 +22,5 @@ serde_json = { workspace = true }
 async-trait = { workspace = true }
 
 [dev-dependencies]
+cs-domain = { workspace = true, features = ["test-support"] }
 tokio-test = { workspace = true }

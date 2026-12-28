@@ -23,12 +23,18 @@ fn map_earnings_rs_error(err: earnings_rs::Error) -> RepositoryError {
         earnings_rs::Error::FileNotFound(path) => {
             RepositoryError::NotFound(format!("file not found: {}", path.display()))
         }
-        earnings_rs::Error::Io(io_err) => RepositoryError::Io(io_err),
+        earnings_rs::Error::Io(io_err) => RepositoryError::Storage(format!("IO error: {io_err}")),
         earnings_rs::Error::Parquet(msg) => {
             RepositoryError::Storage(format!("parquet error: {msg}"))
         }
         other => RepositoryError::Parse(format!("earnings-rs error: {other}")),
     }
+}
+
+fn to_domain_events(
+    events: Vec<earnings_rs::EarningsEvent>,
+) -> Result<Vec<DomainEarningsEvent>, RepositoryError> {
+    events.into_iter().map(normalize_earnings_event).collect()
 }
 
 /// Convert an [`EarningsRsProvider`] to an `earnings_rs::DataSource`
@@ -99,10 +105,7 @@ impl EarningsRepository for EarningsReaderAdapter {
         debug!("earnings-rs returned {} events", events.len());
 
         // Translate to domain events via the crate mapper
-        let domain_events: Vec<_> = events
-            .into_iter()
-            .filter_map(|e| normalize_earnings_event(e).ok())
-            .collect();
+        let domain_events = to_domain_events(events)?;
         debug!("Converted to {} domain events", domain_events.len());
 
         Ok(domain_events)
@@ -114,6 +117,27 @@ impl EarningsRepository for EarningsReaderAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_malformed_event_fails_the_load() {
+        let bad = earnings_rs::EarningsEvent {
+            symbol: "".into(),
+            company_name: "".into(),
+            report_date: NaiveDate::from_ymd_opt(2024, 1, 2).unwrap(),
+            report_time: earnings_rs::ReportTime::BeforeMarket,
+            fiscal_quarter_ending: None,
+            eps_forecast: None,
+            eps_actual: None,
+            last_year_eps: None,
+            surprise_pct: None,
+            market_cap_millions: None,
+            num_of_estimates: None,
+        };
+        assert!(matches!(
+            to_domain_events(vec![bad]),
+            Err(RepositoryError::Parse(_))
+        ));
+    }
 
     #[tokio::test]
     async fn app08_corrupt_earnings_parquet_is_not_reported_as_not_found() {

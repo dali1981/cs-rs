@@ -170,8 +170,8 @@ pub enum EarningsTime {
 impl EarningsTime {
     /// Parse a provider's timing text. Case, surrounding whitespace, spaces and
     /// hyphens do not matter ("BMO ", "before market", "Pre-Market"). Text that
-    /// is not recognised is `Unknown`, which is timed as after-close, so a
-    /// non-empty miss is logged rather than passed silently.
+    /// is not recognised is `Unknown`, which is timed as after-close; the data
+    /// adapter logs a non-empty miss (the domain does no logging).
     pub fn parse(s: &str) -> Self {
         let key = s.trim().to_lowercase().replace([' ', '-'], "_");
         match key.as_str() {
@@ -179,11 +179,7 @@ impl EarningsTime {
             | "beforemarketopen" | "pre_market" | "premarket" => Self::BeforeMarketOpen,
             "amc" | "after_market_close" | "after_market" | "aftermarket" | "aftermarketclose"
             | "post_market" | "postmarket" => Self::AfterMarketClose,
-            "" => Self::Unknown,
-            _ => {
-                tracing::warn!(text = s, "unrecognised earnings time, treated as Unknown");
-                Self::Unknown
-            }
+            _ => Self::Unknown,
         }
     }
 }

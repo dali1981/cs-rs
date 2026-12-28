@@ -10,6 +10,9 @@ All 21 findings assigned to Initiative 05 were re-checked against the current co
 ## Summary by Layer
 
 ### 1. Domain & Adapter Ports (`LAY-12`, `DOM-07`, `DOM-11`, `APP-09`, `APP-10`)
+
+**S01 status (2026-12-28):** done (validated and committed); details in [`S01-plan.md`](../sessions/S01-plan.md). The entries below record the state before S01.
+
 - **`LAY-12` / `DOM-11` (Partly resolved):** `DataSourceConfig` and `EarningsSourceConfig` already moved to `cs-app`. Still open: `RepositoryError::{Io, Polars}` (`cs-domain/src/repositories.rs:14-19`), `tracing::warn!` in `EarningsTime::parse` (`cs-domain/src/value_objects.rs:184`), and unconditional `pub mod testing;` (`cs-domain/src/lib.rs:20`, `713` lines).
 - **`DOM-07` / `APP-09` (Partly resolved):** `TradeFactory`, `RollableTrade`, and `TradeTiming` are deleted, and `IbOptionsRepository` returns `Unsupported` for bar queries. Still open: `OptionsDataRepository` (`cs-domain/src/repositories.rs:213-286`) mixes 7 read shapes across 14+ impls; `get_available_expirations`/`get_available_strikes` are duplicated across 3 adapters; `TradeResult` (`cs-domain/src/trade/result.rs:13,94-100`) still mixes read accessors with `&mut self apply_hedge_results` alongside `TradeResultMethods` (`cs-backtest/src/engine/backtest_use_case.rs:23-60`) despite `StructuredTradeResult` being the sole implementor; `CompositeTrade: Sized` (`cs-domain/src/trade/composite.rs:38`).
 - **`APP-10` (Partly resolved):** `EarningsReaderAdapter` moved to `cs-data-earnings`. Still open: case-sensitive `filter_symbols.contains(&symbol)` (`cs-data/src/earnings_repo.rs:101-106`, `custom_file_earnings.rs:101-106,175-180`), duplicated Polars row-mapping across those two files, and `.filter_map(|e| normalize_earnings_event(e).ok())` in `cs-data-earnings/src/earnings_reader_adapter.rs:103-106`.

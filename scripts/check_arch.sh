@@ -289,6 +289,17 @@ prod_code_check "no dead min_credit field on ExecutionConfig" '\bmin_credit\b' c
 # one-definition S06: attribution uses the run's PricingModel
 prod_code_check "no hard-coded StickyMoneyness in attribution" 'PricingModel::StickyMoneyness' cs-position/src/attribution
 
+# layers-hold S01: domain ports carry no storage-library errors, logging or unconditional test doubles
+strip_comments_check "no RepositoryError::Polars in cs-domain" '\bPolars\(' cs-domain/src/repositories.rs
+strip_comments_check "no RepositoryError::Io in cs-domain"     '\bIo\(' cs-domain/src/repositories.rs
+strip_comments_check "no tracing in cs-domain"                 '\btracing::|use tracing\b' cs-domain/src/
+if grep -B1 '^pub mod testing;' cs-domain/src/lib.rs | grep -q 'feature = "test-support"'; then
+  pass "cs-domain::testing is feature-gated"
+else
+  fail "cs-domain::testing is feature-gated"
+fi
+prod_code_check "no dropped malformed earnings events" 'normalize_earnings_event\(.*\)\.ok\(\)' cs-data-earnings/src
+
 helper_files=$(find cs-*/src -type f \( -name '*_helpers.rs' -o -name 'helpers.rs' \) 2>/dev/null || true)
 if [ -n "$helper_files" ]; then
   echo "  FAIL [no *helpers*.rs modules]:"

@@ -172,7 +172,7 @@ impl HedgingEngine {
             DeltaComputation::CurrentMarketIV { .. } => {
                 let provider = CurrentMarketIVProvider::new(
                     trade.clone(),
-                    Arc::clone(&options),
+                    options.clone(),
                     Arc::clone(&equity),
                     input.symbol.to_string(),
                     DEFAULT_RISK_FREE_RATE,
@@ -182,7 +182,7 @@ impl HedgingEngine {
             DeltaComputation::HistoricalAverageIV { lookback_days, .. } => {
                 let provider = HistoricalAverageIVProvider::new(
                     trade.clone(),
-                    Arc::clone(&options),
+                    options.clone(),
                     Arc::clone(&equity),
                     input.symbol.to_string(),
                     *lookback_days,
@@ -323,7 +323,7 @@ where
     simulate_with_hedging_prepriced(
         trade,
         pricer,
-        Arc::clone(&options),
+        options.clone(),
         Arc::clone(&equity),
         entry_time,
         exit_time,
@@ -377,7 +377,7 @@ where
                 trade,
                 &input,
                 config,
-                Arc::clone(&options),
+                options.clone(),
                 Arc::clone(&equity),
             )
             .await
@@ -762,21 +762,7 @@ mod tests {
 
         struct DummyOptions;
         #[async_trait]
-        impl OptionsDataRepository for DummyOptions {
-            async fn get_option_bars(
-                &self,
-                _: &str,
-                _: NaiveDate,
-            ) -> Result<Vec<OptionBar>, RepositoryError> {
-                Ok(vec![])
-            }
-            async fn get_option_minute_bars(
-                &self,
-                _: &str,
-                _: NaiveDate,
-            ) -> Result<Vec<OptionBar>, RepositoryError> {
-                Ok(vec![])
-            }
+        impl cs_domain::OptionChainRepository for DummyOptions {
             async fn get_option_bars_at_time(
                 &self,
                 _: &str,
@@ -800,19 +786,22 @@ mod tests {
             ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
                 Ok((vec![], at))
             }
-            async fn get_available_expirations(
+        }
+
+        #[async_trait]
+        impl cs_domain::OptionBarRepository for DummyOptions {
+            async fn get_option_bars(
                 &self,
                 _: &str,
                 _: NaiveDate,
-            ) -> Result<Vec<NaiveDate>, RepositoryError> {
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
                 Ok(vec![])
             }
-            async fn get_available_strikes(
+            async fn get_option_minute_bars(
                 &self,
                 _: &str,
                 _: NaiveDate,
-                _: NaiveDate,
-            ) -> Result<Vec<Strike>, RepositoryError> {
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
                 Ok(vec![])
             }
         }
@@ -912,21 +901,7 @@ mod tests {
 
         struct EmptyOptions;
         #[async_trait]
-        impl OptionsDataRepository for EmptyOptions {
-            async fn get_option_bars(
-                &self,
-                _: &str,
-                _: NaiveDate,
-            ) -> Result<Vec<OptionBar>, RepositoryError> {
-                Ok(vec![])
-            }
-            async fn get_option_minute_bars(
-                &self,
-                _: &str,
-                _: NaiveDate,
-            ) -> Result<Vec<OptionBar>, RepositoryError> {
-                Ok(vec![])
-            }
+        impl cs_domain::OptionChainRepository for EmptyOptions {
             async fn get_option_bars_at_time(
                 &self,
                 _: &str,
@@ -950,19 +925,22 @@ mod tests {
             ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
                 Ok((vec![], at))
             }
-            async fn get_available_expirations(
+        }
+
+        #[async_trait]
+        impl cs_domain::OptionBarRepository for EmptyOptions {
+            async fn get_option_bars(
                 &self,
                 _: &str,
                 _: NaiveDate,
-            ) -> Result<Vec<NaiveDate>, RepositoryError> {
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
                 Ok(vec![])
             }
-            async fn get_available_strikes(
+            async fn get_option_minute_bars(
                 &self,
                 _: &str,
                 _: NaiveDate,
-                _: NaiveDate,
-            ) -> Result<Vec<Strike>, RepositoryError> {
+            ) -> Result<Vec<OptionBar>, RepositoryError> {
                 Ok(vec![])
             }
         }
@@ -1020,7 +998,7 @@ mod tests {
                 &trade,
                 &input,
                 &config,
-                Arc::clone(&options),
+                options.clone(),
                 Arc::clone(&equity),
             )
             .await

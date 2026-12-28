@@ -35,7 +35,7 @@ impl LegPosition {
 /// - Generic pricing (sum leg prices with position signs)
 /// - Generic Greeks (sum leg Greeks with position signs)
 /// - Generic hedging (net delta/gamma from legs)
-pub trait CompositeTrade: Sized + Send + Sync {
+pub trait CompositeTrade: Send + Sync {
     /// Returns all legs with their position (long/short)
     fn legs(&self) -> Vec<(&OptionLeg, LegPosition)>;
 
@@ -103,4 +103,12 @@ pub struct CompositeIVChange {
     pub primary_change: f64,
     /// IV ratio change as percentage (calendars only)
     pub ratio_change: Option<f64>,
+}
+
+#[cfg(test)]
+mod dyn_compatibility {
+    use super::CompositeTrade;
+
+    /// Compiles only while `CompositeTrade` can be used as a trait object
+    fn _accepts(_: &dyn CompositeTrade) {}
 }

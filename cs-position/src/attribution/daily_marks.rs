@@ -4,7 +4,7 @@ use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use cs_domain::datetime::EASTERN;
 use cs_domain::{
     BprTimeline, CompositeTrade, DailyMarkSnapshot, EquityDataRepository, HedgePosition,
-    OptionsDataRepository, TradingCalendar,
+    OptionChainRepository, TradingCalendar,
 };
 use cs_pricing::composite_pricer::CompositePricer;
 use cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned;
@@ -94,7 +94,7 @@ fn bpr_at_date(timeline: Option<&BprTimeline>, date: NaiveDate) -> Option<Decima
 pub async fn collect_daily_marks<T>(
     trade: &T,
     pricer: &CompositePricer,
-    options_repo: &dyn OptionsDataRepository,
+    options_repo: &dyn OptionChainRepository,
     equity_repo: &dyn EquityDataRepository,
     input: DailyMarksInput<'_>,
 ) -> Result<DailyMarksOutput, String>
@@ -333,21 +333,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl OptionsDataRepository for StubRepo {
-        async fn get_option_bars(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            Err(RepositoryError::NotFound("unused".into()))
-        }
-        async fn get_option_minute_bars(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            Err(RepositoryError::NotFound("unused".into()))
-        }
+    impl OptionChainRepository for StubRepo {
         async fn get_option_bars_at_time(
             &self,
             _: &str,
@@ -384,21 +370,6 @@ mod tests {
             _: DateTime<Utc>,
             _: u32,
         ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
-            Err(RepositoryError::NotFound("unused".into()))
-        }
-        async fn get_available_expirations(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<NaiveDate>, RepositoryError> {
-            Err(RepositoryError::NotFound("unused".into()))
-        }
-        async fn get_available_strikes(
-            &self,
-            _: &str,
-            _: NaiveDate,
-            _: NaiveDate,
-        ) -> Result<Vec<Strike>, RepositoryError> {
             Err(RepositoryError::NotFound("unused".into()))
         }
     }

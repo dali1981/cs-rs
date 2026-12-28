@@ -2,7 +2,7 @@
 
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md) — **Initiative 6 of 7**
 - **Home:** [`README.md`](README.md)
-- **State:** Staged in `work/input/06-nothing-stale/` (queued after [`05-layers-hold`](../05-layers-hold/README.md))
+- **State:** Staged in `work/input/06-nothing-stale/` (queued after [`layers-hold`](../../active/layers-hold/README.md))
 
 ## Checklist Before Starting
 

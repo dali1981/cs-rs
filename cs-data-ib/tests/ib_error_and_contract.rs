@@ -1,6 +1,9 @@
 use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
 use cs_data_ib::{IbEquityRepository, IbOptionsRepository};
-use cs_domain::repositories::{EquityDataRepository, OptionsDataRepository, RepositoryError};
+use cs_domain::repositories::{
+    available_expirations, available_strikes, EquityDataRepository, OptionBarRepository,
+    OptionChainRepository, RepositoryError,
+};
 use cs_domain::Strike;
 use ib_data_collector::database::repository::Bar;
 use ib_data_collector::database::{DatabaseRepository, ParquetDatabase};
@@ -58,8 +61,8 @@ async fn app08_ib_corrupt_metadata_returns_non_not_found() {
     std::fs::write(dir.path().join("metadata.parquet"), b"not parquet").unwrap();
     let opts = IbOptionsRepository::new(dir.path()).unwrap();
     let target = utc(2025, 2, 25, 16, 0);
-    let date = ymd(2025, 2, 25);
-    let exp = ymd(2025, 3, 21);
+    let _date = ymd(2025, 2, 25);
+    let _exp = ymd(2025, 3, 21);
 
     assert_not_not_found(
         opts.get_option_bars_at_time(SYMBOL, target)
@@ -78,18 +81,6 @@ async fn app08_ib_corrupt_metadata_returns_non_not_found() {
             .await
             .unwrap_err(),
         "get_option_bars_at_or_after_time",
-    );
-    assert_not_not_found(
-        opts.get_available_expirations(SYMBOL, date)
-            .await
-            .unwrap_err(),
-        "get_available_expirations",
-    );
-    assert_not_not_found(
-        opts.get_available_strikes(SYMBOL, exp, date)
-            .await
-            .unwrap_err(),
-        "get_available_strikes",
     );
 }
 
@@ -136,12 +127,12 @@ async fn app08_ib_corrupt_spot_and_invalid_open_path_fail_loudly() {
     let file = tempfile::NamedTempFile::new().unwrap();
     let opt_err = IbOptionsRepository::new(file.path()).err().unwrap();
     assert!(
-        matches!(opt_err, RepositoryError::Io(_)),
+        matches!(opt_err, RepositoryError::Storage(_)),
         "expected Io for non-directory options path, got {opt_err:?}"
     );
     let eq_err = IbEquityRepository::new(file.path()).err().unwrap();
     assert!(
-        matches!(eq_err, RepositoryError::Io(_)),
+        matches!(eq_err, RepositoryError::Storage(_)),
         "expected Io for non-directory equity path, got {eq_err:?}"
     );
 
@@ -251,15 +242,11 @@ async fn app16_and_contract_ib_options_and_equity_ports() {
     assert_eq!(fwd_ts, closed);
 
     assert_eq!(
-        opts.get_available_expirations(SYMBOL, ymd(2025, 2, 25))
-            .await
-            .unwrap(),
+        available_expirations(&within, ymd(2025, 2, 25)),
         vec![exp1, exp2]
     );
     assert_eq!(
-        opts.get_available_strikes(SYMBOL, exp1, ymd(2025, 2, 25))
-            .await
-            .unwrap(),
+        available_strikes(&within, exp1),
         vec![
             Strike::new(Decimal::from(95)).unwrap(),
             Strike::new(Decimal::from(100)).unwrap(),
@@ -270,13 +257,7 @@ async fn app16_and_contract_ib_options_and_equity_ports() {
         ]
     );
     assert!(matches!(
-        opts.get_available_expirations("MISS", ymd(2025, 2, 25))
-            .await,
-        Err(RepositoryError::NotFound(_))
-    ));
-    assert!(matches!(
-        opts.get_available_strikes("MISS", exp1, ymd(2025, 2, 25))
-            .await,
+        opts.get_option_bars_at_time("MISS", target).await,
         Err(RepositoryError::NotFound(_))
     ));
 

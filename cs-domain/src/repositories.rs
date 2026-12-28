@@ -11,12 +11,8 @@ use crate::value_objects::*;
 pub enum RepositoryError {
     #[error("Data not found: {0}")]
     NotFound(String),
-    #[error("IO error: {0}")]
-    Io(#[from] std::io::Error),
     #[error("Parse error: {0}")]
     Parse(String),
-    #[error("Polars error: {0}")]
-    Polars(String),
     #[error("Storage error: {0}")]
     Storage(String),
     #[error("Unsupported operation: {0}")]
@@ -183,7 +179,7 @@ pub fn last_prints_within(
 
 /// The `within` chain for an adapter whose storage is the day's minute bars:
 /// [`last_prints_within`] over `get_option_minute_bars`, or NotFound when nothing qualifies.
-pub async fn within_from_minute_bars<R: OptionsDataRepository + ?Sized>(
+pub async fn within_from_minute_bars<R: OptionBarRepository + ?Sized>(
     repo: &R,
     underlying: &str,
     target_time: DateTime<Utc>,
@@ -204,27 +200,13 @@ pub async fn within_from_minute_bars<R: OptionsDataRepository + ?Sized>(
     Ok(chain)
 }
 
-/// Options data repository
+/// Point-in-time option chain snapshots.
 ///
 /// All methods return domain types (`Vec<OptionBar>`). Repository implementations
 /// are responsible for converting provider-specific storage formats (DataFrames,
 /// provider DTOs, parquet files) to these canonical types internally.
 #[async_trait]
-pub trait OptionsDataRepository: Send + Sync {
-    /// Get option bars for a specific date (daily aggregated snapshot)
-    async fn get_option_bars(
-        &self,
-        underlying: &str,
-        date: NaiveDate,
-    ) -> Result<Vec<OptionBar>, RepositoryError>;
-
-    /// Get minute-level option bars for a specific date
-    async fn get_option_minute_bars(
-        &self,
-        underlying: &str,
-        date: NaiveDate,
-    ) -> Result<Vec<OptionBar>, RepositoryError>;
-
+pub trait OptionChainRepository: Send + Sync {
     /// Get option chain snapshot at a specific point in time (minute-aligned).
     ///
     /// Returns each contract's last minute bar that had closed by
@@ -265,19 +247,51 @@ pub trait OptionsDataRepository: Send + Sync {
         target_time: DateTime<Utc>,
         max_forward_minutes: u32,
     ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError>;
+}
 
-    async fn get_available_expirations(
+/// A day's option bars.
+#[async_trait]
+pub trait OptionBarRepository: Send + Sync {
+    /// Get option bars for a specific date (daily aggregated snapshot)
+    async fn get_option_bars(
         &self,
         underlying: &str,
-        as_of_date: NaiveDate,
-    ) -> Result<Vec<NaiveDate>, RepositoryError>;
+        date: NaiveDate,
+    ) -> Result<Vec<OptionBar>, RepositoryError>;
 
-    async fn get_available_strikes(
+    /// Get minute-level option bars for a specific date
+    async fn get_option_minute_bars(
         &self,
         underlying: &str,
-        expiration: NaiveDate,
-        as_of_date: NaiveDate,
-    ) -> Result<Vec<Strike>, RepositoryError>;
+        date: NaiveDate,
+    ) -> Result<Vec<OptionBar>, RepositoryError>;
+}
+
+/// A source that serves both chain snapshots and day bars.
+pub trait OptionsDataRepository: OptionChainRepository + OptionBarRepository {}
+
+impl<T: OptionChainRepository + OptionBarRepository + ?Sized> OptionsDataRepository for T {}
+
+/// Expirations after `as_of_date` present in `bars`, sorted and unique.
+pub fn available_expirations(bars: &[OptionBar], as_of_date: NaiveDate) -> Vec<NaiveDate> {
+    let set: std::collections::BTreeSet<NaiveDate> = bars
+        .iter()
+        .map(|b| b.expiration)
+        .filter(|&exp| exp > as_of_date)
+        .collect();
+    set.into_iter().collect()
+}
+
+/// Strikes listed for `expiration` in `bars`, sorted and unique. Non-positive
+/// and non-finite strikes are not strikes and are left out.
+pub fn available_strikes(bars: &[OptionBar], expiration: NaiveDate) -> Vec<Strike> {
+    let set: std::collections::BTreeSet<Strike> = bars
+        .iter()
+        .filter(|b| b.expiration == expiration)
+        .filter_map(|b| rust_decimal::Decimal::try_from(b.strike).ok())
+        .filter_map(|d| Strike::new(d).ok())
+        .collect();
+    set.into_iter().collect()
 }
 
 /// The oldest spot bar accepted, in minutes from its close to the target
@@ -457,6 +471,32 @@ mod tests {
     /// (1.20) and 15:43 (null or NaN) with the target at 15:45 give 1.20. The legacy as-of chain
     /// takes the latest bar first and would carry no price here; `within` is the density rule.
     #[test]
+    fn chain_discovery_is_sorted_unique_and_drops_non_strikes() {
+        let day = |d| NaiveDate::from_ymd_opt(2025, 3, d).unwrap();
+        let contract = |strike: f64, expiration| OptionBar {
+            expiration,
+            ..print(strike, 0, 1.0)
+        };
+        let bars = [
+            contract(105.0, day(21)),
+            contract(100.0, day(21)),
+            contract(100.0, day(21)),
+            contract(0.0, day(21)),
+            contract(-5.0, day(21)),
+            contract(f64::NAN, day(21)),
+            contract(100.0, day(14)),
+            contract(100.0, day(3)),
+        ];
+
+        assert_eq!(available_expirations(&bars, day(3)), vec![day(14), day(21)]);
+        let strike = |v: i64| Strike::new(v.into()).unwrap();
+        assert_eq!(
+            available_strikes(&bars, day(21)),
+            vec![strike(100), strike(105)]
+        );
+    }
+
+    #[test]
     fn last_prints_within_skips_unusable_closes_and_keeps_the_last_valid_print() {
         let target = Utc.with_ymd_and_hms(2025, 3, 3, 18, 0, 0).unwrap();
         let at = |minutes_before_target: i64, close: Option<f64>| OptionBar {
@@ -475,7 +515,36 @@ mod tests {
     struct MinuteRepo(Vec<OptionBar>);
 
     #[async_trait]
-    impl OptionsDataRepository for MinuteRepo {
+    impl OptionChainRepository for MinuteRepo {
+        async fn get_option_bars_at_time(
+            &self,
+            _: &str,
+            _: DateTime<Utc>,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            Err(RepositoryError::NotFound("minute repo".into()))
+        }
+
+        async fn get_option_bars_at_time_within(
+            &self,
+            u: &str,
+            t: DateTime<Utc>,
+            a: Duration,
+        ) -> Result<Vec<OptionBar>, RepositoryError> {
+            within_from_minute_bars(self, u, t, a).await
+        }
+
+        async fn get_option_bars_at_or_after_time(
+            &self,
+            _: &str,
+            _: DateTime<Utc>,
+            _: u32,
+        ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
+            Err(RepositoryError::NotFound("minute repo".into()))
+        }
+    }
+
+    #[async_trait]
+    impl OptionBarRepository for MinuteRepo {
         async fn get_option_bars(
             &self,
             _: &str,
@@ -489,44 +558,6 @@ mod tests {
             _: NaiveDate,
         ) -> Result<Vec<OptionBar>, RepositoryError> {
             Ok(self.0.clone())
-        }
-        async fn get_option_bars_at_time(
-            &self,
-            _: &str,
-            _: DateTime<Utc>,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            Err(RepositoryError::NotFound("minute repo".into()))
-        }
-        async fn get_option_bars_at_time_within(
-            &self,
-            u: &str,
-            t: DateTime<Utc>,
-            a: Duration,
-        ) -> Result<Vec<OptionBar>, RepositoryError> {
-            within_from_minute_bars(self, u, t, a).await
-        }
-        async fn get_option_bars_at_or_after_time(
-            &self,
-            _: &str,
-            _: DateTime<Utc>,
-            _: u32,
-        ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
-            Err(RepositoryError::NotFound("minute repo".into()))
-        }
-        async fn get_available_expirations(
-            &self,
-            _: &str,
-            _: NaiveDate,
-        ) -> Result<Vec<NaiveDate>, RepositoryError> {
-            Err(RepositoryError::NotFound("minute repo".into()))
-        }
-        async fn get_available_strikes(
-            &self,
-            _: &str,
-            _: NaiveDate,
-            _: NaiveDate,
-        ) -> Result<Vec<Strike>, RepositoryError> {
-            Err(RepositoryError::NotFound("minute repo".into()))
         }
     }
 

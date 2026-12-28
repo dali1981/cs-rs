@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use cs_analytics::{AtmIvComputer, AtmMethod, BSConfig, ConstantMaturityInterpolator, OptionPoint};
 use cs_domain::{
-    repositories::{EquityDataRepository, OptionsDataRepository, RepositoryError},
+    repositories::{EquityDataRepository, OptionBarRepository, RepositoryError},
     value_objects::{AtmIvConfig, AtmIvObservation, CallPut, IvInterpolationMethod, OptionBar},
     MarketTime, TradingCalendar, TradingDate,
 };
@@ -47,7 +47,7 @@ pub enum IvTimeSeriesError {
 /// Use case for generating ATM IV time series
 pub struct GenerateIvTimeSeriesUseCase {
     equity_repo: Arc<dyn EquityDataRepository>,
-    options_repo: Arc<dyn OptionsDataRepository>,
+    options_repo: Arc<dyn OptionBarRepository>,
     atm_computer: AtmIvComputer,
     market_close: MarketTime,
 }
@@ -56,7 +56,7 @@ impl GenerateIvTimeSeriesUseCase {
     pub fn new<E, O>(equity_repo: E, options_repo: O) -> Self
     where
         E: EquityDataRepository + 'static,
-        O: OptionsDataRepository + 'static,
+        O: OptionBarRepository + 'static,
     {
         Self::from_shared(Arc::new(equity_repo), Arc::new(options_repo))
     }
@@ -64,7 +64,7 @@ impl GenerateIvTimeSeriesUseCase {
     pub fn with_bs_config<E, O>(equity_repo: E, options_repo: O, bs_config: BSConfig) -> Self
     where
         E: EquityDataRepository + 'static,
-        O: OptionsDataRepository + 'static,
+        O: OptionBarRepository + 'static,
     {
         Self {
             equity_repo: Arc::new(equity_repo),
@@ -76,7 +76,7 @@ impl GenerateIvTimeSeriesUseCase {
 
     pub fn from_shared(
         equity_repo: Arc<dyn EquityDataRepository>,
-        options_repo: Arc<dyn OptionsDataRepository>,
+        options_repo: Arc<dyn OptionBarRepository>,
     ) -> Self {
         Self {
             equity_repo,
@@ -429,12 +429,12 @@ mod tests {
 
         let bad_opts = GenerateIvTimeSeriesUseCase::new(
             mock_equity_repo(),
-            StubOptionsRepo::failing(|| RepositoryError::Polars("corrupt options".into())),
+            StubOptionsRepo::failing(|| RepositoryError::Storage("corrupt options".into())),
         );
         assert!(
             matches!(
                 bad_opts.execute("AAPL", d, d, &cfg).await,
-                Err(IvTimeSeriesError::Repository(RepositoryError::Polars(_)))
+                Err(IvTimeSeriesError::Repository(RepositoryError::Storage(_)))
             ),
             "corrupt options must return Err, not Ok with 0 observations"
         );

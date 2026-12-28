@@ -15,5 +15,6 @@ tracing = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]
+cs-domain = { workspace = true, features = ["test-support"] }
 async-trait = { workspace = true }
 tokio = { workspace = true }

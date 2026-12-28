@@ -3,7 +3,7 @@
 - **Implements Spec:** [`SPEC-layers-hold.md`](../../../specs/SPEC-layers-hold.md) (R1, R7)
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-layers-hold.md`](../audits/AUDIT-layers-hold.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings:** `LAY-12` · `DOM-07` · `DOM-11` · `APP-09` · `APP-10`
-- **Status:** Planned
+- **Status:** Done
 
 ## Scope
 

@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
 use cs_data_finq::FinqOptionsRepository;
-use cs_domain::repositories::{OptionsDataRepository, RepositoryError};
+use cs_domain::repositories::{OptionChainRepository, RepositoryError};
 use polars::prelude::*;
 
 const TEST_SYMBOL: &str = "TSTX";

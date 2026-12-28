@@ -4,8 +4,9 @@ use cs_domain::datetime::eastern_to_utc;
 use cs_domain::entities::{OptionLeg, StructuredTrade};
 use cs_domain::{
     AttributionConfig, CallPut, DeltaComputation, EquityBar, EquityDataRepository, HedgeConfig,
-    HedgeStrategy, LegPosition, OptionBar, OptionsDataRepository, RepositoryError, SpotPrice,
-    Strike, StructureKind, TradeDirection, TradeResult, TradingCostConfig,
+    HedgeStrategy, LegPosition, OptionBar, OptionBarRepository, OptionChainRepository,
+    OptionsDataRepository, RepositoryError, SpotPrice, StructureKind, TradeDirection, TradeResult,
+    TradingCostConfig,
 };
 use cs_position::{
     compute_position_attribution, ExecutableTrade, ExecutionConfig, HedgePathInput, HedgingEngine,
@@ -46,15 +47,7 @@ impl EquityDataRepository for MockEquityRepo {
 struct MockOptionsRepo;
 
 #[async_trait]
-impl OptionsDataRepository for MockOptionsRepo {
-    async fn get_option_bars(
-        &self,
-        _symbol: &str,
-        _date: NaiveDate,
-    ) -> Result<Vec<OptionBar>, RepositoryError> {
-        Ok(vec![])
-    }
-
+impl OptionChainRepository for MockOptionsRepo {
     async fn get_option_bars_at_time(
         &self,
         _symbol: &str,
@@ -101,8 +94,11 @@ impl OptionsDataRepository for MockOptionsRepo {
     ) -> Result<Vec<OptionBar>, RepositoryError> {
         Ok(vec![])
     }
+}
 
-    async fn get_option_minute_bars(
+#[async_trait]
+impl OptionBarRepository for MockOptionsRepo {
+    async fn get_option_bars(
         &self,
         _symbol: &str,
         _date: NaiveDate,
@@ -110,20 +106,11 @@ impl OptionsDataRepository for MockOptionsRepo {
         Ok(vec![])
     }
 
-    async fn get_available_expirations(
+    async fn get_option_minute_bars(
         &self,
         _symbol: &str,
-        _as_of: NaiveDate,
-    ) -> Result<Vec<NaiveDate>, RepositoryError> {
-        Ok(vec![])
-    }
-
-    async fn get_available_strikes(
-        &self,
-        _symbol: &str,
-        _as_of: NaiveDate,
-        _expiration: NaiveDate,
-    ) -> Result<Vec<Strike>, RepositoryError> {
+        _date: NaiveDate,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
         Ok(vec![])
     }
 }
