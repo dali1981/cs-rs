@@ -6,7 +6,7 @@
 - **State:** Committed
 - **Target Branch:** `refactor/one-definition` · **Base Commit:** `fa2573b` (`CHECK_BASE=0917d9c`)
 - **Numbers Move:** No (strict parity with post-S03 anchor in [`STATUS.md`](../STATUS.md) and frozen `fixtures/demo_golden.txt`)
-- **Planner:** Gemini Neon (Agent Session 1) · **Implementer:** Agent Session 2 · **Validator:** Gemini Neon (Agent Session 3)
+- **Planner:** Gemini Neon (Agent Session 1) · **Implementer:** Claude Sonnet 5.6 (Agent Session 2) · **Validator:** Gemini Neon (Agent Session 3)
 
 ---
 
@@ -256,7 +256,7 @@ Under `D-S04-1 = A`:
 
 ## Implementation Report
 
-- **Implementer:** Agent Session 2, 2026-12-28.
+- **Implementer:** Claude Sonnet 5.6 (Agent Session 2), 2026-12-28.
 - **HEAD == Base Commit (`fa2573b`) & all changes uncommitted:** yes. Nothing was staged or committed. `docs/models/` was not touched.
 
 ### Red-Phase Outputs
