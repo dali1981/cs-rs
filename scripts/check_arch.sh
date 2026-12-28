@@ -271,6 +271,12 @@ prod_code_check "one SpreadPricer leg entry point" '\bprice_leg_with_same_day\b'
 prod_code_check "no sqrt-time or clamped-day term interpolation" '\.num_days\(\)\.max\(1\)|sqrt_time' cs-analytics/src/iv_surface.rs cs-analytics/src/iv_model.rs
 prod_code_check "no whole-day time to expiry" '\.num_days\(\)\s+as\s+f64\s*/\s*YEAR_DAYS|as_of\.date_naive\(\)\)\.num_days\(\)' cs-analytics/src/iv_surface.rs cs-analytics/src/iv_model.rs cs-analytics/src/delta_surface.rs
 prod_code_check "no nearest-expiry snap" '\binterpolate_nearest_expiry\b' cs-analytics/src/iv_model.rs
+# one-definition S04: one structure identity, vehicle table, strangle margin and entry static-arb owner
+strip_comments_check "no TradeType in cs-domain" '\bTradeType\b' cs-domain/src/
+prod_code_check "no TradeType across workspace" '\bTradeType\b'
+PROD_MAX=1 prod_code_check "one canonical vehicle table" '"straddle-long"' cs-strategy/src/vehicle.rs
+prod_code_check "no inline short-strangle margin formula" '\((c_margin|call_naked)\s*\+\s*\*?(pp|put_prem)' cs-position/src/settlement/structured_trade_impl.rs cs-domain/src/accounting/bpr/mod.rs
+prod_code_check "one entry static-arb owner" 'unclamped_(min|max)_terminal_pnl_per_share' cs-position/src/sizing/unit_risk.rs
 
 helper_files=$(find cs-*/src -type f \( -name '*_helpers.rs' -o -name 'helpers.rs' \) 2>/dev/null || true)
 if [ -n "$helper_files" ]; then

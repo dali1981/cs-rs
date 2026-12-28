@@ -6,8 +6,8 @@ use cs_domain::investment::{
     RiskEstimateSource, TradeUnitSnapshot, UnitHygieneFlag, UnitRiskMeasure,
 };
 use cs_domain::{
-    CallPut, HedgeCapitalBasis, LegPosition, OptionLeg, StructureKind, StructuredTrade,
-    StructuredTradeResult, TradeDirection, TradingCalendar, CONTRACT_MULTIPLIER,
+    has_entry_static_arb_violation, CallPut, HedgeCapitalBasis, LegPosition, OptionLeg,
+    StructuredTradeResult, TradingCalendar, CONTRACT_MULTIPLIER,
 };
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
@@ -335,54 +335,23 @@ pub fn entry_hygiene_flags_for_snapshot(
 }
 
 fn entry_static_arb_from_result(result: &StructuredTradeResult) -> bool {
-    if result.structure_kind.is_multi_expiry() {
-        let check_sign =
-            result.structure_kind == StructureKind::Calendar && result.option_type == CallPut::Call;
-        if !check_sign {
-            return false;
-        }
-        return match result.direction {
-            TradeDirection::Long => result.entry_net_cost <= Decimal::ZERO,
-            TradeDirection::Short => result.entry_net_cost >= Decimal::ZERO,
-        };
-    }
-
-    if result.legs.is_empty() {
-        return false;
-    }
-
-    let mult = Decimal::from(CONTRACT_MULTIPLIER);
-    let entry_net_cost_per_share = result.entry_net_cost / mult;
-    let legs: Vec<(OptionLeg, LegPosition)> = result
+    let legs: Vec<OptionLeg> = result
         .legs
         .iter()
-        .map(|l| {
-            (
-                OptionLeg::new(l.symbol.clone(), l.strike, l.expiration, l.option_type),
-                l.position,
-            )
-        })
+        .map(|l| OptionLeg::new(l.symbol.clone(), l.strike, l.expiration, l.option_type))
         .collect();
-    let trade = match StructuredTrade::new(
-        result.vehicle_id.clone(),
+    let leg_refs: Vec<(&OptionLeg, LegPosition)> = legs
+        .iter()
+        .zip(&result.legs)
+        .map(|(leg, l)| (leg, l.position))
+        .collect();
+    has_entry_static_arb_violation(
         result.structure_kind,
         result.direction,
         result.option_type,
-        legs,
-        result.wing_width_abs,
-        result.is_asymmetric_wings,
-    ) {
-        Ok(t) => t,
-        Err(_) => return false,
-    };
-
-    let riskless_entry = trade
-        .unclamped_min_terminal_pnl_per_share(entry_net_cost_per_share)
-        .is_some_and(|min_pnl| min_pnl > Decimal::ZERO);
-    let dominated_entry = trade
-        .unclamped_max_terminal_pnl_per_share(entry_net_cost_per_share)
-        .is_some_and(|max_pnl| max_pnl < Decimal::ZERO);
-    riskless_entry || dominated_entry
+        &leg_refs,
+        result.entry_net_cost / Decimal::from(CONTRACT_MULTIPLIER),
+    )
 }
 
 fn is_pure_print_result(result: &StructuredTradeResult) -> bool {

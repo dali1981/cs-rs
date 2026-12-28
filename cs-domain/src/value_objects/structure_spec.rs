@@ -179,6 +179,18 @@ impl StructureKind {
         matches!(self, Self::Calendar | Self::CalendarStraddle)
     }
 
+    /// Whether selling this structure can lose an amount its strikes do not bound.
+    pub fn is_unbounded_when_short(&self) -> bool {
+        match self {
+            Self::Straddle | Self::Strangle | Self::Calendar | Self::CalendarStraddle => true,
+            Self::Butterfly
+            | Self::IronButterfly
+            | Self::Condor
+            | Self::IronCondor
+            | Self::Vertical => false,
+        }
+    }
+
     /// Whether this structure uses 4 distinct ordered strikes requiring explicit body and wing widths.
     pub fn is_four_strike(&self) -> bool {
         matches!(self, Self::Condor | Self::IronCondor)

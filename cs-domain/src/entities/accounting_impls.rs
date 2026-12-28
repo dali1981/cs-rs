@@ -7,7 +7,7 @@ use rust_decimal::Decimal;
 use crate::accounting::{CapitalRequirement, HasAccounting};
 use crate::entities::StructuredTradeResult;
 use crate::hedging::HedgePosition;
-use crate::value_objects::{StructureKind, TradeDirection};
+use crate::value_objects::TradeDirection;
 use crate::BprTimeline;
 
 impl HasAccounting for StructuredTradeResult {
@@ -15,13 +15,7 @@ impl HasAccounting for StructuredTradeResult {
         let capital = self.capital_required_val?;
         let is_short_unbounded = self.direction == TradeDirection::Short
             && self.theoretical_max_loss.is_none()
-            && matches!(
-                self.structure_kind,
-                StructureKind::Straddle
-                    | StructureKind::Strangle
-                    | StructureKind::Calendar
-                    | StructureKind::CalendarStraddle
-            );
+            && self.structure_kind.is_unbounded_when_short();
         if is_short_unbounded && !(self.spot_at_entry.is_finite() && self.spot_at_entry > 0.0) {
             return None;
         }
@@ -79,6 +73,7 @@ mod tests {
     use super::*;
     use crate::accounting::{MarginCalculator, ReturnBasis};
     use crate::entities::test_fixtures::structured_result;
+    use crate::value_objects::StructureKind;
     use crate::CONTRACT_MULTIPLIER;
     use rust_decimal_macros::dec;
 

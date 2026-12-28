@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::entities::OptionLeg;
 use crate::trade::{CompositeTrade, LegPosition};
-use crate::trading_costs::TradeType;
 use crate::value_objects::{CallPut, Strike, StructureKind, TradeDirection, ValidationError};
 
 /// Single-expiry vertical spread (one long leg + one short leg, same option type, distinct strikes).
@@ -312,20 +311,6 @@ impl StructuredTrade {
         (strikes.len() >= 2).then_some(strikes[strikes.len() - 1])
     }
 
-    pub fn trade_type(&self) -> TradeType {
-        match self.structure_kind {
-            StructureKind::Straddle => TradeType::Straddle,
-            StructureKind::Strangle => TradeType::Strangle,
-            StructureKind::Butterfly => TradeType::Butterfly,
-            StructureKind::IronButterfly => TradeType::IronButterfly,
-            StructureKind::Condor => TradeType::Condor,
-            StructureKind::IronCondor => TradeType::IronCondor,
-            StructureKind::Vertical => TradeType::VerticalSpread,
-            StructureKind::Calendar => TradeType::CalendarSpread,
-            StructureKind::CalendarStraddle => TradeType::CalendarStraddle,
-        }
-    }
-
     /// Exact minimum terminal P&L per share over `S in [0, +infinity)` for single-expiry trades.
     ///
     /// Uses `entry_net_cost_per_share > 0` for debit paid and `< 0` for credit received.
@@ -358,6 +343,17 @@ impl StructuredTrade {
         entry_net_cost_per_share: Decimal,
     ) -> Option<Decimal> {
         crate::payoff::theoretical_max_loss_per_share(&self.legs(), entry_net_cost_per_share)
+    }
+
+    /// See [`crate::payoff::has_entry_static_arb_violation`].
+    pub fn has_entry_static_arb_violation(&self, entry_net_cost_per_share: Decimal) -> bool {
+        crate::payoff::has_entry_static_arb_violation(
+            self.structure_kind,
+            self.direction,
+            self.option_type,
+            &self.legs(),
+            entry_net_cost_per_share,
+        )
     }
 }
 
@@ -572,7 +568,7 @@ mod tests {
         assert_eq!(trade.center_strike(), Some(Strike::new(dec!(100)).unwrap()));
         assert_eq!(trade.lower_strike(), Some(Strike::new(dec!(90)).unwrap()));
         assert_eq!(trade.upper_strike(), Some(Strike::new(dec!(110)).unwrap()));
-        assert_eq!(trade.trade_type(), TradeType::Butterfly);
+        assert_eq!(trade.structure_kind, StructureKind::Butterfly);
 
         // Impossible credit (-$1) on long call butterfly: unclamped min PnL = +$1 > 0
         assert_eq!(
@@ -661,7 +657,7 @@ mod tests {
             bull_call.theoretical_max_loss_per_share(dec!(4)),
             Some(dec!(4))
         );
-        assert_eq!(bull_call.trade_type(), TradeType::VerticalSpread);
+        assert_eq!(bull_call.structure_kind, StructureKind::Vertical);
 
         // Bear call credit vertical (100/110), credit $4 => max loss = $6
         let bear_call = structured(
@@ -1000,7 +996,7 @@ mod tests {
             long_call_condor.upper_strike(),
             Some(Strike::new(dec!(110)).unwrap())
         );
-        assert_eq!(long_call_condor.trade_type(), TradeType::Condor);
+        assert_eq!(long_call_condor.structure_kind, StructureKind::Condor);
         assert_eq!(
             long_call_condor.theoretical_max_loss_per_share(dec!(2)),
             Some(dec!(2))
@@ -1072,7 +1068,7 @@ mod tests {
             short_ic.upper_strike(),
             Some(Strike::new(dec!(120)).unwrap())
         );
-        assert_eq!(short_ic.trade_type(), TradeType::IronCondor);
+        assert_eq!(short_ic.structure_kind, StructureKind::IronCondor);
         assert_eq!(
             short_ic.theoretical_max_loss_per_share(dec!(-3)),
             Some(dec!(12))

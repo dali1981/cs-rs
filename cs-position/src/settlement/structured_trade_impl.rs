@@ -5,7 +5,7 @@ use cs_domain::entities::cost_impls::pnl_pct_on;
 use cs_domain::trade::{CompositeTrade, LegPosition};
 use cs_domain::{
     CallPut, EarningsEvent, LegExecutionRecord, MarginCalculator, StructureKind, StructuredTrade,
-    StructuredTradeResult, SurfaceFeatureSnapshot, TradeDirection, TradeType, CONTRACT_MULTIPLIER,
+    StructuredTradeResult, SurfaceFeatureSnapshot, TradeDirection, CONTRACT_MULTIPLIER,
 };
 use cs_pricing::composite_pricer::CompositePricing;
 use rust_decimal::prelude::ToPrimitive;
@@ -126,7 +126,7 @@ fn capital_required_per_contract(
                 (Some(c), Some(p), Some(k)) => {
                     Some(calc.short_straddle_margin(c, p, spot_dec, k) * mult)
                 }
-                _ => None,
+                (None, _, _) | (_, None, _) | (_, _, None) => None,
             }
         }
         StructureKind::Strangle if trade.legs.len() == 2 => {
@@ -140,11 +140,9 @@ fn capital_required_per_contract(
             }
             match (call_leg, put_leg) {
                 (Some((cp, ck)), Some((pp, pk))) => {
-                    let c_margin = calc.naked_short_equity_margin(cp, spot_dec, ck, true);
-                    let p_margin = calc.naked_short_equity_margin(pp, spot_dec, pk, false);
-                    Some((c_margin + pp).max(p_margin + cp) * mult)
+                    Some(calc.short_strangle_margin(cp, pp, spot_dec, ck, pk) * mult)
                 }
-                _ => None,
+                (None, _) | (_, None) => None,
             }
         }
         StructureKind::Calendar | StructureKind::CalendarStraddle => {
@@ -162,9 +160,7 @@ fn capital_required_per_contract(
                 let c = short_legs.iter().find(|(_, _, t)| *t == CallPut::Call);
                 let p = short_legs.iter().find(|(_, _, t)| *t == CallPut::Put);
                 if let (Some((cp, ck, _)), Some((pp, pk, _))) = (c, p) {
-                    let c_margin = calc.naked_short_equity_margin(*cp, spot_dec, *ck, true);
-                    let p_margin = calc.naked_short_equity_margin(*pp, spot_dec, *pk, false);
-                    return Some((c_margin + *pp).max(p_margin + *cp) * mult);
+                    return Some(calc.short_strangle_margin(*cp, *pp, spot_dec, *ck, *pk) * mult);
                 }
             }
             Some(
@@ -189,55 +185,48 @@ fn capital_required_per_contract(
 fn has_static_arb_violation(
     trade: &StructuredTrade,
     entry_net_cost_per_share: Decimal,
-    entry_net_cost: Decimal,
     exit_net_cost: Decimal,
     gross_pnl: Decimal,
     theoretical_max_loss: Option<Decimal>,
 ) -> bool {
-    if trade.is_multi_expiry() {
-        // Deep-ITM European put calendars with r > 0 can validly satisfy P(K, T2) < P(K, T1)
-        // (and ultra-deep ITM puts inside a calendar straddle can carry negative time spread too).
-        // On real-market dividend-paying stocks even call calendars can invert, so restrict
-        // sign-based static-arb flagging to pure call calendars (exact no-arb at q == 0) and
-        // keep CalendarStraddle out of false-positive static-arb flags.
-        let check_sign =
-            trade.structure_kind == StructureKind::Calendar && trade.option_type == CallPut::Call;
-        if !check_sign {
-            return false;
+    let entry_violation = trade.has_entry_static_arb_violation(entry_net_cost_per_share);
+    let exit_violation = match trade.structure_kind {
+        // Call calendars only, for the reason given on the entry rule.
+        StructureKind::Calendar => {
+            trade.option_type == CallPut::Call
+                && match trade.direction {
+                    TradeDirection::Long => exit_net_cost < Decimal::ZERO,
+                    TradeDirection::Short => exit_net_cost > Decimal::ZERO,
+                }
         }
-        return match trade.direction {
-            TradeDirection::Long => {
-                entry_net_cost <= Decimal::ZERO || exit_net_cost < Decimal::ZERO
-            }
-            TradeDirection::Short => {
-                entry_net_cost >= Decimal::ZERO || exit_net_cost > Decimal::ZERO
-            }
-        };
-    }
-
-    let riskless_entry = trade
-        .unclamped_min_terminal_pnl_per_share(entry_net_cost_per_share)
-        .is_some_and(|min_pnl| min_pnl > Decimal::ZERO);
-    let dominated_entry = trade
-        .unclamped_max_terminal_pnl_per_share(entry_net_cost_per_share)
-        .is_some_and(|max_pnl| max_pnl < Decimal::ZERO);
-    let exceeded_max_loss = theoretical_max_loss.is_some_and(|ml| gross_pnl < -ml - Decimal::ONE);
-    let inverted_exit = match trade.direction {
-        TradeDirection::Long => {
-            trade
-                .unclamped_min_terminal_pnl_per_share(Decimal::ZERO)
-                .is_some_and(|min_payoff| min_payoff >= Decimal::ZERO)
-                && exit_net_cost < Decimal::ZERO
-        }
-        TradeDirection::Short => {
-            trade
-                .unclamped_max_terminal_pnl_per_share(Decimal::ZERO)
-                .is_some_and(|max_payoff| max_payoff <= Decimal::ZERO)
-                && exit_net_cost > Decimal::ZERO
+        StructureKind::CalendarStraddle => false,
+        StructureKind::Straddle
+        | StructureKind::Strangle
+        | StructureKind::Butterfly
+        | StructureKind::IronButterfly
+        | StructureKind::Condor
+        | StructureKind::IronCondor
+        | StructureKind::Vertical => {
+            let exceeded_max_loss =
+                theoretical_max_loss.is_some_and(|ml| gross_pnl < -ml - Decimal::ONE);
+            let inverted_exit = match trade.direction {
+                TradeDirection::Long => {
+                    trade
+                        .unclamped_min_terminal_pnl_per_share(Decimal::ZERO)
+                        .is_some_and(|min_payoff| min_payoff >= Decimal::ZERO)
+                        && exit_net_cost < Decimal::ZERO
+                }
+                TradeDirection::Short => {
+                    trade
+                        .unclamped_max_terminal_pnl_per_share(Decimal::ZERO)
+                        .is_some_and(|max_payoff| max_payoff <= Decimal::ZERO)
+                        && exit_net_cost > Decimal::ZERO
+                }
+            };
+            exceeded_max_loss || inverted_exit
         }
     };
-
-    riskless_entry || dominated_entry || exceeded_max_loss || inverted_exit
+    entry_violation || exit_violation
 }
 
 fn vega_breakdown(
@@ -308,14 +297,8 @@ impl ExecutableTrade for StructuredTrade {
         CompositeTrade::symbol(self)
     }
 
-    /// Fallback static trade type required by `ExecutableTrade`; `execute_priced_trade`
-    /// and the matrix runner call `instance_trade_type()` for exact per-structure costs.
-    fn trade_type() -> TradeType {
-        TradeType::IronButterfly
-    }
-
-    fn instance_trade_type(&self) -> TradeType {
-        StructuredTrade::trade_type(self)
+    fn structure_kind(&self) -> StructureKind {
+        self.structure_kind
     }
 
     fn validate_entry(
@@ -381,7 +364,6 @@ impl ExecutableTrade for StructuredTrade {
         let has_arb = has_static_arb_violation(
             self,
             entry_pricing.net_cost,
-            entry_net_cost,
             exit_net_cost,
             gross_pnl,
             theoretical_max_loss,
@@ -801,7 +783,10 @@ mod tests {
         let st_res = straddle.to_result(st_entry, st_exit, &st_out, None);
         assert_eq!(st_res.capital_required_val, Some(dec2(290420)));
         assert!(!st_res.has_static_arb_violation);
-        assert_eq!(straddle.instance_trade_type(), TradeType::Straddle);
+        assert_eq!(
+            ExecutableTrade::structure_kind(&straddle),
+            StructureKind::Straddle
+        );
 
         // Zero or non-finite entry spot returns None capital and None spot_ret_pct (no fallbacks).
         let bad_spot_out = SimulationOutput::new(entry, exit_0dte, 0.0, 100.0, None, exit_0dte);
@@ -885,7 +870,10 @@ mod tests {
         assert_eq!(asym_res.capital_required_val, Some(dec(700)));
         assert!(!asym_res.has_static_arb_violation);
         assert_eq!(asym_res.wing_width_pct_spot, Some(15.0));
-        assert_eq!(asym_bfly.instance_trade_type(), TradeType::Butterfly);
+        assert_eq!(
+            ExecutableTrade::structure_kind(&asym_bfly),
+            StructureKind::Butterfly
+        );
 
         // 2. Deep-ITM European put calendar negative exit is NOT flagged; call calendar IS flagged.
         let put_cal = StructuredTrade::new(
@@ -985,8 +973,8 @@ mod tests {
         let ov_res = overpaid_vert.to_result(ov_entry, ov_exit, &out, None);
         assert!(ov_res.has_static_arb_violation);
         assert_eq!(
-            overpaid_vert.instance_trade_type(),
-            TradeType::VerticalSpread
+            ExecutableTrade::structure_kind(&overpaid_vert),
+            StructureKind::Vertical
         );
 
         // 4. Partial missing leg Greeks => net_* and weighted_vega are None;
@@ -1034,6 +1022,182 @@ mod tests {
             (lp(dec(1), Some(0.30), front, None), LegPosition::Short),
             (lp(dec(3), Some(0.30), back, None), LegPosition::Long),
         ])
+    }
+
+    #[test]
+    fn short_strangle_settlement_margin_equals_reg_t_engine() {
+        use cs_domain::{
+            margin_engine_for_config, BprInputs, MarginConfig, MarginMode, OptionLegInput,
+            OptionRight,
+        };
+
+        let entry = chrono::Utc
+            .with_ymd_and_hms(2025, 2, 10, 20, 55, 0)
+            .unwrap();
+        let expiry = ymd(2025, 3, 19);
+        let out = SimulationOutput::new(entry, entry, 100.0, 100.0, None, entry);
+        let trade = StructuredTrade::new(
+            "strangle-short",
+            StructureKind::Strangle,
+            TradeDirection::Short,
+            CallPut::Call,
+            vec![
+                (leg(dec(110), expiry, CallPut::Call), LegPosition::Short),
+                (leg(dec(90), expiry, CallPut::Put), LegPosition::Short),
+            ],
+            None,
+            false,
+        )
+        .unwrap();
+        let pricing = CompositePricing::from_legs(vec![
+            (lp(dec(2), Some(0.40), expiry, None), LegPosition::Short),
+            (lp(dec(3), Some(0.40), expiry, None), LegPosition::Short),
+        ]);
+        let settled = trade.to_result(pricing.clone(), pricing, &out, None);
+
+        let input = |right, strike, mark_premium| OptionLegInput {
+            right,
+            strike,
+            expiry,
+            qty: -1,
+            mark_premium,
+        };
+        let config = MarginConfig {
+            mode: MarginMode::RegT,
+            ..MarginConfig::default()
+        };
+        let reg_t = margin_engine_for_config(&config)
+            .unwrap()
+            .compute_snapshot(
+                &BprInputs {
+                    ts: entry,
+                    underlying_symbol: "TEST".to_string(),
+                    underlying_spot: dec(100),
+                    option_legs: vec![
+                        input(OptionRight::Call, dec(110), dec(2)),
+                        input(OptionRight::Put, dec(90), dec(3)),
+                    ],
+                    hedge: None,
+                },
+                &config,
+            )
+            .option_initial;
+        assert_eq!(settled.capital_required_val, Some(reg_t));
+    }
+
+    #[test]
+    fn entry_static_arb_has_one_answer_for_trade_settlement_and_unit_risk() {
+        use CallPut::{Call, Put};
+        use LegPosition::{Long, Short};
+        use StructureKind::{Calendar, CalendarStraddle, Vertical};
+
+        let entry = chrono::Utc
+            .with_ymd_and_hms(2025, 2, 10, 20, 55, 0)
+            .unwrap();
+        let (front, back) = (ymd(2025, 3, 19), ymd(2025, 4, 16));
+        let out = SimulationOutput::new(entry, entry, 100.0, 100.0, None, entry);
+
+        // Legs as (strike, expiry, right, position, price)
+        let vertical = |long_px, short_px| {
+            vec![
+                (100, front, Call, Long, long_px),
+                (110, front, Call, Short, short_px),
+            ]
+        };
+        let calendar = |right, short_px, long_px| {
+            vec![
+                (100, front, right, Short, short_px),
+                (100, back, right, Long, long_px),
+            ]
+        };
+        let straddle_cal = vec![
+            (100, front, Call, Short, 5),
+            (100, front, Put, Short, 5),
+            (100, back, Call, Long, 4),
+            (100, back, Put, Long, 4),
+        ];
+        let cases = [
+            (Vertical, Call, vertical(6, 2), false),
+            (Vertical, Call, vertical(1, 2), true), // riskless: paid -1
+            (Vertical, Call, vertical(13, 2), true), // dominated: paid 11 for width 10
+            (Calendar, Call, calendar(Call, 2, 4), false),
+            (Calendar, Call, calendar(Call, 4, 2), true),
+            (Calendar, Put, calendar(Put, 4, 2), false),
+            (CalendarStraddle, Call, straddle_cal, false),
+        ];
+
+        for (kind, option_type, rows, expected) in cases {
+            let trade = StructuredTrade::new(
+                "case",
+                kind,
+                TradeDirection::Long,
+                option_type,
+                rows.iter()
+                    .map(|&(k, exp, right, pos, _)| (leg(dec(k), exp, right), pos))
+                    .collect(),
+                None,
+                false,
+            )
+            .unwrap();
+            let pricing = CompositePricing::from_legs(
+                rows.iter()
+                    .map(|&(_, exp, _, pos, px)| (lp(dec(px), Some(0.40), exp, None), pos))
+                    .collect(),
+            );
+            assert_eq!(
+                trade.has_entry_static_arb_violation(pricing.net_cost),
+                expected,
+                "{kind} {rows:?}"
+            );
+            let res = trade.to_result(pricing.clone(), pricing, &out, None);
+            assert_eq!(res.has_static_arb_violation, expected, "{kind} {rows:?}");
+            let snapshot = crate::sizing::unit_snapshot_from_structured_result(
+                &res,
+                cs_domain::HedgeCapitalBasis::default(),
+                0.5,
+                0.05,
+            )
+            .unwrap();
+            assert_eq!(
+                snapshot.entry_static_arb_violation, expected,
+                "{kind} {rows:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_short_straddle_has_no_capital_figure() {
+        let entry = chrono::Utc
+            .with_ymd_and_hms(2025, 2, 10, 20, 55, 0)
+            .unwrap();
+        let expiry = ymd(2025, 3, 19);
+        let out = SimulationOutput::new(entry, entry, 100.0, 100.0, None, entry);
+        for rights in [
+            &[CallPut::Call, CallPut::Call][..],
+            &[CallPut::Call, CallPut::Put, CallPut::Call][..],
+        ] {
+            let trade = StructuredTrade::new(
+                "straddle-short",
+                StructureKind::Straddle,
+                TradeDirection::Short,
+                CallPut::Call,
+                rights
+                    .iter()
+                    .map(|&r| (leg(dec(100), expiry, r), LegPosition::Short))
+                    .collect(),
+                None,
+                false,
+            )
+            .unwrap();
+            let pricing = CompositePricing::from_legs(
+                rights
+                    .iter()
+                    .map(|_| (lp(dec(3), Some(0.40), expiry, None), LegPosition::Short))
+                    .collect(),
+            );
+            let res = trade.to_result(pricing.clone(), pricing, &out, None);
+            assert_eq!(res.capital_required_val, None, "{rights:?}");
+        }
     }
 
     #[test]
@@ -1452,7 +1616,10 @@ mod tests {
             dec(200),
             false,
         );
-        assert_eq!(sym_long_condor.instance_trade_type(), TradeType::Condor);
+        assert_eq!(
+            ExecutableTrade::structure_kind(&sym_long_condor),
+            StructureKind::Condor
+        );
 
         // Overpaid long call condor (debit 7 > width 5) flags static arb
         let overpaid_px = CompositePricing::from_legs(vec![
@@ -1626,7 +1793,10 @@ mod tests {
             dec(1200),
             false,
         );
-        assert_eq!(asym_short_ic.instance_trade_type(), TradeType::IronCondor);
+        assert_eq!(
+            ExecutableTrade::structure_kind(&asym_short_ic),
+            StructureKind::IronCondor
+        );
 
         // Impossible credit (> wider wing 15) flags static arb on short IC
         let impossible_ic_px = CompositePricing::from_legs(vec![

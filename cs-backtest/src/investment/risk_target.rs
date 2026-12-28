@@ -1657,7 +1657,7 @@ mod tests {
     #[test]
     fn simulate_with_cost_calculator_applies_ibkr_cap() {
         use cs_domain::trading_costs::models::CommissionModel;
-        use cs_domain::{LegContext, TradeType};
+        use cs_domain::{LegContext, StructureKind};
 
         let t = make_trade(
             "t1",
@@ -1679,7 +1679,7 @@ mod tests {
             "NVDA".to_string(),
             150.0,
             ts,
-            TradeType::Straddle,
+            StructureKind::Straddle,
         );
         let sim = RiskTargetSimulator::with_cost_model(
             Arc::new(CommissionModel::ibkr()),
@@ -1702,7 +1702,7 @@ mod tests {
     #[test]
     fn simulate_with_cost_calculator_on_hedged_trade_does_not_double_count() {
         use cs_domain::trading_costs::models::CommissionModel;
-        use cs_domain::{LegContext, TradeType};
+        use cs_domain::{LegContext, StructureKind};
 
         // Option gross +500, option costs 2.60 -> option net +497.40
         // Hedge gross +200, hedge cost 5.00 -> hedge net +195.00 -> total_pnl_with_hedge = +692.40
@@ -1729,7 +1729,7 @@ mod tests {
             "NVDA".to_string(),
             150.0,
             t.entry_time,
-            TradeType::Straddle,
+            StructureKind::Straddle,
         );
         let sim = RiskTargetSimulator::with_cost_model(
             Arc::new(CommissionModel::ibkr()),

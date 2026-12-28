@@ -3,6 +3,22 @@
 //! Implements CBOE strategy-based margin rules for options and Reg-T
 //! margin rules for equities.
 //!
+//! # Which capital figure each report uses
+//!
+//! - **Entry initial capital** (`StructuredTradeResult::capital_required_val`,
+//!   `HasAccounting::try_capital_required`): computed with [`MarginCalculator`] at
+//!   settlement. Authoritative for the `capital-required` basis in `cs backtest` /
+//!   `cs matrix`, and the option part of Stage 2 causal sizing (`entry_initial_margin`).
+//! - **BPR timeline** (`RegTOptionEngine` + `RegTStockEngine` in `accounting/bpr`):
+//!   mark-to-market Reg-T option and stock-hedge margin across the holding window.
+//!   Authoritative for the `bpr-peak` and `bpr-avg` bases.
+//! - **Ex-post capital floor** (`compute_min_capital_floor` in `cs-position`): option
+//!   floor (for undefined-risk shorts, the larger of entry margin and peak option BPR)
+//!   plus hedge capital when hedge P&L is included. Authoritative for the Stage 1
+//!   `PureSignalReport` and ex-post hygiene.
+//! - **Premium** (`ReturnBasis::Premium`, `|entry_net_cost|`): authoritative only for
+//!   the `premium` return row, never as a margin or risk floor.
+//!
 //! # References
 //! - [CBOE Strategy-based Margin](https://www.cboe.com/us/options/strategy_based_margin)
 //! - [CBOE Margin Manual](https://cdn.cboe.com/resources/membership/Margin_Manual.pdf)
@@ -180,10 +196,24 @@ impl MarginCalculator {
         underlying_price: Decimal,
         strike: Decimal,
     ) -> Decimal {
+        self.short_strangle_margin(call_premium, put_premium, underlying_price, strike, strike)
+    }
+
+    /// Calculate margin for a short strangle (a straddle when the strikes are equal)
+    ///
+    /// Requirement: Greater of call or put naked margin + the other leg's premium
+    pub fn short_strangle_margin(
+        &self,
+        call_premium: Decimal,
+        put_premium: Decimal,
+        underlying_price: Decimal,
+        call_strike: Decimal,
+        put_strike: Decimal,
+    ) -> Decimal {
         let call_margin =
-            self.naked_short_equity_margin(call_premium, underlying_price, strike, true);
+            self.naked_short_equity_margin(call_premium, underlying_price, call_strike, true);
         let put_margin =
-            self.naked_short_equity_margin(put_premium, underlying_price, strike, false);
+            self.naked_short_equity_margin(put_premium, underlying_price, put_strike, false);
 
         // Greater of (call margin + put premium) or (put margin + call premium)
         (call_margin + put_premium).max(put_margin + call_premium)
@@ -288,6 +318,21 @@ mod tests {
         let calc = MarginCalculator::default();
         let margin = calc.short_straddle_margin(dec!(4.78), dec!(4.37), dec!(99.46), dec!(100));
         assert_eq!(margin, dec!(29.042));
+    }
+
+    /// Spot 100: call 110 @ 2 (margin 12), put 90 @ 3 (margin 13),
+    /// max(12 + 3, 13 + 2) = 15
+    #[test]
+    fn short_strangle_margin_uses_each_leg_strike() {
+        let calc = MarginCalculator::default();
+        assert_eq!(
+            calc.short_strangle_margin(dec!(2), dec!(3), dec!(100), dec!(110), dec!(90)),
+            dec!(15)
+        );
+        assert_eq!(
+            calc.short_strangle_margin(dec!(4.78), dec!(4.37), dec!(99.46), dec!(100), dec!(100)),
+            calc.short_straddle_margin(dec!(4.78), dec!(4.37), dec!(99.46), dec!(100))
+        );
     }
 
     #[test]

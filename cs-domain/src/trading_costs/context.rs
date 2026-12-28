@@ -5,7 +5,8 @@
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
-use serde::{Deserialize, Serialize};
+
+use crate::value_objects::StructureKind;
 
 /// Context for cost calculations
 ///
@@ -28,8 +29,8 @@ pub struct TradingContext {
     /// Underlying symbol
     pub symbol: String,
 
-    /// Trade type (for type-specific costs)
-    pub trade_type: TradeType,
+    /// Structure being traded (for structure-specific costs)
+    pub structure_kind: StructureKind,
 }
 
 /// Context for a single leg
@@ -45,27 +46,6 @@ pub struct LegContext {
     pub is_long: bool,
 }
 
-/// Type of trade structure
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[derive(Default)]
-pub enum TradeType {
-    Straddle,
-    Strangle,
-    CalendarSpread,
-    CalendarStraddle,
-    Butterfly,
-    IronButterfly,
-    Condor,
-    IronCondor,
-    VerticalSpread,
-    /// Single option
-    Single,
-    /// Custom/unknown structure
-    #[default]
-    Custom,
-}
-
 impl TradingContext {
     /// Create a new trading context
     pub fn new(
@@ -73,7 +53,7 @@ impl TradingContext {
         symbol: String,
         spot_price: f64,
         trade_time: DateTime<Utc>,
-        trade_type: TradeType,
+        structure_kind: StructureKind,
     ) -> Self {
         Self {
             legs,
@@ -81,7 +61,7 @@ impl TradingContext {
             spot_price,
             trade_time,
             symbol,
-            trade_type,
+            structure_kind,
         }
     }
 
@@ -141,24 +121,6 @@ impl LegContext {
     }
 }
 
-impl std::fmt::Display for TradeType {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            TradeType::Straddle => write!(f, "Straddle"),
-            TradeType::Strangle => write!(f, "Strangle"),
-            TradeType::CalendarSpread => write!(f, "Calendar Spread"),
-            TradeType::CalendarStraddle => write!(f, "Calendar Straddle"),
-            TradeType::Butterfly => write!(f, "Butterfly"),
-            TradeType::IronButterfly => write!(f, "Iron Butterfly"),
-            TradeType::Condor => write!(f, "Condor"),
-            TradeType::IronCondor => write!(f, "Iron Condor"),
-            TradeType::VerticalSpread => write!(f, "Vertical Spread"),
-            TradeType::Single => write!(f, "Single"),
-            TradeType::Custom => write!(f, "Custom"),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,7 +136,7 @@ mod tests {
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Straddle,
+            StructureKind::Straddle,
         );
 
         assert_eq!(ctx.avg_iv(), Some(0.35));
@@ -191,7 +153,7 @@ mod tests {
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Straddle,
+            StructureKind::Straddle,
         );
 
         // Net premium = pay for both = 2.50 + 2.00 = 4.50
@@ -209,7 +171,7 @@ mod tests {
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::CalendarSpread,
+            StructureKind::Calendar,
         );
 
         // Net premium = pay 3.00 - receive 2.00 = 1.00 debit

@@ -23,6 +23,7 @@ Already done: LAY-11. Partly done: APP-03 (2 of 3 deleted in `trustworthy-result
 Must be included when auditing and planning Initiative #6:
 - **`DOM-06` money & unit newtypes (`PerShare`, `PerContract`, `Shares`, `Ratio`, `Symbol` across 7 crates)** + dead `OptionLeg::occ_ticker()`, `SpotPrice::to_f64()`, and remaining non-pricing `unwrap_or(0.0)` conversion sites — deferred from `one-definition` S02 (`D1 = A`, 2026-12-28); full `file:line` inventory in [`work/review/2026-12-28/s02-deferred-conversions-and-newtypes.md`](../review/2026-12-28/s02-deferred-conversions-and-newtypes.md).
 - **`IronButterflyConfig`, `WingSelectionMode`, and `MultiLegStrikeSelection`** — deferred from `one-definition` S01 (`D-S01-3 = A`, 2026-12-28; see [`one-definition/STATUS.md`](../active/one-definition/STATUS.md)).
+- **`StructuredTrade::new` leg count, option right and expiry checks, and the two-put short straddle that still gets a capital figure** — observed in `one-definition` S04 (2026-12-28); see [`work/review/2026-12-28/s04-structured-trade-leg-validation-and-malformed-put-straddle.md`](../review/2026-12-28/s04-structured-trade-leg-validation-and-malformed-put-straddle.md).
 
 ## How each initiative runs
 

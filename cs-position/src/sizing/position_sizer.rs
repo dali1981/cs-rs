@@ -478,7 +478,7 @@ mod tests {
     #[test]
     fn scale_trading_costs_with_ibkr_calculator_applies_min_and_cap() {
         use cs_domain::trading_costs::models::CommissionModel;
-        use cs_domain::{LegContext, TradeType};
+        use cs_domain::{LegContext, StructureKind};
 
         let calc = CommissionModel::ibkr(); // $0.65/contract, max $10/leg, min $1/order
         let ts = chrono::Utc.with_ymd_and_hms(2025, 8, 1, 19, 55, 0).unwrap();
@@ -492,7 +492,7 @@ mod tests {
             "NVDA".to_string(),
             150.0,
             ts,
-            TradeType::Straddle,
+            StructureKind::Straddle,
         );
         let exit_ctx = entry_ctx.clone();
 
@@ -521,7 +521,7 @@ mod tests {
             "NVDA".to_string(),
             150.0,
             ts,
-            TradeType::Single,
+            StructureKind::Straddle,
         );
         assert_eq!(
             scale_trading_costs_with_calculator(&calc, &single_ctx, &single_ctx, 1),

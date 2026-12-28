@@ -2,7 +2,7 @@
 
 use super::types::ExecutionError;
 use super::types::{ExecutionConfig, SimulationOutput};
-use cs_domain::{ApplyCosts, EarningsEvent, TradeResult, TradeType};
+use cs_domain::{ApplyCosts, EarningsEvent, StructureKind, TradeResult};
 
 /// Generic execution interface for trade types
 ///
@@ -18,13 +18,8 @@ pub trait ExecutableTrade: Sized + Send + Sync {
     /// Get symbol (for data fetching); `None` when a composite trade has no legs.
     fn symbol(&self) -> Option<&str>;
 
-    /// Get the trade type (for cost calculations)
-    fn trade_type() -> TradeType;
-
-    /// Instance-level trade type (overridden by structure-agnostic trades such as `StructuredTrade`).
-    fn instance_trade_type(&self) -> TradeType {
-        Self::trade_type()
-    }
+    /// Structure being traded (for cost calculations)
+    fn structure_kind(&self) -> StructureKind;
 
     /// Validate entry pricing against config
     ///

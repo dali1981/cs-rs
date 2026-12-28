@@ -9,7 +9,7 @@ use rust_decimal::Decimal;
 
 use crate::entities::OptionLeg;
 use crate::trade::LegPosition;
-use crate::value_objects::{CallPut, Strike};
+use crate::value_objects::{CallPut, Strike, StructureKind, TradeDirection};
 
 /// Width of the wider wing around `center` (`max(upper - center, center - lower)`).
 pub fn wider_wing_width(lower: Strike, center: Strike, upper: Strike) -> Decimal {
@@ -101,4 +101,41 @@ pub fn theoretical_max_loss_per_share(
 ) -> Option<Decimal> {
     unclamped_min_terminal_pnl_per_share(legs, entry_net_cost_per_share)
         .map(|min_pnl| (-min_pnl).max(Decimal::ZERO))
+}
+
+/// Whether the entry price alone violates static no-arbitrage (the one owner of that rule).
+///
+/// Single-expiry: a riskless or dominated position. Calendars: the sign of the net cost,
+/// for call calendars only (exact at zero dividend yield). Deep-ITM European put calendars
+/// can validly price the back leg below the front, so put calendars and calendar straddles
+/// are never flagged.
+pub fn has_entry_static_arb_violation(
+    structure_kind: StructureKind,
+    direction: TradeDirection,
+    option_type: CallPut,
+    legs: &[(&OptionLeg, LegPosition)],
+    entry_net_cost_per_share: Decimal,
+) -> bool {
+    match structure_kind {
+        StructureKind::Calendar => {
+            option_type == CallPut::Call
+                && match direction {
+                    TradeDirection::Long => entry_net_cost_per_share <= Decimal::ZERO,
+                    TradeDirection::Short => entry_net_cost_per_share >= Decimal::ZERO,
+                }
+        }
+        StructureKind::CalendarStraddle => false,
+        StructureKind::Straddle
+        | StructureKind::Strangle
+        | StructureKind::Butterfly
+        | StructureKind::IronButterfly
+        | StructureKind::Condor
+        | StructureKind::IronCondor
+        | StructureKind::Vertical => {
+            unclamped_min_terminal_pnl_per_share(legs, entry_net_cost_per_share)
+                .is_some_and(|min_pnl| min_pnl > Decimal::ZERO)
+                || unclamped_max_terminal_pnl_per_share(legs, entry_net_cost_per_share)
+                    .is_some_and(|max_pnl| max_pnl < Decimal::ZERO)
+        }
+    }
 }

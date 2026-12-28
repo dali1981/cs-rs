@@ -87,7 +87,8 @@ impl<T: TradingCostCalculator + Clone + 'static> ClonableCostCalculator for T {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trading_costs::{LegContext, TradeSide, TradeType, TradingCostBreakdown};
+    use crate::trading_costs::{LegContext, TradeSide, TradingCostBreakdown};
+    use crate::value_objects::StructureKind;
     use chrono::Utc;
     use rust_decimal_macros::dec;
 
@@ -134,7 +135,7 @@ mod tests {
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Straddle,
+            StructureKind::Straddle,
         );
 
         let entry = calc.entry_cost(&ctx);

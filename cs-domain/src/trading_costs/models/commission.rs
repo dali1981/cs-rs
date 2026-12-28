@@ -155,7 +155,8 @@ impl Default for CommissionModel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trading_costs::{LegContext, TradeType};
+    use crate::trading_costs::LegContext;
+    use crate::value_objects::StructureKind;
     use chrono::Utc;
 
     #[test]
@@ -170,7 +171,7 @@ mod tests {
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Straddle,
+            StructureKind::Straddle,
         );
 
         let entry = calc.entry_cost(&ctx);
@@ -188,7 +189,7 @@ mod tests {
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Single,
+            StructureKind::Straddle,
         );
         ctx.num_contracts = 20; // 20 contracts
 
@@ -210,7 +211,7 @@ mod tests {
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Straddle,
+            StructureKind::Straddle,
         );
 
         let entry = calc.entry_cost(&ctx);
@@ -232,7 +233,7 @@ mod tests {
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Single,
+            StructureKind::Straddle,
         );
 
         assert!(calc.entry_cost(&ctx).is_zero());
@@ -248,7 +249,7 @@ mod tests {
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Single,
+            StructureKind::Straddle,
         );
         ctx.num_contracts = 1;
 

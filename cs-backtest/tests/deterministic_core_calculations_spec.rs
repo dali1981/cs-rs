@@ -2,8 +2,8 @@ use chrono::{NaiveDate, NaiveTime, TimeZone, Utc};
 use cs_backtest::BacktestConfig;
 use cs_domain::testing::EarningsEventBuilder;
 use cs_domain::{
-    EventRule, LegContext, MarginCalculator, RulesConfig, TradeAccounting, TradeRule, TradeType,
-    TradingContext, TradingCostConfig, TradingPeriodSpec, TradingRange,
+    EventRule, LegContext, MarginCalculator, RulesConfig, StructureKind, TradeAccounting,
+    TradeRule, TradingContext, TradingCostConfig, TradingPeriodSpec, TradingRange,
 };
 use cs_strategy::RuleEvaluator;
 use rust_decimal::Decimal;
@@ -37,7 +37,7 @@ fn transaction_costs_are_deterministic() {
         "AAPL".to_string(),
         175.0,
         Utc.with_ymd_and_hms(2025, 1, 2, 14, 30, 0).unwrap(),
-        TradeType::Straddle,
+        StructureKind::Straddle,
     );
 
     // Half-spread per leg:

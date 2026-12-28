@@ -42,8 +42,8 @@ pub use accounting::{
 pub use config::FilterCriteria;
 pub use hedging::*;
 pub use payoff::{
-    theoretical_max_loss_per_share, unclamped_max_terminal_pnl_per_share,
-    unclamped_min_terminal_pnl_per_share, wider_wing_width,
+    has_entry_static_arb_violation, theoretical_max_loss_per_share,
+    unclamped_max_terminal_pnl_per_share, unclamped_min_terminal_pnl_per_share, wider_wing_width,
 };
 pub use pnl::{per_trade_sharpe, sample_std, PnlStatistics, ToPnlRecord, TradePnlRecord};
 pub use position::{
@@ -56,8 +56,8 @@ pub use rules::{
 pub use timing::*;
 pub use trade::{CompositeTrade, LegPosition, TradeResult};
 pub use trading_costs::{
-    ApplyCosts, CostPreset, HasTradingCost, LegContext, TradeSide, TradeType, TradingContext,
-    TradingCost, TradingCostBreakdown, TradingCostCalculator, TradingCostConfig,
+    ApplyCosts, CostPreset, HasTradingCost, LegContext, TradeSide, TradingContext, TradingCost,
+    TradingCostBreakdown, TradingCostCalculator, TradingCostConfig,
 };
 pub use trading_period::{
     TimingError, TradableEvent, TradingPeriod, TradingPeriodSpec, TradingRange,

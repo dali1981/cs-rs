@@ -3,7 +3,7 @@
 - **Implements Spec:** [`SPEC-one-definition.md`](../../../specs/SPEC-one-definition.md) (R4, R8)
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-one-definition.md`](../audits/AUDIT-one-definition.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings:** `STR-06`, `STR-09`, `DOM-09`, `DOM-04`
-- **Numbers Move:** No · **Decisions:** None · **Status:** Not started
+- **Numbers Move:** No · **Decisions:** `D-S04-1`, `D-S04-2` (both `A`) · **Status:** Done · **Plan:** [`S04-plan.md`](S04-plan.md)
 
 ## Architectural Shift
 

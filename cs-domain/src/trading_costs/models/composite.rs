@@ -139,7 +139,8 @@ impl std::fmt::Debug for CompositeCostCalculator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trading_costs::{LegContext, TradeSide, TradeType};
+    use crate::trading_costs::{LegContext, TradeSide};
+    use crate::value_objects::StructureKind;
     use chrono::Utc;
     use rust_decimal_macros::dec;
 
@@ -155,7 +156,7 @@ mod tests {
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Straddle,
+            StructureKind::Straddle,
         );
 
         let entry = calc.entry_cost(&ctx);
@@ -177,7 +178,7 @@ mod tests {
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Single,
+            StructureKind::Straddle,
         );
 
         let round_trip = calc.round_trip_cost(&ctx, &ctx);
@@ -200,7 +201,7 @@ mod tests {
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Single,
+            StructureKind::Straddle,
         );
 
         let entry = calc.entry_cost(&ctx);
@@ -225,7 +226,7 @@ mod tests {
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Single,
+            StructureKind::Straddle,
         );
 
         assert!(calc.entry_cost(&ctx).is_zero());

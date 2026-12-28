@@ -4,7 +4,8 @@ use chrono::{DateTime, Utc};
 use cs_analytics::{IVSurface, PricingModel};
 use cs_domain::trade::{CompositeTrade, LegPosition};
 use cs_domain::{
-    ConditionPricingConfig, LegContext, OptionBar, PricingConditionTag, TradeType, TradingContext,
+    ConditionPricingConfig, LegContext, OptionBar, PricingConditionTag, StructureKind,
+    TradingContext,
 };
 use rust_decimal::Decimal;
 
@@ -208,7 +209,7 @@ impl CompositePricing {
         symbol: &str,
         spot: f64,
         time: DateTime<Utc>,
-        trade_type: TradeType,
+        structure_kind: StructureKind,
     ) -> TradingContext {
         // Build leg contexts from pricing
         let legs: Vec<LegContext> = self
@@ -220,7 +221,7 @@ impl CompositePricing {
             })
             .collect();
 
-        TradingContext::new(legs, symbol.to_string(), spot, time, trade_type)
+        TradingContext::new(legs, symbol.to_string(), spot, time, structure_kind)
     }
 }
 

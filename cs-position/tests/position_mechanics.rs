@@ -5,7 +5,7 @@ use cs_domain::entities::{OptionLeg, StructuredTrade};
 use cs_domain::{
     AttributionConfig, CallPut, DeltaComputation, EquityBar, EquityDataRepository, HedgeConfig,
     HedgeStrategy, LegPosition, OptionBar, OptionsDataRepository, RepositoryError, SpotPrice,
-    Strike, StructureKind, TradeDirection, TradeResult, TradeType, TradingCostConfig,
+    Strike, StructureKind, TradeDirection, TradeResult, TradingCostConfig,
 };
 use cs_position::{
     compute_position_attribution, ExecutableTrade, ExecutionConfig, HedgePathInput, HedgingEngine,
@@ -206,7 +206,7 @@ async fn position_settlement_hedging_and_attribution_run_without_backtest() {
         104.0,
         entry_time,
         exit_time,
-        TradeType::Straddle,
+        StructureKind::Straddle,
     );
 
     let hedge_config = HedgeConfig {

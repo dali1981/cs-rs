@@ -434,13 +434,13 @@ impl RegTOptionEngine {
         let qty = Decimal::from(call.qty.unsigned_abs());
         let call_premium = call.mark_premium.abs();
         let put_premium = put.mark_premium.abs();
-        let call_naked = self
-            .calc
-            .naked_short_equity_margin(call_premium, spot, call.strike, true);
-        let put_naked = self
-            .calc
-            .naked_short_equity_margin(put_premium, spot, put.strike, false);
-        let per_share = (call_naked + put_premium).max(put_naked + call_premium);
+        let per_share = self.calc.short_strangle_margin(
+            call_premium,
+            put_premium,
+            spot,
+            call.strike,
+            put.strike,
+        );
 
         Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty)
     }
@@ -730,13 +730,9 @@ impl RegTOptionEngine {
                 .find(|l| matches!(l.right, OptionRight::Put))?;
             let call_prem = call.mark_premium.abs();
             let put_prem = put.mark_premium.abs();
-            let call_naked =
+            let per_share =
                 self.calc
-                    .naked_short_equity_margin(call_prem, spot, call.strike, true);
-            let put_naked = self
-                .calc
-                .naked_short_equity_margin(put_prem, spot, put.strike, false);
-            let per_share = (call_naked + put_prem).max(put_naked + call_prem);
+                    .short_strangle_margin(call_prem, put_prem, spot, call.strike, put.strike);
             return Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty);
         }
 

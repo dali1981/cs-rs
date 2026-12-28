@@ -24,35 +24,176 @@ use crate::strategy::{EntryMetrics, OptionsStrategy, StrategyContext, StrategyRe
 use crate::surface_features::slice_covers_delta;
 use crate::timing::TimingStrategy;
 
-/// Canonical payoff vehicle identifiers accepted by [`VehicleSpec::parse`].
-pub const CANONICAL_VEHICLE_IDS: &[&str] = &[
-    "straddle-long",
-    "straddle-short",
-    "strangle-long",
-    "strangle-short",
-    "butterfly-call-long",
-    "butterfly-call-short",
-    "butterfly-put-long",
-    "butterfly-put-short",
-    "iron-butterfly-short",
-    "iron-butterfly-long",
-    "condor-call-long",
-    "condor-call-short",
-    "condor-put-long",
-    "condor-put-short",
-    "iron-condor-short",
-    "iron-condor-long",
-    "vertical-call-long",
-    "vertical-call-short",
-    "vertical-put-long",
-    "vertical-put-short",
-    "calendar-call",
-    "calendar-call-short",
-    "calendar-put",
-    "calendar-put-short",
-    "calendar-straddle",
-    "calendar-straddle-short",
+/// The one vehicle table: ID, structure, direction and option type.
+const CANONICAL_VEHICLES: &[(&str, StructureKind, TradeDirection, CallPut)] = &[
+    (
+        "straddle-long",
+        StructureKind::Straddle,
+        TradeDirection::Long,
+        CallPut::Call,
+    ),
+    (
+        "straddle-short",
+        StructureKind::Straddle,
+        TradeDirection::Short,
+        CallPut::Call,
+    ),
+    (
+        "strangle-long",
+        StructureKind::Strangle,
+        TradeDirection::Long,
+        CallPut::Call,
+    ),
+    (
+        "strangle-short",
+        StructureKind::Strangle,
+        TradeDirection::Short,
+        CallPut::Call,
+    ),
+    (
+        "butterfly-call-long",
+        StructureKind::Butterfly,
+        TradeDirection::Long,
+        CallPut::Call,
+    ),
+    (
+        "butterfly-call-short",
+        StructureKind::Butterfly,
+        TradeDirection::Short,
+        CallPut::Call,
+    ),
+    (
+        "butterfly-put-long",
+        StructureKind::Butterfly,
+        TradeDirection::Long,
+        CallPut::Put,
+    ),
+    (
+        "butterfly-put-short",
+        StructureKind::Butterfly,
+        TradeDirection::Short,
+        CallPut::Put,
+    ),
+    (
+        "iron-butterfly-short",
+        StructureKind::IronButterfly,
+        TradeDirection::Short,
+        CallPut::Call,
+    ),
+    (
+        "iron-butterfly-long",
+        StructureKind::IronButterfly,
+        TradeDirection::Long,
+        CallPut::Call,
+    ),
+    (
+        "condor-call-long",
+        StructureKind::Condor,
+        TradeDirection::Long,
+        CallPut::Call,
+    ),
+    (
+        "condor-call-short",
+        StructureKind::Condor,
+        TradeDirection::Short,
+        CallPut::Call,
+    ),
+    (
+        "condor-put-long",
+        StructureKind::Condor,
+        TradeDirection::Long,
+        CallPut::Put,
+    ),
+    (
+        "condor-put-short",
+        StructureKind::Condor,
+        TradeDirection::Short,
+        CallPut::Put,
+    ),
+    (
+        "iron-condor-short",
+        StructureKind::IronCondor,
+        TradeDirection::Short,
+        CallPut::Call,
+    ),
+    (
+        "iron-condor-long",
+        StructureKind::IronCondor,
+        TradeDirection::Long,
+        CallPut::Call,
+    ),
+    (
+        "vertical-call-long",
+        StructureKind::Vertical,
+        TradeDirection::Long,
+        CallPut::Call,
+    ),
+    (
+        "vertical-call-short",
+        StructureKind::Vertical,
+        TradeDirection::Short,
+        CallPut::Call,
+    ),
+    (
+        "vertical-put-long",
+        StructureKind::Vertical,
+        TradeDirection::Long,
+        CallPut::Put,
+    ),
+    (
+        "vertical-put-short",
+        StructureKind::Vertical,
+        TradeDirection::Short,
+        CallPut::Put,
+    ),
+    (
+        "calendar-call",
+        StructureKind::Calendar,
+        TradeDirection::Long,
+        CallPut::Call,
+    ),
+    (
+        "calendar-call-short",
+        StructureKind::Calendar,
+        TradeDirection::Short,
+        CallPut::Call,
+    ),
+    (
+        "calendar-put",
+        StructureKind::Calendar,
+        TradeDirection::Long,
+        CallPut::Put,
+    ),
+    (
+        "calendar-put-short",
+        StructureKind::Calendar,
+        TradeDirection::Short,
+        CallPut::Put,
+    ),
+    (
+        "calendar-straddle",
+        StructureKind::CalendarStraddle,
+        TradeDirection::Long,
+        CallPut::Call,
+    ),
+    (
+        "calendar-straddle-short",
+        StructureKind::CalendarStraddle,
+        TradeDirection::Short,
+        CallPut::Call,
+    ),
 ];
+
+/// Canonical payoff vehicle identifiers accepted by [`VehicleSpec::parse`], in table order.
+pub const CANONICAL_VEHICLE_IDS: &[&str] = &{
+    let mut ids = [""; CANONICAL_VEHICLES.len()];
+    let mut i = 0;
+    while i < CANONICAL_VEHICLES.len() {
+        ids[i] = CANONICAL_VEHICLES[i].0;
+        i += 1;
+    }
+    ids
+};
 
 const DEFAULT_SLOTS: &[&str] = &["e0", "e1"];
 
@@ -220,171 +361,16 @@ fn lookup_canonical_vehicle(
     token: &str,
 ) -> Result<(&'static str, StructureKind, TradeDirection, CallPut), String> {
     let normalized = token.trim().to_lowercase().replace('_', "-");
-    let entry = match normalized.as_str() {
-        "straddle-long" => (
-            "straddle-long",
-            StructureKind::Straddle,
-            TradeDirection::Long,
-            CallPut::Call,
-        ),
-        "straddle-short" => (
-            "straddle-short",
-            StructureKind::Straddle,
-            TradeDirection::Short,
-            CallPut::Call,
-        ),
-        "strangle-long" => (
-            "strangle-long",
-            StructureKind::Strangle,
-            TradeDirection::Long,
-            CallPut::Call,
-        ),
-        "strangle-short" => (
-            "strangle-short",
-            StructureKind::Strangle,
-            TradeDirection::Short,
-            CallPut::Call,
-        ),
-        "butterfly-call-long" => (
-            "butterfly-call-long",
-            StructureKind::Butterfly,
-            TradeDirection::Long,
-            CallPut::Call,
-        ),
-        "butterfly-call-short" => (
-            "butterfly-call-short",
-            StructureKind::Butterfly,
-            TradeDirection::Short,
-            CallPut::Call,
-        ),
-        "butterfly-put-long" => (
-            "butterfly-put-long",
-            StructureKind::Butterfly,
-            TradeDirection::Long,
-            CallPut::Put,
-        ),
-        "butterfly-put-short" => (
-            "butterfly-put-short",
-            StructureKind::Butterfly,
-            TradeDirection::Short,
-            CallPut::Put,
-        ),
-        "iron-butterfly-short" => (
-            "iron-butterfly-short",
-            StructureKind::IronButterfly,
-            TradeDirection::Short,
-            CallPut::Call,
-        ),
-        "iron-butterfly-long" => (
-            "iron-butterfly-long",
-            StructureKind::IronButterfly,
-            TradeDirection::Long,
-            CallPut::Call,
-        ),
-        "condor-call-long" => (
-            "condor-call-long",
-            StructureKind::Condor,
-            TradeDirection::Long,
-            CallPut::Call,
-        ),
-        "condor-call-short" => (
-            "condor-call-short",
-            StructureKind::Condor,
-            TradeDirection::Short,
-            CallPut::Call,
-        ),
-        "condor-put-long" => (
-            "condor-put-long",
-            StructureKind::Condor,
-            TradeDirection::Long,
-            CallPut::Put,
-        ),
-        "condor-put-short" => (
-            "condor-put-short",
-            StructureKind::Condor,
-            TradeDirection::Short,
-            CallPut::Put,
-        ),
-        "iron-condor-short" => (
-            "iron-condor-short",
-            StructureKind::IronCondor,
-            TradeDirection::Short,
-            CallPut::Call,
-        ),
-        "iron-condor-long" => (
-            "iron-condor-long",
-            StructureKind::IronCondor,
-            TradeDirection::Long,
-            CallPut::Call,
-        ),
-        "vertical-call-long" => (
-            "vertical-call-long",
-            StructureKind::Vertical,
-            TradeDirection::Long,
-            CallPut::Call,
-        ),
-        "vertical-call-short" => (
-            "vertical-call-short",
-            StructureKind::Vertical,
-            TradeDirection::Short,
-            CallPut::Call,
-        ),
-        "vertical-put-long" => (
-            "vertical-put-long",
-            StructureKind::Vertical,
-            TradeDirection::Long,
-            CallPut::Put,
-        ),
-        "vertical-put-short" => (
-            "vertical-put-short",
-            StructureKind::Vertical,
-            TradeDirection::Short,
-            CallPut::Put,
-        ),
-        "calendar-call" => (
-            "calendar-call",
-            StructureKind::Calendar,
-            TradeDirection::Long,
-            CallPut::Call,
-        ),
-        "calendar-call-short" => (
-            "calendar-call-short",
-            StructureKind::Calendar,
-            TradeDirection::Short,
-            CallPut::Call,
-        ),
-        "calendar-put" => (
-            "calendar-put",
-            StructureKind::Calendar,
-            TradeDirection::Long,
-            CallPut::Put,
-        ),
-        "calendar-put-short" => (
-            "calendar-put-short",
-            StructureKind::Calendar,
-            TradeDirection::Short,
-            CallPut::Put,
-        ),
-        "calendar-straddle" => (
-            "calendar-straddle",
-            StructureKind::CalendarStraddle,
-            TradeDirection::Long,
-            CallPut::Call,
-        ),
-        "calendar-straddle-short" => (
-            "calendar-straddle-short",
-            StructureKind::CalendarStraddle,
-            TradeDirection::Short,
-            CallPut::Call,
-        ),
-        _ => {
-            return Err(format!(
+    CANONICAL_VEHICLES
+        .iter()
+        .copied()
+        .find(|(id, ..)| *id == normalized)
+        .ok_or_else(|| {
+            format!(
                 "unknown vehicle '{token}'; expected one of: {}",
                 CANONICAL_VEHICLE_IDS.join(", ")
-            ));
-        }
-    };
-    Ok(entry)
+            )
+        })
 }
 
 fn flip_position(pos: LegPosition) -> LegPosition {
@@ -1317,6 +1303,183 @@ mod tests {
                 | "iron-condor-long"
         )
         .then_some(body)
+    }
+
+    #[test]
+    fn vehicle_table_keeps_its_26_ids_in_order_and_round_trips_through_parse() {
+        let expected = [
+            (
+                "straddle-long",
+                StructureKind::Straddle,
+                TradeDirection::Long,
+                CallPut::Call,
+            ),
+            (
+                "straddle-short",
+                StructureKind::Straddle,
+                TradeDirection::Short,
+                CallPut::Call,
+            ),
+            (
+                "strangle-long",
+                StructureKind::Strangle,
+                TradeDirection::Long,
+                CallPut::Call,
+            ),
+            (
+                "strangle-short",
+                StructureKind::Strangle,
+                TradeDirection::Short,
+                CallPut::Call,
+            ),
+            (
+                "butterfly-call-long",
+                StructureKind::Butterfly,
+                TradeDirection::Long,
+                CallPut::Call,
+            ),
+            (
+                "butterfly-call-short",
+                StructureKind::Butterfly,
+                TradeDirection::Short,
+                CallPut::Call,
+            ),
+            (
+                "butterfly-put-long",
+                StructureKind::Butterfly,
+                TradeDirection::Long,
+                CallPut::Put,
+            ),
+            (
+                "butterfly-put-short",
+                StructureKind::Butterfly,
+                TradeDirection::Short,
+                CallPut::Put,
+            ),
+            (
+                "iron-butterfly-short",
+                StructureKind::IronButterfly,
+                TradeDirection::Short,
+                CallPut::Call,
+            ),
+            (
+                "iron-butterfly-long",
+                StructureKind::IronButterfly,
+                TradeDirection::Long,
+                CallPut::Call,
+            ),
+            (
+                "condor-call-long",
+                StructureKind::Condor,
+                TradeDirection::Long,
+                CallPut::Call,
+            ),
+            (
+                "condor-call-short",
+                StructureKind::Condor,
+                TradeDirection::Short,
+                CallPut::Call,
+            ),
+            (
+                "condor-put-long",
+                StructureKind::Condor,
+                TradeDirection::Long,
+                CallPut::Put,
+            ),
+            (
+                "condor-put-short",
+                StructureKind::Condor,
+                TradeDirection::Short,
+                CallPut::Put,
+            ),
+            (
+                "iron-condor-short",
+                StructureKind::IronCondor,
+                TradeDirection::Short,
+                CallPut::Call,
+            ),
+            (
+                "iron-condor-long",
+                StructureKind::IronCondor,
+                TradeDirection::Long,
+                CallPut::Call,
+            ),
+            (
+                "vertical-call-long",
+                StructureKind::Vertical,
+                TradeDirection::Long,
+                CallPut::Call,
+            ),
+            (
+                "vertical-call-short",
+                StructureKind::Vertical,
+                TradeDirection::Short,
+                CallPut::Call,
+            ),
+            (
+                "vertical-put-long",
+                StructureKind::Vertical,
+                TradeDirection::Long,
+                CallPut::Put,
+            ),
+            (
+                "vertical-put-short",
+                StructureKind::Vertical,
+                TradeDirection::Short,
+                CallPut::Put,
+            ),
+            (
+                "calendar-call",
+                StructureKind::Calendar,
+                TradeDirection::Long,
+                CallPut::Call,
+            ),
+            (
+                "calendar-call-short",
+                StructureKind::Calendar,
+                TradeDirection::Short,
+                CallPut::Call,
+            ),
+            (
+                "calendar-put",
+                StructureKind::Calendar,
+                TradeDirection::Long,
+                CallPut::Put,
+            ),
+            (
+                "calendar-put-short",
+                StructureKind::Calendar,
+                TradeDirection::Short,
+                CallPut::Put,
+            ),
+            (
+                "calendar-straddle",
+                StructureKind::CalendarStraddle,
+                TradeDirection::Long,
+                CallPut::Call,
+            ),
+            (
+                "calendar-straddle-short",
+                StructureKind::CalendarStraddle,
+                TradeDirection::Short,
+                CallPut::Call,
+            ),
+        ];
+        assert_eq!(CANONICAL_VEHICLE_IDS, expected.map(|row| row.0));
+
+        let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
+        for (id, kind, direction, option_type) in expected {
+            let spec = VehicleSpec::parse(id, wing, body_for(id, wing)).unwrap();
+            assert_eq!(
+                (
+                    spec.id.as_str(),
+                    spec.kind,
+                    spec.direction,
+                    spec.option_type
+                ),
+                (id, kind, direction, option_type)
+            );
+        }
     }
 
     #[test]

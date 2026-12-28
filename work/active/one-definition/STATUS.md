@@ -11,7 +11,7 @@
 | [S01](sessions/S01-delete-dead-second-definitions.md) | Delete dead second definitions | No | Done (`e52f7a9`) |
 | [S02](sessions/S02-pricing-constants-and-checked-conversions.md) | One set of pricing constants; no substituted values | No | Done (`4aabfdf`) |
 | [S03](sessions/S03-surface-builder-and-total-variance-time-rule.md) | One surface builder and time rule; `price_leg` request | Yes (D2) | Done |
-| [S04](sessions/S04-single-structure-definition-and-margin-rules.md) | One definition per structure | No | Not started |
+| [S04](sessions/S04-single-structure-definition-and-margin-rules.md) | One definition per structure | No | Done |
 | [S05](sessions/S05-per-structure-entry-rules-and-single-timing-owner.md) | One owner for entry rules and timing | Yes (`cs matrix`) | Not started |
 | [S06](sessions/S06-attribution-pricing-model-and-load-invariants.md) | Hedging/attribution model; load-time invariants | Yes (D3) | Not started |
 
@@ -82,3 +82,10 @@ Owner decisions: D1 and D2 approved (`A`, 2026-12-28); D3–D5 open.
 - **Independent validation:** `PASS`; `scripts/check.sh full` exit `0` (`41` workspace suites, `879` passed, `0` failed, `14` ignored; `106` experimental-cli passed; `3` `demo_smoke` passed; `0` warnings across all `14` crates; `guard: ok`), and reference-run metrics independently reproduced.
 - **Detail:** [`S03-plan.md`](sessions/S03-plan.md#validation-report).
 
+## S04 Notes
+
+- **Owner decisions (2026-12-28):** `D-S04-1 = A` (`TradingContext::structure_kind: StructureKind`; `TradeType` deleted); `D-S04-2 = A` (`has_entry_static_arb_violation` in `cs-domain/src/payoff.rs`).
+- **Red phase:** the 4 new `check_arch.sh` guard groups (5 checks) all failed before the code change.
+- **Verification:** `scripts/check.sh full` exit 0 (workspace tests 41 suites, 884 passed, 0 failed, 14 ignored; `guard: ok`); demo golden hash unchanged; reference run matches every post-S03 anchor metric.
+- **Independent validation:** `PASS`.
+- **Detail:** [`S04-plan.md`](sessions/S04-plan.md#validation-report).

@@ -230,7 +230,7 @@ pub(crate) async fn simulate_and_finalize_trade<T>(
     event: &EarningsEvent,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
-    trade_type: TradeType,
+    structure_kind: StructureKind,
 ) -> Result<TradeExecutionOutcome<StructuredTradeResult>, ReadFailure>
 where
     T: ExecutableTrade<Pricing = CompositePricing, Result = StructuredTradeResult>
@@ -309,7 +309,7 @@ where
             sim.exit_spot,
             sim.entry_time,
             sim.exit_time,
-            trade_type,
+            structure_kind,
         );
     }
 
@@ -417,7 +417,7 @@ where
         return Ok(TradeExecutionOutcome::Dropped(error));
     }
 
-    let trade_type = trade.instance_trade_type();
+    let structure_kind = trade.structure_kind();
     simulate_and_finalize_trade(
         trade,
         pricer,
@@ -430,7 +430,7 @@ where
         event,
         entry_time,
         exit_time,
-        trade_type,
+        structure_kind,
     )
     .await
 }
@@ -1301,7 +1301,7 @@ mod tests {
             &event,
             entry,
             exit,
-            TradeType::CalendarSpread,
+            StructureKind::Calendar,
         ))
         .unwrap();
         let (reason, details) = dropped_reason(outcome);
@@ -1447,7 +1447,7 @@ mod tests {
             &event,
             entry,
             exit,
-            TradeType::CalendarSpread,
+            StructureKind::Calendar,
         ))
         .unwrap();
         let TradeExecutionOutcome::Executed(res) = outcome else {
@@ -1513,7 +1513,7 @@ mod tests {
             &event,
             entry,
             exit,
-            TradeType::CalendarSpread,
+            StructureKind::Calendar,
         ))
         .unwrap();
         let TradeExecutionOutcome::Executed(res2) = outcome2 else {
@@ -1677,7 +1677,7 @@ mod tests {
                 &event,
                 entry,
                 exit,
-                TradeType::CalendarSpread,
+                StructureKind::Calendar,
             ))
             .unwrap()
         else {
@@ -1711,7 +1711,7 @@ mod tests {
                 &event,
                 entry,
                 exit,
-                TradeType::CalendarSpread,
+                StructureKind::Calendar,
             ))
             .unwrap()
         else {

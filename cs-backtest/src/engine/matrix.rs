@@ -374,7 +374,7 @@ impl BacktestUseCase {
                             }
                         }
 
-                        let trade_type = trade.trade_type();
+                        let structure_kind = trade.structure_kind;
                         let outcome = simulate_and_finalize_trade(
                             trade.clone(),
                             pricer,
@@ -387,7 +387,7 @@ impl BacktestUseCase {
                             event,
                             entry_time,
                             exit_time,
-                            trade_type,
+                            structure_kind,
                         )
                         .await?;
 

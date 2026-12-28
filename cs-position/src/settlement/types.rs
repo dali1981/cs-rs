@@ -4,7 +4,7 @@ use super::entry_checks::MinEntryCost;
 use chrono::{DateTime, Utc};
 use cs_domain::{
     ApplyCosts, AttributionConfig, FailureReason, HedgeConfig, MarginConfig, ReadFailure,
-    RepositoryError, TradeType, TradingCostCalculator, TradingCostConfig,
+    RepositoryError, StructureKind, TradingCostCalculator, TradingCostConfig,
 };
 use cs_pricing::{CompositePricing, PricingError};
 use rust_decimal::Decimal;
@@ -230,13 +230,14 @@ impl ExecutionConfig {
         exit_spot: f64,
         entry_time: DateTime<Utc>,
         exit_time: DateTime<Utc>,
-        trade_type: TradeType,
+        structure_kind: StructureKind,
     ) where
         R: ApplyCosts,
     {
         let entry_ctx =
-            entry_pricing.to_trading_context(symbol, entry_spot, entry_time, trade_type);
-        let exit_ctx = exit_pricing.to_trading_context(symbol, exit_spot, exit_time, trade_type);
+            entry_pricing.to_trading_context(symbol, entry_spot, entry_time, structure_kind);
+        let exit_ctx =
+            exit_pricing.to_trading_context(symbol, exit_spot, exit_time, structure_kind);
 
         let calculator = self.trading_costs.build();
         let entry_cost = calculator.entry_cost(&entry_ctx);
