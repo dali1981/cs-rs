@@ -1,6 +1,6 @@
 # Initiative: one execution path (one trade engine)
 
-- **State:** `active` — branch `refactor/one-execution-path` (cut from `chore/believable-gates` @ `6e93e12`)
+- **State:** `archived`, completed (`743a982`) — branch `refactor/one-execution-path` (cut from `chore/believable-gates` @ `6e93e12`)
 - **Implements Spec:** [`SPEC-one-execution-path.md`](../../specs/SPEC-one-execution-path.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md), initiative 3
 - **Starts after:** [`believable-gates`](../../active/believable-gates/README.md) (`S01`–`S03` @ `8ee867c` on `chore/believable-gates`)

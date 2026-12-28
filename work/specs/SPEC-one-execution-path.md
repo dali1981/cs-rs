@@ -1,7 +1,7 @@
 # SPEC: one execution path (one trade engine)
 
-- **Status:** Active in [`work/active/one-execution-path/`](../active/one-execution-path/README.md)
-- **Initiative:** [`work/active/one-execution-path/`](../active/one-execution-path/README.md)
+- **Status:** Implemented (`S01`–`S04`, `743a982`), archived in [`work/archived/one-execution-path/`](../archived/one-execution-path/README.md)
+- **Initiative:** [`work/archived/one-execution-path/`](../archived/one-execution-path/README.md)
 - **Program:** [`PROGRAM-review-remediation.md`](PROGRAM-review-remediation.md), initiative 3
 - **Source reviews (2026-12-26):** [`02-domain-model.md`](../review/2026-12-26/02-domain-model.md), [`03-analytics-and-pricing.md`](../review/2026-12-26/03-analytics-and-pricing.md), [`04-strategy-and-position.md`](../review/2026-12-26/04-strategy-and-position.md), [`05-application-layer-usecases-and-data-adapters.md`](../review/2026-12-26/05-application-layer-usecases-and-data-adapters.md)
 - **Follow-up inputs (2026-12-27):** [`REVIEW-2026-12-27-trustworthy-results.md`](../input/REVIEW-2026-12-27-trustworthy-results.md) (`F4`), [`campaign-read-failure-followups.md`](../review/2026-12-27/campaign-read-failure-followups.md), [`s05-architecture-review.md`](../review/2026-12-27/s05-architecture-review.md), [`s06-accounting-and-result-followups.md`](../review/2026-12-27/s06-accounting-and-result-followups.md)
