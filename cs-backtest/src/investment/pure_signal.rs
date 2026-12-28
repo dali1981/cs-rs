@@ -1,5 +1,6 @@
 //! Stage 1: allocation-free pure signal evaluation on 1-contract minimum-capital unit economics.
 
+use super::error::InvestmentError;
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
@@ -35,10 +36,10 @@ impl PureSignalEvaluator {
         &self,
         snapshots: &[TradeUnitSnapshot],
         config: &PureSignalConfig,
-    ) -> Result<PureSignalReport, String> {
-        config.validate()?;
+    ) -> Result<PureSignalReport, InvestmentError> {
+        config.validate().map_err(InvestmentError::InvalidConfig)?;
         for snap in snapshots {
-            snap.validate()?;
+            snap.validate().map_err(InvestmentError::InvalidInput)?;
         }
         validate_unique_trade_ids(snapshots)?;
 
@@ -219,15 +220,18 @@ impl PureSignalEvaluator {
         hedge_margin_rate: f64,
         risk_free_rate: f64,
         config: &PureSignalConfig,
-    ) -> Result<PureSignalReport, String> {
+    ) -> Result<PureSignalReport, InvestmentError> {
         let mut snapshots = Vec::with_capacity(results.len());
         for r in results {
-            snapshots.push(unit_snapshot_from_structured_result(
-                r,
-                hedge_basis,
-                hedge_margin_rate,
-                risk_free_rate,
-            )?);
+            snapshots.push(
+                unit_snapshot_from_structured_result(
+                    r,
+                    hedge_basis,
+                    hedge_margin_rate,
+                    risk_free_rate,
+                )
+                .map_err(InvestmentError::InvalidInput)?,
+            );
         }
         self.evaluate_snapshots(&snapshots, config)
     }
@@ -239,8 +243,10 @@ impl PureSignalEvaluator {
         &self,
         groups: &[Vec<TradeUnitSnapshot>],
         base_config: &PureSignalConfig,
-    ) -> Result<Vec<PureSignalReport>, String> {
-        base_config.validate()?;
+    ) -> Result<Vec<PureSignalReport>, InvestmentError> {
+        base_config
+            .validate()
+            .map_err(InvestmentError::InvalidConfig)?;
         if groups.is_empty() {
             return Ok(Vec::new());
         }
@@ -287,35 +293,37 @@ pub fn cross_trial_sr_variance(sharpes: &[f64]) -> Option<f64> {
     var.is_finite().then_some(var)
 }
 
-fn validate_unique_trade_ids(snapshots: &[TradeUnitSnapshot]) -> Result<(), String> {
+fn validate_unique_trade_ids(snapshots: &[TradeUnitSnapshot]) -> Result<(), InvestmentError> {
     let mut seen: BTreeSet<&str> = BTreeSet::new();
     for snap in snapshots {
         if !seen.insert(snap.trade_id.as_str()) {
-            return Err(format!(
-                "duplicate trade_id '{}' in PureSignalEvaluator snapshot stream",
-                snap.trade_id
-            ));
+            return Err(InvestmentError::DuplicateTradeId {
+                trade_id: snap.trade_id.clone(),
+                context: "PureSignalEvaluator snapshot stream",
+            });
         }
     }
     Ok(())
 }
 
-fn infer_identity(snapshots: &[TradeUnitSnapshot]) -> Result<(String, String), String> {
+fn infer_identity(snapshots: &[TradeUnitSnapshot]) -> Result<(String, String), InvestmentError> {
     let Some(first) = snapshots.first() else {
         return Ok(("empty".to_string(), "empty".to_string()));
     };
     for snap in &snapshots[1..] {
         if snap.signal_name != first.signal_name {
-            return Err(format!(
-                "PureSignalEvaluator expects a single signal stream, found '{}' and '{}'",
-                first.signal_name, snap.signal_name
-            ));
+            return Err(InvestmentError::MixedIdentity {
+                field: "signal_name",
+                expected: first.signal_name.clone(),
+                found: snap.signal_name.clone(),
+            });
         }
         if snap.vehicle_id != first.vehicle_id {
-            return Err(format!(
-                "PureSignalEvaluator expects a single vehicle stream, found '{}' and '{}'",
-                first.vehicle_id, snap.vehicle_id
-            ));
+            return Err(InvestmentError::MixedIdentity {
+                field: "vehicle_id",
+                expected: first.vehicle_id.clone(),
+                found: snap.vehicle_id.clone(),
+            });
         }
     }
     Ok((first.signal_name.clone(), first.vehicle_id.clone()))
@@ -664,44 +672,49 @@ pub fn compute_cost_stress_report(
     items: &[UnitCostInput],
     cost_ladder: &[CostStressSpec],
     breakeven_reference_commission: Decimal,
-) -> Result<CostStressReport, String> {
+) -> Result<CostStressReport, InvestmentError> {
     if cost_ladder.is_empty() {
-        return Err("cost_ladder must be non-empty".to_string());
+        return Err(InvestmentError::InvalidConfig(
+            "cost_ladder must be non-empty".to_string(),
+        ));
     }
     if breakeven_reference_commission < Decimal::ZERO {
-        return Err(format!(
+        return Err(InvestmentError::InvalidConfig(format!(
             "breakeven_reference_commission must be >= 0, got {breakeven_reference_commission}"
-        ));
+        )));
     }
     for spec in cost_ladder {
         CostStressSpec::new(
             spec.label.clone(),
             spec.commission_per_leg_side,
             spec.half_spread_pct,
-        )?;
+        )
+        .map_err(InvestmentError::InvalidConfig)?;
     }
     for item in items {
         if item.n_legs == 0 {
-            return Err("UnitCostInput n_legs must be >= 1".to_string());
+            return Err(InvestmentError::InvalidInput(
+                "UnitCostInput n_legs must be >= 1".to_string(),
+            ));
         }
         if item.min_capital <= Decimal::ZERO {
-            return Err(format!(
+            return Err(InvestmentError::InvalidInput(format!(
                 "UnitCostInput min_capital must be > 0, got {}",
                 item.min_capital
-            ));
+            )));
         }
         if let Some(p) = item.gross_leg_premium_entry {
             if p < Decimal::ZERO {
-                return Err(format!(
+                return Err(InvestmentError::InvalidInput(format!(
                     "UnitCostInput gross_leg_premium_entry must be >= 0, got {p}"
-                ));
+                )));
             }
         }
         if let Some(p) = item.gross_leg_premium_exit {
             if p < Decimal::ZERO {
-                return Err(format!(
+                return Err(InvestmentError::InvalidInput(format!(
                     "UnitCostInput gross_leg_premium_exit must be >= 0, got {p}"
-                ));
+                )));
             }
         }
     }
@@ -723,12 +736,14 @@ pub fn compute_cost_stress_report(
                     complete = false;
                     break;
                 }
-                Err(err) => return Err(err),
+                Err(err) => return Err(InvestmentError::CostModel(err)),
             };
-            let stressed_pnl = item
-                .base_pnl
-                .checked_sub(cost)
-                .ok_or_else(|| "Decimal overflow computing stressed trade P&L".to_string())?;
+            let stressed_pnl =
+                item.base_pnl
+                    .checked_sub(cost)
+                    .ok_or(InvestmentError::NumericOverflow {
+                        context: "stressed trade P&L",
+                    })?;
             match (stressed_pnl.to_f64(), item.min_capital.to_f64()) {
                 (Some(p), Some(c)) if p.is_finite() && c.is_finite() && c > 0.0 => {
                     rets.push(p / c);
@@ -1110,7 +1125,10 @@ mod tests {
             true,
             false,
         );
-        assert!(eval.evaluate_snapshots(&[t1.clone(), t2], &cfg).is_err());
+        assert!(matches!(
+            eval.evaluate_snapshots(&[t1.clone(), t2], &cfg),
+            Err(InvestmentError::DuplicateTradeId { .. })
+        ));
 
         let mut other_sig = make_snap(
             "t2",
@@ -1123,7 +1141,13 @@ mod tests {
             false,
         );
         other_sig.signal_name = "different_signal".to_string();
-        assert!(eval.evaluate_snapshots(&[t1, other_sig], &cfg).is_err());
+        assert!(matches!(
+            eval.evaluate_snapshots(&[t1, other_sig], &cfg),
+            Err(InvestmentError::MixedIdentity {
+                field: "signal_name",
+                ..
+            })
+        ));
     }
 
     #[test]

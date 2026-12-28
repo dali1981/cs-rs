@@ -1029,6 +1029,7 @@ dependencies = [
  "cs-domain",
  "cs-studies",
  "polars 0.41.3",
+ "rust_decimal",
  "serde",
  "serde_json",
  "tokio",
@@ -1075,7 +1076,6 @@ dependencies = [
  "cs-studies",
  "dirs",
  "figment",
- "polars 0.41.3",
  "predicates",
  "rust_decimal",
  "serde",
@@ -1099,6 +1099,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror 1.0.69",
  "tokio",
  "tracing",
 ]

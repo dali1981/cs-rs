@@ -1,5 +1,6 @@
 // cs-backtest: Backtest execution engine
 
+pub mod artifacts;
 pub mod config;
 pub mod engine;
 pub mod investment;

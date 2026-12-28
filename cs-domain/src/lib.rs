@@ -6,6 +6,7 @@
 pub const CONTRACT_MULTIPLIER: i32 = 100;
 
 pub mod accounting;
+pub mod artifacts;
 pub mod config;
 pub mod datetime;
 pub mod entities;

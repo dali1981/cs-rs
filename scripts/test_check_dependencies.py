@@ -157,6 +157,7 @@ class CheckExternalDependenciesTests(unittest.TestCase):
             "cs-backtest",
             "cs-data-ib",
             "cs-data-earnings",
+            "cs-cli",
             "cs-python",
         ]
         packages = [
@@ -170,15 +171,14 @@ class CheckExternalDependenciesTests(unittest.TestCase):
         for name in forbidden:
             self.assertTrue(any(v.startswith(f"{name} ") for v in violations), violations)
 
-    def test_polars_allowed_in_data_finq_cli_and_cs_app_dev_only(self) -> None:
+    def test_polars_allowed_in_data_finq_and_cs_app_dev_only(self) -> None:
         metadata = fake_metadata(
             packages=[
                 fake_package("cs-data-id", "cs-data", [fake_dep("polars")]),
                 fake_package("cs-data-finq-id", "cs-data-finq", [fake_dep("polars-core")]),
-                fake_package("cs-cli-id", "cs-cli", [fake_dep("polars")]),
                 fake_package("cs-app-id", "cs-app", [fake_dep("polars", kind="dev")]),
             ],
-            workspace_members=["cs-data-id", "cs-data-finq-id", "cs-cli-id", "cs-app-id"],
+            workspace_members=["cs-data-id", "cs-data-finq-id", "cs-app-id"],
         )
         self.assertEqual(check_dependencies.check_external_dependencies(metadata), [])
 

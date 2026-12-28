@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::common::CalendarSeriesMode;
 use super::pure_signal::ReturnBasisKind;
-use super::risk_target::EquityCurvePoint;
+use super::risk_target::{EquityCurvePoint, SizedTradeRecord, SizingDecision};
 
 /// Institutional capital allocation policy across qualified strategy sleeves.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -206,6 +206,43 @@ pub struct PortfolioAllocationReport {
     pub weights: Vec<SleeveWeight>,
     pub attributions: Vec<SleeveAttribution>,
     pub equity_curve: Vec<EquityCurvePoint>,
+}
+
+/// Estimated portfolio weights recorded at one rebalance boundary.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RebalanceWeightRecord {
+    pub rebalance_date: NaiveDate,
+    pub window_end_exclusive: Option<NaiveDate>,
+    pub n_observations: usize,
+    pub weights: Vec<SleeveWeight>,
+    pub portfolio_ann_vol: Option<f64>,
+    pub diversification_ratio: Option<f64>,
+    pub cash_weight: f64,
+}
+
+/// Realized daily equity curve metrics for the unified multi-sleeve portfolio ledger.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PortfolioRealizedMetrics {
+    pub total_return_pct: f64,
+    pub cagr: Option<f64>,
+    pub ann_vol: Option<f64>,
+    pub ann_sharpe: Option<f64>,
+    pub sortino: Option<f64>,
+    pub calmar: Option<f64>,
+    pub max_drawdown_pct: f64,
+    pub worst_day_pct: Option<f64>,
+    pub mean_bpr_util_pct: f64,
+    pub peak_bpr_util_pct: f64,
+}
+
+/// Full Stage 3 output pairing the domain report with rebalance history, realized metrics, and trade records.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PortfolioAllocationResult {
+    pub report: PortfolioAllocationReport,
+    pub rebalance_history: Vec<RebalanceWeightRecord>,
+    pub sized_trades: Vec<SizedTradeRecord>,
+    pub decisions: Vec<SizingDecision>,
+    pub realized_metrics: PortfolioRealizedMetrics,
 }
 
 #[cfg(test)]

@@ -1,6 +1,10 @@
 //! Stage 3: sleeve screening, dependence estimation, walk-forward OOS allocation, and
 //! unified multi-sleeve integer-lot portfolio simulation.
 
+use super::error::InvestmentError;
+use cs_domain::investment::{
+    PortfolioAllocationResult, PortfolioRealizedMetrics, RebalanceWeightRecord,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
@@ -92,87 +96,98 @@ impl Default for PortfolioAllocatorConfig {
 
 impl PortfolioAllocatorConfig {
     /// Validate allocator configuration bounds and policy/risk-measure compatibility.
-    pub fn validate(&self) -> Result<(), String> {
-        self.policy.validate()?;
-        self.screening.validate()?;
-        self.unit_risk_measure.validate()?;
-        self.pure_signal_config.validate()?;
+    pub fn validate(&self) -> Result<(), InvestmentError> {
+        self.policy
+            .validate()
+            .map_err(InvestmentError::InvalidConfig)?;
+        self.screening
+            .validate()
+            .map_err(InvestmentError::InvalidConfig)?;
+        self.unit_risk_measure
+            .validate()
+            .map_err(InvestmentError::InvalidConfig)?;
+        self.pure_signal_config
+            .validate()
+            .map_err(InvestmentError::InvalidConfig)?;
         if self.return_basis != ReturnBasisKind::MinCapital {
-            return Err(format!(
+            return Err(InvestmentError::InvalidConfig(format!(
                 "PortfolioAllocator currently supports only ReturnBasisKind::MinCapital, got {:?}",
                 self.return_basis
-            ));
+            )));
         }
         if !self.target_ann_vol.is_finite() || self.target_ann_vol <= 0.0 {
-            return Err(format!(
+            return Err(InvestmentError::InvalidConfig(format!(
                 "target_ann_vol must be finite and > 0, got {}",
                 self.target_ann_vol
-            ));
+            )));
         }
         if let Some(w_max) = self.max_sleeve_weight {
             if !w_max.is_finite() || !(0.0 < w_max && w_max <= 1.0) {
-                return Err(format!(
+                return Err(InvestmentError::InvalidConfig(format!(
                     "max_sleeve_weight must be finite in (0, 1], got {w_max}"
-                ));
+                )));
             }
         }
         if !self.max_bpr_utilization.is_finite()
             || !(0.0 < self.max_bpr_utilization && self.max_bpr_utilization <= 1.0)
         {
-            return Err(format!(
+            return Err(InvestmentError::InvalidConfig(format!(
                 "max_bpr_utilization must be finite in (0, 1], got {}",
                 self.max_bpr_utilization
-            ));
+            )));
         }
         if !self.max_single_trade_bpr_pct.is_finite()
             || !(0.0 < self.max_single_trade_bpr_pct && self.max_single_trade_bpr_pct <= 1.0)
         {
-            return Err(format!(
+            return Err(InvestmentError::InvalidConfig(format!(
                 "max_single_trade_bpr_pct must be finite in (0, 1], got {}",
                 self.max_single_trade_bpr_pct
-            ));
+            )));
         }
         if self.max_single_trade_bpr_pct > self.max_bpr_utilization {
-            return Err(format!(
+            return Err(InvestmentError::InvalidConfig(format!(
                 "max_single_trade_bpr_pct ({}) cannot exceed max_bpr_utilization ({})",
                 self.max_single_trade_bpr_pct, self.max_bpr_utilization
-            ));
+            )));
         }
         if !self.stress_to_sigma_divisor.is_finite() || self.stress_to_sigma_divisor <= 0.0 {
-            return Err(format!(
+            return Err(InvestmentError::InvalidConfig(format!(
                 "stress_to_sigma_divisor must be finite and > 0, got {}",
                 self.stress_to_sigma_divisor
-            ));
+            )));
         }
         if !self.assumed_pairwise_corr.is_finite()
             || !(0.0..=1.0).contains(&self.assumed_pairwise_corr)
         {
-            return Err(format!(
+            return Err(InvestmentError::InvalidConfig(format!(
                 "assumed_pairwise_corr must be finite in [0, 1], got {}",
                 self.assumed_pairwise_corr
-            ));
+            )));
         }
         if self.max_contracts_per_trade == Some(0) {
-            return Err("max_contracts_per_trade must be >= 1 when specified".to_string());
+            return Err(InvestmentError::InvalidConfig(
+                "max_contracts_per_trade must be >= 1 when specified".to_string(),
+            ));
         }
         if !self.risk_free_rate.is_finite() {
-            return Err(format!(
+            return Err(InvestmentError::InvalidConfig(format!(
                 "risk_free_rate must be finite, got {}",
                 self.risk_free_rate
-            ));
+            )));
         }
         if self.min_cov_observations < 2 {
-            return Err(format!(
+            return Err(InvestmentError::InvalidConfig(format!(
                 "min_cov_observations must be >= 2, got {}",
                 self.min_cov_observations
-            ));
+            )));
         }
         if let Some(spec) = &self.cost_stress_spec {
             CostStressSpec::new(
                 spec.label.clone(),
                 spec.commission_per_leg_side,
                 spec.half_spread_pct,
-            )?;
+            )
+            .map_err(InvestmentError::InvalidConfig)?;
         }
         let template_policy = RiskTargetPolicy::TargetAnnualizedVol {
             target_ann_vol: self.target_ann_vol,
@@ -182,46 +197,10 @@ impl PortfolioAllocatorConfig {
             stress_to_sigma_divisor: self.stress_to_sigma_divisor,
             max_contracts_per_trade: self.max_contracts_per_trade,
         };
-        validate_policy_and_risk_measure(&template_policy, self.unit_risk_measure)?;
+        validate_policy_and_risk_measure(&template_policy, self.unit_risk_measure)
+            .map_err(InvestmentError::InvalidConfig)?;
         Ok(())
     }
-}
-
-/// Estimated portfolio weights recorded at one rebalance boundary.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RebalanceWeightRecord {
-    pub rebalance_date: NaiveDate,
-    pub window_end_exclusive: Option<NaiveDate>,
-    pub n_observations: usize,
-    pub weights: Vec<SleeveWeight>,
-    pub portfolio_ann_vol: Option<f64>,
-    pub diversification_ratio: Option<f64>,
-    pub cash_weight: f64,
-}
-
-/// Realized daily equity curve metrics for the unified multi-sleeve portfolio ledger.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PortfolioRealizedMetrics {
-    pub total_return_pct: f64,
-    pub cagr: Option<f64>,
-    pub ann_vol: Option<f64>,
-    pub ann_sharpe: Option<f64>,
-    pub sortino: Option<f64>,
-    pub calmar: Option<f64>,
-    pub max_drawdown_pct: f64,
-    pub worst_day_pct: Option<f64>,
-    pub mean_bpr_util_pct: f64,
-    pub peak_bpr_util_pct: f64,
-}
-
-/// Full Stage 3 output pairing the domain report with rebalance history, realized metrics, and trade records.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PortfolioAllocationResult {
-    pub report: PortfolioAllocationReport,
-    pub rebalance_history: Vec<RebalanceWeightRecord>,
-    pub sized_trades: Vec<SizedTradeRecord>,
-    pub decisions: Vec<SizingDecision>,
-    pub realized_metrics: PortfolioRealizedMetrics,
 }
 
 #[derive(Debug, Clone)]
@@ -256,28 +235,34 @@ impl PortfolioAllocator {
         sleeves: &[SleeveInput],
         initial_equity: Decimal,
         config: &PortfolioAllocatorConfig,
-    ) -> Result<PortfolioAllocationResult, String> {
+    ) -> Result<PortfolioAllocationResult, InvestmentError> {
         config.validate()?;
         if initial_equity <= Decimal::ZERO {
-            return Err(format!("initial_equity must be > 0, got {initial_equity}"));
+            return Err(InvestmentError::InvalidInput(format!(
+                "initial_equity must be > 0, got {initial_equity}"
+            )));
         }
         if sleeves.is_empty() {
-            return Err("sleeves must be non-empty".to_string());
+            return Err(InvestmentError::InvalidInput(
+                "sleeves must be non-empty".to_string(),
+            ));
         }
 
         let mut seen_sleeve_ids: BTreeSet<&str> = BTreeSet::new();
         let mut seen_trade_ids: BTreeSet<&str> = BTreeSet::new();
         for sleeve in sleeves {
             if !seen_sleeve_ids.insert(sleeve.spec.sleeve_id.as_str()) {
-                return Err(format!("duplicate sleeve_id '{}'", sleeve.spec.sleeve_id));
+                return Err(InvestmentError::DuplicateSleeveId {
+                    sleeve_id: sleeve.spec.sleeve_id.clone(),
+                });
             }
             for snap in &sleeve.snapshots {
-                snap.validate()?;
+                snap.validate().map_err(InvestmentError::InvalidInput)?;
                 if !seen_trade_ids.insert(snap.trade_id.as_str()) {
-                    return Err(format!(
-                        "duplicate trade_id '{}' across portfolio sleeves",
-                        snap.trade_id
-                    ));
+                    return Err(InvestmentError::DuplicateTradeId {
+                        trade_id: snap.trade_id.clone(),
+                        context: "portfolio sleeves",
+                    });
                 }
             }
         }
@@ -313,7 +298,7 @@ impl PortfolioAllocator {
                     snapshots,
                 })
             })
-            .collect::<Result<Vec<_>, String>>()?;
+            .collect::<Result<Vec<_>, InvestmentError>>()?;
         working_sleeves.sort_by(|a, b| a.spec.sleeve_id.cmp(&b.spec.sleeve_id));
 
         let ordered_refs: Vec<&SleeveInput> = working_sleeves.iter().collect();
@@ -551,14 +536,15 @@ impl PortfolioAllocator {
 fn apply_cost_stress_to_snapshot(
     snap: &TradeUnitSnapshot,
     spec: &CostStressSpec,
-) -> Result<TradeUnitSnapshot, String> {
+) -> Result<TradeUnitSnapshot, InvestmentError> {
     let stressed_cost = stress_round_trip_cost_for_contracts(
         spec,
         snap.n_legs,
         snap.gross_leg_premium_entry,
         snap.gross_leg_premium_exit,
         1,
-    )?;
+    )
+    .map_err(InvestmentError::CostModel)?;
     let delta_cost = snap.trading_costs - stressed_cost;
     let mut out = snap.clone();
     out.trading_costs = stressed_cost;
@@ -585,7 +571,7 @@ fn evaluate_and_screen_sleeves(
         BTreeMap<String, PureSignalReport>,
         Vec<SleeveScreeningOutcome>,
     ),
-    String,
+    InvestmentError,
 > {
     let mut prelim_cfg = ps_cfg.clone();
     prelim_cfg.trial_count = sleeves.len().max(1);
@@ -873,9 +859,10 @@ fn filter_nonzero_variance_series(
 
 fn compute_dependence_matrix(
     aligned: &AlignedSeries,
-) -> Result<(DependenceMatrix, Vec<Vec<f64>>), String> {
-    let lw = ledoit_wolf_constant_corr(&aligned.matrix)?;
-    let downside = downside_correlation_matrix(&aligned.matrix)?;
+) -> Result<(DependenceMatrix, Vec<Vec<f64>>), InvestmentError> {
+    let lw = ledoit_wolf_constant_corr(&aligned.matrix).map_err(InvestmentError::Optimization)?;
+    let downside =
+        downside_correlation_matrix(&aligned.matrix).map_err(InvestmentError::Optimization)?;
     let shrunk = lw.shrunk_covariance.clone();
     Ok((
         DependenceMatrix {
@@ -950,17 +937,24 @@ fn optimize_weights(
     returns_matrix: &[Vec<f64>],
     cov: &[Vec<f64>],
     max_sleeve_weight: Option<f64>,
-) -> Result<Vec<f64>, String> {
+) -> Result<Vec<f64>, InvestmentError> {
     let m = cov.len();
     let raw = match policy {
-        AllocationPolicy::EqualWeight => equal_weight(m, max_sleeve_weight)?,
-        AllocationPolicy::InverseVolatility => inverse_volatility(cov, max_sleeve_weight)?,
-        AllocationPolicy::EqualRiskContribution => equal_risk_contribution(cov, max_sleeve_weight)?,
+        AllocationPolicy::EqualWeight => {
+            equal_weight(m, max_sleeve_weight).map_err(InvestmentError::Optimization)?
+        }
+        AllocationPolicy::InverseVolatility => {
+            inverse_volatility(cov, max_sleeve_weight).map_err(InvestmentError::Optimization)?
+        }
+        AllocationPolicy::EqualRiskContribution => equal_risk_contribution(cov, max_sleeve_weight)
+            .map_err(InvestmentError::Optimization)?,
         AllocationPolicy::ShrinkageMeanVariance { risk_aversion } => {
-            shrinkage_mean_variance(returns_matrix, cov, *risk_aversion, max_sleeve_weight)?
+            shrinkage_mean_variance(returns_matrix, cov, *risk_aversion, max_sleeve_weight)
+                .map_err(InvestmentError::Optimization)?
         }
         AllocationPolicy::CvarConstrained { alpha, max_cvar } => {
-            cvar_constrained_allocation(returns_matrix, cov, *alpha, *max_cvar, max_sleeve_weight)?
+            cvar_constrained_allocation(returns_matrix, cov, *alpha, *max_cvar, max_sleeve_weight)
+                .map_err(InvestmentError::Optimization)?
         }
     };
 
@@ -969,16 +963,18 @@ fn optimize_weights(
     let mut out = Vec::with_capacity(m);
     for wi in raw {
         if !wi.is_finite() || wi < -WEIGHT_SUM_TOL || wi > w_max + WEIGHT_SUM_TOL {
-            return Err(format!("optimizer produced out-of-bounds weight {wi}"));
+            return Err(InvestmentError::Optimization(format!(
+                "optimizer produced out-of-bounds weight {wi}"
+            )));
         }
         let clamped = wi.clamp(0.0, w_max);
         sum += clamped;
         out.push(clamped);
     }
     if sum > 1.0 + WEIGHT_SUM_TOL {
-        return Err(format!(
+        return Err(InvestmentError::Optimization(format!(
             "optimizer produced leverage weight sum {sum} > 1.0"
-        ));
+        )));
     }
     if sum > 1.0 {
         for wi in &mut out {
@@ -1014,7 +1010,7 @@ fn estimate_window_weights(
     cov: Option<&[Vec<f64>]>,
     ctx: WindowWeightContext<'_>,
     warnings: &mut Vec<String>,
-) -> Result<RebalanceWeightRecord, String> {
+) -> Result<RebalanceWeightRecord, InvestmentError> {
     let WindowWeightContext {
         rebalance_date,
         window_end_exclusive,
@@ -1159,9 +1155,10 @@ fn simulate_unified_ledger(
         Vec<SleeveAttribution>,
         Decimal,
     ),
-    String,
+    InvestmentError,
 > {
-    let risk_estimator = UnitRiskEstimator::new(config.risk_free_rate)?;
+    let risk_estimator =
+        UnitRiskEstimator::new(config.risk_free_rate).map_err(InvestmentError::InvalidConfig)?;
     let sizer = PositionSizer;
 
     let mut exits_by_ts: BTreeMap<DateTime<Utc>, Vec<String>> = BTreeMap::new();
@@ -1461,10 +1458,10 @@ fn simulate_unified_ledger(
 
                         if q > 0 {
                             let c_min = unit_min_cap.ok_or_else(|| {
-                                format!(
-                                    "missing unit_min_capital for executed trade {}",
-                                    snap.trade_id
-                                )
+                                InvestmentError::MissingRequiredField {
+                                    field: "unit_min_capital",
+                                    trade_id: snap.trade_id.clone(),
+                                }
                             })?;
                             let (scaled_gross, scaled_costs, scaled_net) =
                                 scale_trade_pnl(snap, q, config.include_hedge_pnl);
@@ -2041,7 +2038,10 @@ mod tests {
             unit_risk_measure: UnitRiskMeasure::MaxLossOrMargin,
             ..Default::default()
         };
-        assert!(bad_cfg.validate().is_err());
+        assert!(matches!(
+            bad_cfg.validate(),
+            Err(InvestmentError::InvalidConfig(_))
+        ));
 
         // Flat / zero-variance sleeve alongside active sleeves (C5).
         let mut sleeves = build_two_quarter_sleeves();
@@ -2310,5 +2310,23 @@ mod tests {
             .iter()
             .all(|o| !o.qualified && o.net_mean_return.is_some_and(|m| m < 0.0)));
         assert_eq!(res.report.final_equity, Decimal::from(200_000));
+    }
+
+    #[test]
+    fn bad_sleeve_inputs_are_typed() {
+        let cfg = PortfolioAllocatorConfig::default();
+        let equity = Decimal::from(100_000);
+        assert!(matches!(
+            PortfolioAllocator.allocate(&[], equity, &cfg),
+            Err(InvestmentError::InvalidInput(_))
+        ));
+        let sleeve = SleeveInput {
+            spec: SleeveSpec::new("a", "sig", "veh").unwrap(),
+            snapshots: Vec::new(),
+        };
+        assert!(matches!(
+            PortfolioAllocator.allocate(&[sleeve.clone(), sleeve], equity, &cfg),
+            Err(InvestmentError::DuplicateSleeveId { .. })
+        ));
     }
 }

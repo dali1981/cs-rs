@@ -6,8 +6,9 @@ pub mod pure_signal;
 pub mod risk_target;
 
 pub use allocation::{
-    AllocationPolicy, DependenceMatrix, PortfolioAllocationReport, RebalanceCadence,
-    SleeveAttribution, SleeveScreeningConfig, SleeveScreeningOutcome, SleeveSpec, SleeveWeight,
+    AllocationPolicy, DependenceMatrix, PortfolioAllocationReport, PortfolioAllocationResult,
+    PortfolioRealizedMetrics, RebalanceCadence, RebalanceWeightRecord, SleeveAttribution,
+    SleeveScreeningConfig, SleeveScreeningOutcome, SleeveSpec, SleeveWeight,
 };
 pub use common::{CalendarSeriesMode, CostStressSpec, TradeUnitSnapshot, UnitHygieneFlag, UnitLot};
 pub use pure_signal::{

@@ -799,8 +799,8 @@ pub fn py_cost_stress_report(
         });
     }
 
-    let report =
-        compute_cost_stress_report(&items, &ladder, comm_dec).map_err(PyValueError::new_err)?;
+    let report = compute_cost_stress_report(&items, &ladder, comm_dec)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
     Ok(PyCostStressReport {
         rungs: report
             .rungs

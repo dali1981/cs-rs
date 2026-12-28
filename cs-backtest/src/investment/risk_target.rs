@@ -1,5 +1,6 @@
 //! Stage 2: strictly causal event-time target-risk simulator and 2D risk-response sweep.
 
+use super::error::InvestmentError;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -40,29 +41,57 @@ pub struct RiskTargetConfig {
     pub hedge_margin_rate: f64,
 }
 
+impl Default for RiskTargetConfig {
+    fn default() -> Self {
+        Self {
+            policy: RiskTargetPolicy::FixedFractionalRisk {
+                risk_pct_per_trade: 0.02,
+                max_open_risk_pct: 0.15,
+                max_bpr_utilization: 0.60,
+                max_single_trade_bpr_pct: 0.25,
+                max_contracts_per_trade: None,
+            },
+            unit_risk_measure: UnitRiskMeasure::MaxLossOrMargin,
+            entry_ordering: EntryOrdering::EqualSharePreAllocate,
+            min_capital_floor: Decimal::from(50),
+            include_hedge_pnl: true,
+            risk_free_rate: cs_analytics::DEFAULT_RISK_FREE_RATE,
+            cost_stress: None,
+            hedge_capital_basis: HedgeCapitalBasis::PeakMargin,
+            hedge_margin_rate: cs_domain::DEFAULT_HEDGE_MARGIN_RATE,
+        }
+    }
+}
+
 impl RiskTargetConfig {
-    pub fn validate(&self) -> Result<(), String> {
-        self.policy.validate()?;
-        self.unit_risk_measure.validate()?;
-        validate_policy_and_risk_measure(&self.policy, self.unit_risk_measure)?;
+    pub fn validate(&self) -> Result<(), InvestmentError> {
+        self.policy
+            .validate()
+            .map_err(InvestmentError::InvalidConfig)?;
+        self.unit_risk_measure
+            .validate()
+            .map_err(InvestmentError::InvalidConfig)?;
+        validate_policy_and_risk_measure(&self.policy, self.unit_risk_measure)
+            .map_err(InvestmentError::InvalidConfig)?;
         if self.min_capital_floor <= Decimal::ZERO {
-            return Err(format!(
+            return Err(InvestmentError::InvalidConfig(format!(
                 "min_capital_floor must be > 0, got {}",
                 self.min_capital_floor
-            ));
+            )));
         }
         if !self.risk_free_rate.is_finite() {
-            return Err(format!(
+            return Err(InvestmentError::InvalidConfig(format!(
                 "risk_free_rate must be finite, got {}",
                 self.risk_free_rate
-            ));
+            )));
         }
         if let Some(spec) = &self.cost_stress {
             CostStressSpec::new(
                 spec.label.clone(),
                 spec.commission_per_leg_side,
                 spec.half_spread_pct,
-            )?;
+            )
+            .map_err(InvestmentError::InvalidConfig)?;
         }
         Ok(())
     }
@@ -126,23 +155,26 @@ impl RiskTargetSimulator {
         snapshots: &[TradeUnitSnapshot],
         initial_equity: Decimal,
         config: &RiskTargetConfig,
-    ) -> Result<RiskSimulationOutput, String> {
+    ) -> Result<RiskSimulationOutput, InvestmentError> {
         config.validate()?;
         if initial_equity <= Decimal::ZERO {
-            return Err(format!("initial_equity must be > 0, got {initial_equity}"));
+            return Err(InvestmentError::InvalidInput(format!(
+                "initial_equity must be > 0, got {initial_equity}"
+            )));
         }
         let mut seen_ids: BTreeSet<&str> = BTreeSet::new();
         for snap in snapshots {
-            snap.validate()?;
+            snap.validate().map_err(InvestmentError::InvalidInput)?;
             if !seen_ids.insert(snap.trade_id.as_str()) {
-                return Err(format!(
-                    "duplicate trade_id '{}' in RiskTargetSimulator snapshot stream",
-                    snap.trade_id
-                ));
+                return Err(InvestmentError::DuplicateTradeId {
+                    trade_id: snap.trade_id.clone(),
+                    context: "RiskTargetSimulator snapshot stream",
+                });
             }
         }
 
-        let risk_estimator = UnitRiskEstimator::new(config.risk_free_rate)?;
+        let risk_estimator = UnitRiskEstimator::new(config.risk_free_rate)
+            .map_err(InvestmentError::InvalidConfig)?;
         let sizer = PositionSizer;
 
         let can_use_marks = |snap: &TradeUnitSnapshot| -> bool {
@@ -308,10 +340,10 @@ impl RiskTargetSimulator {
 
                         if q > 0 {
                             let c_min = unit_min_cap.ok_or_else(|| {
-                                format!(
-                                    "missing unit_min_capital for executed trade {}",
-                                    snap.trade_id
-                                )
+                                InvestmentError::MissingRequiredField {
+                                    field: "unit_min_capital",
+                                    trade_id: snap.trade_id.clone(),
+                                }
                             })?;
                             let (scaled_gross, scaled_costs, scaled_net) = scale_trade_pnl(
                                 snap,
@@ -469,27 +501,33 @@ impl RiskTargetSimulator {
         policies: &[RiskTargetPolicy],
         initial_equities: &[Decimal],
         base_config: &RiskTargetConfig,
-    ) -> Result<RiskResponseCurve, String> {
+    ) -> Result<RiskResponseCurve, InvestmentError> {
         if policies.is_empty() {
-            return Err("policies must be non-empty".to_string());
+            return Err(InvestmentError::InvalidConfig(
+                "policies must be non-empty".to_string(),
+            ));
         }
         let first_disc = std::mem::discriminant(&policies[0]);
         for p in &policies[1..] {
             if std::mem::discriminant(p) != first_disc {
-                return Err(format!(
+                return Err(InvestmentError::InvalidConfig(format!(
                     "simulate_curve cannot mix RiskTargetPolicy variants: '{}' and '{}'",
                     policies[0].label(),
                     p.label()
-                ));
+                )));
             }
         }
         if initial_equities.is_empty() {
-            return Err("initial_equities must be non-empty".to_string());
+            return Err(InvestmentError::InvalidInput(
+                "initial_equities must be non-empty".to_string(),
+            ));
         }
         let mut sorted_equities = initial_equities.to_vec();
         sorted_equities.sort();
         if sorted_equities[0] <= Decimal::ZERO {
-            return Err("all initial_equities must be > 0".to_string());
+            return Err(InvestmentError::InvalidInput(
+                "all initial_equities must be > 0".to_string(),
+            ));
         }
 
         let signal_name = snapshots
@@ -543,12 +581,12 @@ fn find_min_viable_equity(
     snapshots: &[TradeUnitSnapshot],
     cfg: &RiskTargetConfig,
     grid_outcomes: &[(Decimal, bool, usize)],
-) -> Result<Option<Decimal>, String> {
+) -> Result<Option<Decimal>, InvestmentError> {
     if snapshots.is_empty() || grid_outcomes.iter().all(|(_, _, eval)| *eval == 0) {
         return Ok(None);
     }
 
-    let passes_at = |eq: Decimal| -> Result<bool, String> {
+    let passes_at = |eq: Decimal| -> Result<bool, InvestmentError> {
         let out = sim.simulate(snapshots, eq, cfg)?;
         Ok(out.summary.trades_evaluated > 0
             && out.summary.skip_rate_min_lot_pct < MIN_VIABLE_SKIP_LIMIT_PCT)
@@ -624,9 +662,9 @@ fn find_min_viable_equity(
 fn probe_upward<F>(
     start_failing: Decimal,
     passes_at: &F,
-) -> Result<Option<(Decimal, Decimal)>, String>
+) -> Result<Option<(Decimal, Decimal)>, InvestmentError>
 where
-    F: Fn(Decimal) -> Result<bool, String>,
+    F: Fn(Decimal) -> Result<bool, InvestmentError>,
 {
     let mut lo = start_failing;
     let mut probe = lo * Decimal::from(2);
@@ -664,7 +702,7 @@ fn size_simultaneous_batch<'a>(
         Option<Decimal>,
         bool,
     )>,
-    String,
+    InvestmentError,
 > {
     let BatchSizingContext {
         equity,
@@ -891,7 +929,7 @@ fn scale_trade_pnl(
     config: &RiskTargetConfig,
     cost_calculator: Option<&dyn TradingCostCalculator>,
     cost_contexts: Option<&BTreeMap<String, (TradingContext, TradingContext)>>,
-) -> Result<(Decimal, Decimal, Decimal), String> {
+) -> Result<(Decimal, Decimal, Decimal), InvestmentError> {
     let q = Decimal::from(contracts);
     let unit_net_realized = if config.include_hedge_pnl {
         snap.total_pnl_with_hedge.unwrap_or(snap.net_pnl)
@@ -911,7 +949,8 @@ fn scale_trade_pnl(
                 snap.gross_leg_premium_entry,
                 snap.gross_leg_premium_exit,
                 contracts,
-            )?;
+            )
+            .map_err(InvestmentError::CostModel)?;
             let scaled_gross = unit_gross * q;
             let scaled_net = scaled_gross - scaled_costs;
             Ok((scaled_gross, scaled_costs, scaled_net))
@@ -1936,5 +1975,24 @@ mod tests {
             ratio > 0.7 && ratio < 1.3,
             "expected TargetAnnualizedVol vol_tracking_ratio near 1.0, got {ratio}"
         );
+    }
+
+    #[test]
+    fn default_config_is_valid_and_bad_inputs_are_typed() {
+        let cfg = RiskTargetConfig::default();
+        assert_eq!(cfg.validate(), Ok(()));
+        let sim = RiskTargetSimulator::default();
+        assert!(matches!(
+            sim.simulate(&[], Decimal::ZERO, &cfg),
+            Err(InvestmentError::InvalidInput(_))
+        ));
+        let bad = RiskTargetConfig {
+            min_capital_floor: Decimal::ZERO,
+            ..cfg
+        };
+        assert!(matches!(
+            sim.simulate(&[], Decimal::from(50_000), &bad),
+            Err(InvestmentError::InvalidConfig(_))
+        ));
     }
 }

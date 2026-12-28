@@ -9,7 +9,7 @@ use cs_domain::value_objects::{AtmIvConfig, HvConfig, IvInterpolationMethod};
 
 use super::CommandHandler;
 use crate::args::{AtmIvArgs, GlobalArgs};
-use crate::output::atm_iv::{write_atm_iv_parquet, write_minute_aligned_iv_parquet};
+use cs_app::artifacts::{write_atm_iv_parquet, write_minute_aligned_iv_parquet};
 use cs_app::{DataSourceConfig, UseCaseFactory};
 
 /// ATM IV command handler
@@ -146,7 +146,7 @@ impl CommandHandler for AtmIvCommand {
 
                 // Save to parquet
                 let output_path = self.args.output.join(format!("atm_iv_{}.parquet", symbol));
-                write_minute_aligned_iv_parquet(&result, &output_path)?;
+                write_minute_aligned_iv_parquet(&result.observations, &output_path)?;
 
                 println!(
                     "  {}",
@@ -199,7 +199,7 @@ impl CommandHandler for AtmIvCommand {
 
                 // Save to parquet
                 let output_path = self.args.output.join(format!("atm_iv_{}.parquet", symbol));
-                write_atm_iv_parquet(&result, &output_path)?;
+                write_atm_iv_parquet(&result.observations, &output_path)?;
 
                 println!(
                     "  {}",

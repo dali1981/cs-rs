@@ -1,11 +1,9 @@
 //! Output handling for displaying and saving results
 
-pub mod atm_iv;
 pub mod backtest;
-pub mod investment_io;
-pub mod structured_df;
 
 pub use backtest::BacktestOutputHandler;
+pub use cs_app::artifacts::write_atomic;
 
 use std::path::Path;
 
@@ -15,20 +13,6 @@ use anyhow::Result;
 /// has no standard deviation; a Sharpe needs dispersion). Never a made-up 0.00.
 pub fn or_na(value: Option<f64>, decimals: usize, suffix: &str) -> String {
     value.map_or_else(|| "n/a".to_string(), |v| format!("{v:.decimals$}{suffix}"))
-}
-
-/// Write `contents` to `path` through a temporary file in the same directory and a rename, so a
-/// failed write never leaves a half-written file where the previous results were.
-pub fn write_atomic(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
-    let name = path
-        .file_name()
-        .ok_or_else(|| std::io::Error::other(format!("{} has no file name", path.display())))?;
-    let tmp = path.with_file_name(format!(".{}.tmp", name.to_string_lossy()));
-    let written = std::fs::write(&tmp, contents).and_then(|()| std::fs::rename(&tmp, path));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    written
 }
 
 /// The directory that will hold `path` must exist: a run that fails only when it tries to save

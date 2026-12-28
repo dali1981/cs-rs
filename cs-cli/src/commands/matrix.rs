@@ -12,6 +12,8 @@ use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use tabled::{Table, Tabled};
 
+use cs_app::artifacts;
+
 use super::CommandHandler;
 use crate::args::{GlobalArgs, MatrixArgs};
 use crate::config::{validate_run_input, BacktestConfigBuilder};
@@ -197,15 +199,15 @@ impl CommandHandler for MatrixCommand {
 
         if let Some(ref output_path) = self.args.output {
             output::check_parent_dir(output_path, "--output")?;
-            output::structured_df::validate_output_extension(output_path, "--output")?;
+            artifacts::validate_output_extension(output_path, "--output")?;
         }
         if let Some(ref drops_path) = self.args.drops_output {
             output::check_parent_dir(drops_path, "--drops-output")?;
-            output::structured_df::validate_output_extension(drops_path, "--drops-output")?;
+            artifacts::validate_output_extension(drops_path, "--drops-output")?;
         }
         if let Some(ref marks_path) = self.args.daily_marks_output {
             output::check_parent_dir(marks_path, "--daily-marks-output")?;
-            output::structured_df::validate_output_extension(marks_path, "--daily-marks-output")?;
+            artifacts::validate_output_extension(marks_path, "--daily-marks-output")?;
         }
 
         let bt_args = self.args.to_backtest_args();
@@ -271,7 +273,7 @@ impl CommandHandler for MatrixCommand {
         print_summary_table(&result);
 
         if let Some(ref output_path) = self.args.output {
-            output::structured_df::save_matrix_result(&result, output_path).with_context(|| {
+            artifacts::save_matrix_result(&result, output_path).with_context(|| {
                 format!("Failed to save matrix output to {}", output_path.display())
             })?;
             println!(
@@ -281,10 +283,9 @@ impl CommandHandler for MatrixCommand {
         }
 
         if let Some(ref drops_path) = self.args.drops_output {
-            output::structured_df::save_matrix_drops(&result.dropped_events, drops_path)
-                .with_context(|| {
-                    format!("Failed to save matrix drops to {}", drops_path.display())
-                })?;
+            artifacts::save_matrix_drops(&result.dropped_events, drops_path).with_context(
+                || format!("Failed to save matrix drops to {}", drops_path.display()),
+            )?;
             println!(
                 "  Saved matrix drops to {}",
                 style(drops_path.display()).cyan()
@@ -292,9 +293,9 @@ impl CommandHandler for MatrixCommand {
         }
 
         if let Some(ref marks_path) = self.args.daily_marks_output {
-            output::structured_df::write_daily_marks_parquet(&result, marks_path).with_context(
-                || format!("Failed to save daily marks to {}", marks_path.display()),
-            )?;
+            artifacts::write_daily_marks(&result, marks_path).with_context(|| {
+                format!("Failed to save daily marks to {}", marks_path.display())
+            })?;
             println!(
                 "  Saved daily marks to {}",
                 style(marks_path.display()).cyan()

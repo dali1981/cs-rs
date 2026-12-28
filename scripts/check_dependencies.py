@@ -77,7 +77,7 @@ FORBIDDEN_EXTERNAL_DEPS: dict[str, dict[str, object]] = {
     },
     "polars": {
         "match": lambda name: name == "polars" or name.startswith("polars-"),
-        "allowed": frozenset({"cs-data", "cs-data-finq", "cs-cli"}),
+        "allowed": frozenset({"cs-data", "cs-data-finq"}),
         "dev_only": frozenset({"cs-app"}),
     },
 }

@@ -4,6 +4,7 @@
 //! adapter crates (`cs-data-finq`, `cs-data-ib`, `cs-data-earnings`) and
 //! owns `DataSourceConfig`, `EarningsProvider`, and `EarningsSourceConfig`.
 
+pub mod artifacts;
 pub mod data_source;
 pub mod earnings_source;
 pub mod repository_factory;

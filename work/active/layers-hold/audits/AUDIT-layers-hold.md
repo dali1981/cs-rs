@@ -19,6 +19,7 @@ All 21 findings assigned to Initiative 05 were re-checked against the current co
 
 ### 2. Artifact I/O & Investment Use Cases (`PRG-01`, `LAY-13`, `APP-19`)
 - **`PRG-01` / `LAY-13` (Partly resolved):** `cs-app` extracted and diagnostic binaries deleted, and `structured_df.rs` now imports `cs_analytics::DEFAULT_RISK_FREE_RATE`. Still open: `cs-cli/src/output/structured_df.rs` (`1,603` lines) and `cs-cli/src/output/investment_io.rs` (`1,702` lines) still own matrix Parquet/JSON serialization and `read_matrix_snapshots` with no `schema_version` column and duplicated Parquet/JSON branches.
+- **S02 update (2026-12-28):** `PRG-01`, `APP-19` and the `polars` part of `LAY-13` are done. The text below describes the code before S02.
 - **`APP-19` (Still present):** `PureSignalEvaluator`, `RiskTargetSimulator`, and `PortfolioAllocator` (`cs-backtest/src/investment/`) all return `Result<_, String>`, and `RiskSweepCommand::execute` (`cs-cli/src/commands/investment.rs:297-306`) hard-codes `min_capital_floor: 50` and `HedgeCapitalBasis::PeakMargin`.
 
 ### 3. Reporting Maths & Research Policy (`PRG-08`, `PRG-09`, `PRC-12`)

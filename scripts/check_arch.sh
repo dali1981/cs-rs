@@ -114,6 +114,10 @@ PY
   fi
 }
 
+strip_comments_check "no StructuredMatrixRow definition in cs-cli" '\bstruct\s+StructuredMatrixRow\b' cs-cli/src/
+strip_comments_check "no read_matrix_snapshots definition in cs-cli" '\bfn\s+read_matrix_snapshots\b' cs-cli/src/
+strip_comments_check "no polars:: in cs-cli" 'polars::|use polars' cs-cli/src/
+
 for entry in cs-domain/src/*; do
   base="$(basename "$entry")"
   if [ "$base" = "investment" ] || [ "$base" = "lib.rs" ]; then
@@ -262,6 +266,10 @@ prod_code_check "one solver IV bounds"         'min_iv\s*:\s*0\.0001\b' '!cs-ana
 prod_code_check "one surface IV bounds"        'min_iv\s*:\s*0\.01\b|0\.01\s*\.\.=?\s*5\.0' '!cs-pricing/src/iv_validation.rs'
 prod_code_check "no substituted surface/strike values" 'unwrap_or\(\s*(0\.0|0\.5|1\.0)\s*\)' cs-analytics/src/iv_surface.rs cs-analytics/src/delta_surface.rs cs-analytics/src/iv_model.rs cs-pricing/src/spread_pricer.rs cs-position/src/hedging/delta_providers/common.rs cs-data-ib/src/ib_options_repo.rs
 prod_code_check "no infallible Strike to f64"  'impl\s+From<Strike>\s+for\s+f64' cs-domain/src
+prod_code_check "no Result<_, String> in cs-backtest investment" 'Result<.*,\s*String>' cs-backtest/src/investment
+# CONSTRAINTS.md: the count of production `.unwrap()` lines only goes down
+PROD_MAX=27 prod_code_check "no new unwrap() in production code" '\.unwrap\(\)'
+prod_code_check "no substituted values in the ATM IV writers" 'unwrap_or\(\s*0\.0\s*\)' cs-data/src/artifacts/atm_iv.rs
 
 # one-definition S03 stage 1: one bar-to-point path, one leg-pricing entry point
 PROD_MAX=1 prod_code_check "one IV solve in the surface builder"  'bs_implied_volatility\(' cs-pricing/src/iv_surface_builder.rs
