@@ -7,7 +7,6 @@ use cs_domain::{
     RepositoryError, StructureKind, TradingCostCalculator, TradingCostConfig,
 };
 use cs_pricing::{CompositePricing, PricingError};
-use rust_decimal::Decimal;
 use thiserror::Error;
 
 /// Errors that can occur during trade execution
@@ -86,12 +85,9 @@ pub struct ExecutionConfig {
     /// guard against a leg whose IV is probably a bad fit (ADR-0007)
     pub max_leg_iv: Option<f64>,
 
-    /// Minimum net premium per share at entry (`[entry_checks]`; the
-    /// `for_*` constructors use its defaults)
-    pub min_entry_cost: Decimal,
-
-    /// Minimum credit for credit spreads (optional)
-    pub min_credit: Option<Decimal>,
+    /// Minimum net premium per share at entry, resolved by each trade's structure
+    /// (`[entry_checks]`)
+    pub min_entry_cost: MinEntryCost,
 
     /// Trading costs configuration (slippage + commission)
     pub trading_costs: TradingCostConfig,
@@ -110,54 +106,11 @@ pub struct ExecutionConfig {
 }
 
 impl ExecutionConfig {
-    /// Create config for straddle execution
-    pub fn for_straddle(max_leg_iv: Option<f64>) -> Self {
+    /// Create a config with default entry floors, no costs and no hedging
+    pub fn new(max_leg_iv: Option<f64>) -> Self {
         Self {
             max_leg_iv,
-            min_entry_cost: MinEntryCost::default().straddle,
-            min_credit: None,
-            trading_costs: TradingCostConfig::default(),
-            hedge_config: None,
-            margin_config: MarginConfig::default(),
-            attribution_config: None,
-            capture_daily_marks: false,
-        }
-    }
-
-    /// Create config for calendar spread execution
-    pub fn for_calendar_spread(max_leg_iv: Option<f64>) -> Self {
-        Self {
-            max_leg_iv,
-            min_entry_cost: MinEntryCost::default().calendar,
-            min_credit: None,
-            trading_costs: TradingCostConfig::default(),
-            hedge_config: None,
-            margin_config: MarginConfig::default(),
-            attribution_config: None,
-            capture_daily_marks: false,
-        }
-    }
-
-    /// Create config for iron butterfly execution (credit spread)
-    pub fn for_iron_butterfly(max_leg_iv: Option<f64>) -> Self {
-        Self {
-            max_leg_iv,
-            min_entry_cost: MinEntryCost::default().iron_butterfly,
-            min_credit: Some(Decimal::new(10, 2)),
-            trading_costs: TradingCostConfig::default(),
-            hedge_config: None,
-            margin_config: MarginConfig::default(),
-            attribution_config: None,
-            capture_daily_marks: false,
-        }
-    }
-
-    /// Create config for calendar straddle execution (debit spread)
-    pub fn for_calendar_straddle(max_leg_iv: Option<f64>) -> Self {
-        Self {
-            max_leg_iv,
-            min_entry_cost: MinEntryCost::default().calendar_straddle,
-            min_credit: None,
+            min_entry_cost: MinEntryCost::default(),
             trading_costs: TradingCostConfig::default(),
             hedge_config: None,
             margin_config: MarginConfig::default(),
@@ -167,7 +120,7 @@ impl ExecutionConfig {
     }
 
     /// Set the minimum entry premium (builder pattern)
-    pub fn with_min_entry_cost(mut self, min_entry_cost: Decimal) -> Self {
+    pub fn with_min_entry_cost(mut self, min_entry_cost: MinEntryCost) -> Self {
         self.min_entry_cost = min_entry_cost;
         self
     }

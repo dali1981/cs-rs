@@ -3,7 +3,7 @@
 - **Implements Spec:** [`SPEC-one-definition.md`](../../../specs/SPEC-one-definition.md) (R5, R8)
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-one-definition.md`](../audits/AUDIT-one-definition.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings:** `STR-07`, `DOM-07`
-- **Numbers Move:** Yes (`cs matrix` per-vehicle floors/caps; `cs backtest` parity holds) · **Decisions:** `D4`, `D5` · **Status:** Not started
+- **Numbers Move:** Yes (`cs matrix` per-vehicle floors/caps; `cs backtest` parity holds) · **Decisions:** `D4`, `D5` · **Status:** Done
 
 ## Architectural Shift
 

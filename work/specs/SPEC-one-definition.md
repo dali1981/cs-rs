@@ -26,8 +26,8 @@ Each concept below is defined in one place, and every user reads it from there.
 | D1 | `DOM-06` money and unit newtypes (`PerShare`, `PerContract`, …) is a large change across 7 crates. In scope? | No. Do only R2's "no substituted zero" here; move the newtypes to `nothing-stale` (#6). They rename units, they do not remove a second definition. **Approved (`A`, 2026-12-28):** tracked in [`PROGRAM-review-remediation.md`](PROGRAM-review-remediation.md) (#6) and [`s02-deferred-conversions-and-newtypes.md`](../review/2026-12-28/s02-deferred-conversions-and-newtypes.md). |
 | D2 | One time rule moves strike- and moneyness-surface IVs (today linear IV in √T). Accept, and also count time to the market close instead of whole days in the delta surface and sticky delta? | Accept both, one re-baseline in S03. |
 | D3 | Attribution hard-codes `StickyMoneyness` whatever the run uses. Follow the run's model? | Yes. Attribution numbers move for runs on another model. |
-| D4 | `DOM-07`: splitting `OptionsDataRepository` and the `TradeResult` mutation method is interface hygiene, not a duplicate definition. | Move both to `layers-hold` (#5). Delete `TradeTiming` here (`TradeFactory`, `RollableTrade` already gone). |
-| D5 | Entry floors for structures with no `MinEntryCost` key. | Strangle uses `straddle`; butterfly, condor, iron condor and vertical use `iron_butterfly`. No new keys. |
+| D4 | `DOM-07`: splitting `OptionsDataRepository` and the `TradeResult` mutation method is interface hygiene, not a duplicate definition. | Move both to `layers-hold` (#5). Delete `TradeTiming` here (`TradeFactory`, `RollableTrade` already gone). **Approved (`A`, 2026-12-28):** `TradeTiming` deleted in S01 (`e52f7a9`); remaining two items anchored in [`PROGRAM-review-remediation.md`](PROGRAM-review-remediation.md) (#5) and [`s05-deferred-dom07-interface-hygiene.md`](../review/2026-12-28/s05-deferred-dom07-interface-hygiene.md). |
+| D5 | Entry floors for structures with no `MinEntryCost` key. | Strangle uses `straddle`; butterfly, condor, iron condor and vertical use `iron_butterfly`. No new keys. **Approved (`A`, 2026-12-28).** |
 
 ## Out of scope
 

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use console::style;
 use cs_backtest::MatrixBacktestResult;
 use cs_domain::{HasAccounting, ReturnBasis, TradingPeriodSpec};
-use cs_strategy::{RuleEvaluator, SignalSpec, TimingStrategy};
+use cs_strategy::{RuleEvaluator, SignalSpec};
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use tabled::{Table, Tabled};
@@ -241,11 +241,7 @@ impl CommandHandler for MatrixCommand {
             .signal_name
             .clone()
             .unwrap_or_else(|| infer_signal_name(&timing_spec));
-        let signal = SignalSpec::new(
-            signal_name,
-            TimingStrategy::for_earnings(config.timing),
-            RuleEvaluator::new(rules_cfg),
-        );
+        let signal = SignalSpec::new(signal_name, RuleEvaluator::new(rules_cfg));
 
         validate_run_input(&config, &data_source, &earnings_source)
             .context("Matrix input validation failed")?;

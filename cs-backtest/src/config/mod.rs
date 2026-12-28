@@ -18,7 +18,7 @@ pub use compose::{
     build_composed_strategy, build_execution_config, build_strike_selector,
     compose_backtest_dependencies, compose_matrix_dependencies, BacktestDependencies,
 };
-pub use entry_checks::{EntryChecks, MinEntryCost, MinEntryCostExt};
+pub use entry_checks::{EntryChecks, MinEntryCost};
 pub use execution::ExecutionConfig;
 
 /// A configuration the backtest refuses to run. Checked before any data is

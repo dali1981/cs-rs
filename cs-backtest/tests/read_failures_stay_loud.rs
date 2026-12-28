@@ -27,12 +27,11 @@ use cs_domain::{
     ReturnBasis, RulesConfig, TimingConfig, TradingPeriodSpec, TradingRange, WingWidthSpec,
     DEFAULT_HEDGE_MARGIN_RATE, DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
 };
-use cs_position::ExecutionConfig;
+use cs_position::{settlement::MinEntryCost, ExecutionConfig};
 use cs_pricing::CompositePricer;
 use cs_strategy::selection::ATMStrategy;
 use cs_strategy::{
-    ComposedStrategy, OptionsStrategy, RuleEvaluator, SignalSpec, StrategyContext, TimingStrategy,
-    VehicleSpec,
+    ComposedStrategy, OptionsStrategy, RuleEvaluator, SignalSpec, StrategyContext, VehicleSpec,
 };
 use rust_decimal::Decimal;
 
@@ -109,8 +108,8 @@ fn healthy_equity() -> StubEquityRepo {
 }
 
 fn base_exec() -> ExecutionConfig {
-    ExecutionConfig::for_calendar_spread(None)
-        .with_min_entry_cost(Decimal::new(5, 2))
+    ExecutionConfig::new(None)
+        .with_min_entry_cost(MinEntryCost::uniform(Decimal::new(5, 2)))
         .with_margin_config(MarginConfig {
             mode: MarginMode::Off,
             ..MarginConfig::default()
@@ -118,11 +117,7 @@ fn base_exec() -> ExecutionConfig {
 }
 
 fn test_signal() -> SignalSpec {
-    SignalSpec::new(
-        "r6_signal",
-        TimingStrategy::for_earnings(TimingConfig::default()),
-        RuleEvaluator::new(RulesConfig::default()),
-    )
+    SignalSpec::new("r6_signal", RuleEvaluator::new(RulesConfig::default()))
 }
 
 fn test_strategy() -> ComposedStrategy {

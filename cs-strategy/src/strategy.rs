@@ -5,7 +5,6 @@ use cs_domain::{CompositeTrade, EarningsEvent, SpotPrice};
 
 use crate::rules::RuleEvaluator;
 use crate::selection::StrikeSelector;
-use crate::timing::TimingStrategy;
 
 /// Context passed to a strategy to decide WHAT to trade.
 ///
@@ -106,9 +105,6 @@ pub trait OptionsStrategy: Send + Sync {
 
     /// Strategy identity (e.g. "calendar_spread", "long_straddle").
     fn name(&self) -> &'static str;
-
-    /// WHEN: entry/exit schedule relative to events.
-    fn timing(&self) -> &TimingStrategy;
 
     /// WHETHER: pre-trade event and market rules.
     fn rules(&self) -> &RuleEvaluator;

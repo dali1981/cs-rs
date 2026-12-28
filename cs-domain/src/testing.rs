@@ -16,7 +16,7 @@
 //! | Type | Decision | Rationale |
 //! |------|----------|-----------|
 //! | `EarningsEvent` | **Builder added** | High churn; many test init sites; struct grows fields frequently |
-//! | `execution::types::ExecutionConfig` | **No builder** | Already has 4 factory methods (`for_straddle`, `for_calendar_spread`, `for_iron_butterfly`, `for_calendar_straddle`) plus `with_*` setters. |
+//! | `execution::types::ExecutionConfig` | **No builder** | Already has `new` plus `with_*` setters. |
 //! | `config::execution::ExecutionConfig` | **No builder** | Single-field struct (`parallel: bool`); `Default` impl is sufficient |
 //! | `TradeIntent` | **No builder** | Type does not exist in the codebase (appears only in docs) |
 //! | `Greeks` | **No builder** | Pure value object, 5 fields all named and typed `f64`; `Greeks::ZERO` serves as zero-default; direct struct init is idiomatic and clear |

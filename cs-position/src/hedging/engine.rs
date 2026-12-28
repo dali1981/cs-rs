@@ -29,7 +29,6 @@
 //!     entry_time,
 //!     exit_time,
 //!     exec_config.hedge_config.as_ref(),
-//!     self.timing(),
 //! ).await?;
 //!
 //! // sim.hedge_position contains the hedge P&L
@@ -275,7 +274,6 @@ impl<P> HedgedSimulationOutput<P> {
 /// * `entry_time` - Entry timestamp
 /// * `exit_time` - Exit timestamp
 /// * `hedge_config` - Hedging configuration (None = no hedging)
-/// * `timing` - Timing strategy (provides rehedge schedule)
 ///
 /// # Returns
 /// `HedgedSimulationOutput` with pricing and hedge position

@@ -278,6 +278,14 @@ PROD_MAX=1 prod_code_check "one canonical vehicle table" '"straddle-long"' cs-st
 prod_code_check "no inline short-strangle margin formula" '\((c_margin|call_naked)\s*\+\s*\*?(pp|put_prem)' cs-position/src/settlement/structured_trade_impl.rs cs-domain/src/accounting/bpr/mod.rs
 prod_code_check "one entry static-arb owner" 'unclamped_(min|max)_terminal_pnl_per_share' cs-position/src/sizing/unit_risk.rs
 
+# one-definition S05: per-structure entry floors, TradingPeriodSpec is the only timing owner
+strip_comments_check "no TimingStrategy in cs-strategy" '\bTimingStrategy\b' cs-strategy/src/
+prod_code_check "no TimingStrategy across workspace" '\bTimingStrategy\b'
+strip_comments_check "no legacy domain timing structs in cs-domain" '\b(EarningsTradeTiming|StraddleTradeTiming|PostEarningsStraddleTiming)\b' cs-domain/src/
+prod_code_check "no spread-specific ExecutionConfig presets" 'ExecutionConfig::for_(straddle|calendar_spread|iron_butterfly|calendar_straddle)\b'
+prod_code_check "no SpreadType dispatch in entry checks" '\bMinEntryCostExt\b|\.for_spread\(' cs-backtest/src/config/
+prod_code_check "no dead min_credit field on ExecutionConfig" '\bmin_credit\b' cs-position/src/settlement/
+
 helper_files=$(find cs-*/src -type f \( -name '*_helpers.rs' -o -name 'helpers.rs' \) 2>/dev/null || true)
 if [ -n "$helper_files" ]; then
   echo "  FAIL [no *helpers*.rs modules]:"

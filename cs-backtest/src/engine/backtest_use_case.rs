@@ -663,7 +663,7 @@ impl BacktestUseCase {
             info!("  - Symbol whitelist: {:?}", symbols);
         }
         info!(
-            "  - Entry checks: premium >= ${}/share, per-leg IV <= {}",
+            "  - Entry checks: premium per share >= {}, per-leg IV <= {}",
             exec_config.min_entry_cost,
             exec_config
                 .max_leg_iv

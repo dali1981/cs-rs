@@ -26,6 +26,7 @@ pub trait ExecutableTrade: Sized + Send + Sync {
     /// Returns Ok(()) if valid, Err with reason if invalid.
     /// Called after entry pricing, before exit pricing.
     fn validate_entry(
+        &self,
         pricing: &Self::Pricing,
         config: &ExecutionConfig,
     ) -> Result<(), ExecutionError>;

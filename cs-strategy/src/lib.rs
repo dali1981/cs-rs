@@ -9,7 +9,6 @@ pub mod selection;
 pub mod signal;
 pub mod strategy;
 pub mod surface_features;
-pub mod timing;
 pub mod vehicle;
 
 pub use market_snapshot::{MarketSnapshot, PreparedData};
@@ -18,7 +17,6 @@ pub use selection::{ATMStrategy, DeltaScanMode, DeltaStrategy, StrikeSelector};
 pub use signal::SignalSpec;
 pub use strategy::{EntryMetrics, OptionsStrategy, StrategyContext, StrategyRejection};
 pub use surface_features::extract_surface_features;
-pub use timing::TimingStrategy;
 pub use vehicle::{
     ComposedStrategy, ResolvedExpiries, ResolvedSlot, VehicleBuilder, VehicleSpec,
     CANONICAL_VEHICLE_IDS,

@@ -39,7 +39,7 @@ pub fn validate_structured_entry(
         )));
     }
 
-    <StructuredTrade as ExecutableTrade>::validate_entry(pricing, config)?;
+    trade.validate_entry(pricing, config)?;
 
     match trade.direction {
         TradeDirection::Long if pricing.net_cost <= Decimal::ZERO => {
@@ -302,6 +302,7 @@ impl ExecutableTrade for StructuredTrade {
     }
 
     fn validate_entry(
+        &self,
         pricing: &CompositePricing,
         config: &ExecutionConfig,
     ) -> Result<(), ExecutionError> {
@@ -330,10 +331,11 @@ impl ExecutableTrade for StructuredTrade {
             ));
         }
 
-        if pricing.net_cost.abs() < config.min_entry_cost {
+        let min_cost = config.min_entry_cost.for_structure(self.structure_kind);
+        if pricing.net_cost.abs() < min_cost {
             return Err(ExecutionError::InvalidSpread(format!(
-                "Entry |net_cost| too small: |{}| < {}",
-                pricing.net_cost, config.min_entry_cost
+                "Entry |net_cost| too small for {:?}: |{}| < {}",
+                self.structure_kind, pricing.net_cost, min_cost
             )));
         }
 
@@ -543,6 +545,7 @@ impl ExecutableTrade for StructuredTrade {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settlement::MinEntryCost;
     use chrono::TimeZone;
     use cs_analytics::Greeks;
     use cs_domain::{OptionLeg, PriceSource, Strike};
@@ -619,7 +622,8 @@ mod tests {
         )
         .unwrap();
 
-        let cfg = ExecutionConfig::for_iron_butterfly(Some(1.0)).with_min_entry_cost(dec2(50));
+        let cfg =
+            ExecutionConfig::new(Some(1.0)).with_min_entry_cost(MinEntryCost::uniform(dec2(50)));
 
         let credit_px = CompositePricing::from_legs(vec![
             (lp(dec(4), Some(0.40), exp, None), LegPosition::Short),
@@ -656,6 +660,55 @@ mod tests {
             (lp(dec(1), Some(0.40), exp, None), LegPosition::Long),
         ]);
         assert!(validate_structured_entry(&trade_short, &high_iv_px, &cfg).is_err());
+    }
+
+    #[test]
+    fn one_config_applies_each_structures_own_floor() {
+        let front = ymd(2025, 3, 21);
+        let back = ymd(2025, 4, 18);
+        let build = |kind, second_leg, second_position| {
+            StructuredTrade::new(
+                "v",
+                kind,
+                TradeDirection::Long,
+                CallPut::Call,
+                vec![
+                    (leg(dec(100), front, CallPut::Call), second_position),
+                    (second_leg, LegPosition::Long),
+                ],
+                None,
+                false,
+            )
+            .unwrap()
+        };
+        let calendar = build(
+            StructureKind::Calendar,
+            leg(dec(100), back, CallPut::Call),
+            LegPosition::Short,
+        );
+        let straddle = build(
+            StructureKind::Straddle,
+            leg(dec(100), front, CallPut::Put),
+            LegPosition::Long,
+        );
+        let cfg = ExecutionConfig::new(None).with_min_entry_cost(MinEntryCost {
+            calendar: dec(100),
+            straddle: Decimal::ZERO,
+            ..MinEntryCost::default()
+        });
+        let px = |first| {
+            CompositePricing::from_legs(vec![
+                (lp(dec(2), Some(0.40), front, None), first),
+                (lp(dec(4), Some(0.40), back, None), LegPosition::Long),
+            ])
+        };
+
+        let rejected = validate_structured_entry(&calendar, &px(LegPosition::Short), &cfg);
+        assert!(
+            rejected.unwrap_err().to_string().contains("too small"),
+            "calendar must be held to the calendar floor"
+        );
+        assert!(validate_structured_entry(&straddle, &px(LegPosition::Long), &cfg).is_ok());
     }
 
     #[test]

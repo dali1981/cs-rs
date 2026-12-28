@@ -195,8 +195,7 @@ async fn position_settlement_hedging_and_attribution_run_without_backtest() {
     let mut result = straddle.to_result(entry_pricing.clone(), exit_pricing.clone(), &output, None);
     assert_eq!(result.pnl, Decimal::new(5000, 2)); // $0.50 * 100
 
-    let exec_config =
-        ExecutionConfig::for_straddle(None).with_trading_costs(TradingCostConfig::default());
+    let exec_config = ExecutionConfig::new(None).with_trading_costs(TradingCostConfig::default());
     exec_config.apply_trading_costs(
         &mut result,
         &entry_pricing,

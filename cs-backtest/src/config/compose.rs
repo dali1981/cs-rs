@@ -1,4 +1,4 @@
-use crate::config::{BacktestConfig, ConfigError, MinEntryCostExt, SelectionType, SpreadType};
+use crate::config::{BacktestConfig, ConfigError, SelectionType, SpreadType};
 use cs_analytics::PricingModel;
 use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::{
@@ -7,7 +7,7 @@ use cs_domain::{
 };
 use cs_position::ExecutionConfig;
 use cs_strategy::selection::{ATMStrategy, DeltaStrategy, StrikeSelector};
-use cs_strategy::{ComposedStrategy, RuleEvaluator, SignalSpec, TimingStrategy, VehicleSpec};
+use cs_strategy::{ComposedStrategy, RuleEvaluator, SignalSpec, VehicleSpec};
 use rust_decimal::Decimal;
 
 /// Pre-built collaborators and run parameters injected into `BacktestUseCase`.
@@ -114,70 +114,32 @@ pub fn build_composed_strategy(config: &BacktestConfig) -> Result<ComposedStrate
     };
     let unit_wing = WingWidthSpec::Absolute(Decimal::ONE);
 
-    let (signal_name, timing, vehicle_id, wing_width, strategy_min_iv_ratio) = match config.spread {
+    let (signal_name, vehicle_id, wing_width, strategy_min_iv_ratio) = match config.spread {
         SpreadType::Calendar => {
             let vehicle_id = match config.option_type.unwrap_or(CallPut::Call) {
                 CallPut::Call => "calendar-call",
                 CallPut::Put => "calendar-put",
             };
-            (
-                "calendar_spread",
-                TimingStrategy::for_earnings(config.timing),
-                vehicle_id,
-                unit_wing,
-                min_iv_ratio,
-            )
+            ("calendar_spread", vehicle_id, unit_wing, min_iv_ratio)
         }
         SpreadType::IronButterfly => (
             "short_iron_butterfly",
-            TimingStrategy::for_earnings(config.timing),
             "iron-butterfly-short",
             WingWidthSpec::Absolute(validated_wing_width(config.wing_width)?),
             None,
         ),
         SpreadType::LongIronButterfly => (
             "long_iron_butterfly",
-            TimingStrategy::for_earnings(config.timing),
             "iron-butterfly-long",
             WingWidthSpec::Absolute(validated_wing_width(config.wing_width)?),
             None,
         ),
-        SpreadType::Straddle => (
-            "long_straddle",
-            TimingStrategy::for_straddle(
-                config.timing,
-                config.straddle_entry_days,
-                config.straddle_exit_days,
-            ),
-            "straddle-long",
-            unit_wing,
-            None,
-        ),
-        SpreadType::ShortStraddle => (
-            "short_straddle",
-            TimingStrategy::for_straddle(
-                config.timing,
-                config.straddle_entry_days,
-                config.straddle_exit_days,
-            ),
-            "straddle-short",
-            unit_wing,
-            None,
-        ),
-        SpreadType::PostEarningsStraddle => (
-            "post_earnings_straddle",
-            TimingStrategy::for_post_earnings(config.timing, config.post_earnings_holding_days),
-            "straddle-long",
-            unit_wing,
-            None,
-        ),
-        SpreadType::CalendarStraddle => (
-            "calendar_straddle",
-            TimingStrategy::for_earnings(config.timing),
-            "calendar-straddle",
-            unit_wing,
-            None,
-        ),
+        SpreadType::Straddle => ("long_straddle", "straddle-long", unit_wing, None),
+        SpreadType::ShortStraddle => ("short_straddle", "straddle-short", unit_wing, None),
+        SpreadType::PostEarningsStraddle => {
+            ("post_earnings_straddle", "straddle-long", unit_wing, None)
+        }
+        SpreadType::CalendarStraddle => ("calendar_straddle", "calendar-straddle", unit_wing, None),
     };
 
     let expiries = config.expiry_schedule();
@@ -186,7 +148,7 @@ pub fn build_composed_strategy(config: &BacktestConfig) -> Result<ComposedStrate
             vehicle: vehicle_id.to_string(),
             reason,
         })?;
-    let signal = SignalSpec::new(signal_name, timing, rules);
+    let signal = SignalSpec::new(signal_name, rules);
     Ok(ComposedStrategy::new(signal, vehicle).with_min_iv_ratio(strategy_min_iv_ratio))
 }
 
@@ -217,19 +179,8 @@ pub fn build_strike_selector(config: &BacktestConfig) -> Box<dyn StrikeSelector>
 /// Build `ExecutionConfig` from `BacktestConfig`.
 pub fn build_execution_config(config: &BacktestConfig) -> ExecutionConfig {
     let max_leg_iv = config.max_leg_iv.or(config.max_entry_iv);
-    let base_config = match config.spread {
-        SpreadType::Calendar => ExecutionConfig::for_calendar_spread(max_leg_iv),
-        SpreadType::IronButterfly | SpreadType::LongIronButterfly => {
-            ExecutionConfig::for_iron_butterfly(max_leg_iv)
-        }
-        SpreadType::Straddle | SpreadType::ShortStraddle | SpreadType::PostEarningsStraddle => {
-            ExecutionConfig::for_straddle(max_leg_iv)
-        }
-        SpreadType::CalendarStraddle => ExecutionConfig::for_calendar_straddle(max_leg_iv),
-    };
-
-    let exec_config = base_config
-        .with_min_entry_cost(config.entry_checks.min_entry_cost.for_spread(config.spread))
+    let exec_config = ExecutionConfig::new(max_leg_iv)
+        .with_min_entry_cost(config.entry_checks.min_entry_cost.clone())
         .with_trading_costs(config.trading_costs.clone())
         .with_margin_config(config.margin.clone())
         .with_capture_daily_marks(config.capture_daily_marks);

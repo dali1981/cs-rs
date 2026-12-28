@@ -22,7 +22,6 @@ use crate::selection::StrikeSelector;
 use crate::signal::SignalSpec;
 use crate::strategy::{EntryMetrics, OptionsStrategy, StrategyContext, StrategyRejection};
 use crate::surface_features::slice_covers_delta;
-use crate::timing::TimingStrategy;
 
 /// The one vehicle table: ID, structure, direction and option type.
 const CANONICAL_VEHICLES: &[(&str, StructureKind, TradeDirection, CallPut)] = &[
@@ -1085,10 +1084,6 @@ impl OptionsStrategy for ComposedStrategy {
             .unwrap_or_else(|| self.vehicle.kind.as_str())
     }
 
-    fn timing(&self) -> &TimingStrategy {
-        &self.signal.timing
-    }
-
     fn rules(&self) -> &RuleEvaluator {
         &self.signal.rules
     }
@@ -1931,9 +1926,8 @@ mod tests {
 
     #[test]
     fn composed_strategy_exposes_signal_and_vehicle() {
-        let timing = TimingStrategy::for_earnings(cs_domain::TimingConfig::default());
         let rules = RuleEvaluator::new(cs_domain::RulesConfig::default());
-        let signal = SignalSpec::new("organic", timing, rules);
+        let signal = SignalSpec::new("organic", rules);
         let vehicle = VehicleSpec::parse(
             "butterfly-put-short",
             WingWidthSpec::pct_of_spot(0.05).unwrap(),
@@ -1968,7 +1962,6 @@ mod tests {
         let selector = ATMStrategy::default();
         let signal = SignalSpec::new(
             "straddle",
-            TimingStrategy::for_straddle(cs_domain::TimingConfig::default(), 5, 1),
             RuleEvaluator::new(cs_domain::RulesConfig::default()),
         );
         let wing = WingWidthSpec::absolute(Decimal::from(10)).unwrap();
@@ -2118,7 +2111,6 @@ mod tests {
     fn composed_strategy_checks_traded_leg_iv_ratio() {
         let signal = SignalSpec::new(
             "calendar_spread",
-            TimingStrategy::for_earnings(cs_domain::TimingConfig::default()),
             RuleEvaluator::new(cs_domain::RulesConfig::default()),
         );
         let vehicle = VehicleSpec::parse(

@@ -458,8 +458,8 @@ mod tests {
         SpotPrice, Strike, TimingConfig, TradeResult, TradingCostConfig, TradingPeriodSpec,
         TradingRange, WingWidthSpec, DEFAULT_HEDGE_MARGIN_RATE,
     };
-    use cs_position::ExecutionConfig;
-    use cs_strategy::{selection::ATMStrategy, RuleEvaluator, TimingStrategy};
+    use cs_position::{settlement::MinEntryCost, ExecutionConfig};
+    use cs_strategy::{selection::ATMStrategy, RuleEvaluator};
     use rust_decimal::Decimal;
 
     use super::*;
@@ -659,11 +659,7 @@ mod tests {
         let timing = TimingConfig::default();
         let timing_spec = test_timing_spec(timing);
         let dummy_strat = ComposedStrategy::new(
-            SignalSpec::new(
-                "long_straddle",
-                TimingStrategy::for_earnings(timing),
-                RuleEvaluator::new(RulesConfig::default()),
-            ),
+            SignalSpec::new("long_straddle", RuleEvaluator::new(RulesConfig::default())),
             VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE), None)
                 .unwrap(),
         );
@@ -733,8 +729,8 @@ mod tests {
             entry_within_fetches: Arc::new(AtomicUsize::new(0)),
             entry_spot_fetches: Arc::clone(&entry_spot_fetches),
         };
-        let exec_config = ExecutionConfig::for_iron_butterfly(Some(2.0))
-            .with_min_entry_cost(Decimal::new(5, 2))
+        let exec_config = ExecutionConfig::new(Some(2.0))
+            .with_min_entry_cost(MinEntryCost::uniform(Decimal::new(5, 2)))
             .with_margin_config(MarginConfig {
                 mode: MarginMode::Off,
                 ..MarginConfig::default()
@@ -747,7 +743,6 @@ mod tests {
 
         let signal = SignalSpec::new(
             "organic_pre_earnings",
-            TimingStrategy::for_earnings(timing),
             RuleEvaluator::new(RulesConfig::default()),
         );
         let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
@@ -833,6 +828,72 @@ mod tests {
     }
 
     #[test]
+    fn vehicle_matrix_applies_each_structures_own_entry_floor() {
+        let event = EarningsEvent::new(
+            "TEST".into(),
+            ymd(2025, 2, 11),
+            EarningsTime::AfterMarketClose,
+        );
+        let timing = TimingConfig::default();
+        let entry_time = TradingRange::new(ymd(2025, 2, 1), ymd(2025, 2, 28))
+            .discover_tradable_events(&[event.clone()], &test_timing_spec(timing))
+            .pop()
+            .unwrap()
+            .entry_datetime();
+        let market = SyntheticMarket {
+            spot: Decimal::from(100),
+            exit_spot: Decimal::from(100),
+            front_exp: ymd(2025, 2, 25),
+            back_exp: ymd(2025, 3, 25),
+            front_vol: 0.40,
+            back_vol: 0.30,
+            extra_expiry: None,
+            entry_time,
+            entry_chain_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_within_fetches: Arc::new(AtomicUsize::new(0)),
+            entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
+        };
+        let exec_config = ExecutionConfig::new(Some(2.0))
+            .with_min_entry_cost(MinEntryCost {
+                calendar: Decimal::from(100),
+                straddle: Decimal::ZERO,
+                ..MinEntryCost::default()
+            })
+            .with_margin_config(MarginConfig {
+                mode: MarginMode::Off,
+                ..MarginConfig::default()
+            });
+        let use_case = make_use_case(market, event, exec_config);
+        let signal = SignalSpec::new("floors", RuleEvaluator::new(RulesConfig::default()));
+        let vehicles: Vec<VehicleSpec> = ["straddle-long", "calendar-call", "calendar-put"]
+            .iter()
+            .map(|id| VehicleSpec::parse(id, WingWidthSpec::Absolute(Decimal::ONE), None).unwrap())
+            .collect();
+
+        let result = tokio_test::block_on(use_case.execute_vehicle_matrix(&signal, &vehicles))
+            .expect("run succeeds");
+
+        let traded: Vec<_> = result
+            .results
+            .iter()
+            .map(|r| r.vehicle_id.as_str())
+            .collect();
+        assert_eq!(traded, ["straddle-long"]);
+        let dropped: Vec<_> = result
+            .dropped_events
+            .iter()
+            .map(|(vehicle, drop)| (vehicle.as_str(), drop.reason.as_str()))
+            .collect();
+        assert_eq!(
+            dropped,
+            [
+                ("calendar-call", "ENTRY_VALIDATION_FAILED"),
+                ("calendar-put", "ENTRY_VALIDATION_FAILED"),
+            ]
+        );
+    }
+
+    #[test]
     fn sign_inverted_vehicle_drops_without_affecting_siblings() {
         let event = EarningsEvent::new(
             "TEST".into(),
@@ -862,19 +923,15 @@ mod tests {
             entry_within_fetches: Arc::new(AtomicUsize::new(0)),
             entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
         };
-        let exec_config = ExecutionConfig::for_iron_butterfly(Some(2.0))
-            .with_min_entry_cost(Decimal::new(5, 2))
+        let exec_config = ExecutionConfig::new(Some(2.0))
+            .with_min_entry_cost(MinEntryCost::uniform(Decimal::new(5, 2)))
             .with_margin_config(MarginConfig {
                 mode: MarginMode::Off,
                 ..MarginConfig::default()
             });
         let use_case = make_use_case(market, event, exec_config);
 
-        let signal = SignalSpec::new(
-            "inverted_term",
-            TimingStrategy::for_earnings(timing),
-            RuleEvaluator::new(RulesConfig::default()),
-        );
+        let signal = SignalSpec::new("inverted_term", RuleEvaluator::new(RulesConfig::default()));
         let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
         let vehicles: Vec<VehicleSpec> = ["straddle-long", "calendar-call", "vertical-call-long"]
             .into_iter()
@@ -921,8 +978,8 @@ mod tests {
             entry_within_fetches: Arc::clone(&entry_within_fetches),
             entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
         };
-        let exec_config = ExecutionConfig::for_iron_butterfly(Some(2.0))
-            .with_min_entry_cost(Decimal::new(5, 2))
+        let exec_config = ExecutionConfig::new(Some(2.0))
+            .with_min_entry_cost(MinEntryCost::uniform(Decimal::new(5, 2)))
             .with_margin_config(MarginConfig {
                 mode: MarginMode::Off,
                 ..MarginConfig::default()
@@ -935,7 +992,6 @@ mod tests {
         );
         let signal = SignalSpec::new(
             "density_pre_earnings",
-            TimingStrategy::for_earnings(timing),
             RuleEvaluator::new(RulesConfig::default()),
         );
         let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
@@ -991,8 +1047,8 @@ mod tests {
             transaction_cost_per_share: Decimal::new(1, 2),
             ..HedgeConfig::default()
         };
-        let exec_config = ExecutionConfig::for_iron_butterfly(Some(2.0))
-            .with_min_entry_cost(Decimal::new(5, 2))
+        let exec_config = ExecutionConfig::new(Some(2.0))
+            .with_min_entry_cost(MinEntryCost::uniform(Decimal::new(5, 2)))
             .with_trading_costs(TradingCostConfig::fixed_per_leg(Decimal::new(1, 2)))
             .with_hedging(hedge_cfg)
             .with_attribution(AttributionConfig {
@@ -1005,11 +1061,7 @@ mod tests {
             });
         let use_case = make_use_case(market, event.clone(), exec_config);
 
-        let signal = SignalSpec::new(
-            "hedged_costs",
-            TimingStrategy::for_earnings(timing),
-            RuleEvaluator::new(RulesConfig::default()),
-        );
+        let signal = SignalSpec::new("hedged_costs", RuleEvaluator::new(RulesConfig::default()));
         let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
         let vehicles: Vec<VehicleSpec> = ["vertical-call-long", "iron-butterfly-short"]
             .into_iter()
@@ -1076,14 +1128,13 @@ mod tests {
         let rule_use_case = make_use_case(
             rule_market,
             event,
-            ExecutionConfig::for_iron_butterfly(Some(2.0)).with_margin_config(MarginConfig {
+            ExecutionConfig::new(Some(2.0)).with_margin_config(MarginConfig {
                 mode: MarginMode::Off,
                 ..MarginConfig::default()
             }),
         );
         let strict_signal = SignalSpec::new(
             "reject_high_iv",
-            TimingStrategy::for_earnings(timing),
             RuleEvaluator::new(
                 RulesConfig::default().with_market_rule(MarketRule::MaxEntryIv { threshold: 0.10 }),
             ),
@@ -1132,8 +1183,8 @@ mod tests {
             entry_within_fetches: Arc::new(AtomicUsize::new(0)),
             entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
         };
-        let exec_config = ExecutionConfig::for_straddle(Some(2.0))
-            .with_min_entry_cost(Decimal::new(5, 2))
+        let exec_config = ExecutionConfig::new(Some(2.0))
+            .with_min_entry_cost(MinEntryCost::uniform(Decimal::new(5, 2)))
             .with_trading_costs(TradingCostConfig::Commission {
                 per_contract: Decimal::new(65, 2),
                 max_per_leg: None,
@@ -1146,7 +1197,6 @@ mod tests {
 
         let signal = SignalSpec::new(
             "commission_conservation",
-            TimingStrategy::for_earnings(timing),
             RuleEvaluator::new(RulesConfig::default()),
         );
         let wing = WingWidthSpec::pct_of_spot(0.05).unwrap();
@@ -1310,8 +1360,8 @@ mod tests {
                 exit_time,
                 exit_fetches,
             };
-            let exec_config = ExecutionConfig::for_calendar_spread(Some(2.0))
-                .with_min_entry_cost(Decimal::new(5, 2))
+            let exec_config = ExecutionConfig::new(Some(2.0))
+                .with_min_entry_cost(MinEntryCost::uniform(Decimal::new(5, 2)))
                 .with_margin_config(MarginConfig {
                     mode: MarginMode::Off,
                     ..MarginConfig::default()
@@ -1320,11 +1370,7 @@ mod tests {
                 VehicleSpec::parse("calendar-call", WingWidthSpec::Absolute(Decimal::ONE), None)
                     .unwrap();
             let strategy = ComposedStrategy::new(
-                SignalSpec::new(
-                    "cal_iv_filter",
-                    TimingStrategy::for_earnings(timing),
-                    RuleEvaluator::new(RulesConfig::default()),
-                ),
+                SignalSpec::new("cal_iv_filter", RuleEvaluator::new(RulesConfig::default())),
                 cal_spec.clone(),
             )
             .with_min_iv_ratio(Some(min_ratio));
@@ -1488,8 +1534,8 @@ mod tests {
             entry_within_fetches: Arc::new(AtomicUsize::new(0)),
             entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
         };
-        let exec_config = ExecutionConfig::for_straddle(Some(2.0))
-            .with_min_entry_cost(Decimal::new(5, 2))
+        let exec_config = ExecutionConfig::new(Some(2.0))
+            .with_min_entry_cost(MinEntryCost::uniform(Decimal::new(5, 2)))
             .with_margin_config(MarginConfig {
                 mode: MarginMode::Off,
                 ..MarginConfig::default()
@@ -1499,7 +1545,6 @@ mod tests {
 
         let signal = SignalSpec::new(
             "pre_earnings_mtm",
-            TimingStrategy::for_earnings(timing),
             RuleEvaluator::new(RulesConfig::default()),
         );
         let vehicles =
@@ -1591,8 +1636,8 @@ mod tests {
                 entry_within_fetches: Arc::new(AtomicUsize::new(0)),
                 entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
             };
-            let exec_config = ExecutionConfig::for_iron_butterfly(Some(2.0))
-                .with_min_entry_cost(Decimal::new(5, 2))
+            let exec_config = ExecutionConfig::new(Some(2.0))
+                .with_min_entry_cost(MinEntryCost::uniform(Decimal::new(5, 2)))
                 .with_margin_config(MarginConfig {
                     mode: MarginMode::Off,
                     ..MarginConfig::default()
@@ -1600,11 +1645,7 @@ mod tests {
             let criteria = ExpirationCriteria::new(3, 45, 14, 90);
             let deps = BacktestDependencies {
                 strategy: ComposedStrategy::new(
-                    SignalSpec::new(
-                        "cmp",
-                        TimingStrategy::for_earnings(timing),
-                        RuleEvaluator::new(RulesConfig::default()),
-                    ),
+                    SignalSpec::new("cmp", RuleEvaluator::new(RulesConfig::default())),
                     vehicles[0].clone(),
                 ),
                 selector: Box::new(ATMStrategy::default()),
@@ -1632,11 +1673,7 @@ mod tests {
             )
         };
 
-        let signal = SignalSpec::new(
-            "cmp",
-            TimingStrategy::for_earnings(timing),
-            RuleEvaluator::new(RulesConfig::default()),
-        );
+        let signal = SignalSpec::new("cmp", RuleEvaluator::new(RulesConfig::default()));
         let matrix = tokio_test::block_on(
             make_uc(Some((exp_32d, 0.30))).execute_vehicle_matrix(&signal, &vehicles),
         )
@@ -1695,19 +1732,15 @@ mod tests {
         let make_delta_uc = |m: SyntheticMarket| {
             let deps = BacktestDependencies {
                 strategy: ComposedStrategy::new(
-                    SignalSpec::new(
-                        "delta",
-                        TimingStrategy::for_earnings(timing),
-                        RuleEvaluator::new(RulesConfig::default()),
-                    ),
+                    SignalSpec::new("delta", RuleEvaluator::new(RulesConfig::default())),
                     cal_call.clone(),
                 ),
                 selector: Box::new(cs_strategy::selection::DeltaStrategy::fixed(
                     0.35,
                     cs_domain::TradeSelectionCriteria::default(),
                 )),
-                exec_config: ExecutionConfig::for_calendar_spread(Some(2.0))
-                    .with_min_entry_cost(Decimal::new(5, 2))
+                exec_config: ExecutionConfig::new(Some(2.0))
+                    .with_min_entry_cost(MinEntryCost::uniform(Decimal::new(5, 2)))
                     .with_margin_config(MarginConfig {
                         mode: MarginMode::Off,
                         ..MarginConfig::default()
@@ -1734,11 +1767,7 @@ mod tests {
                 deps,
             )
         };
-        let signal = SignalSpec::new(
-            "delta",
-            TimingStrategy::for_earnings(timing),
-            RuleEvaluator::new(RulesConfig::default()),
-        );
+        let signal = SignalSpec::new("delta", RuleEvaluator::new(RulesConfig::default()));
         let err = tokio_test::block_on(
             make_delta_uc(market.clone())
                 .execute_vehicle_matrix(&signal, &[straddle, cal_call.clone()]),
@@ -1791,8 +1820,8 @@ mod tests {
             entry_within_fetches: Arc::new(AtomicUsize::new(0)),
             entry_spot_fetches: Arc::new(AtomicUsize::new(0)),
         };
-        let exec_config = ExecutionConfig::for_iron_butterfly(Some(2.0))
-            .with_min_entry_cost(Decimal::new(5, 2))
+        let exec_config = ExecutionConfig::new(Some(2.0))
+            .with_min_entry_cost(MinEntryCost::uniform(Decimal::new(5, 2)))
             .with_margin_config(MarginConfig {
                 mode: MarginMode::Off,
                 ..MarginConfig::default()
@@ -1803,11 +1832,7 @@ mod tests {
                 ..AttributionConfig::default()
             });
         let use_case = make_use_case(market, event, exec_config);
-        let signal = SignalSpec::new(
-            "entry_iv_attr",
-            TimingStrategy::for_earnings(timing),
-            RuleEvaluator::new(RulesConfig::default()),
-        );
+        let signal = SignalSpec::new("entry_iv_attr", RuleEvaluator::new(RulesConfig::default()));
         let vehicle = VehicleSpec::parse(
             "straddle-long",
             WingWidthSpec::pct_of_spot(0.05).unwrap(),
@@ -1861,8 +1886,8 @@ mod tests {
             .fail_at_time(move |_, t| {
                 (t != entry_time).then(|| RepositoryError::Storage("corrupt attr options".into()))
             });
-        let exec_config = ExecutionConfig::for_iron_butterfly(Some(2.0))
-            .with_min_entry_cost(Decimal::new(5, 2))
+        let exec_config = ExecutionConfig::new(Some(2.0))
+            .with_min_entry_cost(MinEntryCost::uniform(Decimal::new(5, 2)))
             .with_margin_config(MarginConfig {
                 mode: MarginMode::Off,
                 ..MarginConfig::default()
@@ -1875,11 +1900,7 @@ mod tests {
         let criteria = ExpirationCriteria::new(3, 45, 14, 90);
         let deps = BacktestDependencies {
             strategy: ComposedStrategy::new(
-                SignalSpec::new(
-                    "attr_deg",
-                    TimingStrategy::for_earnings(timing),
-                    RuleEvaluator::new(RulesConfig::default()),
-                ),
+                SignalSpec::new("attr_deg", RuleEvaluator::new(RulesConfig::default())),
                 VehicleSpec::parse(
                     "straddle-long",
                     WingWidthSpec::pct_of_spot(0.05).unwrap(),
@@ -1910,11 +1931,7 @@ mod tests {
             market,
             deps,
         );
-        let signal = SignalSpec::new(
-            "attr_deg",
-            TimingStrategy::for_earnings(timing),
-            RuleEvaluator::new(RulesConfig::default()),
-        );
+        let signal = SignalSpec::new("attr_deg", RuleEvaluator::new(RulesConfig::default()));
         let vehicle = VehicleSpec::parse(
             "straddle-long",
             WingWidthSpec::pct_of_spot(0.05).unwrap(),
@@ -2038,7 +2055,6 @@ mod tests {
         strikes: Vec<f64>,
         event: EarningsEvent,
         entry_time: DateTime<Utc>,
-        timing: TimingConfig,
         timing_spec: TradingPeriodSpec,
     ) -> BacktestUseCase {
         let market = CustomStrikeMarket {
@@ -2058,19 +2074,15 @@ mod tests {
             strikes,
         };
         let criteria = ExpirationCriteria::new(3, 45, 14, 90);
-        let exec_config = ExecutionConfig::for_iron_butterfly(Some(2.0))
-            .with_min_entry_cost(Decimal::new(5, 2))
+        let exec_config = ExecutionConfig::new(Some(2.0))
+            .with_min_entry_cost(MinEntryCost::uniform(Decimal::new(5, 2)))
             .with_margin_config(MarginConfig {
                 mode: MarginMode::RegT,
                 ..MarginConfig::default()
             });
         let deps = BacktestDependencies {
             strategy: ComposedStrategy::new(
-                SignalSpec::new(
-                    "four_strike",
-                    TimingStrategy::for_earnings(timing),
-                    RuleEvaluator::new(RulesConfig::default()),
-                ),
+                SignalSpec::new("four_strike", RuleEvaluator::new(RulesConfig::default())),
                 VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE), None)
                     .unwrap(),
             ),
@@ -2115,7 +2127,6 @@ mod tests {
         let entry_time = tradable.entry_datetime();
         let signal = SignalSpec::new(
             "four_strike_matrix",
-            TimingStrategy::for_earnings(timing),
             RuleEvaluator::new(RulesConfig::default()),
         );
         let abs5 = WingWidthSpec::absolute(Decimal::from(5)).unwrap();
@@ -2138,7 +2149,6 @@ mod tests {
             vec![85.0, 90.0, 95.0, 100.0, 105.0, 110.0, 115.0],
             event.clone(),
             entry_time,
-            timing,
             timing_spec.clone(),
         );
         let sym_mx = tokio_test::block_on(sym_uc.execute_vehicle_matrix(&signal, &sym_vehicles))
@@ -2185,7 +2195,6 @@ mod tests {
             vec![80.0, 95.0, 100.0, 105.0, 110.0],
             event.clone(),
             entry_time,
-            timing,
             timing_spec.clone(),
         );
         let asym_mx = tokio_test::block_on(asym_uc.execute_vehicle_matrix(&signal, &asym_vehicles))
@@ -2216,13 +2225,8 @@ mod tests {
         }
 
         // 3. Collapsed strikes: [90, 100, 110] with body=5, wing=5 => all 6 dropped
-        let collapsed_uc = make_custom_strike_use_case(
-            vec![90.0, 100.0, 110.0],
-            event,
-            entry_time,
-            timing,
-            timing_spec,
-        );
+        let collapsed_uc =
+            make_custom_strike_use_case(vec![90.0, 100.0, 110.0], event, entry_time, timing_spec);
         let collapsed_mx =
             tokio_test::block_on(collapsed_uc.execute_vehicle_matrix(&signal, &sym_vehicles))
                 .expect("collapsed matrix returns drops rather than panic");

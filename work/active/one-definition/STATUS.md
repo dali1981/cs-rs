@@ -12,10 +12,10 @@
 | [S02](sessions/S02-pricing-constants-and-checked-conversions.md) | One set of pricing constants; no substituted values | No | Done (`4aabfdf`) |
 | [S03](sessions/S03-surface-builder-and-total-variance-time-rule.md) | One surface builder and time rule; `price_leg` request | Yes (D2) | Done |
 | [S04](sessions/S04-single-structure-definition-and-margin-rules.md) | One definition per structure | No | Done |
-| [S05](sessions/S05-per-structure-entry-rules-and-single-timing-owner.md) | One owner for entry rules and timing | Yes (`cs matrix`) | Not started |
+| [S05](sessions/S05-per-structure-entry-rules-and-single-timing-owner.md) | One owner for entry rules and timing | Yes (`cs matrix`) | Done |
 | [S06](sessions/S06-attribution-pricing-model-and-load-invariants.md) | Hedging/attribution model; load-time invariants | Yes (D3) | Not started |
 
-Owner decisions: D1 and D2 approved (`A`, 2026-12-28); D3–D5 open.
+Owner decisions: D1 and D2 approved (`A`, 2026-12-28); D4 and D5 approved (`A`, 2026-12-28); D3 open.
 
 ## Baseline Parity Anchor
 
@@ -89,3 +89,20 @@ Owner decisions: D1 and D2 approved (`A`, 2026-12-28); D3–D5 open.
 - **Verification:** `scripts/check.sh full` exit 0 (workspace tests 41 suites, 884 passed, 0 failed, 14 ignored; `guard: ok`); demo golden hash unchanged; reference run matches every post-S03 anchor metric.
 - **Independent validation:** `PASS`.
 - **Detail:** [`S04-plan.md`](sessions/S04-plan.md#validation-report).
+
+## S05 Notes
+
+- **State:** Done.
+- **Independent validation:** `PASS`.
+- **Owner decisions (2026-12-28):** `D4 = A`, `D5 = A`, `D-S05-1 = A` (one `ExecutionConfig::new`, floors resolved per trade); `D-S05-2 = A` (the three unused domain timing structs deleted).
+- **`cs backtest`:** identical to the post-S03 anchor on every metric; demo golden unchanged.
+- **`cs matrix` moved** (`configs/reference.toml`, `2025-07-21..2025-07-25`, 10 symbols, `--no-parallel`). 99 opportunities; executed 94 → 91; dropped 5 → 8. The other eight vehicles are unchanged.
+
+| Vehicle | Trades | Win rate | Total P&L | Mean P&L | Mean return |
+|---|---|---|---|---|---|
+| `strangle-long` | 9 → 8 | 44.4% → 50.0% | $-1286.37 → $-1268.29 | $-142.93 → $-158.53 | 19.76% → 33.53% |
+| `strangle-short` | 9 → 8 | 55.6% → 50.0% | $1286.37 → $1268.29 | $142.93 → $158.53 | -2.05% → -2.52% |
+| `calendar-straddle` | 8 → 7 | 62.5% → 71.4% | $1023.43 → $1036.34 | $127.92 → $148.04 | 0.62% → 9.49% |
+
+- **Root cause:** `cs matrix` sets no spread, so every vehicle used the calendar floor ($0.05). Three trades below their own $0.50 floor are now dropped with `ENTRY_VALIDATION_FAILED`: `strangle-long` and `strangle-short` on KO (net $0.20), and `calendar-straddle` on INTC (net $0.21).
+- **Detail:** [`S05-plan.md`](sessions/S05-plan.md#implementation-report).

@@ -403,7 +403,7 @@ where
         Err(StepError::Drop(error)) => return Ok(TradeExecutionOutcome::Dropped(error)),
     };
 
-    if let Err(err) = T::validate_entry(&entry_pricing, exec_config) {
+    if let Err(err) = trade.validate_entry(&entry_pricing, exec_config) {
         return Ok(TradeExecutionOutcome::Dropped(drop_error(
             event,
             "ENTRY_VALIDATION_FAILED",
@@ -446,10 +446,11 @@ mod tests {
     use chrono::NaiveDate;
     use cs_analytics::PricingModel;
     use cs_domain::strike_selection::ExpirationCriteria;
+    use cs_position::settlement::MinEntryCost;
     use cs_pricing::composite_pricer::CompositePricer;
     use cs_strategy::{
         ComposedStrategy, EntryMetrics, OptionsStrategy, RuleEvaluator, SignalSpec,
-        StrategyContext, TimingStrategy, VehicleSpec,
+        StrategyContext, VehicleSpec,
     };
 
     #[test]
@@ -546,7 +547,6 @@ mod tests {
         ComposedStrategy::new(
             SignalSpec::new(
                 "calendar_spread",
-                TimingStrategy::for_earnings(TimingConfig::default()),
                 RuleEvaluator::new(RulesConfig::default()),
             ),
             VehicleSpec::parse("calendar-call", WingWidthSpec::Absolute(Decimal::ONE), None)
@@ -727,7 +727,7 @@ mod tests {
     }
 
     fn execute_calendar(market: FixedMarket) -> TradeExecutionOutcome<StructuredTradeResult> {
-        execute_calendar_with(market, ExecutionConfig::for_calendar_spread(None))
+        execute_calendar_with(market, ExecutionConfig::new(None))
     }
 
     fn execute_calendar_with(
@@ -852,11 +852,7 @@ mod tests {
             serves_exit: true,
             within_missing,
         };
-        match execute_calendar_with_fill(
-            market,
-            ExecutionConfig::for_calendar_spread(None),
-            fill_policy,
-        ) {
+        match execute_calendar_with_fill(market, ExecutionConfig::new(None), fill_policy) {
             TradeExecutionOutcome::Dropped(e) => Some((e.reason, e.phase)),
             TradeExecutionOutcome::Executed(_) => None,
         }
@@ -891,10 +887,8 @@ mod tests {
             within_missing: false,
         };
 
-        let (reason, details) = dropped_reason(execute_calendar_with(
-            market,
-            ExecutionConfig::for_calendar_spread(None),
-        ));
+        let (reason, details) =
+            dropped_reason(execute_calendar_with(market, ExecutionConfig::new(None)));
 
         assert_eq!(reason, "ENTRY_VALIDATION_FAILED");
         assert!(details.contains("expected positive debit"), "{details}");
@@ -909,8 +903,9 @@ mod tests {
             serves_exit: false,
             within_missing: false,
         };
-        let with_min =
-            |min: Decimal| ExecutionConfig::for_calendar_spread(None).with_min_entry_cost(min);
+        let with_min = |min: Decimal| {
+            ExecutionConfig::new(None).with_min_entry_cost(MinEntryCost::uniform(min))
+        };
 
         let (reason, details) = dropped_reason(execute_calendar_with(
             market(),
@@ -976,7 +971,7 @@ mod tests {
                 &RuleEvaluator::new(RulesConfig::default()),
                 market.clone(),
                 market,
-                &ExecutionConfig::for_calendar_spread(None),
+                &ExecutionConfig::new(None),
                 &event,
                 entry,
                 exit,
@@ -1078,8 +1073,7 @@ mod tests {
             serves_exit: true,
             within_missing: false,
         };
-        let hedged =
-            |mode| ExecutionConfig::for_calendar_spread(None).with_hedging(hedge_with(mode));
+        let hedged = |mode| ExecutionConfig::new(None).with_hedging(hedge_with(mode));
 
         match execute_calendar_with(market(), hedged(DeltaComputation::GammaApproximation)) {
             TradeExecutionOutcome::Executed(result) => assert!(result.success),
@@ -1114,11 +1108,7 @@ mod tests {
     fn straddle_respects_expiry_rule_min_entry_dte() {
         let sched = cs_domain::ExpirySchedule::single("main", cs_domain::ExpiryRule::new(7, 30, 0));
         let strat = ComposedStrategy::new(
-            SignalSpec::new(
-                "long_straddle",
-                TimingStrategy::for_straddle(TimingConfig::default(), 5, 1),
-                RuleEvaluator::new(RulesConfig::default()),
-            ),
+            SignalSpec::new("long_straddle", RuleEvaluator::new(RulesConfig::default())),
             VehicleSpec::parse_for_schedule(
                 "straddle-long",
                 WingWidthSpec::Absolute(Decimal::ONE),
@@ -1170,7 +1160,7 @@ mod tests {
             vol_source: cs_domain::VolatilitySource::CurrentMarketIV,
             snapshot_times: cs_domain::SnapshotTimes::OpenClose,
         };
-        let exec_config = ExecutionConfig::for_calendar_spread(None)
+        let exec_config = ExecutionConfig::new(None)
             .with_hedging(hedge_cfg)
             .with_attribution(attr_cfg);
 
@@ -1286,7 +1276,7 @@ mod tests {
             ymd(2025, 1, 28),
             EarningsTime::BeforeMarketOpen,
         );
-        let exec_config = ExecutionConfig::for_calendar_spread(None)
+        let exec_config = ExecutionConfig::new(None)
             .with_hedging(hedge_with(DeltaComputation::GammaApproximation));
 
         let outcome = tokio_test::block_on(simulate_and_finalize_trade(
@@ -1331,7 +1321,7 @@ mod tests {
             vol_source: cs_domain::VolatilitySource::EntryIV,
             snapshot_times: cs_domain::SnapshotTimes::OpenClose,
         };
-        let exec_config = ExecutionConfig::for_calendar_spread(None)
+        let exec_config = ExecutionConfig::new(None)
             .with_hedging(hedge_cfg)
             .with_attribution(attr_cfg);
 
@@ -1401,7 +1391,7 @@ mod tests {
             ymd(2025, 1, 28),
             EarningsTime::BeforeMarketOpen,
         );
-        let exec_config = ExecutionConfig::for_calendar_spread(None)
+        let exec_config = ExecutionConfig::new(None)
             .with_margin_config(MarginConfig {
                 mode: MarginMode::RegT,
                 ..MarginConfig::default()
@@ -1643,7 +1633,7 @@ mod tests {
             ymd(2025, 1, 28),
             EarningsTime::BeforeMarketOpen,
         );
-        let exec_config = ExecutionConfig::for_calendar_spread(None)
+        let exec_config = ExecutionConfig::new(None)
             .with_margin_config(MarginConfig {
                 mode: MarginMode::Off,
                 ..MarginConfig::default()
