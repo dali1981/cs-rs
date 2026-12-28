@@ -616,6 +616,7 @@ mod tests {
             repo.clone(),
             repo,
             100,
+            cs_analytics::PricingModel::StickyMoneyness,
         )
         .await
         .expect("unhedged attribution should succeed at default 09:35/15:55 ET bars");
@@ -657,6 +658,7 @@ mod tests {
             repo.clone(),
             repo.clone(),
             "SPY".to_string(),
+            cs_analytics::PricingModel::StickyMoneyness,
         )
         .await
         .unwrap();
@@ -711,6 +713,7 @@ mod tests {
             repo.clone(),
             repo,
             100,
+            cs_analytics::PricingModel::StickyMoneyness,
         )
         .await
         .expect_err(
@@ -763,6 +766,7 @@ mod tests {
             repo.clone(),
             repo.clone(),
             100,
+            cs_analytics::PricingModel::StickyMoneyness,
         )
         .await
         .expect("EntryIV attribution should resolve entry vol");
@@ -784,10 +788,94 @@ mod tests {
             repo.clone(),
             repo,
             100,
+            cs_analytics::PricingModel::StickyMoneyness,
         )
         .await
         .expect("EntryHV attribution should resolve entry HV");
         assert_eq!(attr_hv.daily.len(), 1);
         assert_eq!(attr_hv.daily[0].vega_pnl, 0.0);
+    }
+
+    #[tokio::test]
+    async fn current_market_iv_attribution_uses_configured_pricing_model() {
+        use chrono::NaiveTime;
+        use cs_analytics::{PricingIVProvider, PricingModel, StickyStrikePricing};
+        use cs_domain::datetime::eastern_to_utc;
+        use cs_domain::{CallPut, HedgePosition};
+
+        let day = NaiveDate::from_ymd_opt(2025, 1, 15).unwrap();
+        let exp = NaiveDate::from_ymd_opt(2025, 2, 21).unwrap();
+        let (trade, base) = bar_close_fixture(day, exp);
+        // Skewed smile whose prints span two minutes: the traded 100 strike prints at 09:31
+        // (spot 99.5), the 95 strike at 09:34 (spot 101). The surface takes the latest print's
+        // spot, so the 100 strike's moneyness differs between print and lookup.
+        let at = |h, m| eastern_to_utc(day, NaiveTime::from_hms_opt(h, m, 0).unwrap());
+        let print = |strike, close, timestamp| OptionBar {
+            strike,
+            expiration: exp,
+            option_type: CallPut::Call,
+            close: Some(close),
+            timestamp: Some(timestamp),
+        };
+        let mut equity_bars = base.equity_bars.clone();
+        equity_bars.insert(
+            1,
+            EquityBar {
+                timestamp: at(9, 32),
+                close: 101.0,
+            },
+        );
+        let repo = Arc::new(BarCloseMockRepo {
+            equity_bars,
+            option_bars: vec![
+                print(100.0, 4.0, at(9, 31)),
+                print(95.0, 7.0, at(9, 34)),
+                print(100.0, 5.2, at(15, 54)),
+                print(95.0, 9.0, at(15, 54)),
+            ],
+        });
+        let entry = eastern_to_utc(day, NaiveTime::from_hms_opt(9, 35, 0).unwrap());
+        let exit = eastern_to_utc(day, NaiveTime::from_hms_opt(15, 55, 0).unwrap());
+        let config = AttributionConfig {
+            enabled: true,
+            vol_source: VolatilitySource::CurrentMarketIV,
+            snapshot_times: SnapshotTimes::OpenClose,
+        };
+
+        let mut runs = Vec::new();
+        for model in [PricingModel::StickyStrike, PricingModel::StickyMoneyness] {
+            let attr = crate::compute_position_attribution(
+                trade.clone(),
+                &HedgePosition::new(),
+                entry,
+                exit,
+                Decimal::new(120, 0),
+                &config,
+                None,
+                repo.clone(),
+                repo.clone(),
+                100,
+                model,
+            )
+            .await
+            .unwrap();
+            runs.push(attr.daily[0].clone());
+        }
+        assert!((runs[0].iv_open - runs[1].iv_open).abs() > 1e-3);
+        assert!((runs[0].option_delta - runs[1].option_delta).abs() > 1e-3);
+
+        let chain = repo.get_option_bars_at_time("SPY", entry).await.unwrap();
+        let surface = cs_pricing::iv_surface_builder::build_iv_surface_minute_aligned(
+            &chain,
+            repo.as_ref(),
+            "SPY",
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let direct = StickyStrikePricing
+            .get_iv(&surface, Decimal::new(100, 0), exp, true)
+            .unwrap();
+        assert!((runs[0].iv_open - direct).abs() < 1e-9);
     }
 }

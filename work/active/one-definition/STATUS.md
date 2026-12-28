@@ -13,9 +13,9 @@
 | [S03](sessions/S03-surface-builder-and-total-variance-time-rule.md) | One surface builder and time rule; `price_leg` request | Yes (D2) | Done |
 | [S04](sessions/S04-single-structure-definition-and-margin-rules.md) | One definition per structure | No | Done |
 | [S05](sessions/S05-per-structure-entry-rules-and-single-timing-owner.md) | One owner for entry rules and timing | Yes (`cs matrix`) | Done |
-| [S06](sessions/S06-attribution-pricing-model-and-load-invariants.md) | Hedging/attribution model; load-time invariants | Yes (D3) | Not started |
+| [S06](sessions/S06-attribution-pricing-model-and-load-invariants.md) | Hedging/attribution model; load-time invariants | Yes (D3) | Done |
 
-Owner decisions: D1 and D2 approved (`A`, 2026-12-28); D4 and D5 approved (`A`, 2026-12-28); D3 open.
+Owner decisions: D1 and D2 approved (`A`, 2026-12-28); D4 and D5 approved (`A`, 2026-12-28); D3 approved (`A`, 2026-12-28).
 
 ## Baseline Parity Anchor
 
@@ -106,3 +106,38 @@ Owner decisions: D1 and D2 approved (`A`, 2026-12-28); D4 and D5 approved (`A`, 
 
 - **Root cause:** `cs matrix` sets no spread, so every vehicle used the calendar floor ($0.05). Three trades below their own $0.50 floor are now dropped with `ENTRY_VALIDATION_FAILED`: `strangle-long` and `strangle-short` on KO (net $0.20), and `calendar-straddle` on INTC (net $0.21).
 - **Detail:** [`S05-plan.md`](sessions/S05-plan.md#implementation-report).
+
+## S06 Notes
+
+- **State:** Done.
+- **Independent validation:** `PASS`.
+- **Owner decisions (2026-12-28):** `D3 = A`, `D-S06-1 = A` (both `TimingConfig` structs validate on load), `D-S06-2 = A` (`ValidationError::NoLegs`).
+- **Attribution moved (`D3`)** on runs with `--attribution` and a model other than sticky moneyness. Real data, `cs backtest --conf configs/reference.toml --start 2025-07-21 --end 2025-07-25 --symbols GOOGL,TSLA,IBM,INTC,TXN,NOW,SAP,KO,GE,GM --no-parallel --pricing-model sticky-strike --attribution`; before is the binary built at `8706874`. 8 of 8 trades moved in attribution only; every other trade field is identical.
+
+| Attribution total, 8 trades | Before (`StickyMoneyness`) | After (run's `StickyStrike`) |
+|---|---|---|
+| Gross and net delta P&L | $207.73 | $103.80 |
+| Gamma P&L | $-24.32 | $-25.50 |
+| Theta P&L | $2637.95 | $2597.98 |
+| Vega P&L | $-1446.74 | $-1043.66 |
+| Unexplained | $-1313.79 | $-1571.79 |
+
+  Most of the vega, delta and unexplained change is the NOW trade. The unexplained residual grew; this session does not claim the new attribution explains more of the P&L, only that it uses the run's model.
+- **Parity:** demo golden hash unchanged; default `configs/reference.toml` run (`sticky_moneyness`, no attribution) matches the current anchor (9 / 8 / 1, $66.55, mean return -11.00%, Sharpe -0.12, basis $1969.85).
+- **Verification:** `CARGO_LOCKED=1 CHECK_BASE=0917d9c bash scripts/check.sh full` exit 0 (41 suites, 874 passed, 0 failed, 14 ignored; `guard: ok`).
+- **Detail:** [`S06-plan.md`](sessions/S06-plan.md#implementation-report).
+
+## Final `R1`–`R8` audit (checked by the validator: `PASS`)
+
+This rests on the `check_arch.sh` guards and tests passing today, plus the earlier sessions' validation reports. The earlier code was not re-read line by line.
+
+| Rule | Result | Evidence |
+|---|---|---|
+| R1 no dead second definitions | Holds | S01 guards pass |
+| R2 one set of pricing constants | Holds | S02 guards pass |
+| R3 one surface builder and time rule | Holds | S03 guards pass |
+| R4 one definition per structure | Holds | S04 guards pass |
+| R5 one owner for entry rules and timing | Holds | S05 guards pass |
+| R6 attribution uses the run's model | Holds | S06 guard; tests in `cs-position` and `cs-backtest` |
+| R7 invalid values cannot load | Holds for the spec's three cases | S06 tests; see the `StructuredTrade` note in the S06 report |
+| R8 parity and clean gates | Holds | parity and full gate above |

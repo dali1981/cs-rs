@@ -75,6 +75,7 @@ pub(crate) async fn attach_bpr_timeline<T>(
 async fn attach_position_attribution<T>(
     result: &mut StructuredTradeResult,
     trade: &T,
+    pricer: &CompositePricer,
     options_repo: Arc<dyn OptionsDataRepository>,
     equity_repo: Arc<dyn EquityDataRepository>,
     scheduled_entry_time: DateTime<Utc>,
@@ -106,6 +107,7 @@ async fn attach_position_attribution<T>(
         options_repo,
         equity_repo,
         CONTRACT_MULTIPLIER,
+        pricer.inner().pricing_model(),
     )
     .await
     {
@@ -239,6 +241,7 @@ pub(crate) async fn attach_post_trade_enrichments<T>(
     attach_position_attribution(
         result,
         trade,
+        pricer,
         Arc::clone(&options_repo),
         Arc::clone(&equity_repo),
         ctx.scheduled_entry_time,

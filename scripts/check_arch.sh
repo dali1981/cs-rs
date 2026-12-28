@@ -286,6 +286,9 @@ prod_code_check "no spread-specific ExecutionConfig presets" 'ExecutionConfig::f
 prod_code_check "no SpreadType dispatch in entry checks" '\bMinEntryCostExt\b|\.for_spread\(' cs-backtest/src/config/
 prod_code_check "no dead min_credit field on ExecutionConfig" '\bmin_credit\b' cs-position/src/settlement/
 
+# one-definition S06: attribution uses the run's PricingModel
+prod_code_check "no hard-coded StickyMoneyness in attribution" 'PricingModel::StickyMoneyness' cs-position/src/attribution
+
 helper_files=$(find cs-*/src -type f \( -name '*_helpers.rs' -o -name 'helpers.rs' \) 2>/dev/null || true)
 if [ -n "$helper_files" ]; then
   echo "  FAIL [no *helpers*.rs modules]:"

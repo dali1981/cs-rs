@@ -16,7 +16,7 @@ pub use snapshot_collector::SnapshotCollector;
 pub use valuation::SnapshotValuator;
 
 use chrono::{DateTime, Utc};
-use cs_analytics::DEFAULT_RISK_FREE_RATE;
+use cs_analytics::{PricingModel, DEFAULT_RISK_FREE_RATE};
 use cs_domain::{
     AttributionConfig, CompositeTrade, EquityDataRepository, HedgePosition, OptionsDataRepository,
     PositionAttribution,
@@ -41,6 +41,7 @@ use std::sync::Arc;
 /// * `options_repo` - Options data repository for IV surfaces
 /// * `equity_repo` - Equity data repository for spot prices and HV history
 /// * `contract_multiplier` - Contract multiplier (default: 100)
+/// * `pricing_model` - The run's IV interpolation model (used by `CurrentMarketIV`)
 ///
 /// # Returns
 /// `PositionAttribution` with delta/gamma/theta/vega P&L decomposition
@@ -55,6 +56,7 @@ pub async fn compute_position_attribution<T: CompositeTrade + Clone>(
     options_repo: Arc<dyn OptionsDataRepository>,
     equity_repo: Arc<dyn EquityDataRepository>,
     contract_multiplier: i32,
+    pricing_model: PricingModel,
 ) -> Result<PositionAttribution, String> {
     let symbol = CompositeTrade::symbol(&trade)
         .ok_or_else(|| {
@@ -72,6 +74,7 @@ pub async fn compute_position_attribution<T: CompositeTrade + Clone>(
         options_repo,
         Arc::clone(&equity_repo),
         symbol.clone(),
+        pricing_model,
     )
     .await?;
 

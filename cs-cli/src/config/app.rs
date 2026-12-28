@@ -77,7 +77,7 @@ pub struct PathsConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(try_from = "RawTimingConfig")]
 pub struct TimingConfig {
     pub entry_hour: u32,
     pub entry_minute: u32,
@@ -90,6 +90,79 @@ pub struct TimingConfig {
     pub entry_offset: Option<i16>,
     pub holding_days: Option<u16>,
     pub exit_days_after: Option<u16>,
+}
+
+/// Wire shape of [`TimingConfig`], so an impossible time fails on load.
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct RawTimingConfig {
+    entry_hour: u32,
+    entry_minute: u32,
+    exit_hour: u32,
+    exit_minute: u32,
+    // Generic timing specification fields
+    timing_strategy: Option<String>,
+    entry_days_before: Option<u16>,
+    exit_days_before: Option<u16>,
+    entry_offset: Option<i16>,
+    holding_days: Option<u16>,
+    exit_days_after: Option<u16>,
+}
+
+impl Default for RawTimingConfig {
+    fn default() -> Self {
+        let TimingConfig {
+            entry_hour,
+            entry_minute,
+            exit_hour,
+            exit_minute,
+            timing_strategy,
+            entry_days_before,
+            exit_days_before,
+            entry_offset,
+            holding_days,
+            exit_days_after,
+        } = TimingConfig::default();
+        Self {
+            entry_hour,
+            entry_minute,
+            exit_hour,
+            exit_minute,
+            timing_strategy,
+            entry_days_before,
+            exit_days_before,
+            entry_offset,
+            holding_days,
+            exit_days_after,
+        }
+    }
+}
+
+impl TryFrom<RawTimingConfig> for TimingConfig {
+    type Error = String;
+
+    fn try_from(raw: RawTimingConfig) -> Result<Self, Self::Error> {
+        cs_domain::TimingConfig {
+            entry_hour: raw.entry_hour,
+            entry_minute: raw.entry_minute,
+            exit_hour: raw.exit_hour,
+            exit_minute: raw.exit_minute,
+        }
+        .validate()
+        .map_err(|reason| format!("[timing] {reason}"))?;
+        Ok(Self {
+            entry_hour: raw.entry_hour,
+            entry_minute: raw.entry_minute,
+            exit_hour: raw.exit_hour,
+            exit_minute: raw.exit_minute,
+            timing_strategy: raw.timing_strategy,
+            entry_days_before: raw.entry_days_before,
+            exit_days_before: raw.exit_days_before,
+            entry_offset: raw.entry_offset,
+            holding_days: raw.holding_days,
+            exit_days_after: raw.exit_days_after,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1123,5 +1196,23 @@ mod tests {
             value.get("earnings_source").is_none(),
             "BacktestConfig must not serialize earnings_source: {value}"
         );
+    }
+
+    #[test]
+    fn timing_toml_deserialize_rejects_out_of_range_hour_and_minute() {
+        let load = |text: &str| {
+            figment::Figment::from(Toml::string(text))
+                .extract::<AppConfig>()
+                .map_err(|e| e.to_string())
+        };
+        for (key, bad) in [("entry_hour", 24), ("exit_minute", 60)] {
+            let err = load(&format!("[timing]\n{key} = {bad}\n")).unwrap_err();
+            assert!(err.contains(key), "{err}");
+        }
+        let partial = load("[timing]\nentry_hour = 11\n").unwrap();
+        assert_eq!(partial.timing.entry_hour, 11);
+        assert_eq!(partial.timing.exit_hour, TimingConfig::default().exit_hour);
+        let err = load("[timing]\nentry_huor = 11\n").unwrap_err();
+        assert!(err.contains("entry_huor"), "{err}");
     }
 }

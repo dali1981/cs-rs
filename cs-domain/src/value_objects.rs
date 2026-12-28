@@ -28,10 +28,13 @@ pub enum ValidationError {
     InvalidStrikeOrder(String),
     #[error("Invalid option type: {0}")]
     InvalidOptionType(String),
+    #[error("StructuredTrade requires at least one leg")]
+    NoLegs,
 }
 
 /// Strike price (validated positive)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "Decimal")]
 pub struct Strike(Decimal);
 
 impl Strike {
@@ -54,6 +57,14 @@ impl Strike {
     }
 }
 
+impl TryFrom<Decimal> for Strike {
+    type Error = ValidationError;
+
+    fn try_from(value: Decimal) -> Result<Self, Self::Error> {
+        Strike::new(value)
+    }
+}
+
 impl TryFrom<f64> for Strike {
     type Error = ValidationError;
 
@@ -66,11 +77,36 @@ impl TryFrom<f64> for Strike {
 
 /// Timing configuration for trade entry/exit
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(try_from = "RawTimingConfig")]
 pub struct TimingConfig {
     pub entry_hour: u32,
     pub entry_minute: u32,
     pub exit_hour: u32,
     pub exit_minute: u32,
+}
+
+/// Wire shape of [`TimingConfig`], so deserialization goes through `validate`.
+#[derive(Deserialize)]
+struct RawTimingConfig {
+    entry_hour: u32,
+    entry_minute: u32,
+    exit_hour: u32,
+    exit_minute: u32,
+}
+
+impl TryFrom<RawTimingConfig> for TimingConfig {
+    type Error = String;
+
+    fn try_from(raw: RawTimingConfig) -> Result<Self, Self::Error> {
+        let config = Self {
+            entry_hour: raw.entry_hour,
+            entry_minute: raw.entry_minute,
+            exit_hour: raw.exit_hour,
+            exit_minute: raw.exit_minute,
+        };
+        config.validate()?;
+        Ok(config)
+    }
 }
 
 impl Default for TimingConfig {
@@ -1218,5 +1254,35 @@ mod tests {
 
         assert_eq!(format!("{:?}", CallPut::Call), "Call");
         assert_eq!(format!("{:?}", CallPut::Put), "Put");
+    }
+
+    #[test]
+    fn strike_deserialize_rejects_zero_and_negative() {
+        for bad in ["0", "-10.5"] {
+            let err = serde_json::from_str::<Strike>(bad).unwrap_err().to_string();
+            assert!(err.contains("Strike") && err.contains(bad), "{err}");
+        }
+        let strike: Strike = serde_json::from_str("\"100.5\"").unwrap();
+        assert_eq!(serde_json::to_string(&strike).unwrap(), "\"100.5\"");
+    }
+
+    #[test]
+    fn timing_config_deserialize_rejects_out_of_range_fields() {
+        let valid = serde_json::to_value(TimingConfig::default()).unwrap();
+        for (key, bad) in [
+            ("entry_hour", 24),
+            ("entry_minute", 60),
+            ("exit_hour", 24),
+            ("exit_minute", 60),
+        ] {
+            let mut json = valid.clone();
+            json[key] = bad.into();
+            let err = serde_json::from_value::<TimingConfig>(json)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(key), "{err}");
+        }
+        let back: TimingConfig = serde_json::from_value(valid.clone()).unwrap();
+        assert_eq!(serde_json::to_value(back).unwrap(), valid);
     }
 }

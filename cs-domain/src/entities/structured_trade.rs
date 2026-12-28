@@ -230,9 +230,7 @@ impl StructuredTrade {
         is_asymmetric_wings: bool,
     ) -> Result<Self, ValidationError> {
         let Some((first, _)) = legs.first() else {
-            return Err(ValidationError::InvalidOptionType(
-                "StructuredTrade requires at least one leg".to_string(),
-            ));
+            return Err(ValidationError::NoLegs);
         };
         for (leg, _) in &legs[1..] {
             if leg.symbol != first.symbol {
@@ -1248,5 +1246,20 @@ mod tests {
             ),
             Err(ValidationError::InvalidStrikeOrder(_))
         ));
+    }
+
+    #[test]
+    fn structured_trade_empty_legs_returns_no_legs_error() {
+        let err = StructuredTrade::new(
+            "calendar-call",
+            StructureKind::Calendar,
+            TradeDirection::Long,
+            CallPut::Call,
+            vec![],
+            None,
+            false,
+        )
+        .unwrap_err();
+        assert!(matches!(err, ValidationError::NoLegs), "{err:?}");
     }
 }

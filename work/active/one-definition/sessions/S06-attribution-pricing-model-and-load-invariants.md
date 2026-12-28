@@ -3,7 +3,7 @@
 - **Implements Spec:** [`SPEC-one-definition.md`](../../../specs/SPEC-one-definition.md) (R6, R7, R8)
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-one-definition.md`](../audits/AUDIT-one-definition.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings:** `STR-08`, `DOM-04`
-- **Numbers Move:** Yes (`D3` — attribution on non-`StickyMoneyness` runs) · **Decisions:** `D3` · **Status:** Not started
+- **Numbers Move:** Yes (`D3` — attribution on non-`StickyMoneyness` runs) · **Decisions:** `D3` · **Status:** Done
 
 ## Architectural Shift
 

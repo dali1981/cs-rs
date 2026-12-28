@@ -258,6 +258,7 @@ async fn position_settlement_hedging_and_attribution_run_without_backtest() {
         options_repo,
         equity_repo,
         100,
+        cs_analytics::PricingModel::StickyMoneyness,
     )
     .await
     .unwrap();

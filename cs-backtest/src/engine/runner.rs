@@ -1714,4 +1714,113 @@ mod tests {
             std::collections::BTreeSet::from([EnrichmentDegradation::AttributionFailed])
         );
     }
+
+    /// Spot differs at the option print minute, so sticky strike and sticky moneyness disagree.
+    struct SpotAtPrint(DateTime<Utc>);
+
+    #[async_trait::async_trait]
+    impl EquityDataRepository for SpotAtPrint {
+        async fn get_spot_price(
+            &self,
+            _: &str,
+            time: DateTime<Utc>,
+        ) -> Result<SpotPrice, RepositoryError> {
+            let spot = if time == self.0 { 98 } else { 100 };
+            Ok(SpotPrice::new(Decimal::new(spot, 0), time))
+        }
+        async fn get_bars(&self, _: &str, _: NaiveDate) -> Result<Vec<EquityBar>, RepositoryError> {
+            not_found()
+        }
+    }
+
+    #[test]
+    fn attribution_follows_the_run_pricing_model() {
+        let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
+        let exit = ymd(2025, 1, 28).and_hms_opt(20, 45, 0).unwrap().and_utc();
+        let printed = ymd(2025, 1, 27).and_hms_opt(14, 30, 0).unwrap().and_utc();
+        let (front, back) = (ymd(2025, 1, 31), ymd(2025, 2, 14));
+        // Traded strike (100) prints first; the 95 strike prints a minute later at another spot.
+        let later = printed + chrono::Duration::minutes(1);
+        let skewed = [
+            (95, front, 6.0, later),
+            (100, front, 2.0, printed),
+            (95, back, 7.5, later),
+            (100, back, 3.5, printed),
+        ]
+        .map(|(strike, expiration, close, at)| OptionBar {
+            strike: f64::from(strike),
+            expiration,
+            option_type: CallPut::Call,
+            close: Some(close),
+            timestamp: Some(at),
+        })
+        .to_vec();
+        let leg = |expiration| {
+            OptionLeg::new(
+                "TEST".into(),
+                Strike::new(Decimal::new(100, 0)).unwrap(),
+                expiration,
+                CallPut::Call,
+            )
+        };
+        let trade = StructuredTrade::new(
+            "calendar-call",
+            StructureKind::Calendar,
+            TradeDirection::Long,
+            CallPut::Call,
+            vec![
+                (leg(front), LegPosition::Short),
+                (leg(back), LegPosition::Long),
+            ],
+            None,
+            false,
+        )
+        .unwrap();
+        let exec_config = ExecutionConfig::new(None).with_attribution(AttributionConfig {
+            enabled: true,
+            vol_source: cs_domain::VolatilitySource::CurrentMarketIV,
+            snapshot_times: cs_domain::SnapshotTimes::OpenClose,
+        });
+
+        let iv_open = |model: PricingModel| {
+            let flat = FixedMarket {
+                chain: chain(entry, &[(front, 2.00), (back, 3.00)]),
+                spot: Some(Decimal::new(100, 0)),
+                serves_exit: true,
+                within_missing: false,
+            };
+            let TradeExecutionOutcome::Executed(mut result) = execute_calendar(flat.clone()) else {
+                panic!("calendar should execute");
+            };
+            let market = FixedMarket {
+                chain: skewed.clone(),
+                ..flat
+            };
+            tokio_test::block_on(enrichment::attach_post_trade_enrichments(
+                &mut result,
+                &trade,
+                &CompositePricer::with_pricing_model(model),
+                Arc::new(market),
+                Arc::new(SpotAtPrint(printed)),
+                enrichment::PostTradeEnrichmentContext {
+                    bpr_contexts: &[],
+                    scheduled_entry_time: entry,
+                    scheduled_exit_time: exit,
+                    sim_entry_time: entry,
+                    sim_exit_time: exit,
+                    sim_entry_spot: 100.0,
+                    sim_exit_spot: 100.0,
+                },
+                &exec_config,
+            ));
+            result.position_attribution.expect("attribution").daily[0].iv_open
+        };
+
+        let strike = iv_open(PricingModel::StickyStrike);
+        let moneyness = iv_open(PricingModel::StickyMoneyness);
+        assert!(
+            (strike - moneyness).abs() > 1e-6,
+            "sticky strike {strike} vs sticky moneyness {moneyness}"
+        );
+    }
 }

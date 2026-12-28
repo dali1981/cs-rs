@@ -47,6 +47,7 @@ impl SnapshotValuator {
         options_repo: Arc<dyn OptionsDataRepository>,
         equity_repo: Arc<dyn EquityDataRepository>,
         symbol: String,
+        pricing_model: PricingModel,
     ) -> Result<Self, String> {
         match vol_source {
             VolatilitySource::EntryIV => {
@@ -78,7 +79,7 @@ impl SnapshotValuator {
                 options_repo,
                 equity_repo,
                 symbol,
-                pricing_model: PricingModel::StickyMoneyness,
+                pricing_model,
             }),
             VolatilitySource::CurrentHV { window } => {
                 if *window < 2 {

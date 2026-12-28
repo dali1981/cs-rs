@@ -13,7 +13,7 @@ Retire dead duplicate definitions and consolidate pricing constants, surface con
 
 ## To Validate
 
-Owner decisions `D1`–`D5` in [`SPEC-one-definition.md`](../../specs/SPEC-one-definition.md) await sign-off before starting dependent sessions (`D1` → `S02`, `D2` → `S03`, `D3` → `S06`, `D4`/`D5` → `S05`). `S01` and `S04` have no open decision blockers.
+Owner decisions `D1`–`D5` in [`SPEC-one-definition.md`](../../specs/SPEC-one-definition.md) are all approved (2026-12-28).
 
 ## Sessions
 
@@ -24,4 +24,4 @@ Owner decisions `D1`–`D5` in [`SPEC-one-definition.md`](../../specs/SPEC-one-d
 | [S03](sessions/S03-surface-builder-and-total-variance-time-rule.md) | Unify surface builder, total-variance time rule & leg request | `PRC-08, 09, 11` | R3, R8 | Done |
 | [S04](sessions/S04-single-structure-definition-and-margin-rules.md) | Single vehicle table, strangle/static-arb rules & retire `TradeType` | `STR-06, 09` · `DOM-09, 04` | R4, R8 | Done |
 | [S05](sessions/S05-per-structure-entry-rules-and-single-timing-owner.md) | Per-structure entry rules; `TradingPeriodSpec` sole timing owner | `STR-07` · `DOM-07` | R5, R8 | Done |
-| [S06](sessions/S06-attribution-pricing-model-and-load-invariants.md) | Attribution uses run's pricing model; load-time & no-legs invariants | `STR-08` · `DOM-04` | R6, R7, R8 | Not started |
+| [S06](sessions/S06-attribution-pricing-model-and-load-invariants.md) | Attribution uses run's pricing model; load-time & no-legs invariants | `STR-08` · `DOM-04` | R6, R7, R8 | Done |
