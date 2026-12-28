@@ -3,7 +3,7 @@
 - **Implements Spec:** [`SPEC-one-definition.md`](../../../specs/SPEC-one-definition.md) (R2, R6 rate, R8)
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-one-definition.md`](../audits/AUDIT-one-definition.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings:** `PRC-13`, `STR-08`, `DOM-06`
-- **Numbers Move:** No · **Decisions:** `D1` · **Status:** Not started
+- **Numbers Move:** No · **Decisions:** `D1` · **Status:** Done (`c849c21`)
 
 ## Architectural Shift
 

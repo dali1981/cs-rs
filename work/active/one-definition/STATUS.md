@@ -9,13 +9,13 @@
 | Session | Content | Numbers move | State |
 |---|---|---|---|
 | [S01](sessions/S01-delete-dead-second-definitions.md) | Delete dead second definitions | No | Done (`f660ae3`) |
-| [S02](sessions/S02-pricing-constants-and-checked-conversions.md) | One set of pricing constants; no substituted values | No | Not started |
+| [S02](sessions/S02-pricing-constants-and-checked-conversions.md) | One set of pricing constants; no substituted values | No | Done (`c849c21`) |
 | [S03](sessions/S03-surface-builder-and-total-variance-time-rule.md) | One surface builder and time rule; `price_leg` request | Yes (D2) | Not started |
 | [S04](sessions/S04-single-structure-definition-and-margin-rules.md) | One definition per structure | No | Not started |
 | [S05](sessions/S05-per-structure-entry-rules-and-single-timing-owner.md) | One owner for entry rules and timing | Yes (`cs matrix`) | Not started |
 | [S06](sessions/S06-attribution-pricing-model-and-load-invariants.md) | Hedging/attribution model; load-time invariants | Yes (D3) | Not started |
 
-Owner decisions D1–D5: open.
+Owner decisions: D1 approved (`A`, 2026-12-28); D2–D5 open.
 
 ## Baseline Parity Anchor
 
@@ -37,3 +37,12 @@ Owner decisions D1–D5: open.
   - `CARGO_LOCKED=1 CHECK_BASE=0917d9c bash scripts/check.sh full`: exit 0; workspace tests 40 suites, 866 passed, 0 failed, 14 ignored; `guard: ok`.
   - `fixtures/demo_golden.txt` SHA-256 unchanged (`2697015c...0a6c`).
   - `configs/reference.toml` run (10 symbols, `--no-parallel`): every anchor metric matches.
+
+## S02 Notes (`c849c21`)
+
+- **Owner decisions (2026-12-28):** `D1 = A` (newtypes deferred to Initiative #6); `D-S02-1 = A` (`MarketTime::MARKET_CLOSE` is the one market close); `D-S02-2 = A` (`Strike::to_f64` replaces `From<Strike> for f64`); `D-S02-3 = A` (Python signatures use the constant).
+- **`Strike` conversion:** `Decimal -> f64` cannot fail for any constructible `Strike`, so it has no failing test; the `0.0` substitute is removed all the same.
+- **Red phase:** 6 new guards and 6 new `cs-analytics` tests failed before the fix. The sticky-delta zero-spot test did not reproduce.
+- **Verification:** `scripts/check.sh full` exit 0 (987 passed, 0 failed, 14 ignored); demo golden hash unchanged; reference run matches every anchor metric.
+- **Independent validation:** `PASS`; the one orphaned doc comment it noted was removed before the commit.
+- **Detail:** [`S02-plan.md`](sessions/S02-plan.md#implementation-report).

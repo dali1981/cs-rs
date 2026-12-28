@@ -13,10 +13,16 @@ One initiative per property that must hold afterwards. Every finding in reports 
 | 3 | `one-execution-path` | One trade engine (`StructuredTrade` + `CompositePricer` + main runner); campaign & legacy stacks retired; 4-strike `Condor`/`IronCondor` on `StructureKind`; single `BacktestConfig` boundary | APP-01–04 · STR-03, 05 · DOM-01, 03, 10, 15 · PRC-05, 10 (+ 2026-12-27: `F4`, campaign R6, S05/S06 legacy cleanup) | [archived](../archived/one-execution-path/README.md) ([SPEC](SPEC-one-execution-path.md)) |
 | 4 | `one-definition` | One definition per concept | PRC-08, 09, 11, 13 · STR-06–09 · DOM-04, 06, 07, 09 | [active](../active/one-definition/README.md) ([SPEC](SPEC-one-definition.md)) |
 | 5 | `layers-hold` | Programs only parse and print | LAY-10, 12, 13 · DOM-11, 13 · PRG-01, 02, 07–09, 12–16 · APP-09, 10, 14, 19 · PRC-12 | not started |
-| 6 | `nothing-stale` | No dead code, god files or stale docs | DOM-08, 12 · APP-05, 15, 18 · PRC-14 · STR-12 · LAY-04, 15, 16 · PRG-03, 05, 11 | not started |
+| 6 | `nothing-stale` | No dead code, god files, stale docs, or untyped money/unit boundaries | DOM-06 (newtypes + deferred fallbacks), DOM-08, 12 · APP-05, 15, 18 · PRC-14 · STR-12 · LAY-04, 15, 16 · PRG-03, 05, 11 | not started |
 | 7 | `sizing-and-allocation-architecture` | Clear backtest vs. report boundary; one capital ledger (decide if equity/BPR sizing & multi-sleeve allocation belong inside the backtest engine or as one shared offline replay ledger) | APP-17 (related: APP-18, APP-19) | not started (split from #3 on 2026-12-27) |
 
-Already done: LAY-11. Partly done: APP-03 (2 of 3 deleted in `trustworthy-results` S06), APP-08, APP-14, DOM-11, LAY-12.
+Already done: LAY-11. Partly done: APP-03 (2 of 3 deleted in `trustworthy-results` S06), APP-08, APP-14, DOM-11, LAY-12, DOM-06 (checked surface/model/strike conversions in `one-definition` S02; newtypes & remaining non-pricing fallbacks moved to #6 below).
+
+### Deferred Items Handed Off to Initiative #6 (`nothing-stale`)
+
+Must be included when auditing and planning Initiative #6:
+- **`DOM-06` money & unit newtypes (`PerShare`, `PerContract`, `Shares`, `Ratio`, `Symbol` across 7 crates)** + dead `OptionLeg::occ_ticker()`, `SpotPrice::to_f64()`, and remaining non-pricing `unwrap_or(0.0)` conversion sites — deferred from `one-definition` S02 (`D1 = A`, 2026-12-28); full `file:line` inventory in [`work/review/2026-12-28/s02-deferred-conversions-and-newtypes.md`](../review/2026-12-28/s02-deferred-conversions-and-newtypes.md).
+- **`IronButterflyConfig`, `WingSelectionMode`, and `MultiLegStrikeSelection`** — deferred from `one-definition` S01 (`D-S01-3 = A`, 2026-12-28; see [`one-definition/STATUS.md`](../active/one-definition/STATUS.md)).
 
 ## How each initiative runs
 
