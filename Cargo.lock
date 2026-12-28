@@ -1007,6 +1007,7 @@ version = "0.1.0"
 dependencies = [
  "approx",
  "chrono",
+ "chrono-tz 0.10.4",
  "roots",
  "rust_decimal",
  "serde",

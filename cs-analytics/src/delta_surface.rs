@@ -7,7 +7,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use crate::iv_surface::IVSurface;
 use crate::svi::SVIError;
 use crate::vol_slice::{delta_to_strike_with_iv, OptionDelta, VolSlice};
-use crate::YEAR_DAYS;
+use crate::{interpolate_term_total_variance, years_to_market_close};
 
 /// Multi-expiry volatility surface in delta-space.
 ///
@@ -100,8 +100,7 @@ impl DeltaVolSurface {
         // Build slices
         let mut slices = BTreeMap::new();
         for (exp, points) in by_expiry {
-            let tte = (exp - as_of.date_naive()).num_days() as f64 / YEAR_DAYS;
-            if tte > 0.0 {
+            if let Some(tte) = years_to_market_close(as_of, exp) {
                 let slice = VolSlice::from_points(&points, spot, tte, risk_free_rate, exp);
                 slices.insert(exp, slice);
             }
@@ -156,67 +155,27 @@ impl DeltaVolSurface {
             .fit_svi()
     }
 
-    /// Time to expiry in years for a given date
+    /// Years to 16:00 ET on `expiration`; `None` at or after that close
     pub fn tte(&self, expiration: NaiveDate) -> Option<f64> {
-        let days = (expiration - self.as_of.date_naive()).num_days();
-        if days > 0 {
-            Some(days as f64 / YEAR_DAYS)
-        } else {
-            None
-        }
+        years_to_market_close(self.as_of, expiration)
     }
 
     /// Get IV at target delta and expiration.
     ///
-    /// Uses linear interpolation within a slice (by delta) and
-    /// linear interpolation in variance-time across expiries.
+    /// Uses linear interpolation within a slice (by delta) and linear total variance
+    /// across expiries, flat outside the expiries that have the wing.
     pub fn get_iv(&self, delta: f64, expiration: NaiveDate) -> Option<f64> {
-        // Exact match
+        self.tte(expiration)?;
         if let Some(slice) = self.slices.get(&expiration) {
             return slice.get_iv(delta);
         }
 
-        // Find bracketing expiries
-        let mut lower: Option<(&NaiveDate, &VolSlice)> = None;
-        let mut upper: Option<(&NaiveDate, &VolSlice)> = None;
-
-        for (exp, slice) in &self.slices {
-            if *exp <= expiration {
-                lower = Some((exp, slice));
-            } else if upper.is_none() {
-                upper = Some((exp, slice));
-                break;
-            }
-        }
-
-        match (lower, upper) {
-            (Some((_, s1)), Some((_, s2))) => {
-                // Interpolate in variance-time space
-                let var1 = s1.get_total_variance(delta)?;
-                let var2 = s2.get_total_variance(delta)?;
-
-                let t1 = s1.tte();
-                let t2 = s2.tte();
-                let t_target = self.tte(expiration)?;
-
-                // Linear interpolation in variance
-                let denom = t2 - t1;
-                if denom.abs() < 1e-10 {
-                    return Some(s1.get_iv(delta)?);
-                }
-                let var_target = var1 + (var2 - var1) * (t_target - t1) / denom;
-
-                // Back out IV
-                if t_target > 0.0 && var_target >= 0.0 {
-                    Some((var_target / t_target).sqrt())
-                } else {
-                    None
-                }
-            }
-            (Some((_, s)), None) => s.get_iv(delta),
-            (None, Some((_, s))) => s.get_iv(delta),
-            (None, None) => None,
-        }
+        let expiry_ivs: Vec<(NaiveDate, f64)> = self
+            .slices
+            .iter()
+            .filter_map(|(exp, slice)| Some((*exp, slice.get_iv(delta)?)))
+            .collect();
+        interpolate_term_total_variance(self.as_of, &expiry_ivs, expiration)
     }
 
     /// Get total variance at delta and expiration
@@ -283,7 +242,8 @@ mod tests {
     use rust_decimal::Decimal;
 
     fn create_test_surface() -> DeltaVolSurface {
-        let now = Utc::now();
+        // 16:00 EDT, so +30 and +60 days are exact years to the close
+        let now: DateTime<Utc> = "2025-06-15T20:00:00Z".parse().unwrap();
         let base_date = now.date_naive();
         let spot = 100.0;
         let rfr = 0.05;

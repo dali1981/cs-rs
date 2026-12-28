@@ -489,7 +489,7 @@ pub async fn price_trade_with_same_day_fallback<T: cs_domain::trade::CompositeTr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spread_pricer::SpreadPricer;
+    use crate::spread_pricer::{LegPriceRequest, SpreadPricer};
     use chrono::TimeZone;
     use cs_analytics::IVPoint;
     use cs_domain::{
@@ -596,23 +596,20 @@ mod tests {
             Decimal::try_from(spot).unwrap(),
         );
         let pricer = SpreadPricer::new(); // Default = MissingQuotePolicy::Error
-        let provider = pricer
-            .pricing_model()
-            .to_provider_with_rate(pricer.risk_free_rate());
         let strike = Strike::try_from(360.0).unwrap();
 
         let err = pricer
-            .price_leg(
-                "HCA",
-                &strike,
-                exp,
-                CallPut::Call,
-                &[],
-                spot,
-                ts,
-                Some(&surface),
-                provider.as_ref(),
-            )
+            .price_leg(&LegPriceRequest {
+                symbol: "HCA",
+                strike: &strike,
+                expiration: exp,
+                option_type: CallPut::Call,
+                chain: &[],
+                spot_price: spot,
+                pricing_time: ts,
+                iv_surface: Some(&surface),
+                same_day_surface: None,
+            })
             .unwrap_err();
         assert!(matches!(err, PricingError::InvalidIV(_)));
     }
@@ -632,23 +629,20 @@ mod tests {
             missing_quote_policy: MissingQuotePolicy::OppositeTypeParity,
             ..ConditionPricingConfig::default()
         });
-        let provider = pricer
-            .pricing_model()
-            .to_provider_with_rate(pricer.risk_free_rate());
         let strike = Strike::try_from(360.0).unwrap();
 
         let leg = pricer
-            .price_leg(
-                "HCA",
-                &strike,
-                exp,
-                CallPut::Call,
-                &[],
-                spot,
-                ts,
-                Some(&surface),
-                provider.as_ref(),
-            )
+            .price_leg(&LegPriceRequest {
+                symbol: "HCA",
+                strike: &strike,
+                expiration: exp,
+                option_type: CallPut::Call,
+                chain: &[],
+                spot_price: spot,
+                pricing_time: ts,
+                iv_surface: Some(&surface),
+                same_day_surface: None,
+            })
             .unwrap();
         assert_eq!(leg.source, PriceSource::Surface);
         assert_eq!(
@@ -844,21 +838,18 @@ mod tests {
 
         let default_pricer =
             SpreadPricer::new().with_pricing_model(cs_analytics::PricingModel::StickyStrike);
-        let default_provider = default_pricer
-            .pricing_model()
-            .to_provider_with_rate(default_pricer.risk_free_rate());
         let err = default_pricer
-            .price_leg(
-                "HCA",
-                &strike,
-                exp,
-                CallPut::Call,
-                &[],
-                spot,
-                ts,
-                Some(&surface),
-                default_provider.as_ref(),
-            )
+            .price_leg(&LegPriceRequest {
+                symbol: "HCA",
+                strike: &strike,
+                expiration: exp,
+                option_type: CallPut::Call,
+                chain: &[],
+                spot_price: spot,
+                pricing_time: ts,
+                iv_surface: Some(&surface),
+                same_day_surface: None,
+            })
             .unwrap_err();
         assert!(matches!(err, PricingError::InvalidIV(_)));
 
@@ -868,21 +859,18 @@ mod tests {
                 missing_quote_policy: MissingQuotePolicy::OppositeTypeParity,
                 ..ConditionPricingConfig::default()
             });
-        let opt_in_provider = opt_in_pricer
-            .pricing_model()
-            .to_provider_with_rate(opt_in_pricer.risk_free_rate());
         let leg = opt_in_pricer
-            .price_leg(
-                "HCA",
-                &strike,
-                exp,
-                CallPut::Call,
-                &[],
-                spot,
-                ts,
-                Some(&surface),
-                opt_in_provider.as_ref(),
-            )
+            .price_leg(&LegPriceRequest {
+                symbol: "HCA",
+                strike: &strike,
+                expiration: exp,
+                option_type: CallPut::Call,
+                chain: &[],
+                spot_price: spot,
+                pricing_time: ts,
+                iv_surface: Some(&surface),
+                same_day_surface: None,
+            })
             .unwrap();
         assert_eq!(leg.source, PriceSource::Surface);
         assert_eq!(

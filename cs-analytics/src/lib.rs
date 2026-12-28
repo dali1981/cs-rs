@@ -33,7 +33,9 @@ pub use iv_model::{
     StickyStrikePricing,
 };
 pub use iv_surface::{IVPoint, IVSurface};
-pub use math_utils::{inv_norm_cdf, linspace, YEAR_DAYS};
+pub use math_utils::{
+    interpolate_term_total_variance, inv_norm_cdf, linspace, years_to_market_close, YEAR_DAYS,
+};
 pub use opportunity::{CalendarOpportunity, OpportunityAnalyzer, OpportunityAnalyzerConfig};
 pub use pnl_attribution::{calculate_option_leg_pnl, LegPnL};
 pub use realized_volatility::realized_volatility;

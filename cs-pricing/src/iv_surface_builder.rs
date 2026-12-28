@@ -13,6 +13,67 @@ use cs_analytics::{bs_implied_volatility, BSConfig, IVPoint, IVSurface};
 use cs_domain::repositories::{EquityDataRepository, ReadFailure, RepositoryError};
 use cs_domain::{CallPut, MarketTime, OptionBar, TradingDate, TradingTimestamp};
 
+/// Why a chain bar yields no [`IVPoint`].
+enum BarSkipReason {
+    InvalidPrice,
+    MissingTimestamp,
+    NoSpot,
+    DecimalConversion(String),
+    Expired(f64),
+    IvCalcFailed { spot: f64, ttm: f64 },
+    IvValidation(f64),
+}
+
+/// The one bar-to-point pipeline. `observe` gives the time, spot and decimal spot the bar is
+/// solved at; it runs only for a bar with a usable close and strike.
+fn bar_to_iv_point(
+    bar: &OptionBar,
+    symbol: &str,
+    bs_config: &BSConfig,
+    observe: impl FnOnce() -> Result<(DateTime<Utc>, f64, Decimal), BarSkipReason>,
+) -> Result<IVPoint, BarSkipReason> {
+    let close = bar
+        .close
+        .filter(|&c| c > 0.0)
+        .ok_or(BarSkipReason::InvalidPrice)?;
+    if bar.strike <= 0.0 {
+        return Err(BarSkipReason::InvalidPrice);
+    }
+
+    let (timestamp, spot, spot_decimal) = observe()?;
+
+    let ttm = calculate_ttm(timestamp, bar.expiration, &MarketTime::MARKET_CLOSE);
+    if ttm <= 0.0 {
+        return Err(BarSkipReason::Expired(ttm));
+    }
+
+    let is_call = matches!(bar.option_type, CallPut::Call);
+    let iv = bs_implied_volatility(close, spot, bar.strike, ttm, is_call, bs_config)
+        .ok_or(BarSkipReason::IvCalcFailed { spot, ttm })?;
+    if !validate_iv_for_surface(iv) {
+        return Err(BarSkipReason::IvValidation(iv));
+    }
+
+    let strike = Decimal::try_from(bar.strike)
+        .map_err(|e| BarSkipReason::DecimalConversion(format!("strike {} - {}", bar.strike, e)))?;
+
+    Ok(IVPoint {
+        strike,
+        expiration: bar.expiration,
+        iv,
+        timestamp,
+        underlying_price: spot_decimal,
+        is_call,
+        contract_ticker: format!(
+            "{}{}{}{}",
+            symbol,
+            bar.expiration.format("%y%m%d"),
+            if is_call { "C" } else { "P" },
+            bar.strike as i64
+        ),
+    })
+}
+
 /// Build an IV surface from an option chain slice.
 ///
 /// Uses a single spot price for all options (no per-option spot lookup).
@@ -24,57 +85,16 @@ pub fn build_iv_surface(
     symbol: &str,
 ) -> Option<IVSurface> {
     let bs_config = BSConfig::default();
-    let market_close = MarketTime::MARKET_CLOSE;
     let spot_decimal = Decimal::try_from(spot_price).ok()?;
-    let mut points = Vec::new();
-
-    for bar in chain {
-        let close = match bar.close.filter(|&c| c > 0.0) {
-            Some(c) => c,
-            None => continue,
-        };
-        if bar.strike <= 0.0 {
-            continue;
-        }
-
-        let ttm = calculate_ttm(pricing_time, bar.expiration, &market_close);
-        if ttm <= 0.0 {
-            continue;
-        }
-
-        let is_call = matches!(bar.option_type, CallPut::Call);
-
-        let iv =
-            match bs_implied_volatility(close, spot_price, bar.strike, ttm, is_call, &bs_config) {
-                Some(v) => v,
-                None => continue,
-            };
-
-        if !validate_iv_for_surface(iv) {
-            continue;
-        }
-
-        let strike_decimal = match Decimal::try_from(bar.strike) {
-            Ok(d) => d,
-            Err(_) => continue,
-        };
-
-        points.push(IVPoint {
-            strike: strike_decimal,
-            expiration: bar.expiration,
-            iv,
-            timestamp: pricing_time,
-            underlying_price: spot_decimal,
-            is_call,
-            contract_ticker: format!(
-                "{}{}{}{}",
-                symbol,
-                bar.expiration.format("%y%m%d"),
-                if is_call { "C" } else { "P" },
-                bar.strike as i64
-            ),
-        });
-    }
+    let points: Vec<IVPoint> = chain
+        .iter()
+        .filter_map(|bar| {
+            bar_to_iv_point(bar, symbol, &bs_config, || {
+                Ok((pricing_time, spot_price, spot_decimal))
+            })
+            .ok()
+        })
+        .collect();
 
     if points.is_empty() {
         return None;
@@ -135,7 +155,6 @@ pub fn build_iv_surface_with_spots(
     symbol: &str,
 ) -> Option<IVSurface> {
     let bs_config = BSConfig::default();
-    let market_close = MarketTime::MARKET_CLOSE;
 
     let total_options = chain.len();
     debug!(
@@ -157,115 +176,57 @@ pub fn build_iv_surface_with_spots(
     let mut skipped_iv_validation = 0;
 
     for bar in chain {
-        let close = match bar.close.filter(|&c| c > 0.0) {
-            Some(c) => c,
-            None => {
+        let point = bar_to_iv_point(bar, symbol, &bs_config, || {
+            let timestamp = bar.timestamp.ok_or(BarSkipReason::MissingTimestamp)?;
+            // Spot at this option's trade timestamp
+            let spot = spot_at(timestamp).ok_or(BarSkipReason::NoSpot)?;
+            let spot_decimal = Decimal::try_from(spot)
+                .map_err(|e| BarSkipReason::DecimalConversion(format!("spot {spot} - {e}")))?;
+            // Track latest timestamp and its spot for surface-level metadata
+            if latest_timestamp.is_none_or(|latest| timestamp > latest) {
+                latest_timestamp = Some(timestamp);
+                latest_spot = Some(spot_decimal);
+            }
+            Ok((timestamp, spot, spot_decimal))
+        });
+
+        match point {
+            Ok(point) => points.push(point),
+            Err(BarSkipReason::InvalidPrice) => {
                 skipped_invalid_prices += 1;
-                trace!("Bar: invalid close price");
-                continue;
+                trace!("Bar: invalid close price or strike");
             }
-        };
-
-        if bar.strike <= 0.0 {
-            skipped_invalid_prices += 1;
-            continue;
-        }
-
-        let opt_timestamp = match bar.timestamp {
-            Some(ts) => ts,
-            None => {
-                skipped_missing_timestamp += 1;
-                continue;
-            }
-        };
-
-        // Spot at this option's trade timestamp
-        let spot_f64 = match spot_at(opt_timestamp) {
-            Some(sp) => sp,
-            None => {
-                skipped_no_spot += 1;
-                continue;
-            }
-        };
-        let spot_decimal = match Decimal::try_from(spot_f64) {
-            Ok(d) => d,
-            Err(e) => {
+            Err(BarSkipReason::MissingTimestamp) => skipped_missing_timestamp += 1,
+            Err(BarSkipReason::NoSpot) => skipped_no_spot += 1,
+            Err(BarSkipReason::DecimalConversion(what)) => {
                 skipped_decimal_conversion += 1;
-                debug!("Decimal conversion failed for spot {} - {}", spot_f64, e);
-                continue;
+                debug!("Decimal conversion failed for {}", what);
             }
-        };
-
-        // Track latest timestamp and its spot for surface-level metadata
-        if latest_timestamp.is_none() || opt_timestamp > latest_timestamp.unwrap() {
-            latest_timestamp = Some(opt_timestamp);
-            latest_spot = Some(spot_decimal);
-        }
-
-        let is_call = matches!(bar.option_type, CallPut::Call);
-
-        let ttm = calculate_ttm(opt_timestamp, bar.expiration, &market_close);
-        if ttm <= 0.0 {
-            skipped_expired += 1;
-            trace!("Bar: expired (ttm={})", ttm);
-            continue;
-        }
-
-        let iv = match bs_implied_volatility(close, spot_f64, bar.strike, ttm, is_call, &bs_config)
-        {
-            Some(v) => v,
-            None => {
+            Err(BarSkipReason::Expired(ttm)) => {
+                skipped_expired += 1;
+                trace!("Bar: expired (ttm={})", ttm);
+            }
+            Err(BarSkipReason::IvCalcFailed { spot, ttm }) => {
                 skipped_iv_calc_failed += 1;
                 if skipped_iv_calc_failed <= 3 {
                     debug!(
-                        "IV calculation failed (spot={}, strike={}, close={}, ttm={}, is_call={})",
-                        spot_f64, bar.strike, close, ttm, is_call
+                        "IV calculation failed (spot={}, strike={}, close={:?}, ttm={}, option_type={:?})",
+                        spot, bar.strike, bar.close, ttm, bar.option_type
                     );
                 }
-                continue;
             }
-        };
-
-        if !validate_iv_for_surface(iv) {
-            skipped_iv_validation += 1;
-            if skipped_iv_validation <= 3 {
-                debug!(
-                    "IV {} failed validation (bounds: {}-{})",
-                    iv,
-                    IVValidator::DEFAULT_MIN_IV,
-                    IVValidator::DEFAULT_MAX_IV
-                );
+            Err(BarSkipReason::IvValidation(iv)) => {
+                skipped_iv_validation += 1;
+                if skipped_iv_validation <= 3 {
+                    debug!(
+                        "IV {} failed validation (bounds: {}-{})",
+                        iv,
+                        IVValidator::DEFAULT_MIN_IV,
+                        IVValidator::DEFAULT_MAX_IV
+                    );
+                }
             }
-            continue;
         }
-
-        let strike_decimal = match Decimal::try_from(bar.strike) {
-            Ok(d) => d,
-            Err(e) => {
-                skipped_decimal_conversion += 1;
-                debug!(
-                    "Decimal conversion failed for strike {} - {}",
-                    bar.strike, e
-                );
-                continue;
-            }
-        };
-
-        points.push(IVPoint {
-            strike: strike_decimal,
-            expiration: bar.expiration,
-            iv,
-            timestamp: opt_timestamp,
-            underlying_price: spot_decimal,
-            is_call,
-            contract_ticker: format!(
-                "{}{}{}{}",
-                symbol,
-                bar.expiration.format("%y%m%d"),
-                if is_call { "C" } else { "P" },
-                bar.strike as i64
-            ),
-        });
     }
 
     debug!(
@@ -441,5 +402,25 @@ mod tests {
         assert_eq!(surface.points().len(), 1);
         assert_eq!(surface.points()[0].strike, Decimal::from(100));
         assert_eq!(nf_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn both_builders_make_the_same_points() {
+        let exp = NaiveDate::from_ymd_opt(2025, 2, 21).unwrap();
+        let at = "2025-01-21T15:00:00Z".parse::<DateTime<Utc>>().unwrap();
+        let chain: Vec<OptionBar> = [(95.0, 6.0), (100.0, 3.0), (105.0, 1.2)]
+            .into_iter()
+            .map(|(strike, close)| OptionBar {
+                timestamp: Some(at),
+                ..make_bar(strike, exp, true, close)
+            })
+            .collect();
+        let one = build_iv_surface(&chain, 100.0, at, "TEST").unwrap();
+        let per_bar = build_iv_surface_with_spots(&chain, &|_| Some(100.0), "TEST").unwrap();
+        assert_eq!(one.points().len(), 3);
+        assert_eq!(
+            format!("{:?}", one.points()),
+            format!("{:?}", per_bar.points())
+        );
     }
 }

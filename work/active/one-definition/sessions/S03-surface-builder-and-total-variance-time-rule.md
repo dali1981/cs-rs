@@ -3,7 +3,7 @@
 - **Implements Spec:** [`SPEC-one-definition.md`](../../../specs/SPEC-one-definition.md) (R3, R8)
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-one-definition.md`](../audits/AUDIT-one-definition.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings:** `PRC-08`, `PRC-09`, `PRC-11`
-- **Numbers Move:** Yes (`D2` — strike/moneyness/delta surface IVs & expiry-day lookups) · **Decisions:** `D2` · **Status:** Not started
+- **Numbers Move:** Yes (`D2` — strike/moneyness/delta surface IVs & expiry-day lookups) · **Decisions:** `D2` · **Status:** Done
 
 ## Architectural Shift
 

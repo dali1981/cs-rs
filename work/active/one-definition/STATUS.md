@@ -10,12 +10,12 @@
 |---|---|---|---|
 | [S01](sessions/S01-delete-dead-second-definitions.md) | Delete dead second definitions | No | Done (`e52f7a9`) |
 | [S02](sessions/S02-pricing-constants-and-checked-conversions.md) | One set of pricing constants; no substituted values | No | Done (`4aabfdf`) |
-| [S03](sessions/S03-surface-builder-and-total-variance-time-rule.md) | One surface builder and time rule; `price_leg` request | Yes (D2) | Not started |
+| [S03](sessions/S03-surface-builder-and-total-variance-time-rule.md) | One surface builder and time rule; `price_leg` request | Yes (D2) | Done |
 | [S04](sessions/S04-single-structure-definition-and-margin-rules.md) | One definition per structure | No | Not started |
 | [S05](sessions/S05-per-structure-entry-rules-and-single-timing-owner.md) | One owner for entry rules and timing | Yes (`cs matrix`) | Not started |
 | [S06](sessions/S06-attribution-pricing-model-and-load-invariants.md) | Hedging/attribution model; load-time invariants | Yes (D3) | Not started |
 
-Owner decisions: D1 approved (`A`, 2026-12-28); D2–D5 open.
+Owner decisions: D1 and D2 approved (`A`, 2026-12-28); D3–D5 open.
 
 ## Baseline Parity Anchor
 
@@ -46,3 +46,39 @@ Owner decisions: D1 approved (`A`, 2026-12-28); D2–D5 open.
 - **Verification:** `scripts/check.sh full` exit 0 (987 passed, 0 failed, 14 ignored); demo golden hash unchanged; reference run matches every anchor metric.
 - **Independent validation:** `PASS`; the one orphaned doc comment it noted was removed before the commit.
 - **Detail:** [`S02-plan.md`](sessions/S02-plan.md#implementation-report).
+
+## S03 Notes
+
+- **Owner decisions (2026-12-28):** `D2 = A` (linear total variance and 16:00 ET time on every surface); `D-S03-1 = A` (`chrono-tz` in `cs-analytics`); `D-S03-2 = A` (`LegPriceRequest`).
+- **Stage 1 (extraction) parity:** demo golden unchanged; reference run identical to the anchor on every metric.
+- **`fixtures/demo_golden.txt`:** unchanged after stage 2 (SHA-256 `2697015c...0a6c`).
+- **`configs/reference.toml` moved (`D2`).** The anchor above is the "before" column; the "after" column is the new anchor.
+
+| Metric | Before | After |
+|---|---|---|
+| Opportunities / entered / dropped | 9 / 8 / 1 | 9 / 8 / 1 |
+| Win Rate | 50.00% | 50.00% |
+| Option and Total P&L | $-94.96 | $66.55 |
+| Avg P&L | $-11.87 | $8.31 |
+| Mean Return | -13.77% | -11.00% |
+| Std Dev | 91.69% | 93.70% |
+| Sharpe (per trade) | -0.15 | -0.12 |
+| Daily-Normalized Sharpe | -1.86 | -1.37 |
+| Mean / Std Daily Return | -5.4642% / 46.7267% | -4.1027% / 47.4371% |
+| Avg Winner | $132.94 (57.14%) | $165.88 (62.67%) |
+| Avg Loser | $-156.69 (-84.69%) | $-149.24 (-84.68%) |
+| Profit Factor | 0.85 | 1.11 |
+| Return on basis | -4.46% | 3.38% |
+| `premium` / `capital-required` basis (8/8) | $2131.37 | $1969.85 |
+
+- **Root cause:** two trades carry the whole $161.51. In both, the long 2025-08-08 call had no print at entry and is priced off the surface, and the interpolation across expiries now gives a lower IV, so the calendar is cheaper to enter. The call had no print at entry, so both estimates interpolate between the 2025-08-01 and 2025-08-15 expiries. The change from linear IV in √T to linear total variance accounts for nearly all of it; the time rule adds about 0.05 IV points. TXN's estimate is weak: its 2025-08-15 input is a single print at strike 240.
+
+| Trade | Back-leg entry IV | Back-leg entry price | Trade P&L |
+|---|---|---|---|
+| TXN 217.5C | 0.3846 → 0.3692 | 8.177 → 7.880 | $-202.27 → $-172.51 |
+| NOW 965C | 0.5212 → 0.5054 | 45.787 → 44.470 | $336.96 → $468.71 |
+
+  The other six trades keep their P&L; some of their reported delta-surface features (ATM IV, skew, butterfly) move under the new time rule.
+- **Independent validation:** `PASS`; `scripts/check.sh full` exit `0` (`41` workspace suites, `879` passed, `0` failed, `14` ignored; `106` experimental-cli passed; `3` `demo_smoke` passed; `0` warnings across all `14` crates; `guard: ok`), and reference-run metrics independently reproduced.
+- **Detail:** [`S03-plan.md`](sessions/S03-plan.md#validation-report).
+

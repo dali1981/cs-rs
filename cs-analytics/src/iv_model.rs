@@ -7,13 +7,13 @@
 //!
 //! Reference: Derman (1999) "Regimes of Volatility"
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::black_scholes::bs_delta;
 use crate::iv_surface::{IVPoint, IVSurface};
-use crate::YEAR_DAYS;
+use crate::{interpolate_term_total_variance, years_to_market_close};
 
 /// Provider for IV interpolation during option pricing
 ///
@@ -102,6 +102,8 @@ fn interpolate_by_moneyness(
     expiration: NaiveDate,
     is_call: bool,
 ) -> Option<f64> {
+    years_to_market_close(surface.as_of_time(), expiration)?;
+
     let matching: Vec<_> = surface
         .points()
         .iter()
@@ -125,7 +127,7 @@ fn interpolate_by_moneyness(
         }
     }
 
-    // Interpolate across expirations using sqrt(T) weighting
+    // Interpolate across expirations in total variance
     interpolate_expiration_by_moneyness(surface, &by_expiry, target_moneyness, expiration)
 }
 
@@ -187,52 +189,7 @@ fn interpolate_expiration_by_moneyness(
         }
     }
 
-    if expiry_ivs.is_empty() {
-        return None;
-    }
-
-    expiry_ivs.sort_by_key(|(exp, _)| *exp);
-
-    // Find bracketing expirations
-    let mut lower: Option<(NaiveDate, f64)> = None;
-    let mut upper: Option<(NaiveDate, f64)> = None;
-
-    for (exp, iv) in &expiry_ivs {
-        if *exp == target_expiration {
-            return Some(*iv);
-        }
-        if *exp < target_expiration {
-            lower = Some((*exp, *iv));
-        } else if upper.is_none() {
-            upper = Some((*exp, *iv));
-            break;
-        }
-    }
-
-    match (lower, upper) {
-        (Some((l_exp, l_iv)), Some((u_exp, u_iv))) => {
-            // sqrt(time) weighted interpolation
-            let as_of = surface.as_of_time().date_naive();
-            let sqrt_time = |exp: NaiveDate| -> f64 {
-                ((exp - as_of).num_days().max(1) as f64 / YEAR_DAYS).sqrt()
-            };
-
-            let sqrt_lower = sqrt_time(l_exp);
-            let sqrt_upper = sqrt_time(u_exp);
-            let sqrt_target = sqrt_time(target_expiration);
-
-            let range = sqrt_upper - sqrt_lower;
-            if range.abs() < 1e-9 {
-                return Some(l_iv);
-            }
-
-            let weight = (sqrt_target - sqrt_lower) / range;
-            Some(l_iv + weight * (u_iv - l_iv))
-        }
-        (Some((_, iv)), None) => Some(iv),
-        (None, Some((_, iv))) => Some(iv),
-        (None, None) => None,
-    }
+    interpolate_term_total_variance(surface.as_of_time(), &expiry_ivs, target_expiration)
 }
 
 // =============================================================================
@@ -276,7 +233,10 @@ impl StickyDeltaPricing {
             .ok()
             .filter(|s| s.is_finite() && *s > 0.0)
         else {
-            return DeltaSmile { points: Vec::new() };
+            return DeltaSmile {
+                points: Vec::new(),
+                as_of: surface.as_of_time(),
+            };
         };
         let as_of = surface.as_of_time();
 
@@ -285,10 +245,7 @@ impl StickyDeltaPricing {
             .iter()
             .filter_map(|p| {
                 let strike: f64 = p.strike.try_into().ok()?;
-                let ttm = (p.expiration - as_of.date_naive()).num_days() as f64 / YEAR_DAYS;
-                if ttm <= 0.0 {
-                    return None;
-                }
+                let ttm = years_to_market_close(as_of, p.expiration)?;
 
                 // Compute delta using the point's own IV
                 let delta = bs_delta(spot, strike, ttm, p.iv, p.is_call, self.risk_free_rate);
@@ -302,7 +259,7 @@ impl StickyDeltaPricing {
             })
             .collect();
 
-        DeltaSmile { points }
+        DeltaSmile { points, as_of }
     }
 }
 
@@ -316,14 +273,12 @@ impl PricingIVProvider for StickyDeltaPricing {
     ) -> Option<f64> {
         let spot: f64 = surface.spot_price().try_into().ok()?;
         let strike_f64: f64 = strike.try_into().ok()?;
-        let ttm = (expiration - surface.as_of_time().date_naive()).num_days() as f64 / YEAR_DAYS;
+        let ttm = years_to_market_close(surface.as_of_time(), expiration)?;
 
         if !(spot.is_finite()
             && spot > 0.0
             && strike_f64.is_finite()
             && strike_f64 > 0.0
-            && ttm.is_finite()
-            && ttm > 0.0
             && self.risk_free_rate.is_finite()
             && self.tolerance.is_finite()
             && self.tolerance > 0.0)
@@ -385,11 +340,32 @@ struct DeltaIVPoint {
 /// Smile parameterized by delta
 struct DeltaSmile {
     points: Vec<DeltaIVPoint>,
+    as_of: DateTime<Utc>,
 }
 
 impl DeltaSmile {
-    /// Interpolate IV for a given delta value
+    /// IV at a delta: on the expiry's own smile when it has one, else across expiries in
+    /// total variance
     fn interpolate_by_delta(
+        &self,
+        target_delta: f64,
+        expiration: NaiveDate,
+        is_call: bool,
+    ) -> Option<f64> {
+        years_to_market_close(self.as_of, expiration)?;
+        if let Some(iv) = self.interpolate_at_expiry(target_delta, expiration, is_call) {
+            return Some(iv);
+        }
+
+        let expiries: BTreeSet<NaiveDate> = self.points.iter().map(|p| p.expiration).collect();
+        let expiry_ivs: Vec<(NaiveDate, f64)> = expiries
+            .into_iter()
+            .filter_map(|exp| Some((exp, self.interpolate_at_expiry(target_delta, exp, is_call)?)))
+            .collect();
+        interpolate_term_total_variance(self.as_of, &expiry_ivs, expiration)
+    }
+
+    fn interpolate_at_expiry(
         &self,
         target_delta: f64,
         expiration: NaiveDate,
@@ -401,11 +377,6 @@ impl DeltaSmile {
             .iter()
             .filter(|p| p.expiration == expiration && p.is_call == is_call)
             .collect();
-
-        if matching.is_empty() {
-            // Fall back to nearest expiration
-            return self.interpolate_nearest_expiry(target_delta, expiration, is_call);
-        }
 
         // Sort by delta
         matching.sort_by(|a, b| {
@@ -443,28 +414,6 @@ impl DeltaSmile {
             (None, Some(u)) => Some(u.iv),
             (None, None) => None,
         }
-    }
-
-    /// Fall back to nearest available expiration
-    fn interpolate_nearest_expiry(
-        &self,
-        target_delta: f64,
-        target_expiration: NaiveDate,
-        is_call: bool,
-    ) -> Option<f64> {
-        // Find the closest expiration that has data
-        let available_expiries: Vec<_> = self
-            .points
-            .iter()
-            .filter(|p| p.is_call == is_call)
-            .map(|p| p.expiration)
-            .collect();
-
-        let nearest = available_expiries
-            .iter()
-            .min_by_key(|exp| ((**exp - target_expiration).num_days()).abs())?;
-
-        self.interpolate_by_delta(target_delta, *nearest, is_call)
     }
 
     /// Get ATM IV (delta ≈ 0.5 for calls, -0.5 for puts)

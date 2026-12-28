@@ -215,7 +215,8 @@ prod_code_check() {
   shift 2
   local hits
   if ! hits=$(python3 - "$pattern" "$@" <<'PY'
-import pathlib, re, sys
+import os, pathlib, re, sys
+hits = []
 pat = re.compile(sys.argv[1])
 allowed = {a[1:] for a in sys.argv[2:] if a.startswith("!")}
 targets = [a for a in sys.argv[2:] if not a.startswith("!")] or sorted(map(str, pathlib.Path(".").glob("cs-*/src")))
@@ -239,7 +240,9 @@ for target in map(pathlib.Path, targets):
                 if (opened and depth <= 0) or (not opened and bare.rstrip().endswith((";", ","))):
                     skipping = False
             elif pat.search(code):
-                print(f"{f}:{lineno}: {line.strip()}")
+                hits.append(f"{f}:{lineno}: {line.strip()}")
+if len(hits) > int(os.environ.get("PROD_MAX", 0)):
+    print("\n".join(hits))
 PY
 ); then
     fail "$label (guard could not run)"
@@ -259,6 +262,15 @@ prod_code_check "one solver IV bounds"         'min_iv\s*:\s*0\.0001\b' '!cs-ana
 prod_code_check "one surface IV bounds"        'min_iv\s*:\s*0\.01\b|0\.01\s*\.\.=?\s*5\.0' '!cs-pricing/src/iv_validation.rs'
 prod_code_check "no substituted surface/strike values" 'unwrap_or\(\s*(0\.0|0\.5|1\.0)\s*\)' cs-analytics/src/iv_surface.rs cs-analytics/src/delta_surface.rs cs-analytics/src/iv_model.rs cs-pricing/src/spread_pricer.rs cs-position/src/hedging/delta_providers/common.rs cs-data-ib/src/ib_options_repo.rs
 prod_code_check "no infallible Strike to f64"  'impl\s+From<Strike>\s+for\s+f64' cs-domain/src
+
+# one-definition S03 stage 1: one bar-to-point path, one leg-pricing entry point
+PROD_MAX=1 prod_code_check "one IV solve in the surface builder"  'bs_implied_volatility\(' cs-pricing/src/iv_surface_builder.rs
+PROD_MAX=1 prod_code_check "one IVPoint in the surface builder"   'IVPoint\s*\{'         cs-pricing/src/iv_surface_builder.rs
+prod_code_check "one SpreadPricer leg entry point" '\bprice_leg_with_same_day\b' cs-pricing/src
+# one-definition S03 stage 2: one time-to-close rule, total variance across expiries (D2)
+prod_code_check "no sqrt-time or clamped-day term interpolation" '\.num_days\(\)\.max\(1\)|sqrt_time' cs-analytics/src/iv_surface.rs cs-analytics/src/iv_model.rs
+prod_code_check "no whole-day time to expiry" '\.num_days\(\)\s+as\s+f64\s*/\s*YEAR_DAYS|as_of\.date_naive\(\)\)\.num_days\(\)' cs-analytics/src/iv_surface.rs cs-analytics/src/iv_model.rs cs-analytics/src/delta_surface.rs
+prod_code_check "no nearest-expiry snap" '\binterpolate_nearest_expiry\b' cs-analytics/src/iv_model.rs
 
 helper_files=$(find cs-*/src -type f \( -name '*_helpers.rs' -o -name 'helpers.rs' \) 2>/dev/null || true)
 if [ -n "$helper_files" ]; then

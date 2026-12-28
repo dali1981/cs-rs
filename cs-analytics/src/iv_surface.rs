@@ -3,7 +3,7 @@ use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 
 use crate::iv_model::PricingIVProvider;
-use crate::YEAR_DAYS;
+use crate::{interpolate_term_total_variance, years_to_market_close};
 
 /// Single IV observation
 #[derive(Debug, Clone)]
@@ -90,6 +90,8 @@ impl IVSurface {
 
     /// Interpolate IV for given strike/expiration using points of the requested option type only.
     pub fn get_iv(&self, strike: Decimal, expiration: NaiveDate, is_call: bool) -> Option<f64> {
+        years_to_market_close(self.as_of_time, expiration)?;
+
         let matching: Vec<_> = self
             .points
             .iter()
@@ -224,51 +226,7 @@ impl IVSurface {
             }
         }
 
-        if expiry_ivs.is_empty() {
-            return None;
-        }
-
-        expiry_ivs.sort_by_key(|(exp, _)| *exp);
-
-        // Find bracketing expirations
-        let mut lower: Option<(NaiveDate, f64)> = None;
-        let mut upper: Option<(NaiveDate, f64)> = None;
-
-        for (exp, iv) in &expiry_ivs {
-            if *exp < target_expiration {
-                lower = Some((*exp, *iv));
-            } else if *exp > target_expiration && upper.is_none() {
-                upper = Some((*exp, *iv));
-                break;
-            } else if *exp == target_expiration {
-                return Some(*iv);
-            }
-        }
-
-        match (lower, upper) {
-            (Some((l_exp, l_iv)), Some((u_exp, u_iv))) => {
-                // sqrt(time) weighted interpolation
-                let as_of = self.as_of_time.date_naive();
-                let sqrt_time = |exp: NaiveDate| -> f64 {
-                    ((exp - as_of).num_days().max(1) as f64 / YEAR_DAYS).sqrt()
-                };
-
-                let sqrt_lower = sqrt_time(l_exp);
-                let sqrt_upper = sqrt_time(u_exp);
-                let sqrt_target = sqrt_time(target_expiration);
-
-                let range = sqrt_upper - sqrt_lower;
-                if range == 0.0 {
-                    return Some(l_iv);
-                }
-
-                let weight = (sqrt_target - sqrt_lower) / range;
-                Some(l_iv + weight * (u_iv - l_iv))
-            }
-            (Some((_, iv)), None) => Some(iv),
-            (None, Some((_, iv))) => Some(iv),
-            (None, None) => None,
-        }
+        interpolate_term_total_variance(self.as_of_time, &expiry_ivs, target_expiration)
     }
 }
 
@@ -525,7 +483,8 @@ mod tests {
         let surface = IVSurface::new(
             vec![low, point(Decimal::MAX, underlying)],
             "TEST".to_string(),
-            Utc::now(),
+            // before the expiry, so the strike bracket is what returns None
+            "2025-05-20T15:00:00Z".parse().unwrap(),
             underlying,
         );
         assert_eq!(surface.get_iv(underlying, expiry, true), None);

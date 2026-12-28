@@ -87,6 +87,21 @@ struct PricingPoint<'a> {
     time: DateTime<Utc>,
 }
 
+/// The one input of [`SpreadPricer::price_leg`]
+#[derive(Clone, Copy)]
+pub struct LegPriceRequest<'a> {
+    pub symbol: &'a str,
+    pub strike: &'a Strike,
+    pub expiration: NaiveDate,
+    pub option_type: CallPut,
+    pub chain: &'a [OptionBar],
+    pub spot_price: f64,
+    pub pricing_time: DateTime<Utc>,
+    pub iv_surface: Option<&'a IVSurface>,
+    /// Earlier same-day surface for [`MissingQuotePolicy::SameDaySameTypePrint`]
+    pub same_day_surface: Option<&'a IVSurface>,
+}
+
 /// Pricing result for a single option leg
 #[derive(Debug, Clone)]
 pub struct LegPricing {
@@ -176,19 +191,8 @@ impl SpreadPricer {
     }
 
     /// Price a single option leg (public for use by composite pricer)
-    pub fn price_leg(
-        &self,
-        symbol: &str,
-        strike: &Strike,
-        expiration: NaiveDate,
-        option_type: CallPut,
-        chain: &[OptionBar],
-        spot_price: f64,
-        pricing_time: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-        pricing_provider: &dyn PricingIVProvider,
-    ) -> Result<LegPricing, PricingError> {
-        self.price_leg_with_same_day(
+    pub fn price_leg(&self, request: &LegPriceRequest<'_>) -> Result<LegPricing, PricingError> {
+        let LegPriceRequest {
             symbol,
             strike,
             expiration,
@@ -197,26 +201,13 @@ impl SpreadPricer {
             spot_price,
             pricing_time,
             iv_surface,
-            None,
-            pricing_provider,
-        )
-    }
+            same_day_surface,
+        } = *request;
+        let pricing_provider = self
+            .pricing_model
+            .to_provider_with_rate(self.bs_config.risk_free_rate);
+        let pricing_provider = pricing_provider.as_ref();
 
-    /// Price a single option leg with an optional earlier same-day surface for opt-in
-    /// [`MissingQuotePolicy::SameDaySameTypePrint`] fallback.
-    pub(crate) fn price_leg_with_same_day(
-        &self,
-        symbol: &str,
-        strike: &Strike,
-        expiration: NaiveDate,
-        option_type: CallPut,
-        chain: &[OptionBar],
-        spot_price: f64,
-        pricing_time: DateTime<Utc>,
-        iv_surface: Option<&IVSurface>,
-        same_day_surface: Option<&IVSurface>,
-        pricing_provider: &dyn PricingIVProvider,
-    ) -> Result<LegPricing, PricingError> {
         // CRITICAL: Validate option has not expired BEFORE any pricing
         let ttm = self.validate_not_expired(expiration, pricing_time)?;
 

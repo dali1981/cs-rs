@@ -9,7 +9,7 @@ use cs_domain::{
 use rust_decimal::Decimal;
 
 use crate::condition_pricer::{apply_calendar_arb_to_composite, normalize_conditions};
-use crate::spread_pricer::{LegPricing, PricingError, SpreadPricer};
+use crate::spread_pricer::{LegPriceRequest, LegPricing, PricingError, SpreadPricer};
 
 /// Pricing result for a composite trade
 #[derive(Debug, Clone)]
@@ -298,25 +298,18 @@ impl CompositePricer {
         })?;
         let mut leg_pricings = Vec::with_capacity(trade_legs.len());
 
-        // Create pricing provider based on configured pricing model
-        let pricing_provider = self
-            .inner
-            .pricing_model()
-            .to_provider_with_rate(self.inner.risk_free_rate());
-
         for &(leg, position) in &trade_legs {
-            let pricing = self.inner.price_leg_with_same_day(
+            let pricing = self.inner.price_leg(&LegPriceRequest {
                 symbol,
-                &leg.strike,
-                leg.expiration,
-                leg.option_type,
+                strike: &leg.strike,
+                expiration: leg.expiration,
+                option_type: leg.option_type,
                 chain,
-                spot,
-                timestamp,
+                spot_price: spot,
+                pricing_time: timestamp,
                 iv_surface,
                 same_day_surface,
-                pricing_provider.as_ref(),
-            )?;
+            })?;
 
             leg_pricings.push((pricing, position));
         }

@@ -44,3 +44,75 @@ For later design (after `trustworthy-results`, not yet scoped or scheduled):
 - Route hedging delta/gamma evaluation and attribution `SnapshotValuator` through the unified pricing/calibration service with injected `PricingConfig` (`risk_free_rate`, configured `PricingModel`, TTE convention) so BS kernels, surface construction, and `0.05` rates are not duplicated across `cs-position/src/hedging/` and `cs-position/src/attribution/`.
 - Retire the legacy per-structure settlement stack (`STR-05`), eliminating remaining legacy defects such as the `LongIronButterfly` breakeven formula bug (`iron_butterfly_impl.rs:444-449`).
 - Evaluate together with the existing pricing findings (`PRC-08`, `PRC-09`, `PRC-10`, `PRC-12`) in [`2026-12-26/03-analytics-and-pricing.md`](../2026-12-26/03-analytics-and-pricing.md) and [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md).
+
+## Addendum 2026-12-28: volatility models, how they are used, and how they are coupled
+
+- **Status:** Provisional, like the rest of this note. It describes the tree **with S03 of [`one-definition`](../../active/one-definition/README.md) applied and validated** ([S03 plan](../../active/one-definition/sessions/S03-plan.md)).
+- **Supersedes:** where the S03 additions above say the delta surface counts whole calendar days, that is no longer true.
+
+### 1. Where the volatility data comes from
+
+The surfaces are built from **traded prices** (the last trade of one-minute option bars), not from bid/ask quotes and not from a fitted model. Each price is turned into an implied volatility with Black-Scholes, using the stock price at that minute. A contract that did not trade has no point, so its volatility has to be estimated from other strikes or expiries.
+
+### 2. The representations
+
+| Representation | What it holds | Who reads it |
+|---|---|---|
+| `IVSurface` (pricing surface) | Raw points by strike and expiry, calls and puts kept apart | The trade pricer, attribution, hedging delta providers, the entry IV rule |
+| `DeltaVolSurface` with one `VolSlice` per expiry (delta surface) | One curve per expiry in call-delta, calls and puts merged (out-of-the-money quote preferred) | Delta and delta-scan strike selection, ATM selection with `same_delta` matching, target-delta wings, surface features |
+| `DeltaSmile` (private to sticky delta) | A delta view of `IVSurface`, rebuilt on each lookup | `StickyDeltaPricing` only |
+
+### 3. The three choices that make up a "model"
+
+| Choice | Options | Owner | Configurable |
+|---|---|---|---|
+| How the curve moves when the stock moves | Sticky strike, sticky moneyness (default), sticky delta | `PricingModel` and the `PricingIVProvider` trait | Yes, `pricing.model` |
+| Curve shape across strikes within one expiry | Linear (default) or SVI | `InterpolationMode` on `VolSlice` | Yes, `vol_model`, but only for delta and delta-scan selection |
+| Rule across expiries | Linear in total variance | **No owner.** A free function, `interpolate_term_total_variance` in `cs-analytics/src/math_utils.rs` | **No** |
+
+- **SVI is not used to price trades.** It applies only to the delta surface. SVI is written in total variance, but it describes one expiry's curve and says nothing about how to join two expiries.
+- **The pricing model setting does not reach every consumer.** Attribution with current market IV hardcodes sticky moneyness (`cs-position/src/attribution/valuation.rs`). The hedging delta providers (`current_market_iv.rs`, `historical_average_iv.rs`) and the entry IV rule (`cs-strategy/src/rules/evaluator.rs`, through `get_iv_by_moneyness_ttm`) call `IVSurface::get_iv` directly, which is sticky strike.
+
+### 4. The rule across expiries
+
+S03 did not add this interpolation; it changed the formula. `σ` is volatility, `t` is time to expiry, 1 is the earlier expiry and 2 the later.
+
+Before (linear volatility against square-root time, whole calendar days):
+
+```
+σ = σ1 + (σ2 − σ1) × (√t − √t1) / (√t2 − √t1)
+```
+
+Now (linear total variance against time, to 16:00 New York time):
+
+```
+w1 = σ1² × t1,  w2 = σ2² × t2
+w  = w1 + (w2 − w1) × (t − t1) / (t2 − t1)
+σ  = √(w / t)
+```
+
+The new rule assumes that each day between the two expiries adds the same variance. Outside the quoted expiries the volatility is held flat.
+
+It is still a modelling assumption fixed in code. Before S03 it was also fixed, in several copies; now there is one function to change.
+
+**Observed effect** (reference run, one week, 10 symbols): total profit and loss moved from −$94.96 to +$66.55, all from two calendar spreads (TXN, NOW) whose long 8 August call had not traded at entry. Details are in the [status file](../../active/one-definition/STATUS.md). TXN's later input was a single trade at strike 240 applied to strike 217.5, which made total variance fall with time (negative forward variance). **Nothing rejects or reports that.**
+
+### 5. Two surfaces, two behaviours
+
+S03 gave both surfaces the same time and expiry rule, but not the same contract.
+
+| Behaviour | Pricing surface (strike and moneyness lookups) | Delta surface |
+|---|---|---|
+| Wanted expiry exists but has no usable data | Estimates from other expiries | Returns nothing |
+| Calls and puts | Kept apart | Merged into one curve |
+| Curve across strikes | Linear | Linear or SVI |
+| Lookup key | Strike | Delta (strike through `get_iv_at_strike` on one slice) |
+
+Asking by delta instead of by strike is a reasonable difference. Different answers to missing data are not. A delta curve is empty when every point is discarded, for example when all strikes are so far from the stock price that delta rounds to 0 or 1.
+
+### 6. Recommendations (not scheduled)
+
+1. **Small fix, not done:** let `DeltaVolSurface::get_iv` fall through to other expiries when the wanted expiry's curve returns nothing.
+2. **Name an owner for the rule across expiries**, so it can be chosen like the other two choices, and have it report negative forward variance and estimates that rest on a distant single point.
+3. **Define one lookup contract for both surfaces** (missing data, calls and puts, extrapolation). This belongs with the single calibration layer recommended above. [`SPEC-one-definition.md`](../../specs/SPEC-one-definition.md) excludes that redesign, so it needs its own specification.
+4. **Pass the configured pricing model to attribution, hedging and the entry IV rule**, or state for each why it must be fixed. Attribution is already in scope of S06 of `one-definition`.
