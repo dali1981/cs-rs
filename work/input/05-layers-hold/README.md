@@ -1,6 +1,6 @@
 # Initiative 05: layers hold (programs only parse and print)
 
-- **State:** `staged` (`work/input/05-layers-hold/`) — awaiting owner approval of `D1`–`D5`
+- **State:** `staged` (`work/input/05-layers-hold/`) — `D2`–`D5` approved 2026-12-28; awaiting `D1`
 - **Implements Spec:** [`SPEC-layers-hold.md`](../../specs/SPEC-layers-hold.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md) — **Initiative 5 of 7** (2026-12-26 codebase review remediation)
 - **Starts after:** [`one-definition`](../../archived/one-definition/README.md) (`29986c8` / `2b548da`)
@@ -46,13 +46,13 @@ Make `cs-cli` and `cs-python` thin entry points that only parse inputs, call the
 | `PRG-15` | Low | CLI ergonomics | Partly resolved | [06-program](../../review/2026-12-26/06-program-library-examples-and-python.md#L245) |
 | `PRG-16` | Low | Flag-to-config copying is manual | Still present | [06-program](../../review/2026-12-26/06-program-library-examples-and-python.md#L249) |
 
-## Open Decisions (blocking S02–S05; see [`SPEC-layers-hold.md`](../../specs/SPEC-layers-hold.md))
+## Decisions (see [`SPEC-layers-hold.md`](../../specs/SPEC-layers-hold.md))
 
-- **D1:** Matrix/investment artifact I/O home — **Recommended: `cs-app::artifacts` (A)** over a new `cs-io` crate (B).
-- **D2:** Align `cs-python` default times (`09:35/15:55` → `10:00/15:45`) & clean `#[pyo3(name = ...)]` exports — **Recommended: A**.
-- **D3:** Serde backward-compat aliases for `DeltaComputation` / `HedgeStrategy` — **Recommended: A (keep aliases)**.
-- **D4:** Keep `cs-analytics/src/investment/` in place vs. new `cs-investment-math` crate — **Recommended: A (keep in `cs-analytics`)**.
-- **D5:** Move/remove `"Calendar Spread Backtest - Rust Edition"` stdout banner — **Recommended: A**.
+- **D1 (Open):** Matrix/investment Parquet & JSON I/O home — `cs-app::artifacts` (**A**) vs. dedicated `cs-io` crate (**B**).
+- **D2 (Approved `A`, 2026-12-28):** Align `cs-python` default times (`09:35/15:55` → `10:00/15:45`) strictly as user-overridable defaults, add clean `#[pyo3(name = ...)]` exports + `pyproject.toml`.
+- **D3 (Approved `B`, 2026-12-28):** Clean break on `DeltaComputation` (`_marker: ()` → unit variants) and `HedgeStrategy` (`rename_all`); no legacy serde aliases.
+- **D4 (Approved `B`, 2026-12-28):** Extract `cs-analytics/src/investment/` into a dedicated `cs-investment-math` crate now.
+- **D5 (Approved `A`, 2026-12-28):** Remove the `"Calendar Spread Backtest - Rust Edition"` stdout banner completely.
 
 ## Sessions
 

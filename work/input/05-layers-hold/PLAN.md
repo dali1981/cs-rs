@@ -10,9 +10,9 @@ Work from the innermost boundary outward so every layer builds on clean types be
 
 1. **`S01` (Domain & adapter ports):** Remove infrastructure leakage from `cs-domain` (`RepositoryError`, `tracing`, `test-support` feature), split `OptionsDataRepository` and simplify `TradeResult`, and unify/tighten the earnings adapters.
 2. **`S02` (Artifact I/O & typed investment use cases):** Move `structured_df.rs` and `investment_io.rs` out of `cs-cli` into the shared library layer (`D1`), add `schema_version`, and replace `Result<_, String>` with typed `InvestmentError` across `cs-backtest::investment`.
-3. **`S03` (Reporting maths & research policy):** Move BPR/matrix summary computations and hard-coded investment/risk-sweep constants out of `cs-cli` into `cs-backtest` / `cs-domain`, and unify `CONTRACT_MULTIPLIER` (`D4`).
-4. **`S04` (Run facade, config layering & CLI thinning):** Add the high-level `cs-app` run facade, wire `atm-iv`/`pricing-study` through `AppConfig`, collapse manual flag copying with `CommonRunArgs`, convert `--data-source` to `ValueEnum`, remove `Demo*::default()` panics, and narrow `cs-cli/src/lib.rs`.
-5. **`S05` (Python alignment & domain serde):** Route `cs-python` through the `cs-app` facade (`D2`), add `pyproject.toml`, and clean `DeltaComputation`/`HedgeStrategy` serde (`D3`).
+3. **`S03` (Reporting maths, research policy & `cs-investment-math`):** Move BPR/matrix summary computations and hard-coded investment/risk-sweep constants out of `cs-cli` into `cs-backtest` / `cs-domain`, extract `cs-investment-math` from `cs-analytics` (`D4 = B`), and unify `CONTRACT_MULTIPLIER`.
+4. **`S04` (Run facade, config layering & CLI thinning):** Add the high-level `cs-app` run facade, wire `atm-iv`/`pricing-study` through `AppConfig`, collapse manual flag copying with `CommonRunArgs`, convert `--data-source` to `ValueEnum`, remove `Demo*::default()` panics and the stdout banner (`D5 = A`), and narrow `cs-cli/src/lib.rs`.
+5. **`S05` (Python alignment & domain serde):** Route `cs-python` through the `cs-app` facade with aligned user-overridable defaults (`D2 = A`), add `pyproject.toml`, and do a clean-break serde cleanup on `DeltaComputation`/`HedgeStrategy` (`D3 = B`).
 6. **`S06` (Library examples & guards):** Add 3 runnable library examples and wire them + boundary guards into `scripts/check.sh`.
 
 ## Verification Policy
