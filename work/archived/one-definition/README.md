@@ -1,6 +1,6 @@
 # Initiative: one definition per concept
 
-- **State:** `proposed` — branch `refactor/one-definition` (cut from `refactor/one-execution-path` @ `0917d9c`)
+- **State:** `archived`, completed (`29986c8`) — branch `refactor/one-definition` (cut from `refactor/one-execution-path` @ `0917d9c`)
 - **Implements Spec:** [`SPEC-one-definition.md`](../../specs/SPEC-one-definition.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md), initiative 4
 - **Starts after:** [`one-execution-path`](../../archived/one-execution-path/README.md)

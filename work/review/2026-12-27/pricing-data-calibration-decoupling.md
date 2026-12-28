@@ -47,7 +47,7 @@ For later design (after `trustworthy-results`, not yet scoped or scheduled):
 
 ## Addendum 2026-12-28: volatility models, how they are used, and how they are coupled
 
-- **Status:** Provisional, like the rest of this note. It describes the tree **with S03 of [`one-definition`](../../active/one-definition/README.md) applied and validated** ([S03 plan](../../active/one-definition/sessions/S03-plan.md)).
+- **Status:** Provisional, like the rest of this note. It describes the tree **with S03 of [`one-definition`](../../archived/one-definition/README.md) applied and validated** ([S03 plan](../../archived/one-definition/sessions/S03-plan.md)).
 - **Supersedes:** where the S03 additions above say the delta surface counts whole calendar days, that is no longer true.
 
 ### 1. Where the volatility data comes from
@@ -95,7 +95,7 @@ The new rule assumes that each day between the two expiries adds the same varian
 
 It is still a modelling assumption fixed in code. Before S03 it was also fixed, in several copies; now there is one function to change.
 
-**Observed effect** (reference run, one week, 10 symbols): total profit and loss moved from −$94.96 to +$66.55, all from two calendar spreads (TXN, NOW) whose long 8 August call had not traded at entry. Details are in the [status file](../../active/one-definition/STATUS.md). TXN's later input was a single trade at strike 240 applied to strike 217.5, which made total variance fall with time (negative forward variance). **Nothing rejects or reports that.**
+**Observed effect** (reference run, one week, 10 symbols): total profit and loss moved from −$94.96 to +$66.55, all from two calendar spreads (TXN, NOW) whose long 8 August call had not traded at entry. Details are in the [status file](../../archived/one-definition/STATUS.md). TXN's later input was a single trade at strike 240 applied to strike 217.5, which made total variance fall with time (negative forward variance). **Nothing rejects or reports that.**
 
 ### 5. Two surfaces, two behaviours
 

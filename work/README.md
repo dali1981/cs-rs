@@ -73,7 +73,7 @@ Every initiative inside `input/`, `active/`, `blocked/`, or `archived/` follows 
 | [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) | — | Implemented; R6 gap active (S01) | No silent substitute IV/Greeks/prices, explicit `None`/errors, one expiry rule per event, accepted options take effect or reject, uniform adapter time rules, loud read failures, consistent return on capital |
 | [SPEC-believable-gates.md](specs/SPEC-believable-gates.md) | — | Active in `work/active/` (`S01`–`S03`) | Fail-closed local gates, 14-crate dependency allow-list, directory `.gitignore`, zero `.ipynb`, additive features, hermetic demo, pinned sibling repos with committed lockfiles, single-entrypoint CI |
 | [SPEC-one-execution-path.md](specs/SPEC-one-execution-path.md) | — | Implemented (`S01`–`S04`) | Single trade engine (`StructuredTrade` + `CompositePricer` + main runner), campaign and legacy stack retirement, 4-strike `Condor`/`IronCondor` on `StructureKind` with localized geometry, single `BacktestConfig` boundary |
-| [SPEC-one-definition.md](specs/SPEC-one-definition.md) | — | Proposed (`S01`–`S06`) | One structure table, one capital rule per structure, one pricing constant set, one surface builder and interpolation rule, one owner for entry rules |
+| [SPEC-one-definition.md](specs/SPEC-one-definition.md) | — | Implemented (`S01`–`S06`) | One structure table, one capital rule per structure, one pricing constant set, one surface builder and interpolation rule, one owner for entry rules |
 
 ### Staged Input (`work/input/`)
 
@@ -91,7 +91,6 @@ Review of the last closed initiative: [2026-12-27, trustworthy-results](input/RE
 | [hypothesis-mechanism-first-validation](active/hypothesis-mechanism-first-validation/README.md) | [SPEC-hypothesis-mechanism-first-validation.md](specs/SPEC-hypothesis-mechanism-first-validation.md) | [PLAN.md](active/hypothesis-mechanism-first-validation/PLAN.md) | Rounds 1–2 (`S01`–`S02` Done) | Done |
 | [read-failures-stay-loud](active/read-failures-stay-loud/README.md) | [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) (R6) | [PLAN.md](active/read-failures-stay-loud/PLAN.md) | `S01` | Validated by owner 2026-12-27 |
 | [believable-gates](active/believable-gates/README.md) | [SPEC-believable-gates.md](specs/SPEC-believable-gates.md) | [PLAN.md](active/believable-gates/PLAN.md) | `S01`–`S03` | Validated by owner 2026-12-27; [known gaps](review/2026-12-27/believable-gates-and-read-failures-known-gaps.md) |
-| [one-definition](active/one-definition/README.md) | [SPEC-one-definition.md](specs/SPEC-one-definition.md) | [PLAN.md](active/one-definition/PLAN.md) | `S01`–`S06` | Proposed (awaiting owner validation) |
 
 ### Blocked (`work/blocked/`)
 
@@ -105,3 +104,4 @@ _(none)_
 | [vendor-boundary](archived/vendor-boundary/README.md) | — | [SPEC-vendor-boundary.md](specs/SPEC-vendor-boundary.md) | S01–S05 | Completed & Archived (merge pending) |
 | [trustworthy-results](archived/trustworthy-results/README.md) | — | [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) | S01–S06 | Completed & Archived (merge pending) |
 | [one-execution-path](archived/one-execution-path/README.md) | — | [SPEC-one-execution-path.md](specs/SPEC-one-execution-path.md) | S01–S04 | Completed & Archived (merge pending) |
+| [one-definition](archived/one-definition/README.md) | — | [SPEC-one-definition.md](specs/SPEC-one-definition.md) | S01–S06 | Completed & Archived (merge pending) |

@@ -11,7 +11,7 @@ One initiative per property that must hold afterwards. Every finding in reports 
 | 1 | `trustworthy-results` | No silent substitutes; one set of rules | PRC-01–04, 06, 07 · STR-01, 02, 04, 10, 11 · APP-06–08, 11–13, 16, 20 · DOM-02, 05, 14, 16 · PRG-04 | [archived](../archived/trustworthy-results/README.md); R6 follow-up [active](../active/read-failures-stay-loud/README.md) |
 | 2 | `believable-gates` | Clean clone builds; CI passes | LAY-01–03, 05–09, 14, 17 · PRG-06, 10 | [active](../active/believable-gates/README.md) |
 | 3 | `one-execution-path` | One trade engine (`StructuredTrade` + `CompositePricer` + main runner); campaign & legacy stacks retired; 4-strike `Condor`/`IronCondor` on `StructureKind`; single `BacktestConfig` boundary | APP-01–04 · STR-03, 05 · DOM-01, 03, 10, 15 · PRC-05, 10 (+ 2026-12-27: `F4`, campaign R6, S05/S06 legacy cleanup) | [archived](../archived/one-execution-path/README.md) ([SPEC](SPEC-one-execution-path.md)) |
-| 4 | `one-definition` | One definition per concept | PRC-08, 09, 11, 13 · STR-06–09 · DOM-04, 06, 07, 09 | [active](../active/one-definition/README.md) ([SPEC](SPEC-one-definition.md)) |
+| 4 | `one-definition` | One definition per concept | PRC-08, 09, 11, 13 · STR-06–09 · DOM-04, 06, 07, 09 | [archived](../archived/one-definition/README.md) ([SPEC](SPEC-one-definition.md)) |
 | 5 | `layers-hold` | Programs only parse and print | LAY-10, 12, 13 · DOM-07 (interface hygiene), DOM-11, 13 · PRG-01, 02, 07–09, 12–16 · APP-09, 10, 14, 19 · PRC-12 | not started |
 | 6 | `nothing-stale` | No dead code, god files, stale docs, or untyped money/unit boundaries | DOM-06 (newtypes + deferred fallbacks), DOM-08, 12 · APP-05, 15, 18 · PRC-14 · STR-12 · LAY-04, 15, 16 · PRG-03, 05, 11 | not started |
 | 7 | `sizing-and-allocation-architecture` | Clear backtest vs. report boundary; one capital ledger (decide if equity/BPR sizing & multi-sleeve allocation belong inside the backtest engine or as one shared offline replay ledger) | APP-17 (related: APP-18, APP-19) | not started (split from #3 on 2026-12-27) |
@@ -27,7 +27,7 @@ Must be included when auditing and planning Initiative #5:
 
 Must be included when auditing and planning Initiative #6:
 - **`DOM-06` money & unit newtypes (`PerShare`, `PerContract`, `Shares`, `Ratio`, `Symbol` across 7 crates)** + dead `OptionLeg::occ_ticker()`, `SpotPrice::to_f64()`, and remaining non-pricing `unwrap_or(0.0)` conversion sites — deferred from `one-definition` S02 (`D1 = A`, 2026-12-28); full `file:line` inventory in [`work/review/2026-12-28/s02-deferred-conversions-and-newtypes.md`](../review/2026-12-28/s02-deferred-conversions-and-newtypes.md).
-- **`IronButterflyConfig`, `WingSelectionMode`, and `MultiLegStrikeSelection`** — deferred from `one-definition` S01 (`D-S01-3 = A`, 2026-12-28; see [`one-definition/STATUS.md`](../active/one-definition/STATUS.md)).
+- **`IronButterflyConfig`, `WingSelectionMode`, and `MultiLegStrikeSelection`** — deferred from `one-definition` S01 (`D-S01-3 = A`, 2026-12-28; see [`one-definition/STATUS.md`](../archived/one-definition/STATUS.md)).
 - **`StructuredTrade::new` leg count, option right and expiry checks, and the two-put short straddle that still gets a capital figure** — observed in `one-definition` S04 (2026-12-28); see [`work/review/2026-12-28/s04-structured-trade-leg-validation-and-malformed-put-straddle.md`](../review/2026-12-28/s04-structured-trade-leg-validation-and-malformed-put-straddle.md).
 
 ## How each initiative runs

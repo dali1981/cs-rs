@@ -1,7 +1,7 @@
 # SPEC: one definition per concept
 
-- **Status:** Proposed (awaiting owner validation of D1–D5)
-- **Initiative:** [`work/active/one-definition/`](../active/one-definition/README.md)
+- **Status:** Implemented (2026-12-28, S01–S06; D1–D5 approved)
+- **Initiative:** [`work/archived/one-definition/`](../archived/one-definition/README.md)
 - **Program:** [`PROGRAM-review-remediation.md`](PROGRAM-review-remediation.md), initiative 4
 - **Sources:** reports [`02`](../review/2026-12-26/02-domain-model.md), [`03`](../review/2026-12-26/03-analytics-and-pricing.md), [`04`](../review/2026-12-26/04-strategy-and-position.md); [`pricing-data-calibration-decoupling.md`](../review/2026-12-27/pricing-data-calibration-decoupling.md) (provisional)
 - **Findings:** `PRC-08, 09, 11, 13` · `STR-06–09` · `DOM-04, 06, 07, 09`
@@ -24,7 +24,7 @@ Each concept below is defined in one place, and every user reads it from there.
 | ID | Question | Recommendation |
 |---|---|---|
 | D1 | `DOM-06` money and unit newtypes (`PerShare`, `PerContract`, …) is a large change across 7 crates. In scope? | No. Do only R2's "no substituted zero" here; move the newtypes to `nothing-stale` (#6). They rename units, they do not remove a second definition. **Approved (`A`, 2026-12-28):** tracked in [`PROGRAM-review-remediation.md`](PROGRAM-review-remediation.md) (#6) and [`s02-deferred-conversions-and-newtypes.md`](../review/2026-12-28/s02-deferred-conversions-and-newtypes.md). |
-| D2 | One time rule moves strike- and moneyness-surface IVs (today linear IV in √T). Accept, and also count time to the market close instead of whole days in the delta surface and sticky delta? | Accept both, one re-baseline in S03. |
+| D2 | One time rule moves strike- and moneyness-surface IVs (today linear IV in √T). Accept, and also count time to the market close instead of whole days in the delta surface and sticky delta? | Accept both, one re-baseline in S03. **Approved (`A`, 2026-12-28).** |
 | D3 | Attribution hard-codes `StickyMoneyness` whatever the run uses. Follow the run's model? | Yes. Attribution numbers move for runs on another model. **Approved (`A`, 2026-12-28).** |
 | D4 | `DOM-07`: splitting `OptionsDataRepository` and the `TradeResult` mutation method is interface hygiene, not a duplicate definition. | Move both to `layers-hold` (#5). Delete `TradeTiming` here (`TradeFactory`, `RollableTrade` already gone). **Approved (`A`, 2026-12-28):** `TradeTiming` deleted in S01 (`e52f7a9`); remaining two items anchored in [`PROGRAM-review-remediation.md`](PROGRAM-review-remediation.md) (#5) and [`s05-deferred-dom07-interface-hygiene.md`](../review/2026-12-28/s05-deferred-dom07-interface-hygiene.md). |
 | D5 | Entry floors for structures with no `MinEntryCost` key. | Strangle uses `straddle`; butterfly, condor, iron condor and vertical use `iron_butterfly`. No new keys. **Approved (`A`, 2026-12-28).** |

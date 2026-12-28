@@ -2,7 +2,7 @@
 
 - **Status:** Provisional (deferred from `one-definition` S02 on 2026-12-28)
 - **Target Initiative:** Initiative #6 (`nothing-stale`) in [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md)
-- **Origin:** [`S02-plan.md`](../../active/one-definition/sessions/S02-plan.md) (`D1 = A`, `D-S02-2 = A`) · [`SPEC-one-definition.md`](../../specs/SPEC-one-definition.md)
+- **Origin:** [`S02-plan.md`](../../archived/one-definition/sessions/S02-plan.md) (`D1 = A`, `D-S02-2 = A`) · [`SPEC-one-definition.md`](../../specs/SPEC-one-definition.md)
 
 Everything intentionally left out of `one-definition` S02 is cataloged here so Initiative #6 picks it up without re-discovery.
 
