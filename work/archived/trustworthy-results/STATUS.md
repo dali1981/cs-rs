@@ -238,5 +238,5 @@ Full findings: [`REVIEW-2026-12-27-trustworthy-results.md`](../../input/REVIEW-2
 - **Guard:** with `CHECK_BASE=519f84f` it failed on one prose line in the S05 review note, reworded at closure. S06 had run it with `CHECK_BASE=HEAD`, which checks nothing committed.
 - **Scope:** spot check of R2/R6 paths, not a line-by-line diff review. No independent review is recorded for S01-S04. Reference-run parity was not re-run.
 - **Known gaps (read, not reproduced):**
-  - R6 is not met: see [`read-failures-stay-loud`](../../active/read-failures-stay-loud/README.md).
+  - R6 is not met: see [`read-failures-stay-loud`](../read-failures-stay-loud/README.md).
   - `LongIronButterfly::to_result` breakevens use `center +/- (wing - debit)`, not `center +/- debit`, so `within_breakeven` is wrong. Legacy path, initiative `one-execution-path`.

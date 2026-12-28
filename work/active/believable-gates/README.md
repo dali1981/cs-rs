@@ -4,7 +4,7 @@
 - **Branch:** `chore/believable-gates` (cut from `65ca092` on `fix/trustworthy-results`, right after `read-failures-stay-loud` S01)
 - **Implements Spec:** [`SPEC-believable-gates.md`](../../specs/SPEC-believable-gates.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md), initiative 2
-- **Starts after:** [`read-failures-stay-loud`](../read-failures-stay-loud/README.md) (S01 committed `3a8cac4` / `65ca092`)
+- **Starts after:** [`read-failures-stay-loud`](../../archived/read-failures-stay-loud/README.md) (S01 committed `3a8cac4` / `65ca092`)
 - **Audit:** [`audits/AUDIT-believable-gates.md`](audits/AUDIT-believable-gates.md)
 - **Plan:** [`PLAN.md`](PLAN.md) · **Status:** [`STATUS.md`](STATUS.md)
 

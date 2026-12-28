@@ -25,4 +25,4 @@ The gate passes. Rules R1-R7 are not all met: R6 fails.
 | F5 | Medium | No independent review is recorded for S01-S04 | `STATUS.md` |
 | F6 | Low | S06 ran `guard` with `CHECK_BASE=HEAD`, which checks nothing committed | `STATUS.md` |
 
-F1-F3 go to [`read-failures-stay-loud`](../active/read-failures-stay-loud/README.md). F4 goes to `one-execution-path`.
+F1-F3 go to [`read-failures-stay-loud`](../archived/read-failures-stay-loud/README.md). F4 goes to `one-execution-path`.

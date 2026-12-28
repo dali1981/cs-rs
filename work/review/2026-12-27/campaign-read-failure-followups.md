@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-27
 - **Status:** Provisional (out of scope for `read-failures-stay-loud` S01; not a normative spec)
-- **Context:** Observed during execution of [`S01-backtest-read-failures.md`](../../active/read-failures-stay-loud/sessions/S01-backtest-read-failures.md) under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R6).
+- **Context:** Observed during execution of [`S01-backtest-read-failures.md`](../../archived/read-failures-stay-loud/sessions/S01-backtest-read-failures.md) under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R6).
 
 ## Observations & recommendations
 

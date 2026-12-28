@@ -1,6 +1,6 @@
 # SPEC: backtest results can be trusted
 
-- **Status:** Implemented 2026-12-27 except R6 in the backtest prepare path (see `work/active/read-failures-stay-loud/`)
+- **Status:** Implemented 2026-12-27 (including R6 follow-up in [`work/archived/read-failures-stay-loud/`](../archived/read-failures-stay-loud/README.md))
 - **Initiative:** [`work/archived/trustworthy-results/`](../archived/trustworthy-results/README.md)
 - **Author:** Mohamed-Ali Ben Hamouda · 2026-12-27
 
