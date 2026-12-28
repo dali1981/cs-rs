@@ -23,7 +23,7 @@ implementation, and validation independently across any repository:
 | `plan` | 1. **Planner** | Gemini Neon (Zed AGY ACP) | **No** (writes only `S<NN>-plan.md` + planning/program docs) | **Never** |
 | `implement` | 2. **Implementer** | Claude Sonnet | **Yes** (uncommitted only) | **Never** |
 | `validate` / `review` | 3. **Validator** | Gemini Neon (Zed AGY ACP) | **No** (writes only Validation Report + provisional review notes) | **Never** |
-| `commit` | 3b. **Committer** (after explicit owner sign-off) | Validator session or owner | Docs SHA update only | **Yes (only after explicit owner approval)** |
+| `commit` | 3b. **Committer** (after explicit owner sign-off) | Validator session or owner | Finalize session docs status only | **Yes — one commit for all session work (only after explicit owner approval)** |
 
 All three agent sessions coordinate through one durable markdown handoff file
 living beside the session card:
@@ -86,7 +86,7 @@ Track state in the top metadata block of `S<NN>-plan.md`:
    back to `validate`.
 5. `Validated: PASS (awaiting owner commit approval)` — Validator independently
    verified diff, invariants, gates, and parity; awaiting owner commit command.
-6. `Committed (<sha>)` — Code and docs committed and tracking-verified.
+6. `Committed` — Code, tests, guards, plan, and initiative docs committed together in one single commit and tracking-verified.
 
 ---
 
@@ -282,17 +282,25 @@ re-running verification.
      confirmation all changes remain uncommitted) and **STOP**.
    - If `NEEDS FIXES`, provide `/session-execution implement S<NN>` to send back
      to the Implementer. If `PASS`, ask the owner for explicit commit approval
-     and preferred commit granularity.
+     (`/session-execution commit S<NN>`). Do **not** ask about commit
+     granularity — every session is committed as one single commit.
 
 ---
 
 ## Command 4 — `commit` (Only After Explicit Owner Approval)
 
-Run only after `Validated: PASS` and explicit owner instruction to commit:
+Run only after `Validated: PASS` and explicit owner instruction to commit.
+Every session lands in **one single commit** containing all code, tests,
+guards, fixtures, `sessions/S<NN>-plan.md`, initiative docs, and provisional
+review notes — never split into a separate code commit and follow-up docs
+commit, and never ask the owner about commit granularity.
 
-1. Confirm commit granularity (default: one code commit + one follow-up docs
-   commit recording the code commit SHA; confirm if the owner wants a different
-   split).
+1. **Finalize session docs before staging:**
+   - Update `STATUS.md`, `README.md`, `sessions/S<NN>-*.md`,
+     `audits/AUDIT-*.md`, and `sessions/S<NN>-plan.md` (`- **State:**
+     Committed`) from `Implemented (uncommitted, awaiting validation)` /
+     `Validated: PASS` to `Done` / `Committed`, removing any `(uncommitted)`
+     markers.
 2. **Commit-message & gate check:**
    - When a commit intentionally replaces/removes a test assertion or deletes an
      obsolete test, state the exact reason in the commit message (per repo
@@ -306,13 +314,10 @@ Run only after `Validated: PASS` and explicit owner instruction to commit:
    `git ls-files <path>`. If `.gitignore` ignores them, a plain `git add`
    commits only deletions of old paths and silently drops moved/new files —
    always stage intentionally tracked files explicitly with `git add -f`.
-4. Create the code commit (code, tests, guards, fixtures if applicable) and
-   record its short SHA.
-5. Update `STATUS.md`, `README.md`, `sessions/S<NN>-*.md`, `audits/AUDIT-*.md`,
-   and `sessions/S<NN>-plan.md` (`- **State:** Committed (<sha>)`) with the
-   real commit SHA, and make the follow-up docs commit (never amend an
-   already-cited SHA unless the owner asks).
-6. Final tracking checks:
+4. **Create the single session commit** containing all session code, tests,
+   guards, fixtures, plan, initiative docs, and review notes, and report its
+   short SHA to the owner.
+5. **Final tracking checks:**
    - `git status --short` is clean.
    - `git ls-files` confirms every new/moved doc is tracked.
    - `git log -n 3 --oneline` matches expectations.
