@@ -1,5 +1,7 @@
 # Provisional Note: 27 pre-existing production `.unwrap()` calls
 
+**State:** Planned in [01-triage-hardening-and-fixes](../2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md).
+
 - **Date:** 2026-12-28
 - **Origin:** `layers-hold` S02 addendum (added `PROD_MAX=27` production `.unwrap()` cap in `CONSTRAINTS.md` and `scripts/check_arch.sh`)
 - **Target Initiative:** Initiative #6 (`nothing-stale`) in [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md)

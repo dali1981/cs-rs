@@ -1,5 +1,7 @@
 # Clean design rules: what cs-rs can check by machine
 
+**State:** Planned in [01-triage-hardening-and-fixes](01-triage-hardening-and-fixes/REVIEW-POINTS.md) (suggested first four).
+
 - **Status:** Provisional list for the owner. No gate has been changed.
 - **Date:** 2026-12-29 · read at `d97673b`
 - **Rules:** the user-level `clean-design` skill

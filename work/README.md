@@ -105,6 +105,17 @@ Grouped by where they came from, in order.
 
 Placing vendor-boundary first is inferred: the program only says that the vendor report became it.
 
+### Triage hardening and fixes, from the triage review of 2026-12-29
+
+[What the review found, and which initiative handles it](review/2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md) ·
+[why they are in this order](specs/PROGRAM-triage-hardening-and-fixes.md)
+
+| Initiative | Where it came from | State | What is left |
+|---|---|---|---|
+| [margin-and-pnl-correctness](active/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/README.md) | The [triage review of 2026-12-29](review/2026-12-29/01-triage-hardening-and-fixes/01-findings.md) | Active (0 of 2 sessions done) | `S01` and `S02` |
+| [dead-code-and-cli-cleanup](input/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/README.md) | Same review | Staged in `work/input/` (ready for `to-sessions`) | Everything |
+| [hardened-gates-and-clean-design-checks](input/2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/README.md) | Same review | Staged in `work/input/` (ready for `to-sessions`) | Everything |
+
 ### Signals, feature work started on 2026-12-23
 
 This grouping is inferred: no document calls it a program. The second initiative names the first as its
@@ -130,10 +141,12 @@ prerequisite, and the third names both.
 ### Programs
 
 - [PROGRAM-review-remediation.md](specs/PROGRAM-review-remediation.md): the **2026-12-26 Review Remediation Program** (Report 08 + Initiatives `#1`–`#7` covering all findings of [`review/2026-12-26/01-cleanup/`](review/2026-12-26/01-cleanup/00-INDEX.md)). Initiatives belonging to this program are tagged **`Review Program #N`** in the tables below.
+- [PROGRAM-triage-hardening-and-fixes.md](specs/PROGRAM-triage-hardening-and-fixes.md): the **2026-12-29 Triage Hardening & Fixes Program** (Initiatives `#1`–`#3` covering `TRG-01`–`TRG-13` in [`review/2026-12-29/01-triage-hardening-and-fixes/`](review/2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md), queued before Initiatives 7 and 8).
 
 ### Reviews (`work/review/`)
 
 - [Codebase review of 2026-12-26](review/2026-12-26/01-cleanup/00-INDEX.md): full codebase review (reports `01`–`08`, commit `3486ffb`).
+- [Triage hardening and fixes review of 2026-12-29](review/2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md): triaged silent bugs, gate/CI hardening, and dead-code cleanup queued before Initiatives 7 and 8.
 - [`2026-12-27/pricing-data-calibration-decoupling.md`](review/2026-12-27/pricing-data-calibration-decoupling.md): **Provisional** findings & recommendations on decoupling quote/fill resolution, calibration/IV state, and model pricing (deferred until after `trustworthy-results`).
 - [Closing review of trustworthy-results](review/2026-12-27/trustworthy-results-closing-review.md), 2026-12-27.
 

@@ -1,5 +1,7 @@
 # Provisional follow-ups: data adapters and IV studies
 
+**State:** Planned. Items 1, 3, and 4 are done in [read-failures-stay-loud](../../archived/2026-12-26-01-cleanup-01b-read-failures-stay-loud/README.md) and [layers-hold](../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md); item 2 (duplicate `compute_atm_ivs`) is planned in [01-triage-hardening-and-fixes](../2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md).
+
 - **Date:** 2026-12-27
 - **Status:** Provisional (out of scope for S05; not a normative spec)
 - **Context:** Observed during execution of [`S05-data-reads-and-time-rules.md`](../../archived/2026-12-26-01-cleanup-01-trustworthy-results/sessions/S05-data-reads-and-time-rules.md) under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R5, R6).

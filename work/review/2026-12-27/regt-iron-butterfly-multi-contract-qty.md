@@ -1,5 +1,7 @@
 # Provisional Review Note: `RegTOptionEngine::iron_butterfly_margin` Multi-Contract `qty > 1` Scaling
 
+**State:** Planned in [01-triage-hardening-and-fixes](../2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md).
+
 - **Date:** 2026-12-27
 - **Status:** Provisional (out of scope for `one-execution-path` S03)
 - **Location:** [`cs-domain/src/accounting/bpr/mod.rs`](../../../cs-domain/src/accounting/bpr/mod.rs) (`RegTOptionEngine::iron_butterfly_margin`)

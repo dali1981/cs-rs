@@ -1,5 +1,7 @@
 # Review: trustworthy-results
 
+**State:** Done (`F1`–`F3` fixed in [read-failures-stay-loud](../../archived/2026-12-26-01-cleanup-01b-read-failures-stay-loud/README.md); `F4` fixed in [one-execution-path](../../archived/2026-12-26-01-cleanup-03-one-execution-path/README.md); `F5`–`F6` dropped as historical process notes on an archived initiative).
+
 - **Date:** 2026-12-27 · **Commit:** `29e6601`
 - **Reviewer:** Mohamed-Ali Ben Hamouda
 - **Type:** closing spot check. **Not independent:** this model wrote the spec and plan. Not a line-by-line diff review.

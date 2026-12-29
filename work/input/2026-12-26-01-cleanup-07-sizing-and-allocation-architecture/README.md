@@ -30,6 +30,10 @@ Settle the architectural boundary between backtesting and portfolio sizing/alloc
 
 *Related findings handled in earlier initiatives:* `APP-19` (investment use-case typed errors & input port — Initiative 05), `APP-18` (god-file split of `portfolio_allocator.rs` / `risk_target.rs` — coordinated with Initiative 06).
 
+*Triaged follow-ups folded into Initiative 07 (2026-12-29):*
+- Replace silent `f64 -> Decimal` zero/fallback conversions in `portfolio_allocator.rs` and `risk_target.rs` ([portfolio-allocator-f64-to-decimal-zero-fallback.md](../../review/2026-12-29/portfolio-allocator-f64-to-decimal-zero-fallback.md)).
+- Confirm or separate ex-post exit-info quality flags in `pure_signal.rs` vs. causal entry-only flags ([REVIEW-POINTS.md](../../review/2026-12-26/01-cleanup/REVIEW-POINTS.md#points-with-no-initiative)).
+
 ## Open Decisions (to settle when planning Initiative 07)
 
 1. **Where do sizing and multi-sleeve allocation live?**

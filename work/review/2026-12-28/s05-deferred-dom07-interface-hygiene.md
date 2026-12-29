@@ -1,5 +1,7 @@
 # Provisional Note: `DOM-07` Interface Hygiene Deferred to Initiative #5 (`layers-hold`)
 
+**State:** Done in [layers-hold](../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) (`OptionChainRepository`/`OptionBarRepository`/`OptionDataPorts` split; `TradeResult::apply_hedge_results` removed from trait).
+
 - **Date:** 2026-12-28
 - **Origin:** `one-definition` S05 (`D4 = A`, approved by owner 2026-12-28)
 - **Target Initiative:** Initiative #5 (`layers-hold`) in [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md)

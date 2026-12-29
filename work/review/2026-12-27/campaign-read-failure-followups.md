@@ -1,5 +1,7 @@
 # Provisional follow-ups: legacy campaign read-failure handling
 
+**State:** Planned. Item 1 (`campaign/` deleted) is done in [one-execution-path](../../archived/2026-12-26-01-cleanup-03-one-execution-path/README.md); item 2 (`read_failures_stay_loud` `system.toml` isolation) is planned in [01-triage-hardening-and-fixes](../2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md).
+
 - **Date:** 2026-12-27
 - **Status:** Provisional (out of scope for `read-failures-stay-loud` S01; not a normative spec)
 - **Context:** Observed during execution of [`S01-backtest-read-failures.md`](../../archived/2026-12-26-01-cleanup-01b-read-failures-stay-loud/sessions/S01-backtest-read-failures.md) under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R6).
