@@ -21,23 +21,23 @@ Every numbered finding has at least one initiative. These parts do not:
 
 | What the review found | ID | Severity | Initiatives | State |
 |---|---|---|---|---|
-| The demo cannot be built from this repository alone; it needs sibling projects on disk | LAY-01 | High | [believable-gates](../../../active/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
-| Versions of outside dependencies are not pinned, and no lockfile is committed | LAY-02 | Medium | [believable-gates](../../../active/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done, except using the same `polars` version as `earnings-rs` (see the first table) |
-| Build features exclude each other (full or demo) instead of adding up | LAY-03 | Medium | [believable-gates](../../../active/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
-| Several crates declare dependencies that they do not use | LAY-04 | Low | [nothing-stale](../../../input/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
-| The online build check (CI) cannot build the workspace | LAY-05 | High | [believable-gates](../../../active/2026-12-26-01-cleanup-02-believable-gates/README.md) | Partly: the check is written, but no live run is recorded |
-| A second copy of the compiler-warning check passes crates that do not compile | LAY-06 | High | [believable-gates](../../../active/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
-| The local quality checks skip formatting and miss new files | LAY-07 | Medium | [believable-gates](../../../active/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done, with a [recorded gap](../../2026-12-27/believable-gates-and-read-failures-known-gaps.md)* |
-| The online checks run less than the local ones | LAY-08 | Medium | [believable-gates](../../../active/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
-| The dependency check lists what is forbidden, so anything not listed passes | LAY-09 | Low | [believable-gates](../../../active/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
+| The demo cannot be built from this repository alone; it needs sibling projects on disk | LAY-01 | High | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
+| Versions of outside dependencies are not pinned, and no lockfile is committed | LAY-02 | Medium | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done, except using the same `polars` version as `earnings-rs` (see the first table) |
+| Build features exclude each other (full or demo) instead of adding up | LAY-03 | Medium | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
+| Several crates declare dependencies that they do not use | LAY-04 | Low | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| The online build check (CI) cannot build the workspace | LAY-05 | High | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Partly: the check is written, but no live run is recorded |
+| A second copy of the compiler-warning check passes crates that do not compile | LAY-06 | High | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
+| The local quality checks skip formatting and miss new files | LAY-07 | Medium | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done, with a [recorded gap](../../2026-12-27/believable-gates-and-read-failures-known-gaps.md)* |
+| The online checks run less than the local ones | LAY-08 | Medium | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
+| The dependency check lists what is forbidden, so anything not listed passes | LAY-09 | Low | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
 | The domain crate holds too many unrelated subjects and exports nearly everything | LAY-10 | Medium | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Open. The export-everything part is done in [S05](../../../archived/2026-12-26-01-cleanup-05-layers-hold/sessions/S05-plan.md). Left: the domain crate still holds many unrelated modules |
 | A vendor's call/put type is part of the domain's public interface | LAY-11 | Medium | [vendor-boundary](../../../archived/2026-12-26-01-cleanup-00-vendor-boundary/README.md) | Done |
 | The domain crate still holds storage errors, logging and test helpers | LAY-12 | Medium | [vendor-boundary](../../../archived/2026-12-26-01-cleanup-00-vendor-boundary/README.md), [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
-| The command-line program holds file input/output and debug binaries | LAY-13 | Low | [believable-gates](../../../active/2026-12-26-01-cleanup-02-believable-gates/README.md)*, [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
-| Git ignores files by extension, so new documents and scripts vanish silently | LAY-14 | Medium | [believable-gates](../../../active/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done, with a [recorded gap](../../2026-12-27/believable-gates-and-read-failures-known-gaps.md)* |
-| Stray files at the repository root, and plans kept in four places | LAY-15 | Low | [nothing-stale](../../../input/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
-| The documentation gives outdated crate lists, counts and paths | LAY-16 | Medium | [nothing-stale](../../../input/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
-| The licence and Rust version are declared but not applied or backed by files | LAY-17 | Low | [believable-gates](../../../active/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
+| The command-line program holds file input/output and debug binaries | LAY-13 | Low | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md)*, [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
+| Git ignores files by extension, so new documents and scripts vanish silently | LAY-14 | Medium | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done, with a [recorded gap](../../2026-12-27/believable-gates-and-read-failures-known-gaps.md)* |
+| Stray files at the repository root, and plans kept in four places | LAY-15 | Low | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| The documentation gives outdated crate lists, counts and paths | LAY-16 | Medium | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| The licence and Rust version are declared but not applied or backed by files | LAY-17 | Low | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
 
 ## Domain model ([report](02-domain-model.md))
 
@@ -46,15 +46,15 @@ Every numbered finding has at least one initiative. These parts do not:
 | Campaign trades ignore the planned exit date and use fixed parameters | DOM-01 | High | [one-execution-path](../../../archived/2026-12-26-01-cleanup-03-one-execution-path/README.md) | Done |
 | Three different capital rules for trades that collect premium, so returns cannot be compared | DOM-02 | High | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Done |
 | Nine separate result types with copied behaviour | DOM-03 | High | [one-execution-path](../../../archived/2026-12-26-01-cleanup-03-one-execution-path/README.md) | Done |
-| Invalid values, such as a negative strike, can be created or loaded from a file | DOM-04 | Medium | [one-definition](../../../archived/2026-12-26-01-cleanup-04-one-definition/README.md), [nothing-stale](../../../input/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Done, except the checks on the legs of a trade, left to nothing-stale |
+| Invalid values, such as a negative strike, can be created or loaded from a file | DOM-04 | Medium | [one-definition](../../../archived/2026-12-26-01-cleanup-04-one-definition/README.md), [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Done, except the checks on the legs of a trade, left to nothing-stale |
 | The trade statistics type is used only by tests and is partly wrong | DOM-05 | Medium | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Done |
-| Per-share, per-contract and money values are mixed, with units only in comments | DOM-06 | Medium | [one-definition](../../../archived/2026-12-26-01-cleanup-04-one-definition/README.md), [nothing-stale](../../../input/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Partly: conversions are checked; separate types for each unit are open |
+| Per-share, per-contract and money values are mixed, with units only in comments | DOM-06 | Medium | [one-definition](../../../archived/2026-12-26-01-cleanup-04-one-definition/README.md), [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Partly: conversions are checked; separate types for each unit are open |
 | Some interfaces are too wide or sit in the wrong place | DOM-07 | Medium | [one-definition](../../../archived/2026-12-26-01-cleanup-04-one-definition/README.md), [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
-| Three domain files (`hedging.rs`, `entities.rs`, `value_objects.rs`) are far too large | DOM-08 | Medium | [nothing-stale](../../../input/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| Three domain files (`hedging.rs`, `entities.rs`, `value_objects.rs`) are far too large | DOM-08 | Medium | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
 | The same idea, such as the kind of strategy, has several types | DOM-09 | Medium | [one-definition](../../../archived/2026-12-26-01-cleanup-04-one-definition/README.md) | Done |
 | Optional settings allow campaigns that can never run | DOM-10 | Low | [one-execution-path](../../../archived/2026-12-26-01-cleanup-03-one-execution-path/README.md) | Done |
 | The domain knows about data folders, environment variables and storage formats | DOM-11 | Low | [vendor-boundary](../../../archived/2026-12-26-01-cleanup-00-vendor-boundary/README.md), [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
-| Domain code that nothing uses, or only tests use | DOM-12 | Low | [nothing-stale](../../../input/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| Domain code that nothing uses, or only tests use | DOM-12 | Low | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
 | The shape of saved files is tied directly to the domain types | DOM-13 | Low | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Open. The hedging types are done in [S05](../../../archived/2026-12-26-01-cleanup-05-layers-hold/sessions/S05-plan.md). Left: the trade result type still defines the saved format itself |
 | Nothing says whether trade results are positive or negative for money paid | DOM-14 | Low | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Done |
 | The campaign type mixes scheduling with strategy settings | DOM-15 | Low | [one-execution-path](../../../archived/2026-12-26-01-cleanup-03-one-execution-path/README.md) | Done |
@@ -77,7 +77,7 @@ Every numbered finding has at least one initiative. These parts do not:
 | One file prices legs, builds surfaces, applies fill rules and logs (`SpreadPricer`) | PRC-11 | Medium | [one-definition](../../../archived/2026-12-26-01-cleanup-04-one-definition/README.md) | Done |
 | Portfolio maths lives in the option-pricing crate | PRC-12 | Low | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
 | The interest rate and volatility limits are written as numbers in many places | PRC-13 | Low | [one-definition](../../../archived/2026-12-26-01-cleanup-04-one-definition/README.md) | Done |
-| Public pricing functions that nothing uses | PRC-14 | Low | [nothing-stale](../../../input/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| Public pricing functions that nothing uses | PRC-14 | Low | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
 
 ## Strategy and position ([report](04-strategy-and-position.md))
 
@@ -94,7 +94,7 @@ Every numbered finding has at least one initiative. These parts do not:
 | Hedging and margin rules are repeated in several places, and part is unused | STR-09 | Medium | [one-definition](../../../archived/2026-12-26-01-cleanup-04-one-definition/README.md) | Done |
 | The maximum loss of an uneven iron butterfly looks only at the call side | STR-10 | Medium | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Done |
 | Hedging can run when some legs have no Greeks | STR-11 | Medium | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Done |
-| Strategy abstractions with one implementation or no real caller | STR-12 | Low | [nothing-stale](../../../input/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| Strategy abstractions with one implementation or no real caller | STR-12 | Low | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
 
 ## Application layer and data adapters ([report](05-application-layer-usecases-and-data-adapters.md))
 
@@ -104,7 +104,7 @@ Every numbered finding has at least one initiative. These parts do not:
 | The `cs campaign` command is only partly connected | APP-02 | Medium | [one-execution-path](../../../archived/2026-12-26-01-cleanup-03-one-execution-path/README.md) | Done |
 | Trade-execution functions that nothing calls | APP-03 | Low | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md), [one-execution-path](../../../archived/2026-12-26-01-cleanup-03-one-execution-path/README.md) | Done |
 | The documented run command and its types are not what the program really uses | APP-04 | Medium | [one-execution-path](../../../archived/2026-12-26-01-cleanup-03-one-execution-path/README.md) | Done |
-| The documentation describes files and layers that do not exist | APP-05 | Medium | [nothing-stale](../../../input/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| The documentation describes files and layers that do not exist | APP-05 | Medium | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
 | Some reported run details are constant or misnamed, such as "sessions processed" | APP-06 | Low | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Done |
 | The demo data source uses different time rules from the real ones | APP-07 | High | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Done |
 | An unreadable options file is reported as "not found" | APP-08 | High | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md), [read-failures-stay-loud](../../../archived/2026-12-26-01-cleanup-01b-read-failures-stay-loud/README.md) | Done |
@@ -114,10 +114,10 @@ Every numbered finding has at least one initiative. These parts do not:
 | Historical volatility counts calendar days where it needs trading days | APP-12 | High | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Done |
 | Extra results such as margin or attribution can fail without the report saying so | APP-13 | Medium | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Done |
 | The program is assembled in several places that differ by build feature | APP-14 | Medium | [vendor-boundary](../../../archived/2026-12-26-01-cleanup-00-vendor-boundary/README.md), [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
-| The `parallel` setting mostly runs trades one after another | APP-15 | Medium | [nothing-stale](../../../input/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| The `parallel` setting mostly runs trades one after another | APP-15 | Medium | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
 | The order of option chains changes from run to run | APP-16 | Low | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Done |
 | Two separate capital ledgers do the same job | APP-17 | High | [sizing-and-allocation-architecture](../../../input/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) | Open |
-| Several application files are far too large, such as the 2,314-line portfolio allocator | APP-18 | Medium | [nothing-stale](../../../input/2026-12-26-01-cleanup-06-nothing-stale/README.md), [sizing-and-allocation-architecture](../../../input/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) | Open |
+| Several application files are far too large, such as the 2,314-line portfolio allocator | APP-18 | Medium | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md), [sizing-and-allocation-architecture](../../../input/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) | Open |
 | The investment commands return plain text errors and have no defined input interface | APP-19 | Medium | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
 | An unknown option name silently becomes the default | APP-20 | Low | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Done |
 
@@ -127,15 +127,15 @@ Every numbered finding has at least one initiative. These parts do not:
 |---|---|---|---|---|
 | The saved matrix file format and its reader live in the command-line program | PRG-01 | High | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
 | No shared library function assembles a run, so Python and the command line differ | PRG-02 | High | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
-| Commands and files named in the documentation do not exist | PRG-03 | High | [nothing-stale](../../../input/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| Commands and files named in the documentation do not exist | PRG-03 | High | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
 | Python results have empty or misleading fields, and their tests cannot run | PRG-04 | High | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Done |
-| Some commands do nothing but still report success | PRG-05 | Medium | [nothing-stale](../../../input/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
-| One-off debug programs sit behind build options, and some no longer compile | PRG-06 | Medium | [believable-gates](../../../active/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
+| Some commands do nothing but still report success | PRG-05 | Medium | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| One-off debug programs sit behind build options, and some no longer compile | PRG-06 | Medium | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
 | Each command reads its configuration differently | PRG-07 | Medium | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
 | Research choices, such as risk limits, are fixed inside the command-line code | PRG-08 | Medium | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
 | Reported figures are calculated in the code that prints them | PRG-09 | Medium | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
-| The demo and tests depend on the developer's own machine settings | PRG-10 | Medium | [believable-gates](../../../active/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done, with a [recorded gap](../../2026-12-27/believable-gates-and-read-failures-known-gaps.md)* |
-| Notebooks repeat engine logic and read files that are not versioned | PRG-11 | Medium | [nothing-stale](../../../input/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| The demo and tests depend on the developer's own machine settings | PRG-10 | Medium | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done, with a [recorded gap](../../2026-12-27/believable-gates-and-read-failures-known-gaps.md)* |
+| Notebooks repeat engine logic and read files that are not versioned | PRG-11 | Medium | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
 | The Python package covers few features, names them unevenly and has no packaging | PRG-12 | Medium | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Open. Names and packaging are done in [S05](../../../archived/2026-12-26-01-cleanup-05-layers-hold/sessions/S05-plan.md). Left: no Python type stubs (`.pyi` files) |
 | The command-line crate exposes all its internals | PRG-13 | Medium | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
 | There are no examples of using the library | PRG-14 | Low | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done in [S06](../../../archived/2026-12-26-01-cleanup-05-layers-hold/sessions/S06-plan.md) |

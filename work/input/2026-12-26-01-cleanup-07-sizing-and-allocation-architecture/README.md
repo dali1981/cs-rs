@@ -4,7 +4,7 @@
 
 - **State:** `staged` (`work/input/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/`) — **queued after Initiative 06 (`06-nothing-stale`)**
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md) — **Initiative 7 of 7** (2026-12-26 codebase review remediation; split from Initiative 3 on 2026-12-27)
-- **Starts after:** [`06-nothing-stale`](../2026-12-26-01-cleanup-06-nothing-stale/README.md) *(can also be pulled ahead of #6 if you want to settle the investment god-file split before tidying)*
+- **Starts after:** [`06-nothing-stale`](../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) *(can also be pulled ahead of #6 if you want to settle the investment god-file split before tidying)*
 - **Spec:** _To be written after owner decision on the backtest-vs-report boundary._
 - **Status:** [`STATUS.md`](STATUS.md)
 

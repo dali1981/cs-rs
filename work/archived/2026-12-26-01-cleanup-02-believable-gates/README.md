@@ -2,7 +2,7 @@
 
 **Where it came from:** The [codebase review of 2026-12-26](../../review/2026-12-26/01-cleanup/00-INDEX.md). See [what the review found and who handles it](../../review/2026-12-26/01-cleanup/REVIEW-POINTS.md).
 
-- **State:** `active` — S01–S03 Complete on `chore/believable-gates` (awaiting owner PAT + live CI follow-up)
+- **State:** `archived` — S01–S03 Complete on `chore/believable-gates` (post-handover owner PAT + live CI follow-up remains open in `STATUS.md` and `REVIEW-POINTS.md`)
 - **Branch:** `chore/believable-gates` (cut from `65ca092` on `fix/trustworthy-results`, right after `read-failures-stay-loud` S01)
 - **Implements Spec:** [`SPEC-believable-gates.md`](../../specs/SPEC-believable-gates.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md), initiative 2

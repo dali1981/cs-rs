@@ -13,4 +13,4 @@
    - **Recommendation:** Do not duplicate typed read-failure plumbing into legacy `campaign/`; fold campaign read-failure semantics into initiative 3 (`one-execution-path`) when campaign moves onto the main runner.
 
 2. **Pre-existing `cs-cli` test isolation gap (`system.toml`)**
-   - `cs-cli/tests/read_failures_stay_loud.rs` logs `System config: /Users/mohamedali/.config/cs/system.toml` (already tracked as `PRG-10` in [`believable-gates`](../../active/2026-12-26-01-cleanup-02-believable-gates/README.md)). Passing `--data-dir` and `--earnings-file` overrides the paths used by the test, and the full test isolation belongs in `believable-gates` S02.
+   - `cs-cli/tests/read_failures_stay_loud.rs` logs `System config: /Users/mohamedali/.config/cs/system.toml` (already tracked as `PRG-10` in [`believable-gates`](../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md)). Passing `--data-dir` and `--earnings-file` overrides the paths used by the test, and the full test isolation belongs in `believable-gates` S02.

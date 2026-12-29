@@ -1,0 +1,23 @@
+# Status: 06 nothing stale
+
+- **Implements Spec:** [`SPEC-nothing-stale.md`](../../specs/SPEC-nothing-stale.md)
+- **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md) — **Initiative 6 of 7**
+- **Home:** [`README.md`](README.md) · **Plan:** [`PLAN.md`](PLAN.md) · **Audit:** [`audits/AUDIT-nothing-stale.md`](audits/AUDIT-nothing-stale.md)
+- **State:** Active in `work/active/2026-12-26-01-cleanup-06-nothing-stale/` (`to-sessions` complete; ready for `plan S01`)
+
+| Session | Scope | Plan | Status | Commit |
+|---|---|---|---|---|
+| [S01](sessions/S01-dead-code-deps-and-stubs.md) | Dead code, unused deps, vestigial abstractions, CLI stubs | — | Not started | — |
+| [S02](sessions/S02-trade-invariants-and-typed-units.md) | `StructuredTrade` invariants & serde, `PerShare`/`PerContract`, silent conversions | — | Not started | — |
+| [S03](sessions/S03-split-domain-god-files.md) | Split `cs-domain` god files (`hedging/mod.rs`, `value_objects.rs`, `structured_trade.rs`) | — | Not started | — |
+| [S04](sessions/S04-engine-split-parallel-and-hedging-ports.md) | Split `cs-backtest/src/engine/` god files, real `parallel`, hedging port decoupling | — | Not started | — |
+| [S05](sessions/S05-notebooks-and-root-clutter.md) | Notebooks cleanup (**Owner Granularity Gate**, D5) & root clutter | — | Not started | — |
+| [S06](sessions/S06-docs-sync-and-path-checks.md) | Sync all docs & add automated doc-path existence checks | — | Not started | — |
+
+## Checklist Before Execution
+
+- [x] Initiative 05 (`05-layers-hold`) archived
+- [x] Re-audit findings (`PRG-03, 05, 11`, `DOM-06, 08, 12`, `APP-05, 15, 18`, `LAY-04, 15, 16`, `PRC-14`, `STR-12` + 4 handoffs) against live tree
+- [x] Owner approved open decisions (`D1`–`D6`) and session breakdown
+- [x] Write `work/specs/SPEC-nothing-stale.md`, `audits/AUDIT-nothing-stale.md`, `PLAN.md`, and session cards `S01`–`S06`
+- [x] Commit prep docs & cut `refactor/nothing-stale` branch

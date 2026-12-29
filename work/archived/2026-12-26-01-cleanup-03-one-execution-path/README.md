@@ -5,7 +5,7 @@
 - **State:** `archived`, completed (`743a982`) — branch `refactor/one-execution-path` (cut from `chore/believable-gates` @ `6e93e12`)
 - **Implements Spec:** [`SPEC-one-execution-path.md`](../../specs/SPEC-one-execution-path.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md), initiative 3
-- **Starts after:** [`believable-gates`](../../active/2026-12-26-01-cleanup-02-believable-gates/README.md) (`S01`–`S03` @ `8ee867c` on `chore/believable-gates`)
+- **Starts after:** [`believable-gates`](../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) (`S01`–`S03` @ `8ee867c` on `chore/believable-gates`)
 - **Audit:** [`audits/AUDIT-one-execution-path.md`](audits/AUDIT-one-execution-path.md)
 - **Plan:** [`PLAN.md`](PLAN.md) · **Status:** [`STATUS.md`](STATUS.md)
 
