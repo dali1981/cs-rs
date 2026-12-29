@@ -15,7 +15,9 @@ only: change no file until the owner approves each proposal.
 Usage: `/improve-from-results <initiative>`. With no initiative, skip step 1.
 
 What a reference run and a significant result are, and where entries live, is
-defined in `.agents/skills/session-execution-dev/SKILL.md`.
+defined in the `session-execution-dev` skill. The runs themselves are listed in
+the repo's constraints file. If it lists none, skip step 1 and say so. If there
+are no entries, say so and stop after step 1.
 
 ## 1. Compare the start and the end
 
@@ -42,7 +44,8 @@ For each lesson, find what already covers it before proposing anything:
 - **Not covered:** propose one change, in the one place that owns the subject:
   - design of the code: `clean-design`
   - how sessions are run: `session-execution-dev`
-  - a missing reference run or gate: the repo's constraints file
+  - a missing reference run or gate, or anything true of one repo only: that
+    repo's constraints file, never a skill
   - a fact or preference to remember: the memories
 - **One-off:** say so and propose nothing.
 

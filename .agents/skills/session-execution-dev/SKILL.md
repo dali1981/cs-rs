@@ -2,10 +2,11 @@
 name: session-execution-dev
 description: >-
   Use only when the user names `session-execution-dev`. Trial version of
-  `session-execution` for this repository that also enforces the `clean-design`
-  rules, with the commands `plan`, `implement`, `validate` (alias `review`) and
-  `commit`. For a request that says plain `session-execution`, or does not name
-  a skill, use `session-execution` instead.
+  `session-execution` that also enforces the `clean-design`
+  rules, with the commands `to-initiatives`, `to-sessions`, `plan`, `implement`,
+  `validate` (alias `review`), `commit` and `align` (bring `work/` to the standard layout). For a request that
+  says plain `session-execution`, or does not name a skill, use
+  `session-execution` instead.
 ---
 
 # Session Execution Workflow, Trial Version (3-Agent-Session Model)
@@ -21,6 +22,16 @@ implementation, and validation independently across any repository:
 | `validate` / `review` | 3. **Validator** | Gemini Neon (Zed AGY ACP) | **No** (writes only Validation Report + provisional review notes) | **Never** |
 | `commit` | 3b. **Committer** (after explicit owner sign-off) | Validator session or owner | Finalize session docs status only | **Yes — one commit for all session work (only after explicit owner approval)** |
 
+Three commands are not part of a session: `to-initiatives` and `to-sessions` do the
+planning that comes before one, and `align` brings a repository's `work/` folder to the
+standard layout.
+
+[`references/work-layout.md`](references/work-layout.md) defines the folders,
+names and records under `work/`. Read it before creating, naming or moving
+anything there. If the repository does not follow it yet, work with the folders
+as they are, tell the owner that `align` would fix it, and do not rename
+anything as part of a session.
+
 All three agent sessions coordinate through one durable markdown handoff file
 living beside the session card:
 
@@ -29,30 +40,65 @@ work/active/<initiative>/sessions/S<NN>-plan.md
 ```
 *(or the repository's equivalent initiative session directory).*
 
+## From a review to a session
+
+| Command | Starts from | Gives |
+|---|---|---|
+| `to-initiatives <source>` | A review (several files, findings on different axes), a feature, or a standalone thing to fix | Its initiatives, in order. They do not map one to one to findings. |
+| `to-sessions <initiative>` | One initiative | Its `PLAN.md` and one card per session, `sessions/S<NN>-<name>.md` |
+| `plan`, `implement`, `validate`, `commit` | One session | The session done and committed |
+
+`plan` always means planning one session. Every command runs only when the user gives
+it, stops when its own result is ready, and never starts the next one. If a session has
+no card yet, **STOP** and say that its initiative needs `to-sessions` first.
+
+## Git
+
+- **One initiative, one branch, one worktree.** The branch is named after the last
+  part of the initiative's folder: `refactor/stable-api` for
+  `work/active/2026-03-14-01-cleanup-05-stable-api/`.
+- **The branch tells which initiative is meant.** Take the branch name after its
+  last `/`. The initiative is the folder in `work/active/` with that name, or whose
+  name after its last two-digit number, such as `05` or `01b` for a follow-up, is
+  that name.
+- **All sessions of an initiative run on its branch,** one commit per session. `plan`,
+  `implement` and `validate` of a session use the same worktree, because its changes
+  stay uncommitted until the user approves the commit.
+- **The results of `to-initiatives` and `to-sessions` are committed before the
+  initiative's branch is created,** so the branch starts with its plan and cards.
+- **Never create, switch, rename, merge or push a branch, or add a worktree, unless
+  the user asks.** On the wrong branch, say which branch or worktree has the
+  initiative (`git worktree list`) and STOP.
+
 ## Command Dispatch & Shorthand Resolution
 
-Invoke the skill by name — no file paths needed:
+Invoke the skill by name:
+- `/session-execution-dev to-initiatives work/review/2026-03-14/01-cleanup`
+- `/session-execution-dev to-sessions work/input/2026-03-14-01-cleanup-05-stable-api`
 - `/session-execution-dev plan S02`
 - `/session-execution-dev implement S02`
 - `/session-execution-dev validate S02` (or `/session-execution-dev review S02`)
 - `/session-execution-dev commit S02`
+- `/session-execution-dev align` (no target)
 
-This is a trial copy that lives only in this repository, at
-`.agents/skills/session-execution-dev/SKILL.md`, beside the design rules in
-`.agents/skills/clean-design/SKILL.md`. Plain `session-execution` is unchanged.
+This is a trial version and works in any repository. It needs the `clean-design`
+skill beside it; read that skill wherever a step below names it. Plain
+`session-execution` is unchanged.
 A session planned with this skill is implemented and validated with it too.
 
-**Target shorthand resolution:** when given a short session ID like `S02` (or
-`<initiative>/S02`) instead of a file path:
-1. Prefer the active initiative matching the current git branch name (e.g.
-   branch `refactor/one-definition` → `work/active/one-definition/sessions/S02-*.md`
-   and `S02-plan.md`).
-2. Otherwise scan `work/active/*/sessions/S<NN>-*.md` (or the repo's equivalent
-   sessions folder); if multiple active initiatives match, **STOP** and ask the
-   user which initiative (e.g. `<initiative>/S02`).
+**Finding the session.** The user names the session; never choose one for them.
+1. **A referenced file** (session card or `S<NN>-plan.md`) is the target.
+2. **A session number** such as `S05` belongs to the initiative of the current
+   branch (see Git). Open `sessions/S05-*.md` and `sessions/S05-plan.md` there.
+   Do not search the other initiatives.
+3. **Otherwise STOP and ask:** no session named, no active initiative for this
+   branch, or no such session in it. For a number, list the active initiatives that
+   have it. Do not guess and do not start.
 
 Determine the requested command from the user's message:
 
+- **`to-initiatives <source>`** and **`to-sessions <initiative>`**: follow
+  [`references/breakdown.md`](references/breakdown.md). They need no session card.
 - **`plan <target>`** (also the default when the user says "execute session S02"
   with this skill and no `Approved` `S<NN>-plan.md` exists yet): run **Command 1 (`plan`)**.
   Never jump straight into code edits without an `Approved` plan.
@@ -68,6 +114,8 @@ Determine the requested command from the user's message:
     report what is missing before reviewing.
 - **`commit <target>`** (or explicit owner reply approving commit after a
   `Validated: PASS` report): run **Command 4 (`commit`)**.
+- **`align`**: follow [`references/align.md`](references/align.md). It needs no
+  session card or plan.
 
 ## Handoff State Machine (`sessions/S<NN>-plan.md`)
 
@@ -89,7 +137,9 @@ Track state in the top metadata block of `S<NN>-plan.md`:
 
 **Reference runs** are the runs a repository uses to notice that its results
 changed. Its constraints file (e.g. `CONSTRAINTS.md`) lists each one with its
-command, the numbers that count and the rounding allowed.
+command, the numbers that count and the rounding allowed. Run names, commands and
+metrics belong in that file, never in this skill. If the owner has recorded that
+there is no reference run, skip the steps that run them; bugs still get entries.
 
 A **significant result** is either:
 - a counted number of a reference run that moves by more than the rounding
@@ -99,6 +149,9 @@ A **significant result** is either:
 Each one gets its own file, `work/significant-results/<YYYY-MM-DD>-<slug>.md`,
 with the fields in [`significant-result-template.md`](significant-result-template.md),
 and one line at the end of the list in `work/significant-results/README.md`.
+In a repository without `work/`, use its equivalent. If the folder is missing,
+create it with a `README.md` that holds the line
+`**Last reviewed by improve-from-results:** never` and the list of entries.
 The entry is the one place for the before and after numbers; reports and
 `STATUS.md` link to it. The Implementer writes it and the Validator confirms it.
 
@@ -120,10 +173,11 @@ handoff notes documenting items explicitly deferred to future initiatives).
    and the initiative's `README.md` (especially open "To validate" questions),
    `PLAN.md`, `STATUS.md`, and `audits/AUDIT-*.md` (or the repository's
    equivalent initiative/planning docs).
-2. Read any referenced review findings (e.g. `work/review/<YYYY-MM-DD>/`),
+2. Read any referenced review findings (e.g. `work/review/<date>/<NN-name>/`
+   and its `REVIEW-POINTS.md`),
    relevant ADRs (`docs/adr/`), and project constraint/gate definitions (e.g.
-   `CONSTRAINTS.md`, `scripts/check.sh`, `scripts/check_arch.sh`, `Makefile`,
-   or CI workflows), and `.agents/skills/clean-design/SKILL.md`.
+   `CONSTRAINTS.md`, check scripts, `Makefile`, or CI workflows), and the
+   `clean-design` skill.
 3. Trace every affected file, symbol, caller, dependency, and test read-only
    across the entire workspace (including cross-language callers, scripts, and
    docs). Verify whether each audit claim is still live, already resolved, or
@@ -162,7 +216,7 @@ containing these required sections:
 7. **Verification & Parity Checklist:** exact targeted tests, full quality/arch
    gates, golden fixtures, and the reference runs from the constraints file, with
    the numbers this session is expected to move (or "none"), in which direction
-   and why. If the file lists no reference run, add an `OPEN` owner decision that
+   and why. If there is no such file or it lists no reference run, add an `OPEN` owner decision that
    proposes one, or records that there is none.
 8. **Implementation Report:** empty template block for the Implementer to fill.
 9. **Validation Report:** empty template block for the Validator to fill.
@@ -177,7 +231,7 @@ Once the owner answers the open decisions and approves the plan:
    adjust any affected implementation steps so zero ambiguity remains, and flip
    `- **State:**` to `Approved (ready for implement)`.
 2. **Anchor deferred items so future initiatives cannot forget them:** if any
-   decision defers work to a later initiative (e.g. Initiative #6), record it
+   decision defers work to a later initiative, name that initiative and record it
    directly in the program roadmap (e.g. `work/specs/PROGRAM-*.md`), update the
    spec decision row, and log a provisional file:line catalog under
    `work/review/<YYYY-MM-DD>/` linked from both. Note any pre-existing planning
@@ -197,7 +251,7 @@ architecture checks, or warning/test baselines.
 
 1. **Preflight Gate (Fail Closed):**
    - Read the repo's constraint/gate doc (e.g. `CONSTRAINTS.md`), the session
-     card, `sessions/S<NN>-plan.md`, and `.agents/skills/clean-design/SKILL.md`.
+     card, `sessions/S<NN>-plan.md`, and the `clean-design` skill.
    - Verify `- **State:**` is `Approved (ready for implement)` (or
      `Validated: NEEDS FIXES`, in which case address every listed blocking item
      in `## Validation Report`) and zero decisions are `OPEN`. If not, stop and
@@ -229,18 +283,17 @@ architecture checks, or warning/test baselines.
      so the Validator can log provisional review notes cleanly.
 4. **Run Full Verification Before Handing Back:**
    - Formatting, linting, type-checking, dependency/architecture/public-API/
-     warning-budget/guard gates defined by the repository (e.g. in Rust/`cs-rs`:
-     `CONSTRAINTS.md` and `CARGO_LOCKED=1 CHECK_BASE=<base> bash scripts/check.sh full`;
-     in Python/TS/kdb+: the repo's test, linter, AST boundary, or schema/arch
-     gate scripts).
+     warning-budget/guard gates defined by the repository, with the full-gate command
+     its constraints file gives (or else its test, linter, AST boundary and
+     schema/arch gate scripts).
    - Never weaken the quality bar: zero new skipped/ignored tests, unjustified
      lint suppressions, stubs, or raised warning baselines (e.g. Rust
      `#[ignore]`, `#[allow(..)]`, `todo!()`, `unimplemented!()`; Python/TS
      `pytest.mark.skip`, `noqa`/`type: ignore`, `@ts-ignore`).
    - **Pre-commit / floor-guard discipline:** Check the repo's pre-commit hook
-     and `CHECK_BASE` default. Keep hard blockers scoped to real bar-lowering
+     and the default base commit its diff-scoped guards compare with. Keep hard blockers scoped to real bar-lowering
      (suppressions, stubs, raised debt ceilings, rule edits). If a diff-scoped
-     guard fails due to a stale `CHECK_BASE` SHA or an assertion-deletion grep
+     guard fails due to a stale base commit or an assertion-deletion grep
      on an intentional behavior change, **do not** suggest `--no-verify` —
      surface the mis-scoped gate cleanly in `## Implementation Report`.
    - Full workspace/repository test suites, optional/feature-gated tests,
@@ -248,6 +301,7 @@ architecture checks, or warning/test baselines.
 5. **Update Initiative Docs (Uncommitted) & Fill `## Implementation Report`:**
    - Update `sessions/S<NN>-*.md`, `STATUS.md`, `audits/AUDIT-*.md`, and
      `README.md` with status `Implemented (uncommitted, awaiting validation)`.
+     If the initiative changes state, follow the last rule of `work-layout.md`.
    - Fill `## Implementation Report` in `sessions/S<NN>-plan.md` with:
      - Implementer model/session
      - Explicit confirmation that `HEAD` equals `Base Commit` and all changes
@@ -276,7 +330,7 @@ re-running verification.
 1. **Preflight Gate:**
    - Read the repo's constraint doc, `SPEC-*`, the session card,
      `sessions/S<NN>-plan.md` (both the approved plan and
-     `## Implementation Report`), and `.agents/skills/clean-design/SKILL.md`.
+     `## Implementation Report`), and the `clean-design` skill.
    - Confirm uncommitted changes exist (`git status --short`, `git diff --stat`)
      and `HEAD` still equals `Base Commit`.
 2. **Independent Code & Plan Audit:**
@@ -296,8 +350,7 @@ re-running verification.
      breach is a blocking issue: the verdict is `NEEDS FIXES` even when every
      test and gate passes and the code matches the plan.
 3. **Independent Verification Re-Run:**
-   - Independently re-run the repo's full gate suite (e.g.
-     `scripts/check.sh full`), golden/smoke checks, and the reference runs.
+   - Independently re-run the repo's full gate suite, golden/smoke checks, and the reference runs.
    - Compare the reference runs with the Implementer's "before". For each
      significant result, confirm the entry's numbers and check its cause against
      the diff. A shift with no entry, or an entry with a wrong cause, is a
@@ -341,13 +394,13 @@ commit, and never ask the owner about commit granularity.
      `audits/AUDIT-*.md`, and `sessions/S<NN>-plan.md` (`- **State:**
      Committed`) from `Implemented (uncommitted, awaiting validation)` /
      `Validated: PASS` to `Done` / `Committed`, removing any `(uncommitted)`
-     markers.
+     markers. If the initiative changes state, follow the last rule of `work-layout.md`.
 2. **Commit-message & gate check:**
    - When a commit intentionally replaces/removes a test assertion or deletes an
      obsolete test, state the exact reason in the commit message (per repo
      constraints such as `CONSTRAINTS.md`).
    - Run commits with pre-commit hooks enabled; never use `--no-verify` to get
-     past stale `CHECK_BASE` defaults or assertion-grep false positives (fix
+     past a stale guard base commit or assertion-grep false positives (fix
      the gate config in its own focused commit instead).
 3. **`.gitignore` trap check (e.g. `*.md` or extension-based ignores):**
    whenever docs or files under `work/` (including `sessions/S<NN>-plan.md` and

@@ -91,7 +91,7 @@ pub enum EarningsTime {
 
 ## TradingCampaign *(Retired in `one-execution-path` S01)*
 
-**Status:** Deleted in `one-execution-path` S01 (`DOM-01`, `DOM-10`, `DOM-15`, `APP-01`). Retained below for historical context only; scheduling concepts for future rolling-in-backtest design are preserved in `work/archived/one-execution-path/audits/AUDIT-one-execution-path.md`.
+**Status:** Deleted in `one-execution-path` S01 (`DOM-01`, `DOM-10`, `DOM-15`, `APP-01`). Retained below for historical context only; scheduling concepts for future rolling-in-backtest design are preserved in `work/archived/2026-12-26-01-cleanup-03-one-execution-path/audits/AUDIT-one-execution-path.md`.
 
 **Former canonical name:** `TradingCampaign`
 **Defined in:** `cs-domain/src/campaign/campaign.rs`
