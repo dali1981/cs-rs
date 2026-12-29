@@ -53,6 +53,19 @@ Historical moves:
 - 2026-12-27 (`fix/trustworthy-results`, S06 — `APP-06` & `DOM-05` / R2): removed constant `Sessions Processed | 1` row (`sessions_processed` deleted from `BacktestResult`, `MatrixBacktestResult`, `RunSummary`, and `PyBacktestResult`), and wired `TradeStatistics` (`Option<Decimal>` `total_capital_deployed`) into `display_capital_weighted`, turning `0/1` `bpr-peak`/`bpr-avg` `total_basis` from `$0.00` to `n/a`. All P&L and return metrics are unchanged (`Total P&L $-99.00`, `Mean Return -6.45%`, `premium`/`capital-required`/`max-loss` `$1536.00`).
 - 2026-12-23 (`refactor/signal-structure-decoupling`, Step 3b): unified `BacktestUseCase::execute` onto `ComposedStrategy` + `StructuredTradeResult` and removed legacy `StrategyCatalog` / `cs-strategy/src/strategies/`. Only the `max-loss` row in `Basis Metrics` moved (`n/a | $0.00 | 0/1` → `-6.45% | -6.45% | -6.45% | n/a | n/a | $1536.00 | 1/1`) because `StructuredTradeResult` reports exact piecewise-linear `max_loss` for long straddles (debit paid = `$1536.00`); `Total P&L` (`$-99.00`), `Mean Return` (`-6.45%`), `premium`/`capital-required` (`$1536.00`), `Mean Daily Return` (`-1.1043%`), and `Sample Trades` (`1. NVDA | P&L: $-99.00 (-6.44%)`) are unchanged.
 
+## Reference runs
+
+The runs that show whether a change moved the results. A session compares each one before and after
+its own edits.
+
+| Run | Command | Numbers that count | Rounding allowed |
+|-----|---------|--------------------|------------------|
+| Demo | `bash scripts/demo_command.sh` | The whole `Results:` section, as set out under "Fixed-backtest regression" above | None: it must equal the golden file |
+| Reference config, on real market data | `NO_COLOR=1 cargo run --locked -q -p cs-cli --bin cs -- backtest --conf configs/reference.toml --start 2025-07-21 --end 2025-07-25 --symbols GOOGL,TSLA,IBM,INTC,TXN,NOW,SAP,KO,GE,GM --no-parallel` | The tables from `Results:` down to `Sample Trades`. The log lines above carry timestamps, and the sample trades print in a varying order | **Open for Mo.** Sessions so far have required an exact match of the printed values |
+
+The reference config run also reads the user's system config and local data folders, so compare two
+runs only on the same machine with the same data. Neither run covers `cs matrix` or `--attribution`.
+
 ## Exceptions
 
 | Constraint | Exception | Owner | Expires | Reason |

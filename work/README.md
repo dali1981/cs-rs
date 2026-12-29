@@ -11,7 +11,8 @@ work/
 ├── input/           # Triaged, actionable plans ready to be approved and started
 ├── active/          # Currently in-flight initiatives (branch open, sessions executing)
 ├── blocked/         # Paused initiatives waiting on a decision, data, or external dependency
-└── archived/        # Completed or superseded initiatives (kept for traceability)
+├── archived/        # Completed or superseded initiatives (kept for traceability)
+└── significant-results/  # Changes and bugs that moved results, one file each
 ```
 
 ### State Transitions

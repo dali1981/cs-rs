@@ -85,6 +85,26 @@ Track state in the top metadata block of `S<NN>-plan.md`:
    verified diff, invariants, gates, and parity; awaiting owner commit command.
 6. `Committed` — Code, tests, guards, plan, and initiative docs committed together in one single commit and tracking-verified.
 
+## Reference Runs & Significant Results
+
+**Reference runs** are the runs a repository uses to notice that its results
+changed. Its constraints file (e.g. `CONSTRAINTS.md`) lists each one with its
+command, the numbers that count and the rounding allowed.
+
+A **significant result** is either:
+- a counted number of a reference run that moves by more than the rounding
+  allowed, whether or not the plan expected it; or
+- a bug that makes earlier results unreliable, even when no reference run moves.
+
+Each one gets its own file, `work/significant-results/<YYYY-MM-DD>-<slug>.md`,
+with the fields in [`significant-result-template.md`](significant-result-template.md),
+and one line at the end of the list in `work/significant-results/README.md`.
+The entry is the one place for the before and after numbers; reports and
+`STATUS.md` link to it. The Implementer writes it and the Validator confirms it.
+
+Entries are output only: no command here uses entries from earlier sessions as
+input. The separate `improve-from-results` skill reads them.
+
 ---
 
 ## Command 1 — `plan` (Agent Session 1: Planner)
@@ -140,8 +160,10 @@ containing these required sections:
 6. **Strict Scope Boundaries & Non-Goals:** explicit list of adjacent code the
    implementer must NOT touch (and where deferred items belong).
 7. **Verification & Parity Checklist:** exact targeted tests, full quality/arch
-   gates, golden fixtures, and reference-run comparison (or re-baseline rules
-   for moving-number sessions).
+   gates, golden fixtures, and the reference runs from the constraints file, with
+   the numbers this session is expected to move (or "none"), in which direction
+   and why. If the file lists no reference run, add an `OPEN` owner decision that
+   proposes one, or records that there is none.
 8. **Implementation Report:** empty template block for the Implementer to fill.
 9. **Validation Report:** empty template block for the Validator to fill.
 
@@ -183,6 +205,9 @@ architecture checks, or warning/test baselines.
    - If you hit an unforeseen design decision or blocker that contradicts the
      approved plan, **STOP** and report it instead of silently inventing a
      workaround.
+   - Run every reference run before the first edit and keep its output as the
+     "before". On a `NEEDS FIXES` pass, keep the "before" already recorded. If a
+     run cannot be executed, **STOP** and report it.
 2. **Red-Phase Before Green-Phase (Every Finding & Guard):**
    - Write failing behavior test(s) and/or new architecture/lint guards first,
      run them, and record exact failure output.
@@ -191,6 +216,11 @@ architecture checks, or warning/test baselines.
    - Implement the approved steps and `## Design` with the smallest change that
      also meets every `clean-design` rule, and verify targeted tests and guards
      turn green. A smaller change that breaks a rule is not finished.
+   - Rerun the reference runs after each step that could move numbers, so a
+     shift is tied to the step that caused it.
+   - On a significant result, find the cause and write its entry before the next
+     step. If the plan did not expect it, then **STOP** and tell the owner. A bug
+     outside the approved scope gets its entry, not a fix.
 3. **Hold Strict Scope:**
    - Do not fold in out-of-scope bugs or broader refactors. If a `clean-design`
      rule can only be met outside the approved scope, **STOP** and report it.
@@ -214,8 +244,7 @@ architecture checks, or warning/test baselines.
      on an intentional behavior change, **do not** suggest `--no-verify` —
      surface the mis-scoped gate cleanly in `## Implementation Report`.
    - Full workspace/repository test suites, optional/feature-gated tests,
-     fixed/golden smoke tests, and reference-run parity check (or exact
-     before/after metrics for moving-number sessions).
+     fixed/golden smoke tests, and a last pass of the reference runs.
 5. **Update Initiative Docs (Uncommitted) & Fill `## Implementation Report`:**
    - Update `sessions/S<NN>-*.md`, `STATUS.md`, `audits/AUDIT-*.md`, and
      `README.md` with status `Implemented (uncommitted, awaiting validation)`.
@@ -225,7 +254,9 @@ architecture checks, or warning/test baselines.
        are uncommitted
      - Exact red-phase failure outputs
      - Files modified grouped by finding/step
-     - Exact verification & parity command outputs
+     - Exact verification & parity command outputs, including each reference
+       run before and after
+     - Links to the significant-result entries written, or "none"
      - Any deviations, edge cases, or out-of-scope observations
    - Flip `- **State:**` in `sessions/S<NN>-plan.md` to
      `Implemented (uncommitted, awaiting validation)`.
@@ -266,8 +297,11 @@ re-running verification.
      test and gate passes and the code matches the plan.
 3. **Independent Verification Re-Run:**
    - Independently re-run the repo's full gate suite (e.g.
-     `scripts/check.sh full`), golden/smoke checks, and reference-run parity
-     check (or verify moving-number delta documentation).
+     `scripts/check.sh full`), golden/smoke checks, and the reference runs.
+   - Compare the reference runs with the Implementer's "before". For each
+     significant result, confirm the entry's numbers and check its cause against
+     the diff. A shift with no entry, or an entry with a wrong cause, is a
+     blocking issue. The Implementer corrects the entry, not you.
 4. **Findings vs. Specs Rule (Out-of-Scope Observations):**
    - Record any raw out-of-scope observations, architectural root causes, or
      future ideas (from your audit or the Implementer's report) as lightweight
@@ -278,7 +312,7 @@ re-running verification.
    - Fill `## Validation Report` in `sessions/S<NN>-plan.md` with:
      - **Verdict:** `PASS` or `NEEDS FIXES`
      - Audit checklist (Owner Decisions, Spec Rules, Guards/Tests, Scope,
-       Parity, Docs & Links) and the answered `clean-design` checklist
+       Parity, Significant Results, Docs & Links) and the answered `clean-design` checklist
      - Independent verification outputs
      - Blocking issues (`file:line` + concrete fix required) if `NEEDS FIXES`
      - Provisional review notes logged (if any)
@@ -298,8 +332,8 @@ re-running verification.
 
 Run only after `Validated: PASS` and explicit owner instruction to commit.
 Every session lands in **one single commit** containing all code, tests,
-guards, fixtures, `sessions/S<NN>-plan.md`, initiative docs, and provisional
-review notes — never split into a separate code commit and follow-up docs
+guards, fixtures, `sessions/S<NN>-plan.md`, initiative docs, provisional review
+notes, and any significant-result entries with their index lines — never split into a separate code commit and follow-up docs
 commit, and never ask the owner about commit granularity.
 
 1. **Finalize session docs before staging:**
@@ -322,8 +356,8 @@ commit, and never ask the owner about commit granularity.
    commits only deletions of old paths and silently drops moved/new files —
    always stage intentionally tracked files explicitly with `git add -f`.
 4. **Create the single session commit** containing all session code, tests,
-   guards, fixtures, plan, initiative docs, and review notes, and report its
-   short SHA to the owner.
+   guards, fixtures, plan, initiative docs, review notes, and significant-result
+   entries with their index lines, and report its short SHA to the owner.
 5. **Final tracking checks:**
    - `git status --short` is clean.
    - `git ls-files` confirms every new/moved doc is tracked.
