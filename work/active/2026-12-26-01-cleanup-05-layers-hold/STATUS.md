@@ -13,7 +13,7 @@
 | [S02](sessions/S02-artifact-io-and-typed-investment-usecases.md) | Library artifact I/O (`schema_version`) & typed `InvestmentError` | No | Done |
 | [S03](sessions/S03-reporting-maths-and-research-policy.md) | Reporting summaries & research policy moved out of `cs-cli` | No | Done |
 | [S04](sessions/S04-app-facade-config-layering-and-cli-thinning.md) | `cs-app` run facade, config layering, `CommonRunArgs`, thin `cs-cli` | No (check D5) | Done |
-| [S05](sessions/S05-python-alignment-and-domain-serde.md) | `cs-python` alignment/packaging & domain serde cleanup | Only Python defaults (D2) | Planned |
+| [S05](sessions/S05-python-alignment-and-domain-serde.md) | `cs-python` alignment/packaging & domain serde cleanup | Only Python defaults (D2) | Done |
 | [S06](sessions/S06-library-examples-and-arch-guards.md) | Runnable library examples & architecture guards | No | Planned |
 
 ## Baseline Parity Anchor (Post-`one-definition`, `29986c8`)

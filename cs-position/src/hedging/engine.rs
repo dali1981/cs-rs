@@ -114,7 +114,7 @@ impl HedgingEngine {
                     GammaApproximationProvider::new(entry_delta, entry_gamma, input.entry_spot);
                 run_hedge_loop_with_options(hedge_config, provider, equity_repo, input, None).await
             }
-            DeltaComputation::EntryIV { .. } => match input.entry_iv {
+            DeltaComputation::EntryIV => match input.entry_iv {
                 None => Err(HedgeError::Unavailable("entry IV unavailable".to_string())),
                 Some(iv) => {
                     let provider = EntryVolatilityProvider::new_entry_iv(
@@ -169,7 +169,7 @@ impl HedgingEngine {
                 );
                 run_hedge_loop_with_options(hedge_config, provider, equity_repo, input, None).await
             }
-            DeltaComputation::CurrentMarketIV { .. } => {
+            DeltaComputation::CurrentMarketIV => {
                 let provider = CurrentMarketIVProvider::new(
                     trade.clone(),
                     options.clone(),
@@ -982,7 +982,7 @@ mod tests {
         for (strategy, delta_computation) in [
             (
                 HedgeStrategy::GammaDrift { threshold: 0.10 },
-                DeltaComputation::EntryIV { _marker: () },
+                DeltaComputation::EntryIV,
             ),
             (
                 HedgeStrategy::GammaDollar { threshold: 10.0 },

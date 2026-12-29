@@ -1,0 +1,12 @@
+[build-system]
+requires = ["maturin>=1.0,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "cs-rust"
+dynamic = ["version"]
+requires-python = ">=3.9,<3.14"
+
+[tool.maturin]
+module-name = "cs_rust"
+manifest-path = "Cargo.toml"

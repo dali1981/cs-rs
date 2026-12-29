@@ -114,10 +114,10 @@ fn strategy_label(strategy: &HedgeStrategy) -> &'static str {
 fn delta_mode_label(mode: &DeltaComputation) -> &'static str {
     match mode {
         DeltaComputation::GammaApproximation => "gamma",
-        DeltaComputation::EntryIV { .. } => "entry-iv",
+        DeltaComputation::EntryIV => "entry-iv",
         DeltaComputation::EntryHV { .. } => "entry-hv",
         DeltaComputation::CurrentHV { .. } => "current-hv",
-        DeltaComputation::CurrentMarketIV { .. } => "current-iv",
+        DeltaComputation::CurrentMarketIV => "current-iv",
         DeltaComputation::HistoricalAverageIV { .. } => "historical-iv",
     }
 }
@@ -140,14 +140,11 @@ mod tests {
             assert!(RehedgePolicy::for_config(&ok_cfg).is_ok());
 
             for mode in [
-                DeltaComputation::EntryIV { _marker: () },
+                DeltaComputation::EntryIV,
                 DeltaComputation::EntryHV { window: 20 },
                 DeltaComputation::CurrentHV { window: 20 },
-                DeltaComputation::CurrentMarketIV { _marker: () },
-                DeltaComputation::HistoricalAverageIV {
-                    lookback_days: 20,
-                    _marker: (),
-                },
+                DeltaComputation::CurrentMarketIV,
+                DeltaComputation::HistoricalAverageIV { lookback_days: 20 },
             ] {
                 let bad_cfg = HedgeConfig {
                     strategy: strategy.clone(),

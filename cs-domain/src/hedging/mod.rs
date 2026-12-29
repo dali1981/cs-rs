@@ -376,7 +376,8 @@ impl HedgePosition {
 }
 
 /// Hedging strategy configuration
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
 pub enum HedgeStrategy {
     /// Rehedge at fixed time intervals
     TimeBased { interval: Duration },
@@ -798,21 +799,13 @@ pub enum DeltaComputation {
     ///
     /// Uses Black-Scholes with entry IV, current spot, and remaining DTE.
     /// More accurate than gamma approximation but still uses stale IV.
-    EntryIV {
-        /// IV interpolation model (not stored in enum for simplicity - will be passed separately)
-        /// We mark this field as skipped and use PricingModel from analytics
-        #[serde(skip)]
-        _marker: (),
-    },
+    EntryIV,
 
     /// Recompute from current market IV surface
     ///
     /// Most accurate method - builds fresh IV surface at each rehedge.
     /// Expensive as it requires market data lookups.
-    CurrentMarketIV {
-        #[serde(skip)]
-        _marker: (),
-    },
+    CurrentMarketIV,
 
     /// Use Historical Volatility at trade entry for delta computation
     ///
@@ -836,8 +829,6 @@ pub enum DeltaComputation {
     HistoricalAverageIV {
         /// Lookback period in days
         lookback_days: u32,
-        #[serde(skip)]
-        _marker: (),
     },
 }
 
@@ -1110,6 +1101,78 @@ impl AttributionConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hedge_strategy_serde_is_snake_case_without_legacy_aliases() {
+        use serde_json::json;
+        for (strategy, expected) in [
+            (HedgeStrategy::None, json!("none")),
+            (
+                HedgeStrategy::DeltaThreshold { threshold: 0.10 },
+                json!({"delta_threshold": {"threshold": 0.1}}),
+            ),
+            (
+                HedgeStrategy::GammaDrift { threshold: 0.10 },
+                json!({"gamma_drift": {"threshold": 0.1}}),
+            ),
+            (
+                HedgeStrategy::GammaDollar { threshold: 10.0 },
+                json!({"gamma_dollar": {"threshold": 10.0}}),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(&strategy).unwrap(), expected);
+            let back: HedgeStrategy = serde_json::from_value(expected).unwrap();
+            assert_eq!(back, strategy);
+        }
+
+        let timed = HedgeStrategy::TimeBased {
+            interval: Duration::seconds(3600),
+        };
+        let value = serde_json::to_value(&timed).unwrap();
+        assert!(value.get("time_based").is_some(), "{value}");
+        assert_eq!(
+            serde_json::from_value::<HedgeStrategy>(value).unwrap(),
+            timed
+        );
+
+        for legacy in [json!("None"), json!({"DeltaThreshold": {"threshold": 0.1}})] {
+            assert!(serde_json::from_value::<HedgeStrategy>(legacy).is_err());
+        }
+    }
+
+    #[test]
+    fn delta_computation_serde_round_trips_without_placeholders() {
+        use serde_json::json;
+        for (mode, expected) in [
+            (
+                DeltaComputation::GammaApproximation,
+                json!({"mode": "gamma_approximation"}),
+            ),
+            (DeltaComputation::EntryIV, json!({"mode": "entry_i_v"})),
+            (
+                DeltaComputation::CurrentMarketIV,
+                json!({"mode": "current_market_i_v"}),
+            ),
+            (
+                DeltaComputation::EntryHV { window: 20 },
+                json!({"mode": "entry_h_v", "window": 20}),
+            ),
+            (
+                DeltaComputation::CurrentHV { window: 20 },
+                json!({"mode": "current_h_v", "window": 20}),
+            ),
+            (
+                DeltaComputation::HistoricalAverageIV { lookback_days: 30 },
+                json!({"mode": "historical_average_i_v", "lookback_days": 30}),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(&mode).unwrap(), expected);
+            assert_eq!(
+                serde_json::from_value::<DeltaComputation>(expected).unwrap(),
+                mode
+            );
+        }
+    }
 
     fn trigger(strategy: HedgeStrategy, spot: f64, gamma: f64) -> bool {
         RehedgePolicy::from_strategy(strategy)

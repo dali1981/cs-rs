@@ -39,16 +39,6 @@ fn parse_iso_dates(dates: &[String], field: &str) -> PyResult<Vec<NaiveDate>> {
         .collect()
 }
 
-fn format_half_spread_pct_label(hs: f64) -> String {
-    let pct = format!("{:.6}", hs * 100.0);
-    let trimmed = pct.trim_end_matches('0').trim_end_matches('.');
-    if trimmed.is_empty() || trimmed == "-0" {
-        "0".to_string()
-    } else {
-        trimmed.to_string()
-    }
-}
-
 fn f64_to_decimal(v: f64, field: &str) -> PyResult<Decimal> {
     if !v.is_finite() {
         return Err(PyValueError::new_err(format!(
@@ -64,7 +54,7 @@ fn opt_f64_to_decimal(v: Option<f64>, field: &str) -> PyResult<Option<Decimal>> 
 }
 
 /// Standard empirical quantile summary (`p1`..`p99`).
-#[pyclass]
+#[pyclass(name = "QuantileSummary")]
 #[derive(Clone)]
 pub struct PyQuantileSummary {
     #[pyo3(get)]
@@ -121,14 +111,14 @@ impl PyQuantileSummary {
 
     fn __repr__(&self) -> String {
         format!(
-            "PyQuantileSummary(p5={:.4}, p25={:.4}, p50={:.4}, p75={:.4}, p95={:.4})",
+            "QuantileSummary(p5={:.4}, p25={:.4}, p50={:.4}, p75={:.4}, p95={:.4})",
             self.p5, self.p25, self.p50, self.p75, self.p95
         )
     }
 }
 
 /// Complete empirical return distribution summary with explicit win/loss breakdown.
-#[pyclass]
+#[pyclass(name = "ReturnDistribution")]
 #[derive(Clone)]
 pub struct PyReturnDistribution {
     #[pyo3(get)]
@@ -280,14 +270,14 @@ impl PyReturnDistribution {
 
     fn __repr__(&self) -> String {
         format!(
-            "PyReturnDistribution(n={}, mean={:.4}, median={:.4}, win_rate={:.3}, payoff_ratio={:?})",
+            "ReturnDistribution(n={}, mean={:.4}, median={:.4}, win_rate={:.3}, payoff_ratio={:?})",
             self.n, self.mean, self.median, self.win_rate, self.payoff_ratio
         )
     }
 }
 
 /// Empirical distribution of an underlying market mechanism metric relative to a threshold.
-#[pyclass]
+#[pyclass(name = "MechanismDistribution")]
 #[derive(Clone)]
 pub struct PyMechanismDistribution {
     #[pyo3(get)]
@@ -388,14 +378,14 @@ impl PyMechanismDistribution {
 
     fn __repr__(&self) -> String {
         format!(
-            "PyMechanismDistribution(n={}, threshold={:.4}, pct_above={:.3}, mean={:.4}, median={:.4})",
+            "MechanismDistribution(n={}, threshold={:.4}, pct_above={:.3}, mean={:.4}, median={:.4})",
             self.n, self.threshold, self.pct_above, self.mean, self.median
         )
     }
 }
 
 /// Overlapping-event dual-date clustered inference and PSR/DSR summary.
-#[pyclass]
+#[pyclass(name = "InferenceSummary")]
 #[derive(Clone)]
 pub struct PyInferenceSummary {
     #[pyo3(get)]
@@ -452,14 +442,14 @@ impl PyInferenceSummary {
 
     fn __repr__(&self) -> String {
         format!(
-            "PyInferenceSummary(n_eff={}, t_clustered={:?}, psr={:?}, dsr={:?})",
+            "InferenceSummary(n_eff={}, t_clustered={:?}, psr={:?}, dsr={:?})",
             self.effective_sample_size, self.date_clustered_t_stat, self.psr_vs_zero, self.dsr
         )
     }
 }
 
 /// Complete hypothesis-first evaluation pairing mechanism reality with conditional payoffs.
-#[pyclass]
+#[pyclass(name = "HypothesisEvaluation")]
 #[derive(Clone)]
 pub struct PyHypothesisEvaluation {
     #[pyo3(get)]
@@ -526,14 +516,14 @@ impl PyHypothesisEvaluation {
 
     fn __repr__(&self) -> String {
         format!(
-            "PyHypothesisEvaluation(threshold={:.4}, expect_above={}, fired_rate={:.3}, mean_payoff={:.4})",
+            "HypothesisEvaluation(threshold={:.4}, expect_above={}, fired_rate={:.3}, mean_payoff={:.4})",
             self.threshold, self.expect_above, self.fired_rate, self.payoff_dist.mean
         )
     }
 }
 
 /// One rung in a parametric transaction-cost sensitivity ladder.
-#[pyclass]
+#[pyclass(name = "CostStressRung")]
 #[derive(Clone)]
 pub struct PyCostStressRung {
     #[pyo3(get)]
@@ -598,14 +588,14 @@ impl PyCostStressRung {
 
     fn __repr__(&self) -> String {
         format!(
-            "PyCostStressRung(label='{}', n={}, mean={:?}, win_rate={:?})",
+            "CostStressRung(label='{}', n={}, mean={:?}, win_rate={:?})",
             self.label, self.n_clean, self.mean_return, self.win_rate
         )
     }
 }
 
 /// Parametric cost-stress ladder and exact breakeven cost summary.
-#[pyclass]
+#[pyclass(name = "CostStressReport")]
 #[derive(Clone)]
 pub struct PyCostStressReport {
     #[pyo3(get)]
@@ -636,7 +626,7 @@ impl PyCostStressReport {
 
     fn __repr__(&self) -> String {
         format!(
-            "PyCostStressReport(rungs={}, be_hs={:?}, be_comm={:?})",
+            "CostStressReport(rungs={}, be_hs={:?}, be_comm={:?})",
             self.rungs.len(),
             self.breakeven_half_spread_pct,
             self.breakeven_dollars_per_leg_side
@@ -646,6 +636,7 @@ impl PyCostStressReport {
 
 /// Compute the full empirical return distribution summary (including win/loss metrics).
 #[pyfunction]
+#[pyo3(name = "return_distribution")]
 pub fn py_return_distribution(values: Vec<f64>) -> PyResult<PyReturnDistribution> {
     compute_return_distribution(&values)
         .map(PyReturnDistribution::from)
@@ -656,6 +647,7 @@ pub fn py_return_distribution(values: Vec<f64>) -> PyResult<PyReturnDistribution
 
 /// Compute the empirical distribution of a market mechanism metric around `threshold`.
 #[pyfunction]
+#[pyo3(name = "mechanism_distribution")]
 #[pyo3(signature = (values, threshold = 0.0))]
 pub fn py_mechanism_distribution(
     values: Vec<f64>,
@@ -672,6 +664,7 @@ pub fn py_mechanism_distribution(
 
 /// Compute dual-date cluster-robust inference and PSR/DSR from aligned return and ISO date arrays.
 #[pyfunction]
+#[pyo3(name = "date_clustered_inference")]
 #[pyo3(signature = (values, entry_dates, exit_dates, trial_count = 1, sr_variance_across_trials = None))]
 pub fn py_date_clustered_inference(
     values: Vec<f64>,
@@ -695,6 +688,7 @@ pub fn py_date_clustered_inference(
 
 /// Evaluate a market hypothesis by pairing its mechanism distribution with conditional payoffs.
 #[pyfunction]
+#[pyo3(name = "evaluate_hypothesis")]
 #[pyo3(signature = (mechanism_values, returns, entry_dates, exit_dates, threshold = 0.0, expect_above = true, trial_count = 1, sr_variance_across_trials = None))]
 pub fn py_evaluate_hypothesis(
     mechanism_values: Vec<f64>,
@@ -724,6 +718,7 @@ pub fn py_evaluate_hypothesis(
 
 /// Compute parametric cost-stress ladder rungs and exact breakeven commission / half-spread.
 #[pyfunction]
+#[pyo3(name = "cost_stress_report")]
 #[pyo3(signature = (net_pnls, trading_costs, min_capitals, n_legs, gross_entry_premiums, gross_exit_premiums, half_spread_pcts = vec![0.0, 0.01, 0.02, 0.05], commission_per_leg_side = 0.65))]
 pub fn py_cost_stress_report(
     net_pnls: Vec<f64>,
@@ -751,27 +746,9 @@ pub fn py_cost_stress_report(
             gross_exit_premiums.len(),
         )));
     }
-    if half_spread_pcts.is_empty() {
-        return Err(PyValueError::new_err("half_spread_pcts must be non-empty"));
-    }
-
     let comm_dec = f64_to_decimal(commission_per_leg_side, "commission_per_leg_side")?;
-    let mut ladder = Vec::with_capacity(half_spread_pcts.len() + 1);
-    if comm_dec > Decimal::ZERO {
-        ladder
-            .push(CostStressSpec::new("gross", Decimal::ZERO, 0.0).map_err(PyValueError::new_err)?);
-    }
-    for &hs in &half_spread_pcts {
-        let label = if hs == 0.0 {
-            format!("comm_{commission_per_leg_side:.2}")
-        } else {
-            format!(
-                "comm_{commission_per_leg_side:.2}_hs_{}pct",
-                format_half_spread_pct_label(hs)
-            )
-        };
-        ladder.push(CostStressSpec::new(label, comm_dec, hs).map_err(PyValueError::new_err)?);
-    }
+    let ladder =
+        CostStressSpec::ladder(comm_dec, &half_spread_pcts).map_err(PyValueError::new_err)?;
 
     let mut items = Vec::with_capacity(n);
     for i in 0..n {
@@ -814,6 +791,7 @@ pub fn py_cost_stress_report(
 
 /// Sample variance across `>= 2` finite per-trade Sharpe ratios for DSR multiple-testing adjustment.
 #[pyfunction]
+#[pyo3(name = "cross_trial_sr_variance")]
 pub fn py_cross_trial_sr_variance(sharpes: Vec<Option<f64>>) -> Option<f64> {
     let finite: Vec<f64> = sharpes
         .into_iter()

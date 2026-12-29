@@ -54,8 +54,8 @@ hlib.show_fig(fig, hlib.figure_path(f"h1_pre_{UNIVERSE}_mechanism"))
 # %% [markdown]
 # ## 2. Distribution of P&L per trade (Dollars `$` & Unit Return `%` on $C_{\min}$)
 #
-# Explicit win vs. loss breakdown via `cs_rust.py_return_distribution` and
-# `cs_rust.py_date_clustered_inference`. Display clipping (`p1–p99`) applies only to histogram axes.
+# Explicit win vs. loss breakdown via `cs_rust.return_distribution` and
+# `cs_rust.date_clustered_inference`. Display clipping (`p1–p99`) applies only to histogram axes.
 
 # %%
 hlib.display_df(hlib.format_focus_pnl_table(bundle))
@@ -79,7 +79,7 @@ hlib.display_df(hlib.format_focus_conditional_table(bundle))
 # %% [markdown]
 # ## 4. Compare all H1 vehicles + Spread & Pure-Print sensitivity
 #
-# Pure numeric comparison across every instrument paired with H1 (`cs_rust.py_cost_stress_report`).
+# Pure numeric comparison across every instrument paired with H1 (`cs_rust.cost_stress_report`).
 # Check exact breakeven half-spread (`be_hs%`) and pure-print mean (`pp_mean%`) for surface-mark bias.
 
 # %%

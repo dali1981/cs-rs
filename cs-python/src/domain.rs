@@ -4,7 +4,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 /// Raw per-leg execution data (unsigned per-share entry Greeks; `None` when unavailable).
-#[pyclass]
+#[pyclass(name = "LegResult")]
 #[derive(Clone)]
 pub struct PyLegResult {
     #[pyo3(get)]
@@ -65,14 +65,14 @@ impl From<LegExecutionView> for PyLegResult {
 impl PyLegResult {
     fn __repr__(&self) -> String {
         format!(
-            "PyLegResult(symbol='{}', position='{}', option_type='{}', strike={:.2}, expiration='{}')",
+            "LegResult(symbol='{}', position='{}', option_type='{}', strike={:.2}, expiration='{}')",
             self.symbol, self.position, self.option_type, self.strike, self.expiration
         )
     }
 }
 
 /// Strategy-agnostic completed trade result carrying raw per-leg execution records.
-#[pyclass]
+#[pyclass(name = "TradeResult")]
 #[derive(Clone)]
 pub struct PyTradeResult {
     #[pyo3(get)]
@@ -201,7 +201,7 @@ impl PyTradeResult {
 
     fn __repr__(&self) -> String {
         format!(
-            "PyTradeResult(symbol='{}', vehicle='{}', legs={}, pnl={:.2}, pnl_pct={:.2}%)",
+            "TradeResult(symbol='{}', vehicle='{}', legs={}, pnl={:.2}, pnl_pct={:.2}%)",
             self.symbol,
             self.vehicle_id,
             self.legs.len(),

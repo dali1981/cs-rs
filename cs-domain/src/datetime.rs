@@ -51,7 +51,7 @@ pub struct MarketTime {
 
 // Constants
 /// Days in the year used to turn calendar time into years (act/365). One value for
-/// the whole workspace; `cs_analytics::YEAR_DAYS` must equal it (pinned in cs-backtest).
+/// the whole workspace; `cs_analytics::YEAR_DAYS` must equal it (pinned in cs-pricing).
 pub const YEAR_DAYS: f64 = 365.0;
 const NANOS_PER_SECOND: i64 = 1_000_000_000;
 const NANOS_PER_DAY: i64 = 86_400 * NANOS_PER_SECOND;

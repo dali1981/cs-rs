@@ -829,14 +829,13 @@ fn parse_delta_mode(mode: &str, hv_window: u32) -> Result<cs_domain::DeltaComput
         "entry-hv" => Ok(DeltaComputation::EntryHV {
             window: check_hv_window(hv_window)?,
         }),
-        "entry-iv" => Ok(DeltaComputation::EntryIV { _marker: () }),
+        "entry-iv" => Ok(DeltaComputation::EntryIV),
         "current-hv" => Ok(DeltaComputation::CurrentHV {
             window: check_hv_window(hv_window)?,
         }),
-        "current-iv" | "current-market-iv" => Ok(DeltaComputation::CurrentMarketIV { _marker: () }),
+        "current-iv" | "current-market-iv" => Ok(DeltaComputation::CurrentMarketIV),
         "historical-iv" | "historical-average-iv" => Ok(DeltaComputation::HistoricalAverageIV {
             lookback_days: hv_window,
-            _marker: (),
         }),
         other => anyhow::bail!(
             "unknown hedging delta mode '{other}': use gamma, entry-hv, entry-iv, \
@@ -1028,7 +1027,7 @@ mod tests {
         );
         assert!(matches!(
             parse_delta_mode("current-market-iv", 20).unwrap(),
-            D::CurrentMarketIV { .. }
+            D::CurrentMarketIV
         ));
         assert!(matches!(
             parse_delta_mode("historical_iv", 20).unwrap(),

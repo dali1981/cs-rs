@@ -1,6 +1,7 @@
 //! Shared unit-lot, hygiene, cost-stress, and snapshot primitives for the investment layer.
 
 use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use serde::{Deserialize, Serialize};
@@ -108,35 +109,51 @@ impl CostStressSpec {
         })
     }
 
+    /// One rung per half-spread at the given commission, preceded by a cost-free `gross` rung
+    /// when the commission is positive.
+    pub fn ladder(
+        commission_per_leg_side: Decimal,
+        half_spread_pcts: &[f64],
+    ) -> Result<Vec<Self>, String> {
+        if half_spread_pcts.is_empty() {
+            return Err("half_spread_pcts must be non-empty".to_string());
+        }
+        Self::rungs(commission_per_leg_side, half_spread_pcts)
+            .into_iter()
+            .map(|s| Self::new(s.label, s.commission_per_leg_side, s.half_spread_pct))
+            .collect()
+    }
+
     /// Standard five-rung spread sensitivity ladder.
     pub fn default_ladder() -> Vec<Self> {
-        vec![
+        Self::rungs(dec!(0.65), &[0.0, 0.01, 0.02, 0.05])
+    }
+
+    /// Unvalidated rungs; `ladder` validates them.
+    fn rungs(commission_per_leg_side: Decimal, half_spread_pcts: &[f64]) -> Vec<Self> {
+        let gross = (commission_per_leg_side > Decimal::ZERO).then(|| Self {
+            label: "gross".to_string(),
+            commission_per_leg_side: Decimal::ZERO,
+            half_spread_pct: 0.0,
+        });
+        let stressed = half_spread_pcts.iter().map(|&half_spread_pct| {
+            // Display of the f64 rounds as the labels always have; `Decimal` would truncate.
+            let commission = commission_per_leg_side.to_f64().unwrap_or(f64::NAN);
+            let label = if half_spread_pct == 0.0 {
+                format!("comm_{commission:.2}")
+            } else {
+                let pct = format!("{:.6}", half_spread_pct * 100.0);
+                let pct = pct.trim_end_matches('0').trim_end_matches('.');
+                let pct = if pct == "-0" { "0" } else { pct };
+                format!("comm_{commission:.2}_hs_{pct}pct")
+            };
             Self {
-                label: "gross".to_string(),
-                commission_per_leg_side: Decimal::ZERO,
-                half_spread_pct: 0.0,
-            },
-            Self {
-                label: "comm_0.65".to_string(),
-                commission_per_leg_side: dec!(0.65),
-                half_spread_pct: 0.0,
-            },
-            Self {
-                label: "comm_0.65_hs_1pct".to_string(),
-                commission_per_leg_side: dec!(0.65),
-                half_spread_pct: 0.01,
-            },
-            Self {
-                label: "comm_0.65_hs_2pct".to_string(),
-                commission_per_leg_side: dec!(0.65),
-                half_spread_pct: 0.02,
-            },
-            Self {
-                label: "comm_0.65_hs_5pct".to_string(),
-                commission_per_leg_side: dec!(0.65),
-                half_spread_pct: 0.05,
-            },
-        ]
+                label,
+                commission_per_leg_side,
+                half_spread_pct,
+            }
+        });
+        gross.into_iter().chain(stressed).collect()
     }
 }
 
@@ -323,6 +340,35 @@ impl TradeUnitSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ladder_matches_the_default_and_labels_rungs() {
+        assert_eq!(
+            CostStressSpec::ladder(dec!(0.65), &[0.0, 0.01, 0.02, 0.05]),
+            Ok(CostStressSpec::default_ladder())
+        );
+        let labels = |comm, pcts: &[f64]| -> Vec<String> {
+            CostStressSpec::ladder(comm, pcts)
+                .unwrap()
+                .into_iter()
+                .map(|s| s.label)
+                .collect()
+        };
+        assert_eq!(labels(Decimal::ZERO, &[0.005]), ["comm_0.00_hs_0.5pct"]);
+        assert_eq!(
+            labels(dec!(0.65), &[0.005]),
+            ["gross", "comm_0.65_hs_0.5pct"]
+        );
+    }
+
+    #[test]
+    fn ladder_rejects_invalid_inputs() {
+        assert!(CostStressSpec::ladder(dec!(0.65), &[]).is_err());
+        assert!(CostStressSpec::ladder(dec!(-0.01), &[0.0]).is_err());
+        for hs in [f64::NAN, f64::INFINITY, -0.01, 1.0] {
+            assert!(CostStressSpec::ladder(dec!(0.65), &[hs]).is_err(), "{hs}");
+        }
+    }
 
     #[test]
     fn unit_lot_validation_and_share_equivalent() {

@@ -1024,7 +1024,7 @@ mod tests {
             (no_iv(200, ymd(2025, 1, 31)), LegPosition::Short),
             (no_iv(300, ymd(2025, 2, 14)), LegPosition::Long),
         ]);
-        let hedge = hedge_with(DeltaComputation::EntryIV { _marker: () });
+        let hedge = hedge_with(DeltaComputation::EntryIV);
         let market = Arc::new(FixedMarket {
             chain: Vec::new(),
             spot: None,

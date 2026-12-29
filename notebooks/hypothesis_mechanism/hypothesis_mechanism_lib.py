@@ -653,11 +653,11 @@ def compute_window_cross_trial_stats(
         rets = rets[np.isfinite(rets)].tolist()
         if not rets:
             continue
-        dist = cs_rust.py_return_distribution(rets)
+        dist = cs_rust.return_distribution(rets)
         key = str(vid) if sub["signal_name"].nunique(dropna=True) <= 1 else f"{sig}:{vid}"
         per_vehicle_sr[key] = dist.per_trade_sharpe
         sharpes.append(dist.per_trade_sharpe)
-    sr_var = cs_rust.py_cross_trial_sr_variance(sharpes)
+    sr_var = cs_rust.cross_trial_sr_variance(sharpes)
     return len(sharpes), sr_var, per_vehicle_sr
 
 
@@ -681,8 +681,8 @@ def _compute_unconditional_stats(
     entries = sub_ok["entry_date_et"].astype(str).tolist()
     exits = sub_ok["exit_date_et"].astype(str).tolist()
 
-    payoff_dict = cs_rust.py_return_distribution(rets_list).to_dict()
-    inf_dict = cs_rust.py_date_clustered_inference(
+    payoff_dict = cs_rust.return_distribution(rets_list).to_dict()
+    inf_dict = cs_rust.date_clustered_inference(
         values=rets_list,
         entry_dates=entries,
         exit_dates=exits,
@@ -710,7 +710,7 @@ def _compute_unconditional_stats(
         )
         if np.any(cost_ok):
             idx = np.flatnonzero(cost_ok)
-            report = cs_rust.py_cost_stress_report(
+            report = cs_rust.cost_stress_report(
                 net_pnls=[float(net_pnls[i]) for i in idx],
                 trading_costs=[float(costs[i]) for i in idx],
                 min_capitals=[float(caps[i]) for i in idx],
@@ -879,10 +879,10 @@ def evaluate_hypothesis_window(
         arr = ref_tbl["_mech_ref_val"].to_numpy(dtype=float) if not ref_tbl.empty else np.array([], dtype=float)
         if arr.size == 0:
             return MechanismResult(spec=mspec, dist=None, ref_counts=ref_counts, raw_values=arr, ref_table=ref_tbl, tail_stats={})
-        dist = cs_rust.py_mechanism_distribution(arr.tolist(), mspec.threshold).to_dict()
+        dist = cs_rust.mechanism_distribution(arr.tolist(), mspec.threshold).to_dict()
         tails: dict[float, dict[str, Any]] = {}
         for th in mspec.extra_tail_thresholds:
-            tails[th] = cs_rust.py_mechanism_distribution(arr.tolist(), th).to_dict()
+            tails[th] = cs_rust.mechanism_distribution(arr.tolist(), th).to_dict()
         return MechanismResult(spec=mspec, dist=dist, ref_counts=ref_counts, raw_values=arr, ref_table=ref_tbl, tail_stats=tails)
 
     primary_mech = _run_mech(spec.primary)
@@ -941,7 +941,7 @@ def evaluate_hypothesis_window(
             cond_sub = joined.loc[ok_mask]
             if not cond_sub.empty:
                 mv_ok = mv_arr[ok_mask]
-                eval_cond = cs_rust.py_evaluate_hypothesis(
+                eval_cond = cs_rust.evaluate_hypothesis(
                     mechanism_values=mv_ok.tolist(),
                     returns=rv_arr[ok_mask].tolist(),
                     entry_dates=cond_sub["entry_date_et"].astype(str).tolist(),
@@ -1241,7 +1241,7 @@ def format_payoff_table(res: HypothesisWindowResult) -> pd.DataFrame:
 
 
 def format_cost_stress_table(res: HypothesisWindowResult) -> pd.DataFrame:
-    """Cost-stress ladder & breakeven table from ``cs_rust.py_cost_stress_report``."""
+    """Cost-stress ladder & breakeven table from ``cs_rust.cost_stress_report``."""
     rows: list[dict[str, Any]] = []
     for ir in res.instruments:
         cs = ir.cost_stress

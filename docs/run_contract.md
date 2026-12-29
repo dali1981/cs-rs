@@ -22,7 +22,7 @@ The canonical run boundary consists of:
 Boundary guarantees:
 - validated via `BacktestConfig::validate()` (or `BacktestConfig::validate_for_matrix_vehicles()` for `cs matrix`), `BacktestConfig::timing_spec()`, and `cs_cli::config::validate_run_input` before any repository wiring or market-data loading
 - serializes without `data_dir`, `data_source`, or `earnings_source`
-- passed directly from `cs-cli` (`BacktestConfigBuilder::build`) and `cs-python` (`PyBacktestUseCase::execute`) into `cs_app::UseCaseFactory::{create_backtest, create_matrix_backtest}`
+- passed directly from `cs-cli` (`BacktestConfigBuilder::build`) into `cs_app::UseCaseFactory::{create_backtest, create_matrix_backtest}`, and from `cs-python` (`BacktestUseCase.execute`) into `cs_app::run_backtest`
 
 ## `RecordedRunConfig`
 

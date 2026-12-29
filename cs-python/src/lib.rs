@@ -14,9 +14,7 @@ use backtest::*;
 use domain::*;
 use investment::*;
 
-/// Calendar Spread Backtest - Rust Edition
-///
-/// High-performance backtest engine for calendar spread options strategies.
+/// Python bindings for the cs-rs options research engine.
 ///
 /// Modules:
 ///     - Analytics: Black-Scholes pricing, IV solver, Greeks calculation
@@ -24,9 +22,9 @@ use investment::*;
 ///     - Backtest: Main backtest execution engine
 ///
 /// Example:
-///     >>> from cs_rust import PyBacktestConfig, PyBacktestUseCase
-///     >>> config = PyBacktestConfig(data_dir="/path/to/data")
-///     >>> backtest = PyBacktestUseCase(config)
+///     >>> from cs_rust import BacktestConfig, BacktestUseCase
+///     >>> config = BacktestConfig(data_dir="/path/to/data")
+///     >>> backtest = BacktestUseCase(config)
 ///     >>> result = backtest.execute("2024-01-01", "2024-01-31", "call")
 ///     >>> print(f"Win rate: {result.win_rate():.2%}")
 #[pymodule]

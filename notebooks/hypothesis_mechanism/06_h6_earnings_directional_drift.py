@@ -55,8 +55,8 @@ hlib.show_fig(fig, hlib.figure_path(f"h6_{WINDOW}_{UNIVERSE}_mechanism"))
 # %% [markdown]
 # ## 2. Distribution of P&L per trade (Dollars `$` & Unit Return `%` on $C_{\min}$)
 #
-# Explicit win vs. loss breakdown via `cs_rust.py_return_distribution` and
-# `cs_rust.py_date_clustered_inference`. Vertical spreads have bounded dollar risk and reward.
+# Explicit win vs. loss breakdown via `cs_rust.return_distribution` and
+# `cs_rust.date_clustered_inference`. Vertical spreads have bounded dollar risk and reward.
 
 # %%
 hlib.display_df(hlib.format_focus_pnl_table(bundle))
@@ -80,7 +80,7 @@ hlib.display_df(hlib.format_focus_conditional_table(bundle))
 # ## 4. Compare call vs. put verticals + Spread & Pure-Print sensitivity
 #
 # Pure numeric comparison across `vertical-call-long` and `vertical-put-long`
-# (`cs_rust.py_cost_stress_report`). Check `be_hs%` and `pp_mean%` for surface-mark bias.
+# (`cs_rust.cost_stress_report`). Check `be_hs%` and `pp_mean%` for surface-mark bias.
 
 # %%
 hlib.display_df(hlib.format_hypothesis_comparison_table(bundle["result"]))

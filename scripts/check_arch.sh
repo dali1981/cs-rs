@@ -318,6 +318,14 @@ prod_code_check "no hard-coded ReturnBasis::CapitalRequired in matrix command" '
 prod_code_check "no Result<_, String> in cs-investment-math" 'Result<.*,\s*String>' cs-investment-math/src
 prod_code_check "no Result<_, String> in cs-analytics stress_loss" 'Result<.*,\s*String>' cs-analytics/src/stress_loss.rs
 
+# layers-hold S05: no serde placeholders or glob facade, two pinned YEAR_DAYS, thin cs-python
+prod_code_check "no _marker placeholder in cs-domain hedging" '\b_marker\b' cs-domain/src/hedging
+strip_comments_check "no glob re-exports in cs-domain lib.rs" 'pub\s+use\s+.*::\*' cs-domain/src/lib.rs
+prod_code_check "pinned YEAR_DAYS definitions" 'const\s+YEAR_DAYS\b' '!cs-domain/src/datetime.rs' '!cs-analytics/src/math_utils.rs'
+prod_code_check "no inline earnings path in cs-python" 'trading_project/nasdaq_earnings' cs-python/src
+prod_code_check "no direct UseCaseFactory in cs-python" 'UseCaseFactory::create_backtest' cs-python/src
+prod_code_check "no inline CostStressSpec::new in cs-python" 'CostStressSpec::new' cs-python/src
+
 helper_files=$(find cs-*/src -type f \( -name '*_helpers.rs' -o -name 'helpers.rs' \) 2>/dev/null || true)
 if [ -n "$helper_files" ]; then
   echo "  FAIL [no *helpers*.rs modules]:"

@@ -116,6 +116,15 @@ impl<R: TradeResultMethods> BacktestResult<R> {
         self.results.iter().map(|r| r.pnl()).sum()
     }
 
+    /// Option-leg `total_pnl` per trade; zero when there are no trades.
+    pub fn avg_pnl(&self) -> rust_decimal::Decimal {
+        if self.results.is_empty() {
+            Decimal::ZERO
+        } else {
+            self.total_pnl() / Decimal::from(self.results.len())
+        }
+    }
+
     /// Check if any trades have hedging data
     pub fn has_hedging(&self) -> bool {
         self.results.iter().any(|r| r.has_hedge_data())
@@ -811,6 +820,13 @@ mod statistics_tests {
         fn total_pnl_with_hedge(&self) -> Option<Decimal> {
             self.total
         }
+    }
+
+    #[test]
+    fn avg_pnl_is_total_pnl_over_trades() {
+        assert_eq!(backtest(&[]).avg_pnl(), Decimal::ZERO);
+        let trades = backtest(&[Decimal::from(10), Decimal::from(-4), Decimal::from(3)]);
+        assert_eq!(trades.avg_pnl(), Decimal::from(3));
     }
 
     /// SAIA: option -$507.27, hedge +$739.33, total +$230.82 (RS-4.4)

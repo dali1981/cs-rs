@@ -4,7 +4,7 @@ use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
 use chrono_tz::America::New_York;
 
 /// Days in the year used to turn calendar days into years (act/365). One value for the
-/// whole workspace; `cs_domain::YEAR_DAYS` must equal it (pinned by a test in cs-backtest).
+/// whole workspace; `cs_domain::YEAR_DAYS` must equal it (pinned by a test in cs-pricing).
 pub const YEAR_DAYS: f64 = 365.0;
 
 /// Years from `as_of` to 16:00 ET on `expiration`, on the act/365 clock; `None` at or after

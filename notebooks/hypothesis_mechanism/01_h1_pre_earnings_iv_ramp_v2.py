@@ -91,12 +91,12 @@ df["delta_imp_move"] = df["imp_move_exit"] - df["imp_move_entry"]
 
 # Cross-trial Sharpe variance across all vehicles in this parquet (for Rust DSR multiple-testing check)
 trial_sharpes = [
-    cs_rust.py_return_distribution(g["unit_ret"].dropna().tolist()).per_trade_sharpe
+    cs_rust.return_distribution(g["unit_ret"].dropna().tolist()).per_trade_sharpe
     for _, g in df.groupby("vehicle_id")
     if g["unit_ret"].notna().any()
 ]
 TRIAL_COUNT = len(trial_sharpes)
-SR_VARIANCE = cs_rust.py_cross_trial_sr_variance(trial_sharpes)
+SR_VARIANCE = cs_rust.cross_trial_sr_variance(trial_sharpes)
 
 veh = df[df["vehicle_id"] == VEHICLE].copy()
 
@@ -129,8 +129,8 @@ events = (
 iv_chg = events["iv_change"].to_numpy(dtype=float)
 dim_chg = events["delta_imp_move"].to_numpy(dtype=float)
 
-m_iv = cs_rust.py_mechanism_distribution(iv_chg.tolist(), threshold=0.0)
-m_dim = cs_rust.py_mechanism_distribution(dim_chg.tolist(), threshold=0.0)
+m_iv = cs_rust.mechanism_distribution(iv_chg.tolist(), threshold=0.0)
+m_dim = cs_rust.mechanism_distribution(dim_chg.tolist(), threshold=0.0)
 
 mech_table = pd.DataFrame(
     [
@@ -188,8 +188,8 @@ plt.show()
 rets = veh["unit_ret"].to_numpy(dtype=float)
 pnl_usd = veh["option_pnl"].to_numpy(dtype=float)
 
-dist = cs_rust.py_return_distribution(rets.tolist())
-inf = cs_rust.py_date_clustered_inference(
+dist = cs_rust.return_distribution(rets.tolist())
+inf = cs_rust.date_clustered_inference(
     rets.tolist(),
     veh["entry_date"].tolist(),
     veh["exit_date"].tolist(),
@@ -247,7 +247,7 @@ plt.show()
 # ## 3. What Actually Drives P&L? (`ΔIV` vs. `Δ(σ√T)` + Entry→Exit Greek Attribution)
 #
 # We join the front-expiry ATM event metrics (`iv_change` and `delta_imp_move`) onto `VEHICLE`,
-# evaluate Fired (`> 0`) vs. Failed (`<= 0`) with `cs_rust.py_evaluate_hypothesis`, and inspect
+# evaluate Fired (`> 0`) vs. Failed (`<= 0`) with `cs_rust.evaluate_hypothesis`, and inspect
 # the mean Greek P&L decomposition (`delta`, `gamma`, `theta`, `vega`, `unexplained`).
 
 # %%
@@ -265,7 +265,7 @@ for col, label in [
     ("event_iv_change", "Raw ΔIV > 0"),
     ("event_delta_imp_move", "Implied move Δ(σ√T) > 0"),
 ]:
-    ev = cs_rust.py_evaluate_hypothesis(
+    ev = cs_rust.evaluate_hypothesis(
         mechanism_values=joined[col].tolist(),
         returns=joined["unit_ret"].tolist(),
         entry_dates=joined["entry_date"].tolist(),
@@ -390,8 +390,8 @@ for vid, exposure in VEHICLES:
     if sub.empty:
         continue
     r = sub["unit_ret"].to_numpy(dtype=float)
-    d = cs_rust.py_return_distribution(r.tolist())
-    inf_v = cs_rust.py_date_clustered_inference(
+    d = cs_rust.return_distribution(r.tolist())
+    inf_v = cs_rust.date_clustered_inference(
         r.tolist(),
         sub["entry_date"].tolist(),
         sub["exit_date"].tolist(),
@@ -401,7 +401,7 @@ for vid, exposure in VEHICLES:
 
     # Transaction-cost stress ladder via Rust
     cs_sub = sub[sub["trading_costs"].notna() & (sub["trading_costs"] >= 0) & (sub["n_legs"] > 0)]
-    cs_rep = cs_rust.py_cost_stress_report(
+    cs_rep = cs_rust.cost_stress_report(
         net_pnls=cs_sub["total_pnl"].astype(float).tolist(),
         trading_costs=cs_sub["trading_costs"].astype(float).tolist(),
         min_capitals=cs_sub["min_capital_floor"].astype(float).tolist(),
@@ -415,9 +415,9 @@ for vid, exposure in VEHICLES:
 
     # Real-prints-only subset
     pp = sub[sub["all_print"]]
-    pp_dist = cs_rust.py_return_distribution(pp["unit_ret"].tolist()) if not pp.empty else None
+    pp_dist = cs_rust.return_distribution(pp["unit_ret"].tolist()) if not pp.empty else None
     pp_inf = (
-        cs_rust.py_date_clustered_inference(pp["unit_ret"].tolist(), pp["entry_date"].tolist(), pp["exit_date"].tolist(), trial_count=TRIAL_COUNT, sr_variance_across_trials=SR_VARIANCE)
+        cs_rust.date_clustered_inference(pp["unit_ret"].tolist(), pp["entry_date"].tolist(), pp["exit_date"].tolist(), trial_count=TRIAL_COUNT, sr_variance_across_trials=SR_VARIANCE)
         if not pp.empty
         else None
     )

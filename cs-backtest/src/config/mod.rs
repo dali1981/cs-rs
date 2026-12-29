@@ -1176,11 +1176,8 @@ mod tests {
     fn iv_delta_modes_are_accepted() {
         use cs_domain::{DeltaComputation, HedgeStrategy};
         for delta_computation in [
-            DeltaComputation::CurrentMarketIV { _marker: () },
-            DeltaComputation::HistoricalAverageIV {
-                lookback_days: 20,
-                _marker: (),
-            },
+            DeltaComputation::CurrentMarketIV,
+            DeltaComputation::HistoricalAverageIV { lookback_days: 20 },
         ] {
             let mut config = BacktestConfig::default();
             config.hedge_config.strategy = HedgeStrategy::TimeBased {
@@ -1337,14 +1334,11 @@ mod tests {
         use cs_domain::{DeltaComputation, HedgeStrategy};
 
         let non_gamma_modes = [
-            DeltaComputation::EntryIV { _marker: () },
+            DeltaComputation::EntryIV,
             DeltaComputation::EntryHV { window: 20 },
             DeltaComputation::CurrentHV { window: 20 },
-            DeltaComputation::CurrentMarketIV { _marker: () },
-            DeltaComputation::HistoricalAverageIV {
-                lookback_days: 20,
-                _marker: (),
-            },
+            DeltaComputation::CurrentMarketIV,
+            DeltaComputation::HistoricalAverageIV { lookback_days: 20 },
         ];
 
         for strategy in [
