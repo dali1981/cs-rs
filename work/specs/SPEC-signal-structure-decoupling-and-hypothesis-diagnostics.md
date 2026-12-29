@@ -1,6 +1,6 @@
 # SPEC: Signal × Payoff Structure Decoupling and Organic Hypothesis Diagnostics
 
-- **Status:** Draft (Active in `work/active/signal-structure-decoupling/`)
+- **Status:** Draft (Active in `work/active/2026-12-23-01-signals-01-signal-structure-decoupling/`)
 - **Date:** 2026-12-23
 - **Related ADRs:** ADR-0001 (bounded contexts), ADR-0003 (CLI DTOs), ADR-0004 (repository queries), ADR-0005 (test builders), ADR-0006 (gamma hedge trigger), ADR-0008 (capital basis), ADR-0010 (fill policy), ADR-0012 (pure strategy & position axes)
 

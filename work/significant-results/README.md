@@ -1,7 +1,7 @@
 # Significant results
 
 Changes and bugs that moved this repository's results, one file each. What counts, and who writes
-an entry, is defined in [`session-execution-dev`](../../.agents/skills/session-execution-dev/SKILL.md#reference-runs--significant-results).
+an entry, is defined in the `session-execution-dev` skill.
 
 **Last reviewed by `improve-from-results`:** never
 

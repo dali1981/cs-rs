@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-27
 - **Status:** Provisional (out of scope for S05; not a normative spec)
-- **Context:** Observed during execution of [`S05-data-reads-and-time-rules.md`](../../archived/trustworthy-results/sessions/S05-data-reads-and-time-rules.md) under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R5, R6).
+- **Context:** Observed during execution of [`S05-data-reads-and-time-rules.md`](../../archived/2026-12-26-01-cleanup-01-trustworthy-results/sessions/S05-data-reads-and-time-rules.md) under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R5, R6).
 
 ## Observations & recommendations
 
@@ -14,11 +14,11 @@
    - `let _results = self.atm_computer.compute_atm_ivs(...)` runs and discards its output before `compute_rolling_ivs` calls it again.
    - **Recommendation:** Remove the redundant call during future `cs-studies` cleanup.
 
-3. **Deferred `APP-09` (ADR-0004 port split and `RepositoryError::Polars` retirement)** from [report 05](../2026-12-26/05-application-layer-usecases-and-data-adapters.md).
+3. **Deferred `APP-09` (ADR-0004 port split and `RepositoryError::Polars` retirement)** from [report 05](../2026-12-26/01-cleanup/05-application-layer-usecases-and-data-adapters.md).
    - `RepositoryError::Polars(String)` remains alongside the new `Storage(String)` and `Unsupported(String)` variants.
    - `OptionsDataRepository` still mixes snapshot-chain methods (used by backtest engine and implemented by IB) with day/minute bar methods (used by studies and returning `Unsupported` on IB).
    - **Recommendation:** Split into a snapshot-chain port and a day-bars port, and retire `RepositoryError::Polars` into `Storage`.
 
-4. **Deferred `APP-10` (earnings adapter cleanup)** from [report 05](../2026-12-26/05-application-layer-usecases-and-data-adapters.md).
+4. **Deferred `APP-10` (earnings adapter cleanup)** from [report 05](../2026-12-26/01-cleanup/05-application-layer-usecases-and-data-adapters.md).
    - Case-sensitive symbol matching in `ParquetEarningsRepository` / `CustomFileEarningsReader`, duplicated DataFrame row mapping, and `.filter_map(|e| e.into_normalized().ok())` in `EarningsReaderAdapter`.
    - **Recommendation:** Share one DataFrame mapper, normalize symbol casing, and propagate conversion errors with `collect::<Result<_, _>>()`.

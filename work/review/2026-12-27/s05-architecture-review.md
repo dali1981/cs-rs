@@ -1,7 +1,7 @@
 # S05 pre-commit architecture review
 
 - **Date:** 2026-12-27
-- **Context:** S05 Phase 3 Owner Check Gate under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R5, R6), reviewing [`S05-data-reads-and-time-rules.md`](../../archived/trustworthy-results/sessions/S05-data-reads-and-time-rules.md) alongside provisional follow-ups in [`data-adapter-and-study-followups.md`](data-adapter-and-study-followups.md).
+- **Context:** S05 Phase 3 Owner Check Gate under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R5, R6), reviewing [`S05-data-reads-and-time-rules.md`](../../archived/2026-12-26-01-cleanup-01-trustworthy-results/sessions/S05-data-reads-and-time-rules.md) alongside provisional follow-ups in [`data-adapter-and-study-followups.md`](data-adapter-and-study-followups.md).
 - **Status:** Pre-commit refactors applied (uncommitted); awaiting second validator pass.
 
 ## Owner architectural critique points

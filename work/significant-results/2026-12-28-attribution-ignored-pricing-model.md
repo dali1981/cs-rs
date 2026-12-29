@@ -5,7 +5,7 @@
 - **Where:** `one-definition`, session S06, step 2; commit `29986c8`
 - **Expected by the plan:** yes, owner decision D3
 - **Numbers from:** quoted from the S06 notes in
-  [`one-definition/STATUS.md`](../archived/one-definition/STATUS.md#s06-notes). The "after" column was
+  [`one-definition/STATUS.md`](../archived/2026-12-26-01-cleanup-04-one-definition/STATUS.md#s06-notes). The "after" column was
   rerun on 2026-12-29 at `ed02dc6` and matches; the "before" column was not rerun
 
 ## Before and after
@@ -57,4 +57,5 @@ cs backtest --conf configs/reference.toml --start 2025-07-21 --end 2025-07-25 \
 
 - A test that changing the pricing model changes attribution (`clean-design` R7: every option takes
   effect). S06 added one, and a `check_arch.sh` guard against the hard-coded model.
-- A reference run with attribution on and a model other than the default. There is still none.
+- A reference run with attribution on and a model other than the default. There was none until
+  2026-12-29; `CONSTRAINTS.md` now lists one.

@@ -12,6 +12,7 @@ work/
 ├── active/          # Currently in-flight initiatives (branch open, sessions executing)
 ├── blocked/         # Paused initiatives waiting on a decision, data, or external dependency
 ├── archived/        # Completed or superseded initiatives (kept for traceability)
+├── review/          # Reviews, and dated notes made while working
 └── significant-results/  # Changes and bugs that moved results, one file each
 ```
 
@@ -46,18 +47,95 @@ Every initiative inside `input/`, `active/`, `blocked/`, or `archived/` follows 
 - **Normative specs** live in `work/specs/` until implemented (and remain referenced as the target contract).
 - **Repository documentation** (`docs/adr/`, `docs/architecture/`, `CONSTRAINTS.md`) is only updated when code actually lands—never polluted with speculative drafts or in-flight task checklists.
 
+### Names
+
+| What | Folder | Example |
+|---|---|---|
+| Review | `review/<date>/<NN>-<name>/` | `review/2026-03-14/01-cleanup/` |
+| Initiative from a review | `<review date>-<NN>-<review name>-<step>-<name>` | `active/2026-03-14-01-cleanup-05-stable-api/` |
+| Initiative of a feature that takes several | `<start date>-<NN>-<feature>-<step>-<name>` | `active/2026-03-02-01-search-02-ranking/` |
+| Initiative on its own | `<start date>-<NN>-<name>` | `active/2026-03-02-02-export-format/` |
+
+- **`<NN>` is one count per date**, shared by reviews, features and initiatives on their
+  own, in the order they started. No two of them share a date and a number. If two
+  branches took the same one, the second to merge takes the next number.
+- **`<step>` is the order inside the review or feature.** Work discovered while doing step
+  `01` is a follow-up, `01b`, if it belongs to the same review or feature. Otherwise it is
+  an initiative on its own.
+- **Every number has two digits:** months, days, `<NN>`, `<step>` and sessions (`S05-plan.md`).
+- **`<name>` is a few plain words** that say what the work achieves, never a code.
+- **A branch is named after `<name>`:** `refactor/stable-api`.
+
+### Links and records
+
+- **An initiative's `README.md` says where it came from** directly under its title:
+  `**Where it came from:**`, then words and a link to the review, feature, plan or
+  initiative that led to it.
+- **A review has `REVIEW-POINTS.md`** beside its reports. Every point has a row: what it
+  is, in words with a link to the report; the initiatives that handle it, one or several,
+  or `None` and why; and its state.
+- **Refer to things in words, with a link.** Never use a code or a finding ID alone.
+- **`work/README.md` lists every initiative**, grouped by where it came from, in order,
+  with its origin, its state and what is left.
+- **When an initiative changes state**, move its folder, repair the links to it, and
+  update that list and the review's `REVIEW-POINTS.md`, all in the same change.
+
 ---
 
-## Current Index
+## Initiatives
+
+Grouped by where they came from, in order.
+
+### Cleanup, from the codebase review of 2026-12-26
+
+[What the review found, and which initiative handles it](review/2026-12-26/01-cleanup/REVIEW-POINTS.md) ·
+[why they are in this order](specs/PROGRAM-review-remediation.md)
+
+| Initiative | Where it came from | State | What is left |
+|---|---|---|---|
+| [vendor-boundary](archived/2026-12-26-01-cleanup-00-vendor-boundary/README.md) | The [codebase review of 2026-12-26](review/2026-12-26/01-cleanup/00-INDEX.md), vendor report | Done | Nothing |
+| [trustworthy-results](archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Same review | Done | Nothing |
+| [read-failures-stay-loud](archived/2026-12-26-01-cleanup-01b-read-failures-stay-loud/README.md) | Follow-up to trustworthy-results | Done | Nothing |
+| [believable-gates](active/2026-12-26-01-cleanup-02-believable-gates/README.md) | Same review | Sessions done | One live run of the online checks |
+| [one-execution-path](archived/2026-12-26-01-cleanup-03-one-execution-path/README.md) | Same review | Done | Nothing |
+| [one-definition](archived/2026-12-26-01-cleanup-04-one-definition/README.md) | Same review | Done | Nothing |
+| [layers-hold](active/2026-12-26-01-cleanup-05-layers-hold/README.md) | Same review | In progress: three of six sessions done here, a fourth in commit `860a609` | The Python session and the library-examples session |
+| [nothing-stale](input/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Same review | Next | Everything |
+| [sizing-and-allocation-architecture](input/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) | Same review; split from one-execution-path | Waiting for nothing-stale | Everything |
+
+Placing vendor-boundary first is inferred: the program only says that the vendor report became it.
+
+### Signals, feature work started on 2026-12-23
+
+This grouping is inferred: no document calls it a program. The second initiative names the first as its
+prerequisite, and the third names both.
+
+| Initiative | Where it came from | State | What is left |
+|---|---|---|---|
+| [signal-structure-decoupling](active/2026-12-23-01-signals-01-signal-structure-decoupling/README.md) | Feature: [separating signals from option structures](specs/SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md) | Done, not archived | Nothing |
+| [pure-signal-risk-allocation](active/2026-12-23-01-signals-02-pure-signal-risk-allocation/README.md) | Feature: [signal evaluation, sizing and allocation](specs/SPEC-pure-signal-risk-targeting-and-capital-allocation.md) | In progress: four of five sessions done | The follow-up session on large caps and net costs |
+| [hypothesis-mechanism-first-validation](active/2026-12-23-01-signals-03-hypothesis-mechanism-first-validation/README.md) | Feature: [testing each market idea before its trade](specs/SPEC-hypothesis-mechanism-first-validation.md) | Done, not archived | Nothing |
+
+### On their own
+
+| Initiative | Where it came from | State | What is left |
+|---|---|---|---|
+| [axes-and-strategy-refactor](archived/2026-11-28-01-axes-and-strategy-refactor/README.md) | Plan: [separating strategy, position and pricing](specs/SPEC-axes-and-strategy-abstraction.md) | Done | Nothing |
+| [backtest-pricing-selection-and-pnl-attribution](active/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/README.md) | Feature: [pricing, contract selection and attribution](specs/SPEC-backtest-pricing-selection-and-attribution.md) | In progress: three of four sessions done | The quality check of the last session |
+
+---
+
+## Other Documents
 
 ### Programs
 
-- [PROGRAM-review-remediation.md](specs/PROGRAM-review-remediation.md): the **2026-12-26 Review Remediation Program** (Report 08 + Initiatives `#1`–`#7` covering all findings of [`review/2026-12-26/`](review/2026-12-26/00-INDEX.md)). Initiatives belonging to this program are tagged **`Review Program #N`** in the tables below.
+- [PROGRAM-review-remediation.md](specs/PROGRAM-review-remediation.md): the **2026-12-26 Review Remediation Program** (Report 08 + Initiatives `#1`–`#7` covering all findings of [`review/2026-12-26/01-cleanup/`](review/2026-12-26/01-cleanup/00-INDEX.md)). Initiatives belonging to this program are tagged **`Review Program #N`** in the tables below.
 
 ### Reviews (`work/review/`)
 
-- [`2026-12-26/00-INDEX.md`](review/2026-12-26/00-INDEX.md): full codebase review (reports `01`–`08`, commit `3486ffb`).
+- [Codebase review of 2026-12-26](review/2026-12-26/01-cleanup/00-INDEX.md): full codebase review (reports `01`–`08`, commit `3486ffb`).
 - [`2026-12-27/pricing-data-calibration-decoupling.md`](review/2026-12-27/pricing-data-calibration-decoupling.md): **Provisional** findings & recommendations on decoupling quote/fill resolution, calibration/IV state, and model pricing (deferred until after `trustworthy-results`).
+- [Closing review of trustworthy-results](review/2026-12-27/trustworthy-results-closing-review.md), 2026-12-27.
 
 ### Unimplemented Specs (`work/specs/`)
 
@@ -76,38 +154,3 @@ Every initiative inside `input/`, `active/`, `blocked/`, or `archived/` follows 
 | [SPEC-one-execution-path.md](specs/SPEC-one-execution-path.md) | — | Implemented (`S01`–`S04`) | Single trade engine (`StructuredTrade` + `CompositePricer` + main runner), campaign and legacy stack retirement, 4-strike `Condor`/`IronCondor` on `StructureKind` with localized geometry, single `BacktestConfig` boundary |
 | [SPEC-one-definition.md](specs/SPEC-one-definition.md) | — | Implemented (`S01`–`S06`) | One structure table, one capital rule per structure, one pricing constant set, one surface builder and interpolation rule, one owner for entry rules |
 | [SPEC-layers-hold.md](specs/SPEC-layers-hold.md) | — | Active in `work/active/` (`S01`–`S06`) | Programs only parse and print: clean domain ports, library artifact I/O (`schema_version`), typed investment errors, reporting summaries & policy in library, unified `cs-app` run facade, aligned Python bindings, 3 library examples |
-
-### Staged Input (`work/input/`)
-
-| Initiative | Program | Spec | Plan | Status |
-|---|---|---|---|---|
-| [06-nothing-stale](input/06-nothing-stale/README.md) | [Review Program #6](specs/PROGRAM-review-remediation.md) | _After #5_ | _After #5_ | Staged (queued after #5; 14 findings + 3 handoffs) |
-| [07-sizing-and-allocation-architecture](input/07-sizing-and-allocation-architecture/README.md) | [Review Program #7](specs/PROGRAM-review-remediation.md) | _After #6 / boundary decision_ | _After #6_ | Staged (queued after #6; `APP-17` single capital ledger) |
-
-Review of earlier closed initiative: [2026-12-27, trustworthy-results](input/REVIEW-2026-12-27-trustworthy-results.md).
-
-### Active (`work/active/`)
-
-| Initiative | Program | Spec | Plan | Sessions | Status |
-|---|---|---|---|---|---|
-| [layers-hold](active/layers-hold/README.md) | [Review Program #5](specs/PROGRAM-review-remediation.md) | [SPEC-layers-hold.md](specs/SPEC-layers-hold.md) | [PLAN.md](active/layers-hold/PLAN.md) | `S01`–`S06` | Active (`S01` planning) |
-| [believable-gates](active/believable-gates/README.md) | [Review Program #2](specs/PROGRAM-review-remediation.md) | [SPEC-believable-gates.md](specs/SPEC-believable-gates.md) | [PLAN.md](active/believable-gates/PLAN.md) | `S01`–`S03` | Validated 2026-12-27 (live CI secret pending); [known gaps](review/2026-12-27/believable-gates-and-read-failures-known-gaps.md) |
-| [backtest-pricing-selection-and-pnl-attribution](active/backtest-pricing-selection-and-pnl-attribution/README.md) | — | [SPEC-backtest-pricing-selection-and-attribution.md](specs/SPEC-backtest-pricing-selection-and-attribution.md) | [PLAN.md](active/backtest-pricing-selection-and-pnl-attribution/PLAN.md) | Groups A–D (`S01`–`S04`) | In Progress |
-| [signal-structure-decoupling](active/signal-structure-decoupling/README.md) | — | [SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md](specs/SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md) | [PLAN.md](active/signal-structure-decoupling/PLAN.md) | Rounds 1–3 (`S01`–`S03`) | Done (`b48e653`) |
-| [pure-signal-risk-allocation](active/pure-signal-risk-allocation/README.md) | — | [SPEC-pure-signal-risk-targeting-and-capital-allocation.md](specs/SPEC-pure-signal-risk-targeting-and-capital-allocation.md) | [PLAN.md](active/pure-signal-risk-allocation/PLAN.md) | Rounds 1–4 (`S01`–`S04` Done) + `S05` Planned | S01–S04 Done (`S05` Planned) |
-| [hypothesis-mechanism-first-validation](active/hypothesis-mechanism-first-validation/README.md) | — | [SPEC-hypothesis-mechanism-first-validation.md](specs/SPEC-hypothesis-mechanism-first-validation.md) | [PLAN.md](active/hypothesis-mechanism-first-validation/PLAN.md) | Rounds 1–2 (`S01`–`S02` Done) | Done |
-
-### Blocked (`work/blocked/`)
-
-_(none)_
-
-### Archived (`work/archived/`)
-
-| Initiative | Program | HTML Plan | Spec | Phases | Status |
-|---|---|---|---|---|---|
-| [axes-and-strategy-refactor](archived/axes-and-strategy-refactor/README.md) | — | [index.html](archived/axes-and-strategy-refactor/index.html) | [SPEC-axes-and-strategy-abstraction.md](specs/SPEC-axes-and-strategy-abstraction.md) | P6–P10 (5 sessions) | Completed & Archived |
-| [vendor-boundary](archived/vendor-boundary/README.md) | [Review Program (Report 08)](specs/PROGRAM-review-remediation.md) | — | [SPEC-vendor-boundary.md](specs/SPEC-vendor-boundary.md) | S01–S05 | Completed & Archived (merge pending) |
-| [trustworthy-results](archived/trustworthy-results/README.md) | [Review Program #1](specs/PROGRAM-review-remediation.md) | — | [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) | S01–S06 | Completed & Archived (merge pending) |
-| [read-failures-stay-loud](archived/read-failures-stay-loud/README.md) | [Review Program #1b](specs/PROGRAM-review-remediation.md) | — | [SPEC-trustworthy-results.md](specs/SPEC-trustworthy-results.md) (R6) | S01 | Completed & Archived (merge pending) |
-| [one-execution-path](archived/one-execution-path/README.md) | [Review Program #3](specs/PROGRAM-review-remediation.md) | — | [SPEC-one-execution-path.md](specs/SPEC-one-execution-path.md) | S01–S04 | Completed & Archived (merge pending) |
-| [one-definition](archived/one-definition/README.md) | [Review Program #4](specs/PROGRAM-review-remediation.md) | — | [SPEC-one-definition.md](specs/SPEC-one-definition.md) | S01–S06 | Completed & Archived (merge pending) |

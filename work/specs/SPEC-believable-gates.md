@@ -1,9 +1,9 @@
 # SPEC: believable gates
 
-- **Status:** Active in [`work/active/believable-gates/`](../active/believable-gates/README.md)
-- **Initiative:** [`work/active/believable-gates/`](../active/believable-gates/README.md)
+- **Status:** Active in [`work/active/2026-12-26-01-cleanup-02-believable-gates/`](../active/2026-12-26-01-cleanup-02-believable-gates/README.md)
+- **Initiative:** [`work/active/2026-12-26-01-cleanup-02-believable-gates/`](../active/2026-12-26-01-cleanup-02-believable-gates/README.md)
 - **Program:** [`PROGRAM-review-remediation.md`](PROGRAM-review-remediation.md), initiative 2
-- **Source reviews:** [`01-workspace-layout-and-crate-architecture.md`](../review/2026-12-26/01-workspace-layout-and-crate-architecture.md), [`06-program-library-examples-and-python.md`](../review/2026-12-26/06-program-library-examples-and-python.md)
+- **Source reviews:** [`01-workspace-layout-and-crate-architecture.md`](../review/2026-12-26/01-cleanup/01-workspace-layout-and-crate-architecture.md), [`06-program-library-examples-and-python.md`](../review/2026-12-26/01-cleanup/06-program-library-examples-and-python.md)
 - **Date:** 2026-12-27
 
 A clean clone builds, CI runs the same checks as local development, and every red or green gate fails closed and can be trusted.
@@ -51,4 +51,4 @@ A clean clone builds, CI runs the same checks as local development, and every re
 - Broader root clutter and documentation drift (`LAY-15`, `LAY-16`) beyond files modified by `believable-gates`.
 - Aligning `polars` `0.41` vs `0.46` inside `earnings-rs`.
 - Merging execution paths (program initiative 3).
-- Minting the read-only fine-grained GitHub PAT (`SIBLING_REPOS_TOKEN`) and running live `workflow_dispatch` CI verification — tracked as an owner follow-up in [`STATUS.md`](../active/believable-gates/STATUS.md).
+- Minting the read-only fine-grained GitHub PAT (`SIBLING_REPOS_TOKEN`) and running live `workflow_dispatch` CI verification — tracked as an owner follow-up in [`STATUS.md`](../active/2026-12-26-01-cleanup-02-believable-gates/STATUS.md).

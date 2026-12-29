@@ -3,7 +3,7 @@
 - **Date:** 2026-12-28
 - **Origin:** `one-definition` S05 (`D4 = A`, approved by owner 2026-12-28)
 - **Target Initiative:** Initiative #5 (`layers-hold`) in [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md)
-- **Spec:** [`SPEC-one-definition.md`](../../specs/SPEC-one-definition.md) (`D4`) · **Source Review:** [`02-domain-model.md`](../2026-12-26/02-domain-model.md) (`DOM-07`)
+- **Spec:** [`SPEC-one-definition.md`](../../specs/SPEC-one-definition.md) (`D4`) · **Source Review:** [`02-domain-model.md`](../2026-12-26/01-cleanup/02-domain-model.md) (`DOM-07`)
 - **Status:** Provisional handoff catalog (non-normative)
 
 ## Summary

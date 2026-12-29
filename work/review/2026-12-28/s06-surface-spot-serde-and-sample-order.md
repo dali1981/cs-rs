@@ -1,6 +1,6 @@
 # Provisional: minute-aligned surface spot, `StructuredTrade` serde bypass, and `--no-parallel` sample order
 
-- **Status:** Provisional (out-of-scope observations from [`one-definition/sessions/S06-plan.md`](../../archived/one-definition/sessions/S06-plan.md) implementation & validation)
+- **Status:** Provisional (out-of-scope observations from [`one-definition/sessions/S06-plan.md`](../../archived/2026-12-26-01-cleanup-04-one-definition/sessions/S06-plan.md) implementation & validation)
 - **Date:** 2026-12-28
 - **Related Finding / Spec:** `STR-08`, `DOM-04`, [`SPEC-one-definition.md`](../../specs/SPEC-one-definition.md) (R6, R7)
 

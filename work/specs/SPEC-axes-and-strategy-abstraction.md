@@ -4,8 +4,8 @@
 - **Status:** Implemented (P6–P10)
 - **Date:** 2026-11-28
 - **Target Branch Base:** `refactor/cs-backtest` (post-P5, commit `3c7ac21`)
-- **Executable Initiative:** [`work/archived/axes-and-strategy-refactor/`](../archived/axes-and-strategy-refactor/README.md) ([HTML Dashboard](../archived/axes-and-strategy-refactor/index.html))
-- **Diagnostic Evidence:** [`AUDIT-2026-11-28-axes-and-defects.md`](../archived/axes-and-strategy-refactor/audits/AUDIT-2026-11-28-axes-and-defects.md)
+- **Executable Initiative:** [`work/archived/2026-11-28-01-axes-and-strategy-refactor/`](../archived/2026-11-28-01-axes-and-strategy-refactor/README.md) ([HTML Dashboard](../archived/2026-11-28-01-axes-and-strategy-refactor/index.html))
+- **Diagnostic Evidence:** [`AUDIT-2026-11-28-axes-and-defects.md`](../archived/2026-11-28-01-axes-and-strategy-refactor/audits/AUDIT-2026-11-28-axes-and-defects.md)
 
 ---
 
