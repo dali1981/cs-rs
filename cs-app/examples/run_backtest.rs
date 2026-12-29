@@ -42,7 +42,7 @@ async fn main() -> Result<()> {
 
     println!("opportunities:  {}", result.total_opportunities);
     println!("trades entered: {}", result.successful_trades());
-    println!("total P&L:      {}", result.total_pnl_with_hedge());
+    println!("total P&L:      {}", result.total_pnl());
     println!("average P&L:    {}", result.avg_pnl());
     println!("win rate:       {}", result.win_rate());
     Ok(())

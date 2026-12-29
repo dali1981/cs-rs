@@ -1,5 +1,7 @@
 //! ExecutableTrade implementation for `StructuredTrade -> StructuredTradeResult`.
 
+use std::num::NonZeroU32;
+
 use chrono::NaiveDate;
 use cs_domain::entities::cost_impls::pnl_pct_on;
 use cs_domain::trade::{CompositeTrade, LegPosition};
@@ -467,6 +469,7 @@ impl ExecutableTrade for StructuredTrade {
                 expiration: leg.expiration,
                 option_type: leg.option_type,
                 position: *pos,
+                qty: NonZeroU32::MIN,
                 entry_price: ep.price,
                 exit_price: xp.price,
                 entry_iv: ep.iv,

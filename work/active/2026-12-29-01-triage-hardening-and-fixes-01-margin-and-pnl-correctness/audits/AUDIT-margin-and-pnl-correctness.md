@@ -35,6 +35,7 @@ All three findings were verified against the live codebase on 2026-12-29.
 
 ## 3. `TRG-03`: `BacktestResult::total_pnl()` / `avg_pnl()` sum option-leg P&L only while `win_rate()` uses hedge-included P&L
 
+- **Status:** Done, session `S02`. The line numbers below describe the code before the fix.
 - **Location:** [`cs-backtest/src/engine/backtest_use_case/results.rs:102-145`](../../../../cs-backtest/src/engine/backtest_use_case/results.rs#L102-L145)
 - **Verified code:**
   - `win_rate()` (lines 102–114): filters `r.net_total_pnl() > Decimal::ZERO` (hedge-included).

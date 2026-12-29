@@ -32,14 +32,15 @@ impl BacktestOutputHandler {
     fn display_summary(result: &BacktestResult<StructuredTradeResult>) {
         println!("{}", style("Results:").bold().green());
 
-        let win_rate = result.win_rate() * 100.0;
-        let total_pnl = result.total_pnl();
+        let summary = result.summary();
+        let win_rate = summary.win_rate * 100.0;
+        let total_pnl = summary.total_pnl;
         let mean_return = result.mean_return() * 100.0;
         let std_return = result.std_return().map(|v| v * 100.0);
         let sharpe = result.per_trade_sharpe();
-        let avg_winner = result.avg_winner();
+        let avg_winner = summary.avg_winner;
         let avg_winner_pct = result.avg_winner_pct() * 100.0;
-        let avg_loser = result.avg_loser();
+        let avg_loser = summary.avg_loser;
         let avg_loser_pct = result.avg_loser_pct() * 100.0;
 
         let has_hedging = result.has_hedging();
@@ -68,12 +69,14 @@ impl BacktestOutputHandler {
 
         // Add P&L rows - show both option-only and hedged if hedging is enabled
         if has_hedging {
-            let hedge_pnl = result.total_hedge_pnl();
-            let total_with_hedge = result.total_pnl_with_hedge();
+            let option_pnl = result.option_summary().total_pnl;
+            let hedge_pnl = result
+                .hedge_summary()
+                .map_or(rust_decimal::Decimal::ZERO, |h| h.total_pnl);
             rows.extend(vec![
                 ResultRow {
                     metric: "Option P&L".into(),
-                    value: format!("${:.2}", total_pnl),
+                    value: format!("${:.2}", option_pnl),
                 },
                 ResultRow {
                     metric: "Hedge P&L".into(),
@@ -81,40 +84,19 @@ impl BacktestOutputHandler {
                 },
                 ResultRow {
                     metric: "Total P&L (with hedge)".into(),
-                    value: format!("${:.2}", total_with_hedge),
-                },
-                ResultRow {
-                    metric: "Avg P&L per Trade".into(),
-                    value: if result.successful_trades() > 0 {
-                        format!(
-                            "${:.2}",
-                            total_with_hedge
-                                / rust_decimal::Decimal::from(result.successful_trades())
-                        )
-                    } else {
-                        "$0.00".into()
-                    },
+                    value: format!("${:.2}", total_pnl),
                 },
             ]);
         } else {
-            rows.extend(vec![
-                ResultRow {
-                    metric: "Total P&L".into(),
-                    value: format!("${:.2}", total_pnl),
-                },
-                ResultRow {
-                    metric: "Avg P&L per Trade".into(),
-                    value: if result.successful_trades() > 0 {
-                        format!(
-                            "${:.2}",
-                            total_pnl / rust_decimal::Decimal::from(result.successful_trades())
-                        )
-                    } else {
-                        "$0.00".into()
-                    },
-                },
-            ]);
+            rows.push(ResultRow {
+                metric: "Total P&L".into(),
+                value: format!("${:.2}", total_pnl),
+            });
         }
+        rows.push(ResultRow {
+            metric: "Avg P&L per Trade".into(),
+            value: format!("${:.2}", summary.avg_pnl),
+        });
 
         rows.extend(vec![
             ResultRow {
@@ -329,7 +311,7 @@ impl BacktestOutputHandler {
 
         let total_costs = result.total_trading_costs();
         let gross_pnl = result.total_gross_pnl();
-        let net_pnl = result.total_pnl();
+        let net_pnl = result.option_summary().total_pnl;
         let slippage = result.total_slippage();
         let commissions = result.total_commissions();
         let cost_impact = result.cost_impact_pct();

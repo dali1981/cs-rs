@@ -254,6 +254,8 @@ PY
   fi
 }
 
+prod_code_check "no BacktestResult::total_pnl_with_hedge alias" 'pub fn total_pnl_with_hedge\b' cs-backtest/src/engine/backtest_use_case/
+prod_code_check "no inline Avg P&L division in cs-cli" 'Decimal::from\(result\.successful_trades\(\)\)' cs-cli/src/output/
 prod_code_check "one DEFAULT_RISK_FREE_RATE"   'const\s+DEFAULT_RISK_FREE_RATE\b' '!cs-analytics/src/black_scholes.rs'
 prod_code_check "no literal risk-free rate"    'risk_free_rate\s*[:=]\s*0\.05\b'
 prod_code_check "no positional rate literal"   ',\s*0\.05\b|^\s*0\.05\s*,?\s*$' cs-position/src/hedging/engine.rs cs-position/src/attribution/mod.rs

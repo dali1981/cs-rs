@@ -442,11 +442,10 @@ pub fn unit_snapshot_from_structured_result(
         (None, None)
     } else {
         let premium = |price: fn(&LegExecutionRecord) -> PerShare| {
-            let sum = result
-                .legs
-                .iter()
-                .fold(PerShare::ZERO, |acc, l| acc + price(l).abs());
-            sum.to_per_contract().value()
+            let sum = result.legs.iter().fold(Decimal::ZERO, |acc, l| {
+                acc + price(l).abs().value() * Decimal::from(l.qty.get())
+            });
+            PerShare::new(sum).to_per_contract().value()
         };
         (
             Some(premium(|l| l.entry_price)),
@@ -900,6 +899,7 @@ mod tests {
                     expiration: exp,
                     option_type: CallPut::Call,
                     position: LegPosition::Short,
+                    qty: std::num::NonZeroU32::MIN,
                     entry_price: PerShare::new(Decimal::from(4)),
                     exit_price: PerShare::new(Decimal::new(250, 2)),
                     entry_iv: Some(0.40),
@@ -917,6 +917,7 @@ mod tests {
                     expiration: exp,
                     option_type: CallPut::Put,
                     position: LegPosition::Short,
+                    qty: std::num::NonZeroU32::MIN,
                     entry_price: PerShare::new(Decimal::from(4)),
                     exit_price: PerShare::new(Decimal::new(250, 2)),
                     entry_iv: Some(0.40),

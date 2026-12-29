@@ -11,7 +11,9 @@
 mod convert;
 mod record;
 mod statistics;
+mod summary;
 
 pub use convert::ToPnlRecord;
 pub use record::TradePnlRecord;
 pub use statistics::{per_trade_sharpe, sample_std, PnlStatistics};
+pub use summary::{LegSummaries, LegSummaryKey, PnlSummary};

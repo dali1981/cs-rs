@@ -207,6 +207,7 @@ pub(crate) mod tests {
             expiration,
             option_type,
             position,
+            qty: std::num::NonZeroU32::MIN,
             entry_price: PerShare::new(Decimal::new(300, 2)),
             exit_price: PerShare::new(Decimal::new(200, 2)),
             entry_iv,

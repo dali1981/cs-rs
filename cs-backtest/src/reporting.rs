@@ -12,7 +12,7 @@ use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::{BacktestResult, MatrixBacktestResult, TradeResultMethods};
+use crate::{BacktestResult, MatrixBacktestResult};
 
 /// Buying-power usage and return on it, on the run's initial or maintenance requirement.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -106,7 +106,7 @@ impl BacktestResult<StructuredTradeResult> {
             if denom.is_zero() {
                 continue;
             }
-            if let Some(roc) = decimal_to_f64(trade.net_total_pnl() / denom) {
+            if let Some(roc) = decimal_to_f64(trade.net_total_pnl().value() / denom) {
                 trade_rocs.push(roc);
             }
         }
@@ -114,11 +114,7 @@ impl BacktestResult<StructuredTradeResult> {
             return None;
         }
 
-        let total_pnl = if self.has_hedging() {
-            self.total_pnl_with_hedge()
-        } else {
-            self.total_pnl()
-        };
+        let total_pnl = self.total_pnl();
         let portfolio_roc = if portfolio_max_bpr.is_zero() {
             0.0
         } else {
@@ -165,9 +161,9 @@ impl MatrixBacktestResult {
                 let n = trades.len();
                 let wins = trades
                     .iter()
-                    .filter(|r| r.net_total_pnl() > Decimal::ZERO)
+                    .filter(|r| r.net_total_pnl().value() > Decimal::ZERO)
                     .count();
-                let total_pnl: Decimal = trades.iter().map(|r| r.net_total_pnl()).sum();
+                let total_pnl: Decimal = trades.iter().map(|r| r.net_total_pnl().value()).sum();
                 let returns: Vec<f64> = trades
                     .iter()
                     .filter_map(|r| {
@@ -179,7 +175,7 @@ impl MatrixBacktestResult {
                         if denom <= Decimal::ZERO {
                             return None;
                         }
-                        (r.net_total_pnl() / denom * Decimal::from(100)).to_f64()
+                        (r.net_total_pnl().value() / denom * Decimal::from(100)).to_f64()
                     })
                     .collect();
                 let all_print = trades

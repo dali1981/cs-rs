@@ -170,7 +170,7 @@ pub struct PyBacktestResult {
     pub total_opportunities: usize,
     /// Share of trades with positive hedge-included P&L, in [0, 1]
     win_rate: f64,
-    /// Option-leg P&L summed over trades, USD
+    /// Total P&L (hedge included when hedged) summed over trades, USD
     total_pnl: f64,
     /// `total_pnl` per trade, USD
     avg_pnl: f64,
@@ -324,13 +324,14 @@ impl PyBacktestUseCase {
             .iter()
             .map(PyTradeResult::try_from_structured)
             .collect::<PyResult<Vec<_>>>()?;
+        let summary = result.summary();
 
         Ok(PyBacktestResult {
             results,
             total_opportunities: result.total_opportunities,
-            win_rate: result.win_rate(),
-            total_pnl: usd(result.total_pnl())?,
-            avg_pnl: usd(result.avg_pnl())?,
+            win_rate: summary.win_rate,
+            total_pnl: usd(summary.total_pnl)?,
+            avg_pnl: usd(summary.avg_pnl)?,
         })
     }
 

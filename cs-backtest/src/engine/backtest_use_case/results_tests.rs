@@ -310,3 +310,162 @@ fn dom05_accounting_statistics_keeps_trades_separates_costs_and_supports_bpr() {
     let nan_prem_stats = nan_bt.accounting_statistics_for_basis(ReturnBasis::Premium);
     assert_eq!(nan_prem_stats.basis_coverage, (1, 1));
 }
+
+#[test]
+fn total_and_average_pnl_include_the_hedge() {
+    let result = hedged_backtest(vec![Hedged {
+        pnl: Decimal::new(-50727, 2),
+        total: Some(Decimal::new(23082, 2)),
+    }]);
+    assert_eq!(result.total_pnl(), Decimal::new(23082, 2));
+    assert_eq!(result.avg_pnl(), Decimal::new(23082, 2));
+}
+
+fn hedged_backtest(results: Vec<Hedged>) -> BacktestResult<Hedged> {
+    BacktestResult {
+        total_opportunities: results.len(),
+        results,
+        dropped_events: Vec::new(),
+        return_basis: ReturnBasis::Premium,
+        margin_config: MarginConfig::default(),
+        hedge_capital_basis: HedgeCapitalBasis::default(),
+        hedge_margin_rate: DEFAULT_HEDGE_MARGIN_RATE,
+    }
+}
+
+/// A trade with every P&L component: option, gross hedge, hedge cost, legs
+#[derive(Default)]
+struct Parts {
+    option: i64,
+    hedge: Option<(i64, i64)>,
+    legs: Vec<LegExecutionRecord>,
+}
+
+impl TradeResultMethods for Parts {
+    fn is_winner(&self) -> bool {
+        self.net_total_pnl() > Decimal::ZERO
+    }
+    fn pnl(&self) -> Decimal {
+        Decimal::new(self.option, 2)
+    }
+    fn pnl_pct(&self) -> Decimal {
+        self.pnl()
+    }
+    fn pnl_pct_basis(&self) -> Decimal {
+        Decimal::from(100)
+    }
+    fn has_hedge_data(&self) -> bool {
+        self.hedge.is_some()
+    }
+    fn hedge_pnl(&self) -> Option<Decimal> {
+        self.hedge.map(|h| Decimal::new(h.0, 2))
+    }
+    fn hedge_cost(&self) -> Decimal {
+        Decimal::new(self.hedge.map_or(0, |h| h.1), 2)
+    }
+    fn total_pnl_with_hedge(&self) -> Option<Decimal> {
+        self.net_hedge_pnl().map(|h| self.pnl() + h)
+    }
+    fn legs(&self) -> &[LegExecutionRecord] {
+        &self.legs
+    }
+}
+
+fn of_parts(results: Vec<Parts>) -> BacktestResult<Parts> {
+    BacktestResult {
+        total_opportunities: results.len(),
+        results,
+        dropped_events: Vec::new(),
+        return_basis: ReturnBasis::Premium,
+        margin_config: MarginConfig::default(),
+        hedge_capital_basis: HedgeCapitalBasis::default(),
+        hedge_margin_rate: DEFAULT_HEDGE_MARGIN_RATE,
+    }
+}
+
+#[test]
+fn option_and_hedge_slices_add_up_to_the_total() {
+    let result = of_parts(vec![
+        Parts {
+            option: -50727,
+            hedge: Some((73933, 124)),
+            ..Default::default()
+        },
+        Parts {
+            option: 20000,
+            hedge: Some((-25000, 500)),
+            ..Default::default()
+        },
+        Parts {
+            option: -10000,
+            ..Default::default()
+        },
+    ]);
+    let (option, hedge, total) = (
+        result.option_summary(),
+        result.hedge_summary().unwrap(),
+        result.summary(),
+    );
+    assert_eq!(option.total_pnl, Decimal::new(-40727, 2));
+    assert_eq!(hedge.total_pnl, Decimal::new(48309, 2));
+    assert_eq!(option.total_pnl + hedge.total_pnl, total.total_pnl);
+    assert_eq!((option.count, hedge.count, total.count), (3, 2, 3));
+    assert_eq!(option.win_rate, 1.0 / 3.0);
+    assert_eq!(hedge.win_rate, 0.5);
+    assert_eq!(total.win_rate, 1.0 / 3.0);
+    assert_eq!(result.total_pnl(), total.total_pnl);
+    assert_eq!(result.avg_pnl(), total.avg_pnl);
+    assert_eq!(result.win_rate(), total.win_rate);
+    assert!(of_parts(vec![Parts::default()]).hedge_summary().is_none());
+}
+
+/// A long call bought at 2.00 and sold at `exit` cents
+fn call_leg(exit: i64) -> LegExecutionRecord {
+    LegExecutionRecord {
+        symbol: "TEST".into(),
+        strike: Strike::new(Decimal::from(100)).unwrap(),
+        expiration: chrono::NaiveDate::from_ymd_opt(2025, 2, 21).unwrap(),
+        option_type: CallPut::Call,
+        position: LegPosition::Long,
+        qty: std::num::NonZeroU32::MIN,
+        entry_price: PerShare::new(Decimal::from(2)),
+        exit_price: PerShare::new(Decimal::new(exit, 2)),
+        entry_iv: None,
+        exit_iv: None,
+        entry_delta: None,
+        entry_gamma: None,
+        entry_theta: None,
+        entry_vega: None,
+        entry_source: None,
+        exit_source: None,
+    }
+}
+
+#[test]
+fn leg_summaries_sum_leg_fills_and_report_combo_trades() {
+    // Combo P&L $80 differs from its legs' $50 (price improvement)
+    let result = of_parts(vec![
+        Parts {
+            option: 8000,
+            legs: vec![call_leg(250), call_leg(200)],
+            ..Default::default()
+        },
+        Parts {
+            option: -3000,
+            legs: vec![call_leg(150), call_leg(200)],
+            ..Default::default()
+        },
+        Parts {
+            option: 1000,
+            ..Default::default()
+        },
+    ]);
+    let legs = result.leg_summaries();
+    assert_eq!((legs.trades_with_legs, legs.total_trades), (2, 3));
+    assert_eq!(legs.by_leg.len(), 2);
+    let first = legs.by_leg.values().next().unwrap();
+    assert_eq!((first.count, first.total_pnl), (2, Decimal::ZERO));
+    assert_eq!(first.avg_winner, Decimal::from(50));
+    assert_eq!(result.option_summary().total_pnl, Decimal::from(60));
+    assert_eq!(result.summary().total_pnl, Decimal::from(60));
+}

@@ -1,12 +1,17 @@
 //! `BacktestResult` and its trade, accounting, cost and P&L statistics.
 
+use std::collections::BTreeMap;
+
 use cs_domain::decimal_to_f64;
 use rust_decimal::Decimal;
 use tracing::warn;
 
 use super::TradeGenerationError;
 
-use cs_domain::pnl::{per_trade_sharpe, sample_std, PnlStatistics, ToPnlRecord, TradePnlRecord};
+use cs_domain::pnl::{
+    per_trade_sharpe, sample_std, LegSummaries, LegSummaryKey, PnlStatistics, PnlSummary,
+    ToPnlRecord, TradePnlRecord,
+};
 use cs_domain::*;
 
 /// Backtest execution result
@@ -39,6 +44,18 @@ pub trait TradeResultMethods {
     }
     fn total_pnl_with_hedge(&self) -> Option<Decimal> {
         None
+    }
+    /// Hedge transaction costs; zero when unhedged
+    fn hedge_cost(&self) -> Decimal {
+        Decimal::ZERO
+    }
+    /// Hedge P&L after its costs
+    fn net_hedge_pnl(&self) -> Option<Decimal> {
+        self.hedge_pnl().map(|h| h - self.hedge_cost())
+    }
+    /// Leg fills; empty when the trade was priced as one combo
+    fn legs(&self) -> &[LegExecutionRecord] {
+        &[]
     }
     /// The trade's P&L with its hedge, when it was hedged
     fn net_total_pnl(&self) -> Decimal {
@@ -85,6 +102,20 @@ impl TradeResultMethods for StructuredTradeResult {
     fn hedge_pnl(&self) -> Option<Decimal> {
         self.hedge_pnl.map(|v| v.value())
     }
+    fn hedge_cost(&self) -> Decimal {
+        self.hedge_position
+            .as_ref()
+            .map_or(Decimal::ZERO, |p| p.total_cost)
+    }
+    fn legs(&self) -> &[LegExecutionRecord] {
+        &self.legs
+    }
+    fn net_total_pnl(&self) -> Decimal {
+        StructuredTradeResult::net_total_pnl(self).value()
+    }
+    fn net_hedge_pnl(&self) -> Option<Decimal> {
+        StructuredTradeResult::net_hedge_pnl(self).map(|v| v.value())
+    }
     fn total_pnl_with_hedge(&self) -> Option<Decimal> {
         self.total_pnl_with_hedge.map(|v| v.value())
     }
@@ -97,51 +128,63 @@ impl TradeResultMethods for StructuredTradeResult {
 }
 
 impl<R: TradeResultMethods> BacktestResult<R> {
-    /// Share of trades whose P&L, hedge included, is positive. The option
-    /// leg alone counted a hedged trade that made money as a loser (RS-4.4).
+    /// Option P&L only, net of trading costs
+    pub fn option_summary(&self) -> PnlSummary {
+        PnlSummary::from_pnls(self.results.iter().map(|r| r.pnl()))
+    }
+
+    /// Hedge P&L after hedge costs, over the hedged trades; `None` when no
+    /// trade was hedged
+    pub fn hedge_summary(&self) -> Option<PnlSummary> {
+        self.has_hedging()
+            .then(|| PnlSummary::from_pnls(self.results.iter().filter_map(|r| r.net_hedge_pnl())))
+    }
+
+    /// Total P&L, hedge included. The option leg alone counted a hedged trade
+    /// that made money as a loser (RS-4.4).
+    pub fn summary(&self) -> PnlSummary {
+        PnlSummary::from_pnls(self.results.iter().map(|r| r.net_total_pnl()))
+    }
+
+    /// Gross option P&L by leg position. Combo-priced trades have no leg
+    /// fills and are only counted in `total_trades`.
+    pub fn leg_summaries(&self) -> LegSummaries {
+        let mut pnls: BTreeMap<LegSummaryKey, Vec<Decimal>> = BTreeMap::new();
+        for result in &self.results {
+            for (leg_index, leg) in result.legs().iter().enumerate() {
+                let key = LegSummaryKey {
+                    leg_index,
+                    position: leg.position,
+                    option_type: leg.option_type,
+                };
+                pnls.entry(key).or_default().push(leg.gross_pnl().value());
+            }
+        }
+        LegSummaries {
+            by_leg: pnls
+                .into_iter()
+                .map(|(key, pnls)| (key, PnlSummary::from_pnls(pnls)))
+                .collect(),
+            trades_with_legs: self.results.iter().filter(|r| !r.legs().is_empty()).count(),
+            total_trades: self.results.len(),
+        }
+    }
+
     pub fn win_rate(&self) -> f64 {
-        let winners = self
-            .results
-            .iter()
-            .filter(|r| r.net_total_pnl() > Decimal::ZERO)
-            .count();
-        let successful_trades = self.results.len();
-        if successful_trades == 0 {
-            0.0
-        } else {
-            winners as f64 / successful_trades as f64
-        }
+        self.summary().win_rate
     }
 
-    pub fn total_pnl(&self) -> rust_decimal::Decimal {
-        self.results.iter().map(|r| r.pnl()).sum()
+    pub fn total_pnl(&self) -> Decimal {
+        self.summary().total_pnl
     }
 
-    /// Option-leg `total_pnl` per trade; zero when there are no trades.
-    pub fn avg_pnl(&self) -> rust_decimal::Decimal {
-        if self.results.is_empty() {
-            Decimal::ZERO
-        } else {
-            self.total_pnl() / Decimal::from(self.results.len())
-        }
+    pub fn avg_pnl(&self) -> Decimal {
+        self.summary().avg_pnl
     }
 
     /// Check if any trades have hedging data
     pub fn has_hedging(&self) -> bool {
         self.results.iter().any(|r| r.has_hedge_data())
-    }
-
-    /// Total hedge P&L from all trades
-    pub fn total_hedge_pnl(&self) -> rust_decimal::Decimal {
-        self.results.iter().filter_map(|r| r.hedge_pnl()).sum()
-    }
-
-    /// Total P&L including hedges
-    pub fn total_pnl_with_hedge(&self) -> rust_decimal::Decimal {
-        self.results
-            .iter()
-            .map(|r| r.total_pnl_with_hedge().unwrap_or(r.pnl()))
-            .sum()
     }
 
     pub fn successful_trades(&self) -> usize {
@@ -195,8 +238,8 @@ impl<R: TradeResultMethods> BacktestResult<R> {
     }
 
     /// Average winning trade (in dollars, hedge included)
-    pub fn avg_winner(&self) -> rust_decimal::Decimal {
-        average_pnl(&self.winners())
+    pub fn avg_winner(&self) -> Decimal {
+        self.summary().avg_winner
     }
 
     /// Average winning trade (in percent, hedge included)
@@ -205,8 +248,8 @@ impl<R: TradeResultMethods> BacktestResult<R> {
     }
 
     /// Average losing trade (in dollars, hedge included)
-    pub fn avg_loser(&self) -> rust_decimal::Decimal {
-        average_pnl(&self.losers())
+    pub fn avg_loser(&self) -> Decimal {
+        self.summary().avg_loser
     }
 
     /// Average losing trade (in percent, hedge included)
@@ -224,15 +267,6 @@ impl<R: TradeResultMethods> BacktestResult<R> {
     /// Number of executed trades with at least one degraded optional enrichment.
     pub fn degraded_trade_count(&self) -> usize {
         count_degraded_trades(self.results.iter().map(|r| r.degraded_enrichments()))
-    }
-}
-
-fn average_pnl<R: TradeResultMethods>(results: &[&R]) -> Decimal {
-    if results.is_empty() {
-        Decimal::ZERO
-    } else {
-        let sum: Decimal = results.iter().map(|r| r.net_total_pnl()).sum();
-        sum / Decimal::from(results.len())
     }
 }
 

@@ -63,7 +63,10 @@ pub use payoff::{
     has_entry_static_arb_violation, theoretical_max_loss_per_share,
     unclamped_max_terminal_pnl_per_share, unclamped_min_terminal_pnl_per_share, wider_wing_width,
 };
-pub use pnl::{per_trade_sharpe, sample_std, PnlStatistics, ToPnlRecord, TradePnlRecord};
+pub use pnl::{
+    per_trade_sharpe, sample_std, LegSummaries, LegSummaryKey, PnlStatistics, PnlSummary,
+    ToPnlRecord, TradePnlRecord,
+};
 pub use position::{
     DailyAttribution, DailyMarkSnapshot, PositionAttribution, PositionGreeks, PositionSnapshot,
 };
