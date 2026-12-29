@@ -5,7 +5,7 @@
 
 ## Execution Protocol
 
-Follow [`.agents/skills/session-execution/SKILL.md`](../../../.agents/skills/session-execution/SKILL.md) for every session:
+Follow the user-level `session-execution` skill for every session:
 
 1. **Approval gate (done):** Approved and activated under `work/active/one-execution-path/` on branch `refactor/one-execution-path` (cut from `chore/believable-gates` @ `6e93e12`).
 2. **Phase 0–1 (per session):** Read-only discovery + `rg` pre-flight check across all crates/tests/docs/scripts, surface any unexpected callers or decisions, stop for owner sign-off before editing.

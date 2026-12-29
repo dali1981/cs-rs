@@ -2,7 +2,7 @@
 
 - **Status:** Provisional list for the owner. No gate has been changed.
 - **Date:** 2026-12-29 · read at `d97673b`
-- **Rules:** [`clean-design`](../../../.agents/skills/clean-design/SKILL.md)
+- **Rules:** the user-level `clean-design` skill
 
 Many of today's checks in `scripts/check_arch.sh` look for one named mistake (a deleted type, a known constant). They stop that mistake from returning and do not catch a new one of the same kind.
 

@@ -65,7 +65,7 @@ Delete dead duplicates first (`S01`) so consolidation only touches live code. Is
 
 ## Execution & Parity Rules
 
-- Follow [`.agents/skills/session-execution/SKILL.md`](../../../.agents/skills/session-execution/SKILL.md) (Phase 0 discovery → Phase 1 approval → red-phase uncommitted implementation → owner review → commit) and [`CONSTRAINTS.md`](../../../CONSTRAINTS.md).
+- Follow the user-level `session-execution` skill (Phase 0 discovery → Phase 1 approval → red-phase uncommitted implementation → owner review → commit) and [`CONSTRAINTS.md`](../../../CONSTRAINTS.md).
 - One session = one code commit (plus a follow-up docs commit recording its SHA in [`STATUS.md`](STATUS.md)).
 - **Parity sessions (`S01`, `S02`, `S04`):** `fixtures/demo_golden.txt` byte-identical and `configs/reference.toml` exact match against [`one-execution-path/STATUS.md`](../2026-12-26-01-cleanup-03-one-execution-path/STATUS.md) (`743a982`).
 - **Moving-number sessions (`S03`, `S05`, `S06`):** record exact before/after metrics and root cause in [`STATUS.md`](STATUS.md); never update `fixtures/demo_golden.txt` without that record.
