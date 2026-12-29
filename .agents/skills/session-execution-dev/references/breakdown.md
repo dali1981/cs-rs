@@ -34,7 +34,7 @@ After approval, write:
 - `work/specs/PROGRAM-<name>.md` with the order and the dependencies, if there is more
   than one initiative;
 - for a review, the initiatives and state of every row in `REVIEW-POINTS.md`. Every
-  finding has a row;
+  finding has a row. For a loose note, its state;
 - the list in `work/README.md`.
 
 Do not write `PLAN.md` or session cards. STOP and report what was written.
