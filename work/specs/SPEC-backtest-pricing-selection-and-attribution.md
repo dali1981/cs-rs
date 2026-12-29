@@ -3,11 +3,11 @@
 - **Status:** Staged for Groups A–D in [`work/active/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/`](../active/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/README.md) (Group E deferred to its own spec; §7 policy decisions deferred)
 - **Interactive HTML Companion:** [SPEC-backtest-pricing-selection-and-attribution.html](SPEC-backtest-pricing-selection-and-attribution.html)
 - **Related Diagnostic Notebooks:**
-  - [01_pre_earnings_calendar_audit_v2.py](../../notebooks/01_pre_earnings_calendar_audit_v2.py)
-  - [02_cross_earnings_calendar_audit.py](../../notebooks/02_cross_earnings_calendar_audit.py)
-  - [03_pre_earnings_straddle_audit.py](../../notebooks/03_pre_earnings_straddle_audit.py)
-  - [04_pre_earnings_iron_butterfly_audit.py](../../notebooks/04_pre_earnings_iron_butterfly_audit.py)
-  - [05_iron_butterfly_max_loss_study.py](../../notebooks/05_iron_butterfly_max_loss_study.py) *(dedicated standalone study for iron butterfly wing selection & `max_loss`)*
+  - [01_pre_earnings_calendar_audit_v2.py](../../notebooks/legacy/01_pre_earnings_calendar_audit_v2.py)
+  - [02_cross_earnings_calendar_audit.py](../../notebooks/legacy/02_cross_earnings_calendar_audit.py)
+  - [03_pre_earnings_straddle_audit.py](../../notebooks/legacy/03_pre_earnings_straddle_audit.py)
+  - [04_pre_earnings_iron_butterfly_audit.py](../../notebooks/legacy/04_pre_earnings_iron_butterfly_audit.py)
+  - [05_iron_butterfly_max_loss_study.py](../../notebooks/legacy/05_iron_butterfly_max_loss_study.py) *(dedicated standalone study for iron butterfly wing selection & `max_loss`)*
 
 ---
 
@@ -114,13 +114,13 @@ When a stock moves sharply ITM (e.g., `B` — Barrick Gold, `K=21.5` Call with `
 On `pre-iron-butterfly`, `125 / 203` trades snapped to asymmetric wings, the old upper-wing-only formula yielded negative `max_loss` (`NOW: -$841.69`, `RBRK: -$202.17`), and `5` trades had `entry_credit > wider_wing * 100` (`COIN`, `COST`, `ASML`, `FUTU`, `SNOW`).
 
 ### Key Evidence Uncovered in Dedicated Study Notebook
-See **[notebooks/05_iron_butterfly_max_loss_study.py](../../notebooks/05_iron_butterfly_max_loss_study.py)** (executed cleanly with raw unclamped numbers and Polygon leg traces):
+See **[notebooks/05_iron_butterfly_max_loss_study.py](../../notebooks/legacy/05_iron_butterfly_max_loss_study.py)** (executed cleanly with raw unclamped numbers and Polygon leg traces):
 - On **`RBRK`** (`center=90`, requested `w=10`), `80.0` Put **had already traded by `09:35 ET`**, yet the selector still picked `lo=65` (`-$25` wing)!
 - On **`NOW`** (`center=940`, requested `w=10`), `910` Put **never even traded all day** (while `930` Put traded later in the day), yet the selector picked `lo=910` (`-$30` wing)!
 - On **`COIN`**, **`COST`**, and **`MSTR`**, even `4/4` real Polygon `Print`s traded at different minutes inside the 30-minute window while spot moved, causing `entry_credit > wing_width` or `exit_cost > wing_width`.
 
 ### Normative Disposition
-- **Do not clamp or bury this inside a multi-topic thread.** Treat iron butterfly wing selection + `max_loss` computation as its **own dedicated investigation & task** after reviewing [05_iron_butterfly_max_loss_study.py](../../notebooks/05_iron_butterfly_max_loss_study.py).
+- **Do not clamp or bury this inside a multi-topic thread.** Treat iron butterfly wing selection + `max_loss` computation as its **own dedicated investigation & task** after reviewing [05_iron_butterfly_max_loss_study.py](../../notebooks/legacy/05_iron_butterfly_max_loss_study.py).
 
 ---
 
@@ -148,4 +148,4 @@ Before executing new features, the current uncommitted working-tree prototype sh
 4. **Task Group D — Condition-Tagged Pricing Framework & Impact Studies (Points 2 & 3):**
    - Investigate zero-call-volume exit cases (`HCA`, `JLL`, `SRE`, `UNP`, `CVE`), define explicit opt-in condition pricing strategies (including deep-ITM outside core IV surface) with mandatory leg/trade tags, and run clean with-vs-without impact studies.
 5. **Task Group E — Deferred to Its Own Dedicated Spec & Session (Point 6):**
-   - Out of scope for `work/active/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/`; will receive its own dedicated spec and session starting from [05_iron_butterfly_max_loss_study.py](../../notebooks/05_iron_butterfly_max_loss_study.py).
+   - Out of scope for `work/active/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/`; will receive its own dedicated spec and session starting from [05_iron_butterfly_max_loss_study.py](../../notebooks/legacy/05_iron_butterfly_max_loss_study.py).

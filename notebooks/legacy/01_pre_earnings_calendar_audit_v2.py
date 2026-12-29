@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path.cwd()))
 import audit_lib as al
 
 al.configure_style()
-RUN_DIR = Path("../results/post-refactor-baseline-2026-11-28/runs")
+RUN_DIR = Path("../../results/post-refactor-baseline-2026-11-28/runs")
 art = al.load_run_artifact(RUN_DIR / "pre-calendar.json")
 art_before = al.load_run_artifact(RUN_DIR / "pre-fix-backup/pre-calendar.json")
 print(f"Loaded post-fix run: {len(art['trades'])} trades / {art['total_opportunities']} opportunities (pre-fix: {len(art_before['trades'])} trades)")

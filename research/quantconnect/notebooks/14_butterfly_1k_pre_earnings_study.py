@@ -1,7 +1,7 @@
 # %% [markdown]
 # # Small-Account ($1,000) Pre-Earnings Symmetric Butterfly Study — Pure Mid Primary (2022–2025)
 #
-# Apples-to-apples follow-up to `notebooks/13_small_account_1k_pre_earnings_study.py`, replacing
+# Apples-to-apples follow-up to `research/quantconnect/notebooks/13_small_account_1k_pre_earnings_study.py`, replacing
 # straddles/strangles with **6 strictly symmetric butterflies** (3 Long Iron Butterflies = capped
 # long-vol straddles; 3 Long Call Butterflies = short-vol/pin debit flies) on QuantConnect OPRA
 # minute `QuoteBar`s (Project `41523834`, FY2022–FY2025, `13,071` rows, ObjectStore prefix
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from pathlib import Path
 
 import matplotlib
@@ -65,10 +66,10 @@ if IN_QC_QUANTBOOK:
     SUMMARY = None
     OUT_DIR = Path(".")
 else:
-    SCRIPT_DIR = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd() / "notebooks"
+    SCRIPT_DIR = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd() / "research" / "quantconnect" / "notebooks"
     if not (SCRIPT_DIR / "output").exists():
-        SCRIPT_DIR = Path.cwd() / "notebooks"
-    OUT_DIR = SCRIPT_DIR / "output" / "butterfly_1k"
+        SCRIPT_DIR = Path.cwd()
+    OUT_DIR = Path(os.environ.get("QC_OUT_DIR") or SCRIPT_DIR / "output" / "butterfly_1k")
     SUMMARY_PATH = OUT_DIR / "qc_summary_butterfly_2022_2025.json"
     SUMMARY = json.loads(SUMMARY_PATH.read_text(encoding="utf-8"))
     OUT_DIR.mkdir(parents=True, exist_ok=True)

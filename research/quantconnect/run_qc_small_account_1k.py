@@ -2,7 +2,7 @@
 
 Guarantees:
 - Never modifies research.ipynb or any local file other than writing outputs under
-  notebooks/output/small_account_1k/.
+  research/quantconnect/notebooks/output/small_account_1k/.
 - Uploads qc_small_account_1k_study.py as a NEW file in QC project 41523834.
 - Temporarily swaps main.py to a 4-line launcher inside try/finally and restores the exact
   original main.py verbatim (verifying length and SHA-256 hash).
@@ -34,7 +34,7 @@ COMPLETED_COLLECT_BTS = {
     "collect_2024": "d470a86d4e3f7dcac85ecb6487c41a4c",
     "collect_2025": "83085df9438067c460c475f3ab3fedad",
 }
-OUT_DIR = REPO_ROOT / "notebooks" / "output" / "small_account_1k"
+OUT_DIR = Path(__file__).resolve().parent / "notebooks" / "output" / "small_account_1k"
 ENV_PATH = REPO_ROOT / ".env"
 
 

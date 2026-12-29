@@ -3,6 +3,7 @@
 - **Implements Spec:** [`SPEC-nothing-stale.md`](../../../specs/SPEC-nothing-stale.md) (R5)
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-nothing-stale.md`](../audits/AUDIT-nothing-stale.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings:** `PRG-11` (`D5 = A`), `LAY-15`
+- **State:** Done
 - **Depends on:** [S01](S01-dead-code-deps-and-stubs.md)–[S04](S04-engine-split-parallel-and-hedging-ports.md)
 
 > [!CAUTION]

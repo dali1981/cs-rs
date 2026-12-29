@@ -6,7 +6,7 @@ Guarantees:
 - Temporarily swaps main.py to a launcher inside try/finally and restores the exact canonical
   original main.py (qc_pre_earnings_grid.py: len=25004, sha256=5927ecf000d0c57c...).
 - Waits for completed==True and status not starting with "In Progress" before reading logs.
-- Saves aggregated plain-text JSON summary under notebooks/output/butterfly_1k/.
+- Saves aggregated plain-text JSON summary under research/quantconnect/notebooks/output/butterfly_1k/.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ STUDY_PATH = Path(__file__).resolve().parent / STUDY_FILENAME
 CANON_MAIN_PATH = Path(__file__).resolve().parent / "qc_pre_earnings_grid.py"
 EXPECTED_MAIN_LEN = 25004
 EXPECTED_MAIN_SHA16 = "5927ecf000d0c57c"
-OUT_DIR = REPO_ROOT / "notebooks" / "output" / "butterfly_1k"
+OUT_DIR = Path(__file__).resolve().parent / "notebooks" / "output" / "butterfly_1k"
 ENV_PATH = REPO_ROOT / ".env"
 
 

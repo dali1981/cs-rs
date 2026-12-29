@@ -48,8 +48,8 @@ Across **FY2022–FY2025** on real QuantConnect OPRA minute `QuoteBar`s (11,105 
 
 | File                                                                                                                        | Role                                                            |
 | :-------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------- |
-| [`qc_small_account_1k_study.py`](../research/quantconnect/qc_small_account_1k_study.py)                                     | QC Cloud `QCAlgorithm` (`collect` / `analyze`, plain-text JSON) |
-| [`run_qc_small_account_1k.py`](../research/quantconnect/run_qc_small_account_1k.py)                                         | API v2 runner; restores canonical `main.py` (25,004 B)          |
+| [`qc_small_account_1k_study.py`](../qc_small_account_1k_study.py)                                     | QC Cloud `QCAlgorithm` (`collect` / `analyze`, plain-text JSON) |
+| [`run_qc_small_account_1k.py`](../run_qc_small_account_1k.py)                                         | API v2 runner; restores canonical `main.py` (25,004 B)          |
 | [`13_small_account_1k_pre_earnings_study.py`](../notebooks/13_small_account_1k_pre_earnings_study.py)                       | Dual-mode (`QuantBook` / local) `# %%` notebook                 |
 | [`qc_summary_2022_2025.json`](../notebooks/output/small_account_1k/qc_summary_2022_2025.json)                               | Aggregated statistics JSON (317,682 B unpacked)                 |
 | [`01_affordability_and_debit_bins.png`](../notebooks/output/small_account_1k/01_affordability_and_debit_bins.png)           | Affordability CDFs + debit-bin returns                          |
@@ -58,7 +58,7 @@ Across **FY2022–FY2025** on real QuantConnect OPRA minute `QuoteBar`s (11,105 
 | [`04_1k_portfolio_survival_and_equity.png`](../notebooks/output/small_account_1k/04_1k_portfolio_survival_and_equity.png)   | $1,000 T+1 equity curves & bootstrap ruin risk                  |
 | [`05_minimum_capital_scaling.png`](../notebooks/output/small_account_1k/05_minimum_capital_scaling.png)                     | Capital scaling ($500 to $50,000)                               |
 
-*(Reproduce locally via `python notebooks/13_small_account_1k_pre_earnings_study.py`; reproduce on QC Cloud via `run_qc_small_account_1k.py` or `--analyze-only`.)*
+*(Reproduce locally via `python research/quantconnect/notebooks/13_small_account_1k_pre_earnings_study.py`; reproduce on QC Cloud via `run_qc_small_account_1k.py` or `--analyze-only`.)*
 
 ---
 
@@ -72,7 +72,7 @@ Across **FY2022–FY2025** on real QuantConnect OPRA minute `QuoteBar`s (11,105 
 | Collect FY2025    | [`83085df9...`](https://www.quantconnect.com/terminal/41523834#open/83085df9438067c460c475f3ab3fedad) | 2025      | Completed (err=0) | 2,909 rows / 625 ev (903,221 B) |
 | Analyze 2022–2025 | [`4b9d0335...`](https://www.quantconnect.com/terminal/41523834#open/4b9d0335d6eb10dd6b978107a8a6984b) | 2022–2025 | Completed (err=0) | 11,105 rows, 96,195-char JSON   |
 
-Full IDs: FY2022 `615dc66e91c14ef0913ce2507a909d40`, FY2023 `a87dcddd9885fb43a202899e07b547b7`, FY2024 `d470a86d4e3f7dcac85ecb6487c41a4c`, FY2025 `83085df9438067c460c475f3ab3fedad`, Analyze `4b9d0335d6eb10dd6b978107a8a6984b` (superseding earlier truncated run `7420031e63eed9dfe79829e7377d7102`). Project `main.py` restored verbatim from [`qc_pre_earnings_grid.py`](../research/quantconnect/qc_pre_earnings_grid.py) (25,004 B, SHA-256 `5927ecf000d0c57c`).
+Full IDs: FY2022 `615dc66e91c14ef0913ce2507a909d40`, FY2023 `a87dcddd9885fb43a202899e07b547b7`, FY2024 `d470a86d4e3f7dcac85ecb6487c41a4c`, FY2025 `83085df9438067c460c475f3ab3fedad`, Analyze `4b9d0335d6eb10dd6b978107a8a6984b` (superseding earlier truncated run `7420031e63eed9dfe79829e7377d7102`). Project `main.py` restored verbatim from [`qc_pre_earnings_grid.py`](../qc_pre_earnings_grid.py) (25,004 B, SHA-256 `5927ecf000d0c57c`).
 
 ---
 

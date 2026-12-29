@@ -19,7 +19,7 @@ Reconcile the uncommitted prototype edits and implement **Spec Groups A, B, C, a
 
 ## Explicit Out-of-Scope (Deferred)
 
-- **Group E (Iron Butterfly Wing Selection & `max_loss`):** Deferred to its own dedicated spec and session (starting from [`notebooks/05_iron_butterfly_max_loss_study.py`](../../../notebooks/05_iron_butterfly_max_loss_study.py)).
+- **Group E (Iron Butterfly Wing Selection & `max_loss`):** Deferred to its own dedicated spec and session (starting from [`notebooks/05_iron_butterfly_max_loss_study.py`](../../../notebooks/legacy/05_iron_butterfly_max_loss_study.py)).
 - **Spec §7 (Open Strategy & Risk Policy Decisions D1–D4):** Not included in this initiative.
 
 ## Executable Sessions

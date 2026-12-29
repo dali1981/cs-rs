@@ -1,7 +1,7 @@
 # QuantConnect-Native Pre-Earnings IV Ramp Research & Backtesting Plan
 
 - **Status:** Stage 1 Implemented (QuantConnect Cloud Ready)
-- **Code Location:** [`research/quantconnect/`](../research/quantconnect/)
+- **Code Location:** [`research/quantconnect/`](../)
 - **Independence Invariant:** 100% pure Python + native QuantConnect/LEAN APIs (`QuantBook` / `QCAlgorithm`). Zero dependency on Rust (`cs_rust`) and zero local `.parquet` exports.
 
 ---
@@ -126,7 +126,7 @@ Everything uses QuantConnect's native APIs directly — no synthetic market simu
 
 ## 6. How to Run on QuantConnect Cloud
 
-1. **Create a QuantConnect Cloud Python project** and push/paste [`research/quantconnect/01_pre_earnings_iv_ramp_research.py`](../research/quantconnect/01_pre_earnings_iv_ramp_research.py) into `research.ipynb`.
+1. **Create a QuantConnect Cloud Python project** and push/paste [`research/quantconnect/01_pre_earnings_iv_ramp_research.py`](../01_pre_earnings_iv_ramp_research.py) into `research.ipynb`.
 2. **Choose `EARNINGS_SOURCE`:**
    - `"eodhd"` — requires `EODHDUpcomingEarnings` dataset subscription.
    - `"morningstar_filedate"` — free built-in fallback (note: EDGAR 10-Q/10-K filing date, not guaranteed press-release date).

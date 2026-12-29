@@ -24,31 +24,6 @@ import pandas as pd
 from scipy import stats as sps
 
 # --------------------------------------------------------------------------------------
-# Repo-local .env (non-secret config versioned with the branch; shell env takes precedence)
-# --------------------------------------------------------------------------------------
-
-
-def _load_env_file() -> None:
-    """Populate os.environ from the first .env found above this file, without overriding the shell."""
-    here = Path(__file__).resolve().parent
-    for parent in (here, *here.parents):
-        env_file = parent / ".env"
-        if env_file.is_file():
-            for line in env_file.read_text().splitlines():
-                line = line.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                key, _, value = line.partition("=")
-                value = value.strip().strip('"').strip("'")
-                os.environ.setdefault(
-                    key.strip(), os.path.expanduser(os.path.expandvars(value))
-                )
-            return
-
-
-_load_env_file()
-
-# --------------------------------------------------------------------------------------
 # Style / setup
 # --------------------------------------------------------------------------------------
 
@@ -95,9 +70,8 @@ def find_run_dir() -> Path:
         if cand.is_dir():
             return cand.resolve()
     raise FileNotFoundError(
-        "Run directory not found. Set CS_RUN_DIR (shell env or repo-root .env), or looked for:\n  "
+        "Run directory not found. Set CS_RUN_DIR in the shell env, or looked for:\n  "
         + "\n  ".join(str(c) for c in cands)
-        + "\nRegenerate artifacts with: bash results/post-refactor-baseline-2026-11-28/run.sh"
     )
 
 

@@ -11,9 +11,9 @@
 
 | File | Purpose |
 |---|---|
-| [`research/quantconnect/01_pre_earnings_iv_ramp_research.py`](../research/quantconnect/01_pre_earnings_iv_ramp_research.py) | Standalone `# %%` QuantConnect `QuantBook` notebook script (synced to `research.ipynb` in project `41523834`). |
-| [`research/quantconnect/qc_stage1_cloud_runner.py`](../research/quantconnect/qc_stage1_cloud_runner.py) | Baseline `QCAlgorithm` runner (`7 → 2` trading days, `$10B+`, 5 vehicles, OPRA NBBO spread & fill-fraction ladder). |
-| [`research/quantconnect/qc_pre_earnings_grid.py`](../research/quantconnect/qc_pre_earnings_grid.py) | Parameterized `QCAlgorithm` grid & blind OOS validator (`STUDY_YEAR = 2024 \| 2025`, Top-100 dollar-volume US stocks, no market-cap filter, BMO/AMC `T_last` exit, `W15/W10/W5/W3 × front/monthly`, live entry-quote filter, Greek attribution, frozen FY2025 rules). |
+| [`research/quantconnect/01_pre_earnings_iv_ramp_research.py`](../01_pre_earnings_iv_ramp_research.py) | Standalone `# %%` QuantConnect `QuantBook` notebook script (synced to `research.ipynb` in project `41523834`). |
+| [`research/quantconnect/qc_stage1_cloud_runner.py`](../qc_stage1_cloud_runner.py) | Baseline `QCAlgorithm` runner (`7 → 2` trading days, `$10B+`, 5 vehicles, OPRA NBBO spread & fill-fraction ladder). |
+| [`research/quantconnect/qc_pre_earnings_grid.py`](../qc_pre_earnings_grid.py) | Parameterized `QCAlgorithm` grid & blind OOS validator (`STUDY_YEAR = 2024 \| 2025`, Top-100 dollar-volume US stocks, no market-cap filter, BMO/AMC `T_last` exit, `W15/W10/W5/W3 × front/monthly`, live entry-quote filter, Greek attribution, frozen FY2025 rules). |
 
 ---
 
@@ -113,4 +113,4 @@
    - Across **2024 + 2025 combined (`n = 286` tight-quote trades on Top-100 US liquid stocks, zero overfit signal parameters):**
      - `R3` averaged roughly **`+6.1%` / `+$105` per contract at `k = 0.25`** (`+7.25%` / `+$153.4` in 2024 with `4/4` positive quarters and `ex_top3 = +5.09%`; `+4.48%` / `+$40.6` in 2025), and stayed positive on `%` **even crossing full NBBO (`k = 1.00`: `+4.94%` in 2024, `+2.45%` in 2025)**.
    - **Remaining risk:** Both 2024 (AI momentum/mega-cap rally) and H1 2025 (tariff vol shock) had big directional stock moves (`Gamma = +$305` in 2024 drove essentially ALL of the profit while `Vega +$486` and `Theta −$477` canceled out!), while H2 2025 lost money (`−6.4%` Q3, `−4.5%` Q4).
-3. **Exact Next Validation Step:** Run [`qc_pre_earnings_grid.py`](../research/quantconnect/qc_pre_earnings_grid.py) blind on **FY2022 (bear market)** and **FY2023 (recovery)** with `R3` (`W10_monthly + combo_spd <= 3%`) and `R5` (`W10_monthly` unconditional) frozen before building a full `QCAlgorithm` Stage 2 backtest.
+3. **Exact Next Validation Step:** Run [`qc_pre_earnings_grid.py`](../qc_pre_earnings_grid.py) blind on **FY2022 (bear market)** and **FY2023 (recovery)** with `R3` (`W10_monthly + combo_spd <= 3%`) and `R5` (`W10_monthly` unconditional) frozen before building a full `QCAlgorithm` Stage 2 backtest.

@@ -17,7 +17,7 @@
 import sys
 from pathlib import Path
 
-for p in (Path.cwd(), Path.cwd() / "notebooks"):
+for p in (Path.cwd(), Path.cwd() / "notebooks" / "legacy"):
     if (p / "audit_lib.py").exists() and (p / "strategy_pattern_lib.py").exists():
         sys.path.insert(0, str(p))
         break

@@ -49,8 +49,8 @@ Across **FY2022–FY2025** (13,071 valid butterfly rows across the exact same 2,
 
 | File                                                                                                                                      | Role                                                   |
 | :---------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------- |
-| [`qc_butterfly_1k_study.py`](../research/quantconnect/qc_butterfly_1k_study.py)                                                           | QC Cloud `QCAlgorithm` (51,256 chars, plain-text JSON) |
-| [`run_qc_butterfly_1k.py`](../research/quantconnect/run_qc_butterfly_1k.py)                                                               | API v2 runner; restores canonical `main.py`            |
+| [`qc_butterfly_1k_study.py`](../qc_butterfly_1k_study.py)                                                           | QC Cloud `QCAlgorithm` (51,256 chars, plain-text JSON) |
+| [`run_qc_butterfly_1k.py`](../run_qc_butterfly_1k.py)                                                               | API v2 runner; restores canonical `main.py`            |
 | [`14_butterfly_1k_pre_earnings_study.py`](../notebooks/14_butterfly_1k_pre_earnings_study.py)                                             | Dual-mode (`QuantBook` / local) `# %%` notebook        |
 | [`qc_summary_butterfly_2022_2025.json`](../notebooks/output/butterfly_1k/qc_summary_butterfly_2022_2025.json)                             | Aggregated JSON summary (173,769 B formatted)          |
 | [`01_butterfly_affordability_and_debit_bins_mid.png`](../notebooks/output/butterfly_1k/01_butterfly_affordability_and_debit_bins_mid.png) | Pure-mid affordability CDFs + debit bins               |
@@ -71,7 +71,7 @@ Across **FY2022–FY2025** (13,071 valid butterfly rows across the exact same 2,
 | Collect FY2025    | [`847bc433...`](https://www.quantconnect.com/terminal/41523834#open/847bc433d12c85c3335c27226f713e5d) | 2025      | Completed (155.4s) | 3,371 rows / 625 ev           |
 | Analyze 2022–2025 | [`7f684290...`](https://www.quantconnect.com/terminal/41523834#open/7f684290cd2396709fec7365ef209322) | 2022–2025 | Completed (50.5s)  | 13,071 rows, 62,835-char JSON |
 
-Full IDs: FY2022 `ee0febcb4d5ec7414267b0c025b62168`, FY2023 `270d649237dcb2c97085e2c3dce48a75`, FY2024 `778b023b68d9997a38e6de2d571479bc`, FY2025 `847bc433d12c85c3335c27226f713e5d`, Analyze `7f684290cd2396709fec7365ef209322` (2,130 rows < $50 debit; zero runtime errors). Canonical `main.py` verified restored from [`qc_pre_earnings_grid.py`](../research/quantconnect/qc_pre_earnings_grid.py) (25,004 B, SHA-256 `5927ecf000d0c57c`).
+Full IDs: FY2022 `ee0febcb4d5ec7414267b0c025b62168`, FY2023 `270d649237dcb2c97085e2c3dce48a75`, FY2024 `778b023b68d9997a38e6de2d571479bc`, FY2025 `847bc433d12c85c3335c27226f713e5d`, Analyze `7f684290cd2396709fec7365ef209322` (2,130 rows < $50 debit; zero runtime errors). Canonical `main.py` verified restored from [`qc_pre_earnings_grid.py`](../qc_pre_earnings_grid.py) (25,004 B, SHA-256 `5927ecf000d0c57c`).
 
 | Year | EODHD Raw | Events | IB 5% Valid/Arb | IB 10% Valid/Arb | Call Fly 5% Valid/Arb | Corp Act |
 | :--- | --------: | -----: | --------------: | ---------------: | --------------------: | -------: |

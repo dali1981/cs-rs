@@ -1,7 +1,7 @@
 # %% [markdown]
-# # 08 — Per-Stock Pattern & Feature Clustering: Pre-Earnings ATM Long Straddle
+# # 06 — Per-Stock Pattern & Feature Clustering: Pre-Earnings ATM Calendar (7 -> 2 d)
 #
-# Companion study to `03_pre_earnings_straddle_audit.py`. Two questions:
+# Companion study to `01_pre_earnings_calendar_audit_v2.py`. Two questions:
 #
 # **Part A — Does the pattern repeat per stock?** Group trades by underlying and test
 # whether each stock's P&L is *persistently* signed over time (t-stat, first-half vs
@@ -25,7 +25,7 @@
 import sys
 from pathlib import Path
 
-for p in (Path.cwd(), Path.cwd() / "notebooks"):
+for p in (Path.cwd(), Path.cwd() / "notebooks" / "legacy"):
     if (p / "strategy_pattern_lib.py").exists():
         sys.path.insert(0, str(p))
         break
@@ -35,7 +35,7 @@ import strategy_pattern_lib as spl
 plt = spl.configure_style()
 
 # --- Config ---------------------------------------------------------------
-RUN_FILE = "pre-straddle.json"
+RUN_FILE = "pre-calendar.json"
 # Daily bars per symbol: {PRICE_HISTORY_DIR}/{SYMBOL}.csv|parquet with date + close columns.
 # Leave as None to use artifact features only (entry IVs, DTE, greeks, ...).
 PRICE_HISTORY_DIR = None
@@ -119,9 +119,13 @@ if study_cl:
 # - **A**: which symbols carry the strategy, and whether their edge is persistent or a
 #   few outliers.
 # - **B/C**: whether stock-history features make P&L predictable out-of-sample.
-# - **D**: whether the feature space contains *regimes* — clusters with distinct P&L
+# - D: whether the feature space contains *regimes* — clusters with distinct P&L
 #   profiles — even when the linear regression found nothing. If the permutation p-value
 #   is small and some clusters have |t-stat| > 2, the strategy can be conditioned on the
 #   cluster (trade only favorable regimes) even if no single feature predicts P&L.
 #
-# Compare this notebook against 06/07/09 for the other strategies.
+# Calendar-specific note: for the calendar the net greeks are long-back vs short-front,
+# so `net_theta` < 0 and `net_vega` > 0 by construction — the clustering may therefore
+# separate regimes mainly by entry IV ratio and term structure rather than momentum.
+#
+# Compare this notebook against 07/08/09 for the other strategies.

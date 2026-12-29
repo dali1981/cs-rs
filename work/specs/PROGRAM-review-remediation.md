@@ -31,6 +31,10 @@ Must be included when auditing and planning Initiative #6:
 - **`StructuredTrade::new` leg count, option right and expiry checks, and the two-put short straddle that still gets a capital figure** — observed in `one-definition` S04 (2026-12-28); see [`work/review/2026-12-28/s04-structured-trade-leg-validation-and-malformed-put-straddle.md`](../review/2026-12-28/s04-structured-trade-leg-validation-and-malformed-put-straddle.md).
 - **The hedging engine requires both option ports (chain snapshots and day bars)**, so a snapshot-only source cannot run a backtest and `historical-iv` on IB fails mid-run — observed in `layers-hold` S01 (2026-12-28); see [`work/review/2026-12-28/s01-hedging-engine-needs-both-option-ports.md`](../review/2026-12-28/s01-hedging-engine-needs-both-option-ports.md).
 
+### Queued After Initiative #7 (Roadmap / When)
+
+- **Initiative 8 (Post-Program) — Granular Python Research & Backtest API (`cs-python`, `PRG-12` remainder):** Scheduled immediately after Initiative #7 (`07-sizing-and-allocation-architecture`) settles the core backtest-vs-sizing/allocation boundary. Exposes a granular Python API for specifying strategies/vehicles, running backtests/matrices directly from Python with tabular outputs, and shipping `.pyi` type stubs so notebooks do not depend on manual CLI Parquet handoffs. Recorded during `nothing-stale` S05 planning (2026-12-29); see [`work/review/2026-12-29/python-research-backtest-api.md`](../review/2026-12-29/python-research-backtest-api.md).
+
 ## How each initiative runs
 
 1. A short spec with the rules that hold afterwards.

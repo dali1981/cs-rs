@@ -1,7 +1,7 @@
 # %% [markdown]
-# # 06 — Per-Stock Pattern & Feature Clustering: Pre-Earnings ATM Calendar (7 -> 2 d)
+# # 09 — Per-Stock Pattern & Feature Clustering: Pre-Earnings Short Iron Butterfly (7 -> 2 d)
 #
-# Companion study to `01_pre_earnings_calendar_audit_v2.py`. Two questions:
+# Companion study to `04_pre_earnings_iron_butterfly_audit.py`. Two questions:
 #
 # **Part A — Does the pattern repeat per stock?** Group trades by underlying and test
 # whether each stock's P&L is *persistently* signed over time (t-stat, first-half vs
@@ -25,7 +25,7 @@
 import sys
 from pathlib import Path
 
-for p in (Path.cwd(), Path.cwd() / "notebooks"):
+for p in (Path.cwd(), Path.cwd() / "notebooks" / "legacy"):
     if (p / "strategy_pattern_lib.py").exists():
         sys.path.insert(0, str(p))
         break
@@ -35,7 +35,7 @@ import strategy_pattern_lib as spl
 plt = spl.configure_style()
 
 # --- Config ---------------------------------------------------------------
-RUN_FILE = "pre-calendar.json"
+RUN_FILE = "pre-iron-butterfly.json"
 # Daily bars per symbol: {PRICE_HISTORY_DIR}/{SYMBOL}.csv|parquet with date + close columns.
 # Leave as None to use artifact features only (entry IVs, DTE, greeks, ...).
 PRICE_HISTORY_DIR = None
@@ -124,8 +124,9 @@ if study_cl:
 #   is small and some clusters have |t-stat| > 2, the strategy can be conditioned on the
 #   cluster (trade only favorable regimes) even if no single feature predicts P&L.
 #
-# Calendar-specific note: for the calendar the net greeks are long-back vs short-front,
-# so `net_theta` < 0 and `net_vega` > 0 by construction — the clustering may therefore
-# separate regimes mainly by entry IV ratio and term structure rather than momentum.
+# Iron-butterfly note: this is a short-credit structure with bounded max loss, so also
+# check the per-cluster `mean_pnl_$` against the wing width used in the run — clusters
+# with high win rate but negative mean are the classic short-vol trap the audit gates
+# (04) already flag.
 #
-# Compare this notebook against 07/08/09 for the other strategies.
+# Compare this notebook against 06/07/08 for the other strategies.

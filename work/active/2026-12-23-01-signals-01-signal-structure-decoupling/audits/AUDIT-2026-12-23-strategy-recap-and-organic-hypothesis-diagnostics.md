@@ -16,7 +16,7 @@
   - `~/cs-rs-defects/results/post-refactor-baseline-2026-11-28/runs/`
   - `~/cs-rs-defects/results/s04-ab-studies/analysis_summary.txt`
 - **Interactive Python Scripts (`# %%` percent-format, Zed / VS Code `Python (cs-rs)` kernel):**
-  - Recap of legacy baseline runs: [`notebooks/10_strategy_performance_recap.py`](../../../../notebooks/10_strategy_performance_recap.py)
+  - Recap of legacy baseline runs: [`notebooks/10_strategy_performance_recap.py`](../../../../notebooks/legacy/10_strategy_performance_recap.py)
   - Organic 11-vehicle hypothesis explorer: [`notebooks/11_organic_hypothesis_explorer.py`](../../../../notebooks/11_organic_hypothesis_explorer.py)
   - Standalone diagnostic library: [`notebooks/hypothesis_lib.py`](../../../../notebooks/hypothesis_lib.py)
 

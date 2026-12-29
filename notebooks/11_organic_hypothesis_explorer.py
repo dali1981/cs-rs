@@ -28,7 +28,7 @@ pd.set_option("display.max_columns", 40)
 pd.set_option("display.width", 260)
 pd.set_option("display.float_format", lambda x: f"{x:,.3f}")
 
-DEFAULT_HYPOTHESIS_DIR = Path.home() / "cs-rs-defects" / "results" / "hypothesis-matrix-q3-2025"
+DEFAULT_HYPOTHESIS_DIR = NOTEBOOKS_DIR / "output" / "hypothesis-matrix-q3-2025"
 HYPOTHESIS_DIR = Path(os.environ.get("HYPOTHESIS_DIR", str(DEFAULT_HYPOTHESIS_DIR))).expanduser()
 
 PRE_PATH = HYPOTHESIS_DIR / "pre_earnings_matrix.parquet"

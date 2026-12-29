@@ -3,7 +3,7 @@
 - **Date:** 2026-12-23
 - **Implements Spec:** [`SPEC-hypothesis-mechanism-first-validation.md`](../../../specs/SPEC-hypothesis-mechanism-first-validation.md) (§1–§3)
 - **Session:** [`S02-hypothesis-first-explorer-and-report.md`](../sessions/S02-hypothesis-first-explorer-and-report.md)
-- **Explorer:** `notebooks/hypothesis_mechanism/01_h1_pre_earnings_iv_ramp.py`–`06_h6_earnings_directional_drift.py` + [`notebooks/hypothesis_mechanism/hypothesis_mechanism_lib.py`](../../../../notebooks/hypothesis_mechanism/hypothesis_mechanism_lib.py)
+- **Explorer:** `notebooks/hypothesis_mechanism/01_h1_pre_earnings_iv_ramp.py`–`06_h6_earnings_directional_drift.py` + `notebooks/hypothesis_mechanism/hypothesis_mechanism_lib.py` (deleted in cleanup S05)
 - **Compute Engine:** Native Rust via PyO3 FFI (`cs_rust`) — zero duplicated pricing or statistical math in Python.
 - **Output Artifacts (self-contained):** `notebooks/hypothesis_mechanism/output/{unfiltered,largecap-10b,figures,tables}/` (copied from `~/cs-rs-defects/results/hypothesis-mechanism-fy2025/` and `~/cs-rs-defects/results/pure-signal-risk-allocation/multi-quarter/`)
   - Unfiltered FY2025 matrices reused from `~/cs-rs-defects/results/pure-signal-risk-allocation/multi-quarter/` (`has_daily_attr = 0.0%`; re-evaluated with updated `cs evaluate --cost-ladder --drops`).

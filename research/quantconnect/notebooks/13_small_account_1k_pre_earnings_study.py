@@ -8,7 +8,7 @@
 #
 # Dual-mode execution:
 # - **Local / Zed Jupyter kernel / CLI:** loads aggregated results from
-#   `notebooks/output/small_account_1k/qc_summary_2022_2025.json` (no raw OPRA export).
+#   `research/quantconnect/notebooks/output/small_account_1k/qc_summary_2022_2025.json` (no raw OPRA export).
 # - **QuantConnect Research (`QuantBook`):** reads `pre_earnings_1k/trades_{2022..2025}.csv` directly
 #   from `qb.object_store` and renders row-level histograms & diagnostics.
 
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from pathlib import Path
 
 import matplotlib
@@ -65,10 +66,10 @@ if IN_QC_QUANTBOOK:
     SUMMARY = None
     OUT_DIR = Path(".")
 else:
-    SCRIPT_DIR = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd() / "notebooks"
+    SCRIPT_DIR = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd() / "research" / "quantconnect" / "notebooks"
     if not (SCRIPT_DIR / "output").exists():
-        SCRIPT_DIR = Path.cwd() / "notebooks"
-    OUT_DIR = SCRIPT_DIR / "output" / "small_account_1k"
+        SCRIPT_DIR = Path.cwd()
+    OUT_DIR = Path(os.environ.get("QC_OUT_DIR") or SCRIPT_DIR / "output" / "small_account_1k")
     SUMMARY_PATH = OUT_DIR / "qc_summary_2022_2025.json"
     SUMMARY = json.loads(SUMMARY_PATH.read_text(encoding="utf-8"))
     OUT_DIR.mkdir(parents=True, exist_ok=True)

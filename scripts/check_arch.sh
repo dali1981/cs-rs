@@ -6,7 +6,7 @@
 #   2. Public API purity (no infra types in domain public signatures)
 #   3. Vocabulary protection (deprecated aliases have not reappeared)
 #   4. Warning budget (current counts must not exceed baseline; fails closed)
-#   5. Notebook hygiene (zero .ipynb files)
+#   5. Notebook hygiene (zero .ipynb files, Python compiles, no import-time .env)
 #
 # Usage:  bash scripts/check_arch.sh
 # Exit:   0 = all checks passed, 1 = at least one failed.
@@ -400,6 +400,26 @@ if [ -n "$ipynb_files" ]; then
   overall_fail=1
 else
   pass "no .ipynb files in repository"
+fi
+
+# Every Python file git knows about (or is about to) must parse. An empty list fails.
+py_files=()
+while IFS= read -r file; do
+  if [ -f "$file" ]; then py_files+=("$file"); fi
+done < <(git ls-files --cached --others --exclude-standard -- 'notebooks/*.py' 'research/*.py')
+if [ "${#py_files[@]}" -gt 0 ] && python3 -m py_compile "${py_files[@]}"; then
+  pass "notebooks/ and research/ Python compiles (${#py_files[@]} files)"
+else
+  fail "notebooks/ and research/ Python compiles"
+fi
+
+# grep exits 1 for "no match"; 0 (found) and 2 (cannot read) both fail.
+env_rc=0
+grep -rn --include='*.py' '_load_env_file' notebooks | sed 's/^/    /' || env_rc=${PIPESTATUS[0]}
+if [ "$env_rc" -eq 1 ]; then
+  pass "no import-time .env loader in notebooks/"
+else
+  fail "no import-time .env loader in notebooks/"
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────

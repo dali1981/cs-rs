@@ -27,7 +27,7 @@ plt.rcParams.update({
     "axes.spines.right": False,
 })
 
-RUN_PATH = Path("../results/post-refactor-baseline-2026-11-28/runs/pre-iron-butterfly.json")
+RUN_PATH = Path("../../results/post-refactor-baseline-2026-11-28/runs/pre-iron-butterfly.json")
 POLYGON_ROOT = Path(os.environ.get("POLYGON_DATA_DIR", Path.home() / "polygon" / "data" / "flatfiles"))
 
 raw = json.loads(RUN_PATH.read_text())
