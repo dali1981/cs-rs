@@ -40,11 +40,6 @@ impl Greeks {
         }
     }
 
-    /// Spread Greeks = long - short
-    pub fn spread(long: &Greeks, short: &Greeks) -> Greeks {
-        *long - *short
-    }
-
     /// Position Greeks = greeks * signed_quantity
     pub fn position(&self, quantity: i32) -> Greeks {
         *self * (quantity as f64)
@@ -175,27 +170,6 @@ mod tests {
 
         assert!((spread.delta - 0.2).abs() < 1e-10);
         assert!((spread.gamma - 0.05).abs() < 1e-10);
-    }
-
-    #[test]
-    fn test_greeks_spread_helper() {
-        let long = Greeks {
-            delta: 0.6,
-            gamma: 0.1,
-            theta: -0.05,
-            vega: 0.2,
-            rho: 0.01,
-        };
-        let short = Greeks {
-            delta: 0.4,
-            gamma: 0.05,
-            theta: -0.02,
-            vega: 0.1,
-            rho: 0.005,
-        };
-        let spread = Greeks::spread(&long, &short);
-
-        assert!((spread.delta - 0.2).abs() < 1e-10);
     }
 
     #[test]

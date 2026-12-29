@@ -11,11 +11,11 @@ pub mod strategy;
 pub mod surface_features;
 pub mod vehicle;
 
-pub use market_snapshot::{MarketSnapshot, PreparedData};
+pub use market_snapshot::PreparedData;
 pub use rules::RuleEvaluator;
 pub use selection::{ATMStrategy, DeltaScanMode, DeltaStrategy, StrikeSelector};
 pub use signal::SignalSpec;
-pub use strategy::{EntryMetrics, OptionsStrategy, StrategyContext, StrategyRejection};
+pub use strategy::{EntryMetrics, StrategyContext, StrategyRejection};
 pub use surface_features::extract_surface_features;
 pub use vehicle::{
     ComposedStrategy, ResolvedExpiries, ResolvedSlot, VehicleBuilder, VehicleSpec,

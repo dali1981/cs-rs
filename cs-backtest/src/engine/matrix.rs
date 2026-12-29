@@ -12,8 +12,8 @@ use cs_domain::{
 use cs_position::validate_structured_entry;
 use cs_pricing::composite_pricer::CompositePricing;
 use cs_strategy::{
-    extract_surface_features, ComposedStrategy, EntryMetrics, OptionsStrategy, SignalSpec,
-    StrategyContext, VehicleBuilder, VehicleSpec,
+    extract_surface_features, ComposedStrategy, EntryMetrics, SignalSpec, StrategyContext,
+    VehicleBuilder, VehicleSpec,
 };
 use tracing::info;
 

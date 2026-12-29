@@ -219,20 +219,6 @@ impl DeltaVolSurface {
 
         delta_to_strike_with_iv(delta, iv, self.spot, tte, self.risk_free_rate)
     }
-
-    /// Compute forward variance between two expiries at a given delta
-    ///
-    /// Forward variance = Var(T2) - Var(T1) which must be >= 0 for no calendar arbitrage.
-    pub fn forward_variance(
-        &self,
-        delta: f64,
-        near_expiry: NaiveDate,
-        far_expiry: NaiveDate,
-    ) -> Option<f64> {
-        let var_near = self.get_total_variance(delta, near_expiry)?;
-        let var_far = self.get_total_variance(delta, far_expiry)?;
-        Some(var_far - var_near)
-    }
 }
 
 #[cfg(test)]
@@ -419,23 +405,6 @@ mod tests {
             (strike - 100.0).abs() < 10.0,
             "50 delta strike {} should be near spot 100.0",
             strike
-        );
-    }
-
-    #[test]
-    fn test_delta_surface_forward_variance() {
-        let surface = create_test_surface();
-        let expirations = surface.expirations();
-        let exp1 = expirations[0]; // 30 days
-        let exp2 = expirations[1]; // 60 days
-
-        let fwd_var = surface.forward_variance(0.50, exp1, exp2);
-        assert!(fwd_var.is_some());
-
-        // Forward variance should be positive (no calendar arbitrage in test data)
-        assert!(
-            fwd_var.unwrap() >= 0.0,
-            "Forward variance should be non-negative"
         );
     }
 

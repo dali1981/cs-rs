@@ -151,14 +151,6 @@ impl CommandHandler for AtmIvCommand {
                     ))
                     .green()
                 );
-
-                // Generate plots if requested
-                if self.args.plot {
-                    println!(
-                        "  {}",
-                        style("Plot generation not yet implemented").yellow()
-                    );
-                }
             }
         } else {
             // Use EOD IV computation (--eod-pricing flag specified)
@@ -204,14 +196,6 @@ impl CommandHandler for AtmIvCommand {
                     ))
                     .green()
                 );
-
-                // Generate plots if requested
-                if self.args.plot {
-                    println!(
-                        "  {}",
-                        style("Plot generation not yet implemented").yellow()
-                    );
-                }
             }
         }
 

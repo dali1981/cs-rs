@@ -1053,7 +1053,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 1.0.69",
- "tokio",
  "tokio-test",
  "tracing",
 ]
@@ -1073,7 +1072,6 @@ dependencies = [
  "cs-backtest",
  "cs-domain",
  "cs-position",
- "cs-pricing",
  "cs-strategy",
  "cs-studies",
  "dirs",
@@ -1199,7 +1197,6 @@ dependencies = [
  "cs-analytics",
  "cs-domain",
  "rust_decimal",
- "serde",
  "thiserror 1.0.69",
  "tokio",
  "tracing",
@@ -1230,7 +1227,6 @@ dependencies = [
  "cs-domain",
  "rust_decimal",
  "serde",
- "thiserror 1.0.69",
  "tracing",
 ]
 
@@ -1246,7 +1242,6 @@ dependencies = [
  "rust_decimal",
  "thiserror 1.0.69",
  "tokio",
- "tracing",
 ]
 
 [[package]]

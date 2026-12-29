@@ -15,10 +15,7 @@ use tracing_subscriber::EnvFilter;
 
 use cli::{Cli, Commands};
 #[cfg(feature = "experimental-cli")]
-use commands::{
-    analyze::AnalyzeCommand, atm_iv::AtmIvCommand, earnings::EarningsAnalysisCommand,
-    price::PriceCommand, pricing_study::PricingStudyCommand,
-};
+use commands::{atm_iv::AtmIvCommand, pricing_study::PricingStudyCommand};
 use commands::{
     backtest::BacktestCommand,
     investment::{AllocateCommand, EvaluateCommand, RiskSweepCommand},
@@ -49,14 +46,6 @@ pub async fn run() -> Result<()> {
         #[cfg(feature = "experimental-cli")]
         Commands::PricingStudy(args) => PricingStudyCommand::new(args, global).execute().await,
         #[cfg(feature = "experimental-cli")]
-        Commands::Analyze(args) => AnalyzeCommand::new(args, global).execute().await,
-        #[cfg(feature = "experimental-cli")]
-        Commands::Price(args) => PriceCommand::new(args, global).execute().await,
-        #[cfg(feature = "experimental-cli")]
         Commands::AtmIv(args) => AtmIvCommand::new(args, global).execute().await,
-        #[cfg(feature = "experimental-cli")]
-        Commands::EarningsAnalysis(args) => {
-            EarningsAnalysisCommand::new(args, global).execute().await
-        }
     }
 }

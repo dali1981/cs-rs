@@ -210,15 +210,6 @@ impl From<&TradeSelectionCriteria> for ExpirationCriteria {
     }
 }
 
-/// Strike selection result for multi-leg strategies
-#[derive(Debug, Clone)]
-pub struct MultiLegStrikeSelection {
-    pub center_strikes: Vec<Strike>,
-    pub near_strikes: Option<Vec<Strike>>,
-    pub far_strikes: Option<Vec<Strike>>,
-    pub expiration: NaiveDate,
-}
-
 /// Select short and long expirations for calendar/diagonal spreads
 pub fn select_expirations(
     expirations: &[NaiveDate],

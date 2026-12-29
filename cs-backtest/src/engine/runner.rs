@@ -1,4 +1,4 @@
-//! Trade lifecycle runner for pure `OptionsStrategy` implementations.
+//! Trade lifecycle runner for `ComposedStrategy`.
 
 use crate::backtest_use_case::TradeGenerationError;
 use crate::engine::enrichment;
@@ -449,8 +449,8 @@ mod tests {
     use cs_position::settlement::MinEntryCost;
     use cs_pricing::composite_pricer::CompositePricer;
     use cs_strategy::{
-        ComposedStrategy, EntryMetrics, OptionsStrategy, RuleEvaluator, SignalSpec,
-        StrategyContext, VehicleSpec,
+        ComposedStrategy, EntryMetrics, RuleEvaluator, SignalSpec, StrategyContext, VehicleBuilder,
+        VehicleSpec,
     };
 
     #[test]
@@ -537,7 +537,8 @@ mod tests {
                 ..BacktestConfig::default()
             };
             let strat = build_composed_strategy(&config).unwrap();
-            let spread = strat.select_trade(&ctx, &selector).expect("a calendar");
+            let spread =
+                VehicleBuilder::build_trade(strat.vehicle(), &ctx, &selector).expect("a calendar");
             assert_eq!(spread.legs.len(), 2);
             assert!(spread.legs.iter().all(|(l, _)| l.option_type == traded));
         }
@@ -1125,7 +1126,8 @@ mod tests {
             sched,
         );
 
-        let straddle = strat.select_trade(&ctx, &selector).expect("a straddle");
+        let straddle =
+            VehicleBuilder::build_trade(strat.vehicle(), &ctx, &selector).expect("a straddle");
         assert_eq!(straddle.front_expiry(), Some(ymd(2025, 2, 7)));
     }
 

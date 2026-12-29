@@ -31,7 +31,7 @@ use cs_position::{settlement::MinEntryCost, ExecutionConfig};
 use cs_pricing::CompositePricer;
 use cs_strategy::selection::ATMStrategy;
 use cs_strategy::{
-    ComposedStrategy, OptionsStrategy, RuleEvaluator, SignalSpec, StrategyContext, VehicleSpec,
+    ComposedStrategy, RuleEvaluator, SignalSpec, StrategyContext, VehicleBuilder, VehicleSpec,
 };
 use rust_decimal::Decimal;
 
@@ -260,9 +260,9 @@ fn prepare_healthy_trade(
     .expect("healthy prepare must succeed");
     let criteria = ExpirationCriteria::new(3, 45, 14, 90);
     let ctx = StrategyContext::new(event, entry, exit, &data.spot, &data.surface, &criteria);
-    let trade = test_strategy()
-        .select_trade(&ctx, &ATMStrategy::default())
-        .expect("healthy trade selection must succeed");
+    let trade =
+        VehicleBuilder::build_trade(test_strategy().vehicle(), &ctx, &ATMStrategy::default())
+            .expect("healthy trade selection must succeed");
     (data, trade)
 }
 

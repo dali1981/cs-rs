@@ -62,7 +62,6 @@ ALLOWED_INTERNAL_DEPS: dict[str, frozenset[str]] = {
         {
             "cs-analytics",
             "cs-domain",
-            "cs-pricing",
             "cs-strategy",
             "cs-position",
             "cs-studies",

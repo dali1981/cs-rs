@@ -51,7 +51,6 @@ ib-data-collector = { git = "https://github.com/dali1981/ib-data-collector.git",
 
 # Async runtime
 tokio = { version = "1.35", features = ["rt-multi-thread", "macros", "sync", "time"] }
-tokio-stream = "0.1"
 futures = "0.3"
 async-trait = "0.1"
 
@@ -76,8 +75,6 @@ toml = "0.8"
 # Error handling
 thiserror = "1.0"
 anyhow = "1.0"
-
-# Parallelism
 
 # CLI
 clap = { version = "4.4", features = ["derive", "env"] }

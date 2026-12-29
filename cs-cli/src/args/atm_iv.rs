@@ -39,13 +39,9 @@ pub struct AtmIvArgs {
     #[arg(long)]
     pub tolerance: Option<u32>,
 
-    /// Output directory for parquet files and plots
+    /// Output directory for parquet files
     #[arg(long)]
     pub output: PathBuf,
-
-    /// Generate plots
-    #[arg(long)]
-    pub plot: bool,
 
     /// Use EOD pricing instead of minute-aligned (default: minute-aligned)
     #[arg(long)]

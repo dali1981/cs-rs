@@ -27,16 +27,35 @@ fn experimental_help_labels_non_canonical_commands() {
         .success()
         .stdout(predicate::str::contains("backtest"))
         .stdout(predicate::str::contains(
-            "[experimental] Analyze backtest results",
-        ))
-        .stdout(predicate::str::contains(
-            "[experimental] Price a single spread",
-        ))
-        .stdout(predicate::str::contains(
             "[experimental] Generate ATM IV time series",
         ))
         .stdout(predicate::str::contains(
-            "[experimental] Analyze earnings event impacts",
+            "[experimental] Pricing study against the next print",
         ))
+        .stdout(predicate::str::contains("Analyze backtest results").not())
+        .stdout(predicate::str::contains("Price a single spread").not())
+        .stdout(predicate::str::contains("earnings-analysis").not())
         .stdout(predicate::str::contains("campaign").not());
+}
+
+#[cfg(feature = "experimental-cli")]
+#[test]
+fn removed_stub_commands_are_rejected() {
+    for name in ["price", "analyze", "earnings-analysis"] {
+        let mut cmd = Command::cargo_bin("cs").expect("cs binary");
+        cmd.args([name, "--help"]);
+        cmd.assert()
+            .failure()
+            .stderr(predicate::str::contains("unrecognized subcommand"));
+    }
+}
+
+#[cfg(feature = "experimental-cli")]
+#[test]
+fn removed_atm_iv_plot_flag_is_rejected() {
+    let mut cmd = Command::cargo_bin("cs").expect("cs binary");
+    cmd.args(["atm-iv", "--plot", "--help"]);
+    cmd.assert()
+        .failure()
+        .stderr(predicate::str::contains("unexpected argument '--plot'"));
 }

@@ -38,12 +38,11 @@ pub use strike_selection::{
 };
 pub use value_objects::{
     count_degraded_enrichments, count_degraded_trades, AtmIvConfig, AtmIvObservation, AtmMethod,
-    CalendarArbPolicy, CallPut, ConditionPricingConfig, DeepItmPolicy, DensityFill,
-    EarningsOutcome, EarningsSummaryStats, EarningsTime, EnrichmentDegradation, EquityBar,
-    FailureReason, FillPolicy, HvConfig, IronButterflyConfig, IvInterpolationMethod, LegSources,
-    LegSpec, LegStrikeSpec, MissingQuotePolicy, MoveDirection, OptionBar, PreEarnings, PriceSource,
+    CalendarArbPolicy, CallPut, ConditionPricingConfig, DeepItmPolicy, DensityFill, EarningsTime,
+    EnrichmentDegradation, EquityBar, FailureReason, FillPolicy, HvConfig, IvInterpolationMethod,
+    LegSources, LegSpec, LegStrikeSpec, MissingQuotePolicy, OptionBar, PriceSource,
     PricingConditionTag, SpotPrice, Strike, StructureKind, SurfaceFeatureSnapshot, TimingConfig,
-    TradeDirection, ValidationError, WingSelectionMode, WingSide, WingWidthSpec,
+    TradeDirection, ValidationError, WingSide, WingWidthSpec,
 };
 
 pub use accounting::{

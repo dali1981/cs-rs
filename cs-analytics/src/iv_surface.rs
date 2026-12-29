@@ -2,7 +2,6 @@ use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 
-use crate::iv_model::PricingIVProvider;
 use crate::{interpolate_term_total_variance, years_to_market_close};
 
 /// Single IV observation
@@ -119,20 +118,6 @@ impl IVSurface {
         self.interpolate_expiration(&by_expiry, strike, expiration)
     }
 
-    /// Get IV using a specific interpolation model
-    ///
-    /// This allows switching between sticky strike, sticky moneyness,
-    /// and sticky delta interpolation strategies.
-    pub fn get_iv_with_model(
-        &self,
-        strike: Decimal,
-        expiration: NaiveDate,
-        is_call: bool,
-        model: &dyn PricingIVProvider,
-    ) -> Option<f64> {
-        model.get_iv(self, strike, expiration, is_call)
-    }
-
     /// Get IV at moneyness and TTM
     pub fn get_iv_by_moneyness_ttm(
         &self,
@@ -146,30 +131,6 @@ impl IVSurface {
         let strike = Decimal::try_from(spot * moneyness).ok()?;
         let target_expiry = self.as_of_time.date_naive() + chrono::Duration::days(ttm_days as i64);
         self.get_iv(strike, target_expiry, is_call)
-    }
-
-    /// Get ATM term structure
-    pub fn get_atm_term_structure(&self, is_call: bool) -> BTreeMap<NaiveDate, f64> {
-        let mut result = BTreeMap::new();
-
-        let matching: Vec<_> = self
-            .points
-            .iter()
-            .filter(|p| p.is_call == is_call)
-            .collect();
-
-        let mut by_expiry: BTreeMap<NaiveDate, Vec<&IVPoint>> = BTreeMap::new();
-        for p in &matching {
-            by_expiry.entry(p.expiration).or_default().push(p);
-        }
-
-        for (exp, points) in by_expiry {
-            if let Some(iv) = self.interpolate_strike(&points, self.spot_price) {
-                result.insert(exp, iv);
-            }
-        }
-
-        result
     }
 
     fn interpolate_strike(&self, points: &[&IVPoint], target_strike: Decimal) -> Option<f64> {
@@ -360,15 +321,6 @@ mod tests {
         let interpolated = iv.unwrap();
         // Should be between 0.30 and 0.32
         assert!(interpolated > 0.30 && interpolated < 0.32);
-    }
-
-    #[test]
-    fn test_iv_surface_atm_term_structure() {
-        let surface = create_test_surface();
-
-        let term_structure = surface.get_atm_term_structure(true);
-
-        assert_eq!(term_structure.len(), 2); // Two expirations
     }
 
     #[test]

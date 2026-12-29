@@ -18,9 +18,7 @@ pub use historical_volatility::{historical_volatility, HistoricalVolatilityError
 pub use iv_surface_builder::{
     build_iv_surface, build_iv_surface_minute_aligned, build_iv_surface_with_spots, calculate_ttm,
 };
-pub use iv_validation::{
-    validate_entry_iv, validate_iv_for_surface, IVValidationError, IVValidator,
-};
+pub use iv_validation::{validate_iv_for_surface, IVValidator};
 pub use spread_pricer::{LegPriceRequest, LegPricing, PricingError, SpreadPricer};
 
 #[cfg(test)]

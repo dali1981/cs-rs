@@ -17,10 +17,9 @@ use cs_domain::value_objects::{
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::rules::RuleEvaluator;
 use crate::selection::StrikeSelector;
 use crate::signal::SignalSpec;
-use crate::strategy::{EntryMetrics, OptionsStrategy, StrategyContext, StrategyRejection};
+use crate::strategy::{EntryMetrics, StrategyContext, StrategyRejection};
 use crate::surface_features::slice_covers_delta;
 
 /// The one vehicle table: ID, structure, direction and option type.
@@ -1071,35 +1070,11 @@ impl ComposedStrategy {
     pub fn vehicle(&self) -> &VehicleSpec {
         &self.vehicle
     }
-}
-
-impl OptionsStrategy for ComposedStrategy {
-    type Trade = StructuredTrade;
-
-    fn name(&self) -> &'static str {
-        CANONICAL_VEHICLE_IDS
-            .iter()
-            .copied()
-            .find(|&id| id == self.vehicle.id)
-            .unwrap_or_else(|| self.vehicle.kind.as_str())
-    }
-
-    fn rules(&self) -> &RuleEvaluator {
-        &self.signal.rules
-    }
-
-    fn select_trade(
-        &self,
-        ctx: &StrategyContext<'_>,
-        selector: &dyn StrikeSelector,
-    ) -> Result<Self::Trade, SelectionError> {
-        VehicleBuilder::build_trade(&self.vehicle, ctx, selector)
-    }
 
     /// `min_iv_ratio` on the traded-legs basis: front-leg IV over back-leg IV.
     /// A failed trade passes so it keeps its own failure reason; a priced trade
     /// without a ratio (missing leg IV) cannot be checked and fails.
-    fn check_entry_metrics(&self, metrics: &EntryMetrics) -> Result<(), StrategyRejection> {
+    pub fn check_entry_metrics(&self, metrics: &EntryMetrics) -> Result<(), StrategyRejection> {
         let Some(min_ratio) = self.min_iv_ratio else {
             return Ok(());
         };
@@ -1240,6 +1215,7 @@ fn wing_geometry(lower: Strike, center: Strike, upper: Strike) -> (Decimal, bool
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules::RuleEvaluator;
     use crate::selection::ATMStrategy;
     use cs_analytics::IVPoint;
     use cs_domain::entities::EarningsEvent;
@@ -1935,7 +1911,6 @@ mod tests {
         )
         .unwrap();
         let composed = ComposedStrategy::new(signal, vehicle);
-        assert_eq!(composed.name(), "butterfly-put-short");
         assert_eq!(composed.signal().name, "organic");
         assert_eq!(composed.vehicle().id, "butterfly-put-short");
         assert_eq!(composed.min_iv_ratio(), None);
@@ -1980,7 +1955,7 @@ mod tests {
             signal.clone(),
             VehicleSpec::parse_for_schedule("straddle-long", wing, None, &sched_ok).unwrap(),
         );
-        let trade = strat_ok.select_trade(&ctx_ok, &selector).unwrap();
+        let trade = VehicleBuilder::build_trade(strat_ok.vehicle(), &ctx_ok, &selector).unwrap();
         assert_eq!(trade.front_expiry(), Some(ymd(2025, 1, 24)));
 
         let sched_too_far = ExpirySchedule::single("main", ExpiryRule::new(20, 30, 0));
@@ -1998,7 +1973,7 @@ mod tests {
             VehicleSpec::parse_for_schedule("straddle-long", wing, None, &sched_too_far).unwrap(),
         );
         assert!(matches!(
-            strat_too_far.select_trade(&ctx_too_far, &selector),
+            VehicleBuilder::build_trade(strat_too_far.vehicle(), &ctx_too_far, &selector),
             Err(SelectionError::NoExpirations)
         ));
     }

@@ -326,6 +326,12 @@ prod_code_check "no inline earnings path in cs-python" 'trading_project/nasdaq_e
 prod_code_check "no direct UseCaseFactory in cs-python" 'UseCaseFactory::create_backtest' cs-python/src
 prod_code_check "no inline CostStressSpec::new in cs-python" 'CostStressSpec::new' cs-python/src
 
+# nothing-stale S01: removed dead types and vestigial wrappers stay removed
+strip_comments_check "no ClonableCostCalculator in cs-domain" '\bpub\s+trait\s+ClonableCostCalculator\b' cs-domain/src/
+strip_comments_check "no IronButterflyConfig in cs-domain"    '\bpub\s+struct\s+IronButterflyConfig\b'    cs-domain/src/
+strip_comments_check "no MarketSnapshot alias in cs-strategy" '\bpub\s+type\s+MarketSnapshot\b'  cs-strategy/src/
+strip_comments_check "no OptionsStrategy trait in cs-strategy" '\bpub\s+trait\s+OptionsStrategy\b' cs-strategy/src/
+
 helper_files=$(find cs-*/src -type f \( -name '*_helpers.rs' -o -name 'helpers.rs' \) 2>/dev/null || true)
 if [ -n "$helper_files" ]; then
   echo "  FAIL [no *helpers*.rs modules]:"

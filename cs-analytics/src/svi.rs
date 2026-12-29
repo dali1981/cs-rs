@@ -67,48 +67,6 @@ impl SVIParams {
             0.0
         }
     }
-
-    /// Compute first derivative dw/dk (for delta/gamma)
-    pub fn dw_dk(&self, k: f64) -> f64 {
-        let x = k - self.m;
-        let sqrt_term = (x * x + self.sigma * self.sigma).sqrt();
-        self.b * (self.rho + x / sqrt_term)
-    }
-
-    /// Compute second derivative d²w/dk² (for butterfly arbitrage check)
-    pub fn d2w_dk2(&self, k: f64) -> f64 {
-        let x = k - self.m;
-        let sigma_sq = self.sigma * self.sigma;
-        let sqrt_term = (x * x + sigma_sq).sqrt();
-        self.b * sigma_sq / (sqrt_term * sqrt_term * sqrt_term)
-    }
-
-    /// Check local butterfly arbitrage at a given k
-    ///
-    /// Butterfly arbitrage exists if d²w/dk² < 0 (non-convex)
-    pub fn has_butterfly_arbitrage(&self, k: f64) -> bool {
-        self.d2w_dk2(k) < -1e-10
-    }
-
-    /// Get ATM total variance (at k = 0)
-    pub fn atm_variance(&self) -> f64 {
-        self.total_variance(0.0)
-    }
-
-    /// Get ATM IV given time to expiry
-    pub fn atm_iv(&self, tte: f64) -> f64 {
-        self.iv(0.0, tte)
-    }
-
-    /// Convert log-moneyness to strike given forward price
-    pub fn k_to_strike(k: f64, forward: f64) -> f64 {
-        forward * k.exp()
-    }
-
-    /// Convert strike to log-moneyness given forward price
-    pub fn strike_to_k(strike: f64, forward: f64) -> f64 {
-        (strike / forward).ln()
-    }
 }
 
 impl Default for SVIParams {
@@ -200,35 +158,5 @@ mod tests {
     fn test_svi_constraint_violation_negative_sigma() {
         let params = SVIParams::new(0.04, 0.1, -0.3, 0.0, -0.1);
         assert!(!params.is_valid());
-    }
-
-    #[test]
-    fn test_svi_second_derivative_positive() {
-        let params = SVIParams::default();
-        // Valid SVI should have positive second derivative everywhere
-        for k in [-0.5, -0.2, 0.0, 0.2, 0.5] {
-            assert!(
-                params.d2w_dk2(k) > 0.0,
-                "d2w/dk2 should be positive at k={}",
-                k
-            );
-        }
-    }
-
-    #[test]
-    fn test_svi_no_butterfly_arbitrage() {
-        let params = SVIParams::default();
-        for k in [-0.5, -0.2, 0.0, 0.2, 0.5] {
-            assert!(!params.has_butterfly_arbitrage(k));
-        }
-    }
-
-    #[test]
-    fn test_strike_log_moneyness_roundtrip() {
-        let forward = 100.0;
-        let strike = 95.0;
-        let k = SVIParams::strike_to_k(strike, forward);
-        let strike_back = SVIParams::k_to_strike(k, forward);
-        assert_relative_eq!(strike, strike_back, epsilon = 1e-10);
     }
 }

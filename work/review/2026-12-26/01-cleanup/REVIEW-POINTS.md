@@ -24,7 +24,7 @@ Every numbered finding has at least one initiative. These parts do not:
 | The demo cannot be built from this repository alone; it needs sibling projects on disk | LAY-01 | High | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
 | Versions of outside dependencies are not pinned, and no lockfile is committed | LAY-02 | Medium | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done, except using the same `polars` version as `earnings-rs` (see the first table) |
 | Build features exclude each other (full or demo) instead of adding up | LAY-03 | Medium | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
-| Several crates declare dependencies that they do not use | LAY-04 | Low | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| Several crates declare dependencies that they do not use | LAY-04 | Low | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Done: [S01](../../../active/2026-12-26-01-cleanup-06-nothing-stale/sessions/S01-dead-code-deps-and-stubs.md) |
 | The online build check (CI) cannot build the workspace | LAY-05 | High | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Partly: the check is written, but no live run is recorded |
 | A second copy of the compiler-warning check passes crates that do not compile | LAY-06 | High | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
 | The local quality checks skip formatting and miss new files | LAY-07 | Medium | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done, with a [recorded gap](../../2026-12-27/believable-gates-and-read-failures-known-gaps.md)* |
@@ -54,7 +54,7 @@ Every numbered finding has at least one initiative. These parts do not:
 | The same idea, such as the kind of strategy, has several types | DOM-09 | Medium | [one-definition](../../../archived/2026-12-26-01-cleanup-04-one-definition/README.md) | Done |
 | Optional settings allow campaigns that can never run | DOM-10 | Low | [one-execution-path](../../../archived/2026-12-26-01-cleanup-03-one-execution-path/README.md) | Done |
 | The domain knows about data folders, environment variables and storage formats | DOM-11 | Low | [vendor-boundary](../../../archived/2026-12-26-01-cleanup-00-vendor-boundary/README.md), [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
-| Domain code that nothing uses, or only tests use | DOM-12 | Low | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| Domain code that nothing uses, or only tests use | DOM-12 | Low | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Done: [S01](../../../active/2026-12-26-01-cleanup-06-nothing-stale/sessions/S01-dead-code-deps-and-stubs.md) |
 | The shape of saved files is tied directly to the domain types | DOM-13 | Low | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Open. The hedging types are done in [S05](../../../archived/2026-12-26-01-cleanup-05-layers-hold/sessions/S05-plan.md). Left: the trade result type still defines the saved format itself |
 | Nothing says whether trade results are positive or negative for money paid | DOM-14 | Low | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Done |
 | The campaign type mixes scheduling with strategy settings | DOM-15 | Low | [one-execution-path](../../../archived/2026-12-26-01-cleanup-03-one-execution-path/README.md) | Done |
@@ -77,7 +77,7 @@ Every numbered finding has at least one initiative. These parts do not:
 | One file prices legs, builds surfaces, applies fill rules and logs (`SpreadPricer`) | PRC-11 | Medium | [one-definition](../../../archived/2026-12-26-01-cleanup-04-one-definition/README.md) | Done |
 | Portfolio maths lives in the option-pricing crate | PRC-12 | Low | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
 | The interest rate and volatility limits are written as numbers in many places | PRC-13 | Low | [one-definition](../../../archived/2026-12-26-01-cleanup-04-one-definition/README.md) | Done |
-| Public pricing functions that nothing uses | PRC-14 | Low | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| Public pricing functions that nothing uses | PRC-14 | Low | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Done: [S01](../../../active/2026-12-26-01-cleanup-06-nothing-stale/sessions/S01-dead-code-deps-and-stubs.md) |
 
 ## Strategy and position ([report](04-strategy-and-position.md))
 
@@ -94,7 +94,7 @@ Every numbered finding has at least one initiative. These parts do not:
 | Hedging and margin rules are repeated in several places, and part is unused | STR-09 | Medium | [one-definition](../../../archived/2026-12-26-01-cleanup-04-one-definition/README.md) | Done |
 | The maximum loss of an uneven iron butterfly looks only at the call side | STR-10 | Medium | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Done |
 | Hedging can run when some legs have no Greeks | STR-11 | Medium | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Done |
-| Strategy abstractions with one implementation or no real caller | STR-12 | Low | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| Strategy abstractions with one implementation or no real caller | STR-12 | Low | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Done: [S01](../../../active/2026-12-26-01-cleanup-06-nothing-stale/sessions/S01-dead-code-deps-and-stubs.md) |
 
 ## Application layer and data adapters ([report](05-application-layer-usecases-and-data-adapters.md))
 
@@ -129,7 +129,7 @@ Every numbered finding has at least one initiative. These parts do not:
 | No shared library function assembles a run, so Python and the command line differ | PRG-02 | High | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
 | Commands and files named in the documentation do not exist | PRG-03 | High | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
 | Python results have empty or misleading fields, and their tests cannot run | PRG-04 | High | [trustworthy-results](../../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md) | Done |
-| Some commands do nothing but still report success | PRG-05 | Medium | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Open |
+| Some commands do nothing but still report success | PRG-05 | Medium | [nothing-stale](../../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Done: [S01](../../../active/2026-12-26-01-cleanup-06-nothing-stale/sessions/S01-dead-code-deps-and-stubs.md) |
 | One-off debug programs sit behind build options, and some no longer compile | PRG-06 | Medium | [believable-gates](../../../archived/2026-12-26-01-cleanup-02-believable-gates/README.md) | Done |
 | Each command reads its configuration differently | PRG-07 | Medium | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |
 | Research choices, such as risk limits, are fixed inside the command-line code | PRG-08 | Medium | [layers-hold](../../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Done |

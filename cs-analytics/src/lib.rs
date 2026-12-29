@@ -39,9 +39,7 @@ pub use math_utils::{
 pub use opportunity::{CalendarOpportunity, OpportunityAnalyzer, OpportunityAnalyzerConfig};
 pub use pnl_attribution::{calculate_option_leg_pnl, LegPnL};
 pub use realized_volatility::realized_volatility;
-pub use selection_model::{
-    DeltaSpaceSelection, SelectionIVPair, SelectionIVProvider, SelectionModel, StrikeSpaceSelection,
-};
+pub use selection_model::{SelectionIVPair, StrikeSpaceSelection};
 pub use straddle::{StraddlePrice, StraddlePriceComputer};
 pub use stress_loss::{compute_bs_stress_loss, StressLegInput, StressLossError};
 pub use svi::{SVIError, SVIParams};

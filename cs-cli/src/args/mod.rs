@@ -5,23 +5,17 @@
 //! to compose them into command-specific argument structures.
 
 #[cfg(feature = "experimental-cli")]
-pub mod analyze;
-#[cfg(feature = "experimental-cli")]
 pub mod atm_iv;
 pub mod attribution;
 pub mod backtest;
 pub mod common;
 pub mod common_run;
 pub mod data_source;
-#[cfg(feature = "experimental-cli")]
-pub mod earnings;
 pub mod hedging;
 pub mod investment;
 pub mod market_cap;
 pub mod matrix;
 pub mod metrics;
-#[cfg(feature = "experimental-cli")]
-pub mod price;
 pub mod rules;
 pub mod selection;
 pub mod strategy;
@@ -42,22 +36,16 @@ pub mod strike_match_mode;
 pub mod timing_strategy;
 
 #[cfg(feature = "experimental-cli")]
-pub use analyze::AnalyzeArgs;
-#[cfg(feature = "experimental-cli")]
 pub use atm_iv::AtmIvArgs;
 pub use attribution::AttributionArgs;
 pub use backtest::BacktestArgs;
 pub use common::GlobalArgs;
 pub use common_run::CommonRunArgs;
 pub use data_source::DataSourceArg;
-#[cfg(feature = "experimental-cli")]
-pub use earnings::EarningsAnalysisArgs;
 pub use hedging::HedgingArgs;
 pub use investment::{AllocateArgs, EvaluateArgs, RiskSweepArgs};
 pub use matrix::MatrixArgs;
 pub use metrics::MetricsArgs;
-#[cfg(feature = "experimental-cli")]
-pub use price::PriceArgs;
 pub use rules::RulesArgs;
 pub use selection::SelectionArgs;
 pub use strategy::StrategyArgs;

@@ -6,7 +6,7 @@ use crate::args::{
     AllocateArgs, BacktestArgs, EvaluateArgs, GlobalArgs, MatrixArgs, RiskSweepArgs,
 };
 #[cfg(feature = "experimental-cli")]
-use crate::args::{AnalyzeArgs, AtmIvArgs, EarningsAnalysisArgs, PriceArgs, PricingStudyArgs};
+use crate::args::{AtmIvArgs, PricingStudyArgs};
 
 /// Calendar Spread Backtest CLI
 #[derive(Parser)]
@@ -52,23 +52,8 @@ pub enum Commands {
     #[command(about = "[experimental] Pricing study against the next print")]
     PricingStudy(PricingStudyArgs),
 
-    /// [experimental] Analyze results from a run
-    #[cfg(feature = "experimental-cli")]
-    #[command(about = "[experimental] Analyze backtest results")]
-    Analyze(AnalyzeArgs),
-
-    /// [experimental] Price a single spread (for debugging)
-    #[cfg(feature = "experimental-cli")]
-    #[command(about = "[experimental] Price a single spread")]
-    Price(PriceArgs),
-
     /// [experimental] Generate ATM IV time series for earnings detection
     #[cfg(feature = "experimental-cli")]
     #[command(about = "[experimental] Generate ATM IV time series")]
     AtmIv(AtmIvArgs),
-
-    /// [experimental] Analyze expected vs actual moves on earnings events
-    #[cfg(feature = "experimental-cli")]
-    #[command(about = "[experimental] Analyze earnings event impacts")]
-    EarningsAnalysis(EarningsAnalysisArgs),
 }

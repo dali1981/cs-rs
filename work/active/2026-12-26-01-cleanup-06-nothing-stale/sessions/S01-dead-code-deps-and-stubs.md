@@ -4,6 +4,7 @@
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-nothing-stale.md`](../audits/AUDIT-nothing-stale.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings / Handoffs:** `LAY-04`, `DOM-12`, `PRC-14`, `STR-12`, `PRG-05`, plus unused config VOs (`IronButterflyConfig`, `WingSelectionMode`, `MultiLegStrikeSelection`) from `one-definition` S01
 - **Depends on:** None
+- **Status:** Done · [`S01-plan.md`](S01-plan.md)
 
 ## Goal
 

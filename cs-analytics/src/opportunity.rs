@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::delta_surface::DeltaVolSurface;
 use crate::math_utils::linspace;
-use crate::selection_model::{SelectionIVProvider, SelectionModel, StrikeSpaceSelection};
+use crate::selection_model::StrikeSpaceSelection;
 use crate::vol_slice::OptionDelta;
 
 /// Calendar spread opportunity identified in delta-space
@@ -13,7 +13,7 @@ use crate::vol_slice::OptionDelta;
 pub struct CalendarOpportunity {
     /// Target delta for the spread
     pub target_delta: f64,
-    /// Strike where IVs were compared (from selection model)
+    /// Strike where IVs were compared
     pub strike: f64,
     /// Short leg expiration
     pub short_expiry: NaiveDate,
@@ -67,20 +67,11 @@ impl OpportunityAnalyzerConfig {
 /// Scans delta-space for calendar spread opportunities based on IV ratio.
 pub struct OpportunityAnalyzer {
     config: OpportunityAnalyzerConfig,
-    selection_provider: Box<dyn SelectionIVProvider>,
 }
 
 impl OpportunityAnalyzer {
     pub fn new(config: OpportunityAnalyzerConfig) -> Self {
-        Self {
-            config,
-            selection_provider: Box::new(StrikeSpaceSelection),
-        }
-    }
-
-    pub fn with_selection_model(mut self, model: SelectionModel) -> Self {
-        self.selection_provider = model.to_provider();
-        self
+        Self { config }
     }
 
     /// Find calendar opportunities across delta targets
@@ -99,9 +90,9 @@ impl OpportunityAnalyzer {
             let Some(opt_delta) = OptionDelta::from_magnitude(delta, is_call) else {
                 continue;
             };
-            // Delegate to selection provider - this maps delta to strike once,
+            // Maps delta to strike once,
             // then compares IVs at that same strike for both expirations
-            let iv_pair = match self.selection_provider.get_iv_pair(
+            let iv_pair = match StrikeSpaceSelection.get_iv_pair(
                 surface,
                 opt_delta,
                 short_expiry,
@@ -146,29 +137,6 @@ impl OpportunityAnalyzer {
         });
 
         opportunities
-    }
-
-    /// Find the best opportunity across all combinations of expiries
-    pub fn find_best_opportunity(
-        &self,
-        surface: &DeltaVolSurface,
-        expirations: &[NaiveDate],
-        is_call: bool,
-    ) -> Option<CalendarOpportunity> {
-        let mut best: Option<CalendarOpportunity> = None;
-
-        for (i, &short_exp) in expirations.iter().enumerate() {
-            for &long_exp in expirations.iter().skip(i + 1) {
-                let opportunities = self.find_opportunities(surface, short_exp, long_exp, is_call);
-                if let Some(opp) = opportunities.into_iter().next() {
-                    if best.as_ref().map(|b| opp.score > b.score).unwrap_or(true) {
-                        best = Some(opp);
-                    }
-                }
-            }
-        }
-
-        best
     }
 
     /// Score an opportunity
@@ -324,25 +292,6 @@ mod tests {
         assert_eq!(config.delta_targets.len(), 7);
         assert!((config.delta_targets[0] - 0.20).abs() < 1e-10);
         assert!((config.delta_targets[6] - 0.80).abs() < 1e-10);
-    }
-
-    #[test]
-    fn test_opportunity_analyzer_find_best() {
-        let surface = create_test_surface();
-        let expirations = surface.expirations();
-        let analyzer = OpportunityAnalyzer::default();
-
-        let best = analyzer.find_best_opportunity(&surface, &expirations, true);
-        assert!(best.is_some());
-
-        let best = best.unwrap();
-        // Best should have the highest score among all opportunities
-        let all_opportunities =
-            analyzer.find_opportunities(&surface, expirations[0], expirations[1], true);
-
-        if let Some(top) = all_opportunities.first() {
-            assert!((best.score - top.score).abs() < 1e-10);
-        }
     }
 
     #[test]

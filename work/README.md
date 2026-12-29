@@ -100,7 +100,7 @@ Grouped by where they came from, in order.
 | [one-execution-path](archived/2026-12-26-01-cleanup-03-one-execution-path/README.md) | Same review | Done | Nothing |
 | [one-definition](archived/2026-12-26-01-cleanup-04-one-definition/README.md) | Same review | Done | Nothing |
 | [layers-hold](archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Same review | Done | Nothing of the initiative; three review points were done in part and stay open |
-| [nothing-stale](active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Same review | Active (`S01`–`S06` staged) | `S01`–`S06` |
+| [nothing-stale](active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Same review | Active (`S01` done) | `S02`–`S06` |
 | [sizing-and-allocation-architecture](input/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) | Same review; split from one-execution-path | Waiting for nothing-stale | Everything |
 
 Placing vendor-boundary first is inferred: the program only says that the vendor report became it.

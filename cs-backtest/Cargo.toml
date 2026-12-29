@@ -12,7 +12,6 @@ cs-domain = { workspace = true }
 cs-pricing = { workspace = true }
 cs-strategy = { workspace = true }
 cs-position = { workspace = true }
-tokio = { workspace = true }
 futures = { workspace = true }
 rust_decimal = { workspace = true }
 chrono = { workspace = true }
