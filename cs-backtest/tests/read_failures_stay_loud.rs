@@ -23,9 +23,10 @@ use cs_domain::{
     CallPut, ConditionPricingConfig, DeltaComputation, DensityFill, EarningsEvent,
     EarningsRepository, EarningsTime, EquityDataRepository, ExpirySchedule, FillPolicy,
     FilterCriteria, HedgeCapitalBasis, HedgeConfig, HedgeStrategy, MarginConfig, MarginMode,
-    MarketTime, MissingQuotePolicy, OptionBar, OptionsDataRepository, ReadFailure, RepositoryError,
-    ReturnBasis, RulesConfig, TimingConfig, TradingPeriodSpec, TradingRange, WingWidthSpec,
-    DEFAULT_HEDGE_MARGIN_RATE, DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
+    MarketTime, MissingQuotePolicy, OptionBar, OptionChainRepository, OptionDataPorts,
+    OptionsDataRepository, ReadFailure, RepositoryError, ReturnBasis, RulesConfig, TimingConfig,
+    TradingPeriodSpec, TradingRange, WingWidthSpec, DEFAULT_HEDGE_MARGIN_RATE,
+    DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
 };
 use cs_position::{settlement::MinEntryCost, ExecutionConfig};
 use cs_pricing::CompositePricer;
@@ -145,10 +146,30 @@ fn make_use_case(
     condition_pricing: ConditionPricingConfig,
     parallel: bool,
 ) -> BacktestUseCase {
+    make_use_case_with_ports(
+        events,
+        OptionDataPorts::from_combined(options),
+        equity,
+        exec_config,
+        fill_policy,
+        condition_pricing,
+        parallel,
+    )
+}
+
+fn make_use_case_with_ports(
+    events: Vec<EarningsEvent>,
+    options: OptionDataPorts,
+    equity: Arc<dyn EquityDataRepository>,
+    exec_config: ExecutionConfig,
+    fill_policy: FillPolicy,
+    condition_pricing: ConditionPricingConfig,
+    parallel: bool,
+) -> BacktestUseCase {
     let criteria = ExpirationCriteria::new(3, 45, 14, 90);
     let deps = BacktestDependencies {
         strategy: test_strategy(),
-        selector: Box::new(ATMStrategy::default()),
+        selector: Arc::new(ATMStrategy::default()),
         exec_config,
         pricing_model: PricingModel::default(),
         fill_policy,
@@ -165,7 +186,7 @@ fn make_use_case(
         hedge_margin_rate: DEFAULT_HEDGE_MARGIN_RATE,
         earnings_source_label: "fault".to_string(),
     };
-    BacktestUseCase::from_shared(Box::new(EventsRepo(events)), options, equity, deps)
+    BacktestUseCase::new(Box::new(EventsRepo(events)), options, equity, deps)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -338,7 +359,7 @@ fn storage_error_on_entry_pricing_aborts_runner_and_matrix() {
         &density_pricer,
         &data,
         &RuleEvaluator::new(RulesConfig::default()),
-        density_opts,
+        OptionDataPorts::from_combined(density_opts),
         Arc::clone(&equity),
         &base_exec(),
         &event,
@@ -412,7 +433,7 @@ fn storage_error_on_exit_pricing_aborts_runner_and_matrix() {
         &pricer,
         &data,
         &RuleEvaluator::new(RulesConfig::default()),
-        fw_opts,
+        OptionDataPorts::from_combined(fw_opts),
         Arc::clone(&equity),
         &base_exec(),
         &event,
@@ -711,7 +732,7 @@ fn not_found_drops_event_and_continues_runner_and_matrix() {
         &pricer,
         &bad_data,
         &RuleEvaluator::new(RulesConfig::default()),
-        exit_nf_opts,
+        OptionDataPorts::from_combined(exit_nf_opts),
         Arc::clone(&equity),
         &base_exec(),
         &bad,
@@ -743,7 +764,7 @@ fn not_found_drops_event_and_continues_runner_and_matrix() {
         &pricer,
         &good_data,
         &RuleEvaluator::new(RulesConfig::default()),
-        Arc::new(healthy_options()),
+        OptionDataPorts::from_combined(Arc::new(healthy_options())),
         equity,
         &base_exec(),
         &good,
@@ -799,5 +820,99 @@ fn parallel_storage_error_aborts_runner_and_matrix() {
         "BAD",
         ExpectedTime::Exact(entry),
         "corrupt parallel chain",
+    );
+}
+
+#[test]
+fn results_are_ordered_by_entry_then_symbol_in_both_modes() {
+    for parallel in [false, true] {
+        let events = ["CCC", "BBB", "AAA"].map(|s| test_event(s).0).to_vec();
+        let uc = make_use_case(
+            events,
+            Arc::new(healthy_options()),
+            Arc::new(healthy_equity()),
+            base_exec(),
+            FillPolicy::FixedWindow,
+            ConditionPricingConfig::default(),
+            parallel,
+        );
+        let out = tokio_test::block_on(uc.execute()).expect("healthy run");
+        let symbols: Vec<&str> = out.results.iter().map(|r| r.symbol.as_str()).collect();
+        assert_eq!(symbols, ["AAA", "BBB", "CCC"], "parallel: {parallel}");
+    }
+}
+
+/// A chain source with no day bars: it does not implement `OptionBarRepository`.
+struct SnapshotOnly(StubOptionsRepo);
+
+#[async_trait]
+impl OptionChainRepository for SnapshotOnly {
+    async fn get_option_bars_at_time(
+        &self,
+        underlying: &str,
+        time: DateTime<Utc>,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        self.0.get_option_bars_at_time(underlying, time).await
+    }
+
+    async fn get_option_bars_at_time_within(
+        &self,
+        underlying: &str,
+        time: DateTime<Utc>,
+        max_age: Duration,
+    ) -> Result<Vec<OptionBar>, RepositoryError> {
+        self.0
+            .get_option_bars_at_time_within(underlying, time, max_age)
+            .await
+    }
+
+    async fn get_option_bars_at_or_after_time(
+        &self,
+        underlying: &str,
+        time: DateTime<Utc>,
+        max_forward_minutes: u32,
+    ) -> Result<(Vec<OptionBar>, DateTime<Utc>), RepositoryError> {
+        self.0
+            .get_option_bars_at_or_after_time(underlying, time, max_forward_minutes)
+            .await
+    }
+}
+
+#[test]
+fn snapshot_only_source_runs_all_but_historical_average_iv() {
+    let run = |delta_computation: Option<DeltaComputation>| {
+        let exec = match delta_computation {
+            None => base_exec(),
+            Some(delta_computation) => base_exec().with_hedging(HedgeConfig {
+                strategy: HedgeStrategy::TimeBased {
+                    interval: Duration::hours(1),
+                },
+                delta_computation,
+                ..HedgeConfig::default()
+            }),
+        };
+        let uc = make_use_case_with_ports(
+            vec![test_event("TEST").0],
+            OptionDataPorts::chain_only(Arc::new(SnapshotOnly(healthy_options()))),
+            Arc::new(healthy_equity()),
+            exec,
+            FillPolicy::FixedWindow,
+            ConditionPricingConfig::default(),
+            false,
+        );
+        tokio_test::block_on(uc.execute())
+    };
+
+    for mode in [None, Some(DeltaComputation::CurrentMarketIV)] {
+        let out = run(mode.clone()).expect("chain snapshots are enough");
+        assert_eq!(out.results.len(), 1, "{mode:?}: {:?}", out.dropped_events);
+    }
+    let err = run(Some(DeltaComputation::HistoricalAverageIV {
+        lookback_days: 5,
+    }))
+    .expect_err("historical average IV needs day bars");
+    assert!(
+        matches!(&err, BacktestError::Config(m) if m.contains("day bars")),
+        "{err}"
     );
 }

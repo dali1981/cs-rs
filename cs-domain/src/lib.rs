@@ -71,7 +71,7 @@ pub use repositories::{
     available_expirations, available_strikes, first_after_within, last_prints_within,
     latest_closed_within, session_spot_bar, snapshot_time, sort_option_bars,
     within_from_minute_bars, EarningsRepository, EquityDataRepository, OptionBarRepository,
-    OptionChainRepository, OptionsDataRepository, ReadFailure, RepositoryError,
+    OptionChainRepository, OptionDataPorts, OptionsDataRepository, ReadFailure, RepositoryError,
     DEFAULT_MAX_OPTION_BAR_AGE_MINUTES, MAX_SPOT_BAR_AGE_MINUTES,
 };
 pub use rules::{

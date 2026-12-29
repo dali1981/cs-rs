@@ -3,6 +3,7 @@
 - **Implements Spec:** [`SPEC-nothing-stale.md`](../../../specs/SPEC-nothing-stale.md) (R4)
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-nothing-stale.md`](../audits/AUDIT-nothing-stale.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings / Handoffs:** `APP-15` (`D4 = A`), `APP-18` (engine scope, `D2 = A`), [`s01-hedging-engine-needs-both-option-ports.md`](../../../review/2026-12-28/s01-hedging-engine-needs-both-option-ports.md) (`D6 = A`)
+- **State:** Done
 - **Depends on:** [S02](S02-trade-invariants-and-typed-units.md), [S03](S03-split-domain-god-files.md)
 
 ## Goal

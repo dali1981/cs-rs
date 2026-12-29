@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 
 /// Execution configuration (runtime concern)
 ///
-/// Specifies how to run the backtest: concurrently (async tasks interleaved on one thread,
-/// via `join_all`, not on several threads) or sequentially.
+/// Specifies how to run the backtest: events in parallel (at most one per core, each on a
+/// blocking thread) or one after another. Both give the same results in the same order.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecutionConfig {
     pub parallel: bool,

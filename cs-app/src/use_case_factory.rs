@@ -44,13 +44,13 @@ impl UseCaseFactory {
         deps: BacktestDependencies,
     ) -> Result<BacktestUseCase> {
         let max_bar_age = chrono::Duration::minutes(config.max_option_bar_age_minutes.into());
-        let (options_repo, equity_repo) =
-            RepositoryFactory::create_market_data_repos(data_source, max_bar_age)?;
+        let options = RepositoryFactory::create_option_ports(data_source, max_bar_age)?;
+        let equity_repo = RepositoryFactory::create_equity_repo(data_source)?;
         let earnings_repo = RepositoryFactory::create_earnings_repo(earnings_source)?;
 
-        Ok(BacktestUseCase::from_shared(
+        Ok(BacktestUseCase::new(
             earnings_repo,
-            options_repo,
+            options,
             equity_repo,
             deps,
         ))
@@ -58,8 +58,9 @@ impl UseCaseFactory {
 
     /// Create ATM IV generation use case.
     pub fn create_atm_iv(data_source: &DataSourceConfig) -> Result<GenerateIvTimeSeriesUseCase> {
-        let (options_repo, equity_repo) =
-            RepositoryFactory::create_market_data_repos(data_source, default_max_bar_age())?;
+        let options_repo =
+            RepositoryFactory::create_option_bars_repo(data_source, default_max_bar_age())?;
+        let equity_repo = RepositoryFactory::create_equity_repo(data_source)?;
         Ok(GenerateIvTimeSeriesUseCase::from_shared(
             equity_repo,
             options_repo,
@@ -70,8 +71,9 @@ impl UseCaseFactory {
     pub fn create_minute_aligned_iv(
         data_source: &DataSourceConfig,
     ) -> Result<MinuteAlignedIvUseCase> {
-        let (options_repo, equity_repo) =
-            RepositoryFactory::create_market_data_repos(data_source, default_max_bar_age())?;
+        let options_repo =
+            RepositoryFactory::create_option_bars_repo(data_source, default_max_bar_age())?;
+        let equity_repo = RepositoryFactory::create_equity_repo(data_source)?;
         Ok(MinuteAlignedIvUseCase::from_shared(
             equity_repo,
             options_repo,

@@ -5,7 +5,7 @@ use cs_domain::entities::{OptionLeg, StructuredTrade};
 use cs_domain::{
     AttributionConfig, CallPut, DeltaComputation, EquityBar, EquityDataRepository, HedgeConfig,
     HedgeStrategy, LegPosition, OptionBar, OptionBarRepository, OptionChainRepository,
-    OptionsDataRepository, RepositoryError, SpotPrice, StructureKind, TradeDirection, TradeResult,
+    OptionDataPorts, RepositoryError, SpotPrice, StructureKind, TradeDirection, TradeResult,
     TradingCostConfig,
 };
 use cs_domain::{PerContract, PerShare};
@@ -203,7 +203,7 @@ async fn position_settlement_hedging_and_attribution_run_without_backtest() {
         delta_computation: DeltaComputation::GammaApproximation,
         ..HedgeConfig::default()
     };
-    let options_repo: Arc<dyn OptionsDataRepository> = Arc::new(MockOptionsRepo);
+    let options_repo: Arc<dyn OptionChainRepository> = Arc::new(MockOptionsRepo);
     let equity_repo: Arc<dyn EquityDataRepository> = Arc::new(MockEquityRepo);
 
     let hedge_pos = HedgingEngine::simulate_hedge_path(
@@ -221,7 +221,7 @@ async fn position_settlement_hedging_and_attribution_run_without_backtest() {
             attribution_enabled: true,
         },
         &hedge_config,
-        Arc::clone(&options_repo),
+        OptionDataPorts::chain_only(Arc::clone(&options_repo)),
         Arc::clone(&equity_repo),
     )
     .await

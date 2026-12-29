@@ -95,8 +95,8 @@ pub async fn run_pricing_study(
     config: &StudyConfig,
     data_source: &DataSourceConfig,
 ) -> Result<(Vec<Row>, StudyCounts)> {
-    let (options, equity) =
-        RepositoryFactory::create_market_data_repos(data_source, default_max_bar_age())?;
+    let options = RepositoryFactory::create_option_bars_repo(data_source, default_max_bar_age())?;
+    let equity = RepositoryFactory::create_equity_repo(data_source)?;
     Ok(pricing_study::run(config, options.as_ref(), equity.as_ref()).await?)
 }
 

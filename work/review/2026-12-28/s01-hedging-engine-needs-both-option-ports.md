@@ -1,9 +1,10 @@
 # Provisional Note: the hedging engine requires both option ports
 
+**State:** Done in [S04](../../active/2026-12-26-01-cleanup-06-nothing-stale/sessions/S04-engine-split-parallel-and-hedging-ports.md).
+
 - **Date:** 2026-12-28
 - **Origin:** `layers-hold` S01 (port split, `DOM-07`); raised by the owner after implementation
 - **Target Initiative:** Initiative #6 (`nothing-stale`) in [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md), or earlier if a snapshot-only data source (live feed, replay) is built
-- **Status:** Provisional backlog item (non-normative)
 
 ## What
 

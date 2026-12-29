@@ -40,7 +40,7 @@ use rust_decimal::Decimal;
 use cs_analytics::DEFAULT_RISK_FREE_RATE;
 use cs_domain::{
     CompositeTrade, DeltaComputation, EquityDataRepository, GenericHedgeState, HedgeConfig,
-    HedgeError, HedgePosition, OptionsDataRepository, ReadFailure, RepositoryError,
+    HedgeError, HedgePosition, OptionDataPorts, ReadFailure, RepositoryError,
 };
 
 use super::delta_providers::{
@@ -79,7 +79,7 @@ impl HedgingEngine {
         trade: &T,
         input: &HedgePathInput<'_>,
         hedge_config: &HedgeConfig,
-        options: Arc<dyn OptionsDataRepository>,
+        options: OptionDataPorts,
         equity: Arc<dyn EquityDataRepository>,
     ) -> Result<HedgePosition, HedgeError>
     where
@@ -172,7 +172,7 @@ impl HedgingEngine {
             DeltaComputation::CurrentMarketIV => {
                 let provider = CurrentMarketIVProvider::new(
                     trade.clone(),
-                    options.clone(),
+                    Arc::clone(&options.chain),
                     Arc::clone(&equity),
                     input.symbol.to_string(),
                     DEFAULT_RISK_FREE_RATE,
@@ -180,9 +180,14 @@ impl HedgingEngine {
                 run_hedge_loop_with_options(hedge_config, provider, equity_repo, input, None).await
             }
             DeltaComputation::HistoricalAverageIV { lookback_days, .. } => {
+                let bars = options.bars.ok_or_else(|| {
+                    HedgeError::Unavailable(
+                        "historical average IV needs day bars; this source has none".to_string(),
+                    )
+                })?;
                 let provider = HistoricalAverageIVProvider::new(
                     trade.clone(),
-                    options.clone(),
+                    bars,
                     Arc::clone(&equity),
                     input.symbol.to_string(),
                     *lookback_days,
@@ -280,7 +285,7 @@ impl<P> HedgedSimulationOutput<P> {
 pub async fn simulate_with_hedging<T>(
     trade: &T,
     pricer: &CompositePricer,
-    options: Arc<dyn OptionsDataRepository>,
+    options: OptionDataPorts,
     equity: Arc<dyn EquityDataRepository>,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
@@ -292,7 +297,7 @@ where
     let symbol = trade.symbol().ok_or_else(|| {
         ExecutionError::InvalidSpread("trade has no legs (missing symbol)".into())
     })?;
-    let options_repo = options.as_ref();
+    let options_repo = options.chain.as_ref();
     let equity_repo = equity.as_ref();
 
     let entry_spot = equity_repo
@@ -337,7 +342,7 @@ where
 pub async fn simulate_with_hedging_prepriced<T>(
     trade: &T,
     pricer: &CompositePricer,
-    options: Arc<dyn OptionsDataRepository>,
+    options: OptionDataPorts,
     equity: Arc<dyn EquityDataRepository>,
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
@@ -350,7 +355,7 @@ where
     let symbol = trade.symbol().ok_or_else(|| {
         ExecutionError::InvalidSpread("trade has no legs (missing symbol)".into())
     })?;
-    let options_repo = options.as_ref();
+    let options_repo = options.chain.as_ref();
     let equity_repo = equity.as_ref();
     let EntryPricingContext {
         pricing: entry_pricing,
@@ -874,7 +879,7 @@ mod tests {
         let equity: Arc<dyn EquityDataRepository> = Arc::new(Spot {
             fail_at: at + Duration::days(365),
         });
-        let options: Arc<dyn OptionsDataRepository> = Arc::new(DummyOptions);
+        let options = OptionDataPorts::from_combined(Arc::new(DummyOptions));
 
         let sim = simulate_with_hedging_prepriced(
             &trade,
@@ -982,7 +987,7 @@ mod tests {
         let equity: Arc<dyn EquityDataRepository> = Arc::new(Spot {
             fail_at: entry + Duration::days(365),
         });
-        let options: Arc<dyn OptionsDataRepository> = Arc::new(EmptyOptions);
+        let options = OptionDataPorts::from_combined(Arc::new(EmptyOptions));
 
         for (strategy, delta_computation) in [
             (
@@ -1101,8 +1106,9 @@ mod tests {
                 (t == bad_ts).then(|| RepositoryError::Storage("corrupt rehedge spot".into()))
             }),
         );
-        let options: Arc<dyn OptionsDataRepository> =
-            Arc::new(StubOptionsRepo::empty().with_at_or_after(|_, t, _| Ok((vec![], t))));
+        let options = OptionDataPorts::from_combined(Arc::new(
+            StubOptionsRepo::empty().with_at_or_after(|_, t, _| Ok((vec![], t))),
+        ));
 
         let err = simulate_with_hedging_prepriced(
             &trade,

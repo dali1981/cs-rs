@@ -9,11 +9,12 @@ use cs_position::ExecutionConfig;
 use cs_strategy::selection::{ATMStrategy, DeltaStrategy, StrikeSelector};
 use cs_strategy::{ComposedStrategy, RuleEvaluator, SignalSpec, VehicleSpec};
 use rust_decimal::Decimal;
+use std::sync::Arc;
 
 /// Pre-built collaborators and run parameters injected into `BacktestUseCase`.
 pub struct BacktestDependencies {
     pub strategy: ComposedStrategy,
-    pub selector: Box<dyn StrikeSelector>,
+    pub selector: Arc<dyn StrikeSelector>,
     pub exec_config: ExecutionConfig,
     pub pricing_model: PricingModel,
     pub fill_policy: FillPolicy,
@@ -153,18 +154,18 @@ pub fn build_composed_strategy(config: &BacktestConfig) -> Result<ComposedStrate
 }
 
 /// Build the `StrikeSelector` from `BacktestConfig`.
-pub fn build_strike_selector(config: &BacktestConfig) -> Box<dyn StrikeSelector> {
+pub fn build_strike_selector(config: &BacktestConfig) -> Arc<dyn StrikeSelector> {
     match config.selection_strategy {
-        SelectionType::ATM => Box::new(
+        SelectionType::ATM => Arc::new(
             ATMStrategy::new(config.selection.clone())
                 .with_strike_match_mode(config.strike_match_mode),
         ),
-        SelectionType::Delta => Box::new(
+        SelectionType::Delta => Arc::new(
             DeltaStrategy::fixed(config.target_delta, config.selection.clone())
                 .with_strike_match_mode(config.strike_match_mode)
                 .with_vol_model(config.vol_model),
         ),
-        SelectionType::DeltaScan => Box::new(
+        SelectionType::DeltaScan => Arc::new(
             DeltaStrategy::scanning(
                 config.delta_range,
                 config.delta_scan_steps,

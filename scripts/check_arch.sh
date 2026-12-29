@@ -403,6 +403,39 @@ else
 fi
 
 # ─────────────────────────────────────────────────────────────────────────────
+# 6. Backtest engine structure
+# ─────────────────────────────────────────────────────────────────────────────
+section "6. Backtest engine structure"
+
+# grep exits 1 for "no match"; 0 (found) and 2 (cannot read a path) both fail
+absent() {
+  local label=$1 pattern=$2 rc=0
+  shift 2
+  grep -rnE "$pattern" "$@" | sed 's/^/    /' || rc=${PIPESTATUS[0]}
+  if [ "$rc" -eq 1 ]; then pass "$label"; else fail "$label"; fi
+}
+absent "no join_all/try_join_all in engine/batch.rs" '(try_)?join_all' \
+  cs-backtest/src/engine/batch.rs
+absent "no OptionsDataRepository in the hedging or backtest engine" 'OptionsDataRepository' \
+  cs-position/src/hedging/engine.rs cs-backtest/src/engine
+
+god_fail=0
+for module in backtest_use_case runner matrix; do
+  dir="cs-backtest/src/engine/$module"
+  if [ -e "$dir.rs" ]; then echo "    $dir.rs is back"; god_fail=1; fi
+  if [ ! -f "$dir/mod.rs" ]; then echo "    $dir/mod.rs is missing"; god_fail=1; continue; fi
+  while IFS= read -r file; do
+    lines=$(wc -l < "$file")
+    if [ "$lines" -gt 600 ]; then echo "    $file: $((lines)) lines"; god_fail=1; fi
+  done < <(find "$dir" -name '*.rs')
+done
+if [ "$god_fail" -eq 0 ]; then
+  pass "no engine god files (<= 600 lines per file)"
+else
+  fail "no engine god files (<= 600 lines per file)"
+fi
+
+# ─────────────────────────────────────────────────────────────────────────────
 echo
 if [ "$overall_fail" -eq 0 ]; then
   echo "=== All architecture checks passed ==="

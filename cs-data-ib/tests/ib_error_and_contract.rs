@@ -1,8 +1,8 @@
 use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
 use cs_data_ib::{IbEquityRepository, IbOptionsRepository};
 use cs_domain::repositories::{
-    available_expirations, available_strikes, EquityDataRepository, OptionBarRepository,
-    OptionChainRepository, RepositoryError,
+    available_expirations, available_strikes, EquityDataRepository, OptionChainRepository,
+    RepositoryError,
 };
 use cs_domain::Strike;
 use ib_data_collector::database::repository::Bar;
@@ -156,21 +156,6 @@ async fn app08_ib_corrupt_spot_and_invalid_open_path_fail_loudly() {
             .unwrap_err(),
         "get_daily_closes",
     );
-}
-
-#[tokio::test]
-async fn app08_ib_unsupported_bar_methods_are_not_not_found() {
-    let dir = tempfile::tempdir().unwrap();
-    let opts = IbOptionsRepository::new(dir.path()).unwrap();
-    let date = ymd(2025, 2, 25);
-    assert!(matches!(
-        opts.get_option_bars(SYMBOL, date).await.unwrap_err(),
-        RepositoryError::Unsupported(_)
-    ));
-    assert!(matches!(
-        opts.get_option_minute_bars(SYMBOL, date).await.unwrap_err(),
-        RepositoryError::Unsupported(_)
-    ));
 }
 
 #[tokio::test]

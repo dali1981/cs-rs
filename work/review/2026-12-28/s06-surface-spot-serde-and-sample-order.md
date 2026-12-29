@@ -1,6 +1,6 @@
 # Provisional: minute-aligned surface spot, `StructuredTrade` serde bypass, and `--no-parallel` sample order
 
-**State:** Open. Obs. 1 (`surface_spot` documented/pinned; redesign deferred to [pricing-data-calibration-decoupling.md](../2026-12-27/pricing-data-calibration-decoupling.md)) and Obs. 2 (`StructuredTrade` private fields & serde `TryFrom`) done in [S02](../../active/2026-12-26-01-cleanup-06-nothing-stale/sessions/S02-trade-invariants-and-typed-units.md). Left: Obs. 3 (deterministic `Sample Trades` ordering under `--no-parallel`, planned for S04).
+**State:** Done. Obs. 1 (`surface_spot` documented/pinned; redesign deferred to [pricing-data-calibration-decoupling.md](../2026-12-27/pricing-data-calibration-decoupling.md)) and Obs. 2 (`StructuredTrade` private fields & serde `TryFrom`) done in [S02](../../active/2026-12-26-01-cleanup-06-nothing-stale/sessions/S02-trade-invariants-and-typed-units.md); Obs. 3 (the order of `Sample Trades`) done in [S04](../../active/2026-12-26-01-cleanup-06-nothing-stale/sessions/S04-engine-split-parallel-and-hedging-ports.md).
 
 - **Status:** Provisional (out-of-scope observations from [`one-definition/sessions/S06-plan.md`](../../archived/2026-12-26-01-cleanup-04-one-definition/sessions/S06-plan.md) implementation & validation)
 - **Date:** 2026-12-28

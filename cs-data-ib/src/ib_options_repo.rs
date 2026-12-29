@@ -10,7 +10,7 @@ use std::path::Path;
 use super::ib_error::map_ib_error;
 use cs_domain::datetime::EASTERN;
 use cs_domain::repositories::{
-    snapshot_time, sort_option_bars, OptionBarRepository, OptionChainRepository, RepositoryError,
+    snapshot_time, sort_option_bars, OptionChainRepository, RepositoryError,
     DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
 };
 use cs_domain::value_objects::{CallPut, OptionBar};
@@ -245,31 +245,6 @@ impl OptionChainRepository for IbOptionsRepository {
             "No option data found for {} within {} minutes of {}",
             underlying, max_forward_minutes, target_time
         )))
-    }
-}
-
-#[async_trait]
-impl OptionBarRepository for IbOptionsRepository {
-    async fn get_option_bars(
-        &self,
-        _underlying: &str,
-        _date: NaiveDate,
-    ) -> Result<Vec<OptionBar>, RepositoryError> {
-        // Not implemented for IB - daily bars not typically used in backtests
-        Err(RepositoryError::Unsupported(
-            "Daily option bars not implemented for IB data source".to_string(),
-        ))
-    }
-
-    async fn get_option_minute_bars(
-        &self,
-        _underlying: &str,
-        _date: NaiveDate,
-    ) -> Result<Vec<OptionBar>, RepositoryError> {
-        // Not implemented for IB - use get_option_bars_at_time instead
-        Err(RepositoryError::Unsupported(
-            "Minute option bars not implemented for IB data source".to_string(),
-        ))
     }
 }
 

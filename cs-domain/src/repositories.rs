@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
+use std::sync::Arc;
 use thiserror::Error;
 
 use crate::datetime::{MarketTime, EASTERN};
@@ -271,6 +272,33 @@ pub trait OptionBarRepository: Send + Sync {
 pub trait OptionsDataRepository: OptionChainRepository + OptionBarRepository {}
 
 impl<T: OptionChainRepository + OptionBarRepository + ?Sized> OptionsDataRepository for T {}
+
+/// The option data a simulation reads: chain snapshots, plus day bars when the
+/// source serves them.
+#[derive(Clone)]
+pub struct OptionDataPorts {
+    pub chain: Arc<dyn OptionChainRepository>,
+    pub bars: Option<Arc<dyn OptionBarRepository>>,
+}
+
+impl OptionDataPorts {
+    /// A source with chain snapshots only.
+    pub fn chain_only(chain: Arc<dyn OptionChainRepository>) -> Self {
+        Self::new(chain, None)
+    }
+
+    /// A source that serves both chain snapshots and day bars.
+    pub fn from_combined(repo: Arc<dyn OptionsDataRepository>) -> Self {
+        Self::new(repo.clone(), Some(repo))
+    }
+
+    pub fn new(
+        chain: Arc<dyn OptionChainRepository>,
+        bars: Option<Arc<dyn OptionBarRepository>>,
+    ) -> Self {
+        Self { chain, bars }
+    }
+}
 
 /// Expirations after `as_of_date` present in `bars`, sorted and unique.
 pub fn available_expirations(bars: &[OptionBar], as_of_date: NaiveDate) -> Vec<NaiveDate> {
