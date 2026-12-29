@@ -320,7 +320,7 @@ prod_code_check "no Result<_, String> in cs-analytics stress_loss" 'Result<.*,\s
 
 # layers-hold S05: no serde placeholders or glob facade, two pinned YEAR_DAYS, thin cs-python
 prod_code_check "no _marker placeholder in cs-domain hedging" '\b_marker\b' cs-domain/src/hedging
-strip_comments_check "no glob re-exports in cs-domain lib.rs" 'pub\s+use\s+.*::\*' cs-domain/src/lib.rs
+strip_comments_check "no glob re-exports in cs-domain" 'pub\s+use\s+.*::\*' cs-domain/src/
 prod_code_check "pinned YEAR_DAYS definitions" 'const\s+YEAR_DAYS\b' '!cs-domain/src/datetime.rs' '!cs-analytics/src/math_utils.rs'
 prod_code_check "no inline earnings path in cs-python" 'trading_project/nasdaq_earnings' cs-python/src
 prod_code_check "no direct UseCaseFactory in cs-python" 'UseCaseFactory::create_backtest' cs-python/src
@@ -339,6 +339,30 @@ if [ -n "$helper_files" ]; then
   overall_fail=1
 else
   pass "no *helpers*.rs modules"
+fi
+
+# nothing-stale S03: no domain god files
+if god_files=$(python3 - 2>&1 <<'PY'
+import pathlib, sys
+src = pathlib.Path("cs-domain/src")
+bad = [f"{src / old} exists again" for old in ("value_objects.rs", "entities/structured_trade.rs") if (src / old).exists()]
+for folder, limit in (("hedging", 600), ("value_objects", 600), ("entities/structured_trade", 600), ("entities", 750)):
+    if not (src / folder).is_dir():
+        bad.append(f"{src / folder}: directory missing")
+        continue
+    for path in sorted((src / folder).rglob("*.rs")):
+        lines = len(path.read_text().splitlines())
+        if lines > limit:
+            bad.append(f"{path}: {lines} lines (limit {limit})")
+print("\n".join(dict.fromkeys(bad)))
+sys.exit(1 if bad else 0)
+PY
+); then
+  pass "no domain god files"
+else
+  echo "  FAIL [no domain god files]:"
+  printf '%s\n' "$god_files" | sed 's/^/    /'
+  overall_fail=1
 fi
 
 for crate in cs-domain cs-analytics cs-investment-math cs-pricing cs-strategy cs-position cs-backtest cs-studies; do

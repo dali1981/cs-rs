@@ -3,6 +3,7 @@
 - **Implements Spec:** [`SPEC-nothing-stale.md`](../../../specs/SPEC-nothing-stale.md) (R3)
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-nothing-stale.md`](../audits/AUDIT-nothing-stale.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings:** `DOM-08`
+- **Status:** Done ([S03-plan](S03-plan.md))
 - **Depends on:** [S01](S01-dead-code-deps-and-stubs.md), [S02](S02-trade-invariants-and-typed-units.md)
 
 ## Goal
