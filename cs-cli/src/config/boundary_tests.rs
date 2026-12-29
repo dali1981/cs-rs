@@ -16,6 +16,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::args::GlobalArgs;
 use crate::cli::{Cli, Commands};
+use crate::cli_args::CliOverrides;
+use crate::config::app::load_config_with_system;
 use crate::config::{validate_run_input, BacktestConfigBuilder};
 use clap::Parser;
 use cs_app::{DataSourceConfig, EarningsSourceConfig, RecordedRunConfig};
@@ -261,4 +263,65 @@ fn builder_rejects_invalid_dates_and_unsupported_spread_options() {
         format!("{err:#}").contains("Invalid backtest configuration"),
         "{err:#}"
     );
+}
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+#[test]
+fn all_committed_configs_load_cleanly() {
+    let paths: Vec<PathBuf> = fs::read_dir(repo_root().join("configs"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "toml"))
+        .collect();
+    assert!(!paths.is_empty(), "no configs/*.toml found");
+    for path in paths {
+        load_config_with_system(None, std::slice::from_ref(&path), CliOverrides::default())
+            .and_then(|config| config.to_backtest_config())
+            .unwrap_or_else(|e| panic!("{}: {e:#}", path.display()));
+    }
+}
+
+/// Every `cs` command in a fenced block of the docs must parse with the real CLI.
+#[test]
+fn documented_cli_commands_parse_cleanly() {
+    let mut parsed = 0;
+    let mut broken = Vec::new();
+    for doc in [
+        "README.md",
+        "configs/README.md",
+        "docs/execution_paths.md",
+        "docs/ARCHITECTURE_AND_RUN_SPEC.md",
+    ] {
+        let text = fs::read_to_string(repo_root().join(doc)).unwrap();
+        // odd chunks of a split on the fence marker are the fenced blocks
+        for block in text.split("```").skip(1).step_by(2) {
+            for command in block.replace("\\\n", " ").lines() {
+                let command = command.split('#').next().unwrap_or_default().trim();
+                let args = if let Some(args) = command.strip_prefix("./target/release/cs ") {
+                    args
+                } else if let Some((cargo, args)) = command
+                    .strip_prefix("cargo run")
+                    .and_then(|rest| rest.split_once(" -- "))
+                {
+                    if !cargo.contains("-p cs-cli") {
+                        broken.push(format!("{doc}: ambiguous binary: {command}"));
+                    }
+                    args
+                } else {
+                    continue;
+                };
+                parsed += 1;
+                if let Err(e) =
+                    Cli::try_parse_from(["cs"].into_iter().chain(args.split_whitespace()))
+                {
+                    broken.push(format!("{doc}: {command}\n{e}"));
+                }
+            }
+        }
+    }
+    assert!(parsed >= 4, "only {parsed} documented commands found");
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
 }

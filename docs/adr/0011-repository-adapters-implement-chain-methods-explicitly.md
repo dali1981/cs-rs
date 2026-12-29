@@ -24,7 +24,8 @@ The IB code cannot be run today: there is no TWS and no data access.
   shared helper.
 - A cross-adapter fixture test (`FinqOptionsRepository` on a temporary parquet vs
   `DemoOptionsRepository` on the same fixture) lives in
-  `cs-domain/tests/within_adapter_contract.rs` (added in task G4).
+  `cs-data-finq/tests/within_adapter_contract.rs` (added in task G4; moved from `cs-domain` in
+  `vendor-boundary`).
 
 ## Consequences
 

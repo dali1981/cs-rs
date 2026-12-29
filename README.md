@@ -24,8 +24,9 @@ The demo uses real NVDA options data around the August 2024 earnings event
 ## Features
 
 ### Strategies
-- 8 spread types: calendar spreads, straddles (long/short), iron butterflies, calendar straddles, strangles, butterflies, condors, iron condors
-- Campaign system for declarative multi-symbol trade scheduling (daily, weekly, monthly entry policies)
+- `cs backtest --spread` runs 7 spread types: `calendar`, `iron-butterfly`, `long-iron-butterfly`, `straddle`, `short-straddle`, `calendar-straddle`, `post-earnings-straddle`
+- `cs matrix` runs one signal across several payoff structures (straddle, strangle, butterfly, iron butterfly, condor, iron condor, vertical, calendar, calendar straddle) on shared market snapshots
+- Staged capital workflow on matrix results: `cs evaluate` (unit economics), `cs risk-sweep` (target risk), `cs allocate` (walk-forward allocation)
 - Configurable entry/exit rules engine (IV slope, market cap, delta, DTE, bid-ask)
 
 ### Analytics
@@ -49,16 +50,17 @@ The demo uses real NVDA options data around the August 2024 earnings event
 
 ## Full Usage Example
 
-With market data connected (requires `finq-rs` and `earnings-rs`):
+With market data connected (requires `finq-sdk` and `earnings-rs` data):
 
 ```bash
-cargo run --release -- backtest \
+cargo run --release -p cs-cli --bin cs -- backtest \
   --start 2025-01-01 \
   --end 2025-12-31 \
   --timing-strategy PreEarnings \
   --entry-days-before 7 \
   --exit-days-before 2 \
   --min-iv-ratio 1.10 \
+  --selection delta \
   --target-delta 0.50
 ```
 
@@ -66,12 +68,21 @@ cargo run --release -- backtest \
 
 ```
 cs-rs/
-├── cs-analytics/   # Black-Scholes, Greeks, IV surface interpolation
+├── cs-analytics/        # Black-Scholes, Greeks, IV surface interpolation
 ├── cs-investment-math/  # Return distributions, portfolio allocation
-├── cs-domain/      # Domain models, strategy traits, repository interfaces
-├── cs-backtest/    # Execution engine, pricers, use cases
-├── cs-cli/         # Command-line interface
-└── cs-python/      # PyO3 bindings (optional)
+├── cs-domain/           # Domain models, strategy traits, repository interfaces
+├── cs-data/             # Demo fixture and file-based repositories
+├── cs-data-finq/        # finq-sdk adapter
+├── cs-data-ib/          # Interactive Brokers adapter
+├── cs-data-earnings/    # earnings-rs adapter
+├── cs-pricing/          # Leg and structure pricing
+├── cs-strategy/         # Entry rules and trade construction
+├── cs-position/         # Positions and delta hedging
+├── cs-studies/          # Research studies (ATM IV, pricing study)
+├── cs-backtest/         # Execution engine and use cases
+├── cs-app/              # Composition root: wires adapters to use cases
+├── cs-cli/              # Command-line interface
+└── cs-python/           # PyO3 bindings
 ```
 
 Each crate follows clean architecture: domain logic is pure and testable,
@@ -162,10 +173,10 @@ RUST_LOG=debug cargo test -- --nocapture
 ```
 
 **Test organization:**
-- **76 inline test modules** (`#[cfg(test)]`) across all crates — heaviest in cs-domain (52) and cs-analytics (17)
-- **Integration tests** in `cs-backtest/tests/` (real data execution paths)
+- **Inline test modules** (`#[cfg(test)]`) across the crates
+- **Integration tests** in `cs-analytics/tests/`, `cs-backtest/tests/`, `cs-cli/tests/`, `cs-data-finq/tests/`, `cs-data-ib/tests/` and `cs-position/tests/`
 - **Fixtures** in `fixtures/` — NVDA options/equity parquet files + earnings CSV
-- **Example binaries** in `cs-domain/examples/`
+- **Library examples** in `cs-app/examples/` and `cs-pricing/examples/`
 
 ## License
 

@@ -3,7 +3,7 @@
 - **Implements Spec:** [`SPEC-nothing-stale.md`](../../specs/SPEC-nothing-stale.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md) — **Initiative 6 of 7**
 - **Home:** [`README.md`](README.md) · **Plan:** [`PLAN.md`](PLAN.md) · **Audit:** [`audits/AUDIT-nothing-stale.md`](audits/AUDIT-nothing-stale.md)
-- **State:** Active in `work/active/2026-12-26-01-cleanup-06-nothing-stale/` (S01–S05 done; S06 not started)
+- **State:** Done and archived in `work/archived/2026-12-26-01-cleanup-06-nothing-stale/` (S01–S06 done)
 
 | Session | Scope | Plan | Status | Commit |
 |---|---|---|---|---|
@@ -12,7 +12,7 @@
 | [S03](sessions/S03-split-domain-god-files.md) | Split `cs-domain` god files (`hedging/mod.rs`, `value_objects.rs`, `structured_trade.rs`) | [S03-plan](sessions/S03-plan.md) | Done | the commit that adds [S03-plan](sessions/S03-plan.md) |
 | [S04](sessions/S04-engine-split-parallel-and-hedging-ports.md) | Split `cs-backtest/src/engine/` god files, real `parallel`, hedging port decoupling | [S04-plan](sessions/S04-plan.md) | Done | the commit that adds [S04-plan](sessions/S04-plan.md) |
 | [S05](sessions/S05-notebooks-and-root-clutter.md) | Notebooks cleanup (**Owner Granularity Gate**, D5) & root clutter | [S05-plan](sessions/S05-plan.md) | Done | the commit that adds [S05-plan](sessions/S05-plan.md) |
-| [S06](sessions/S06-docs-sync-and-path-checks.md) | Sync all docs & add automated doc-path existence checks | — | Not started | — |
+| [S06](sessions/S06-docs-sync-and-path-checks.md) | Sync all docs & add automated doc-path existence checks | [S06-plan](sessions/S06-plan.md) | Done | the commit that adds [S06-plan](sessions/S06-plan.md) |
 
 ## Checklist Before Execution
 

@@ -119,7 +119,7 @@ Asking by delta instead of by strike is a reasonable difference. Different answe
 
 ## Addendum 2026-12-29: `PricingMarketData` coherence, surface vs. snapshot spot, and vol surface/model separation
 
-- **Status:** Provisional (deferred from [`nothing-stale` S02](../../active/2026-12-26-01-cleanup-06-nothing-stale/sessions/S02-plan.md), `D-S02-4 = 4C`, following up on [`s06-surface-spot-serde-and-sample-order.md`](../2026-12-28/s06-surface-spot-serde-and-sample-order.md) observation 1).
+- **Status:** Provisional (deferred from [`nothing-stale` S02](../../archived/2026-12-26-01-cleanup-06-nothing-stale/sessions/S02-plan.md), `D-S02-4 = 4C`, following up on [`s06-surface-spot-serde-and-sample-order.md`](../2026-12-28/s06-surface-spot-serde-and-sample-order.md) observation 1).
 - **Audited at:** `ef3cca3` on `refactor/nothing-stale`.
 
 ### 1. Why a plain `PricingMarketData` wrapper is not enough on its own

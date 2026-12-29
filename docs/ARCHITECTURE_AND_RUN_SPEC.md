@@ -8,7 +8,7 @@ Freeze the intended behavior of a canonical backtest run so a new reader can und
 ### Canonical command
 ```bash
 cargo run -p cs-cli --bin cs -- backtest \
-  -c configs/defaults.toml \
+  --conf configs/reference.toml \
   --start 2025-01-01 \
   --end 2025-03-31 \
   --output out/backtest_2025q1.json
@@ -25,7 +25,7 @@ Code path:
 - `cs-cli/src/commands/backtest.rs`
 - `cs-cli/src/config/builder.rs`
 - `cs-app/src/use_case_factory.rs`
-- `cs-backtest/src/engine/backtest_use_case.rs`
+- `cs-backtest/src/engine/backtest_use_case/mod.rs`
 - `cs-cli/src/output/backtest.rs`
 
 ### Example output (representative)
@@ -59,11 +59,11 @@ The run lifecycle is intentionally split into four phases.
 - `--data-source ib` requires `--ib-data-dir` or `IB_DATA_DIR` and fails fast in `DataSourceConfig::resolve` (`cs-app/src/data_source.rs`, called from `BacktestConfigBuilder::build_raw_config`).
 - Earnings provider values are validated by `EarningsProvider::from_str` in `cs-app/src/earnings_source.rs`.
 - Timing strategy and times are validated by `BacktestConfig::timing_spec` (`cs-backtest/src/config/mod.rs`), returning `TimingSpecError`.
-- Invalid config is returned as `BacktestError::Config`, repository/data failures as `BacktestError::Repository` (`cs-backtest/src/backtest_use_case.rs`).
+- Invalid config is returned as `BacktestError::Config`, repository/data failures as `BacktestError::Repository` (`cs-backtest/src/engine/backtest_use_case/mod.rs`).
 
 ### 3) Execute
-- `BacktestUseCase::execute` dispatches strategy from config spread type (`cs-backtest/src/backtest_use_case.rs`).
-- `execute_with_strategy` performs:
+- `BacktestUseCase::execute` dispatches strategy from config spread type (`cs-backtest/src/engine/backtest_use_case/mod.rs`).
+- `execute` calls `execute_structured_vehicles` (`cs-backtest/src/engine/matrix/mod.rs`), which performs:
   - event search range derivation from timing spec
   - earnings loading
   - tradable event discovery
@@ -87,7 +87,7 @@ Required CLI fields for canonical `backtest` execution:
 - `--end <YYYY-MM-DD>`
 
 Core source fields:
-- `--data-source`: `finq | ib` (default: `finq`)
+- `--data-source`: `finq | ib | demo` (default: `finq`)
 - `--ib-data-dir`: required when `--data-source ib`
 - `--earnings-source`: `nasdaq | tradingview | yahoo` (default: `nasdaq`)
 - `--earnings-dir` or `--earnings-file` (mutually exclusive)
@@ -118,7 +118,7 @@ The single application boundary and serialized metadata payload are:
 Location:
 - `cs-backtest/src/config/mod.rs` (`BacktestConfig`)
 - `cs-app/src/run_contract.rs` (`RecordedRunConfig`)
-- `cs-backtest/src/engine/backtest_use_case.rs` (`BacktestResult`)
+- `cs-backtest/src/engine/backtest_use_case/results.rs` (`BacktestResult`)
 
 Detailed field-level contract:
 - `docs/run_contract.md`

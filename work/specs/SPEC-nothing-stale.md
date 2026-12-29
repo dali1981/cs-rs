@@ -1,7 +1,7 @@
 # SPEC: nothing stale
 
-- **Status:** Active in [`work/active/2026-12-26-01-cleanup-06-nothing-stale/`](../active/2026-12-26-01-cleanup-06-nothing-stale/README.md)
-- **Initiative:** [`work/active/2026-12-26-01-cleanup-06-nothing-stale/`](../active/2026-12-26-01-cleanup-06-nothing-stale/README.md)
+- **Status:** Implemented. Archived in [`work/archived/2026-12-26-01-cleanup-06-nothing-stale/`](../archived/2026-12-26-01-cleanup-06-nothing-stale/README.md)
+- **Initiative:** [`work/archived/2026-12-26-01-cleanup-06-nothing-stale/`](../archived/2026-12-26-01-cleanup-06-nothing-stale/README.md)
 - **Program:** [`PROGRAM-review-remediation.md`](PROGRAM-review-remediation.md), initiative 6
 - **Source reviews:** [`work/review/2026-12-26/01-cleanup/00-INDEX.md`](../review/2026-12-26/01-cleanup/00-INDEX.md) (`01`–`06`), plus deferred handoffs in [`work/review/2026-12-28/`](../review/2026-12-28/)
 - **Date:** 2026-12-29

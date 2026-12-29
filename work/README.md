@@ -100,8 +100,8 @@ Grouped by where they came from, in order.
 | [one-execution-path](archived/2026-12-26-01-cleanup-03-one-execution-path/README.md) | Same review | Done | Nothing |
 | [one-definition](archived/2026-12-26-01-cleanup-04-one-definition/README.md) | Same review | Done | Nothing |
 | [layers-hold](archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Same review | Done | Nothing of the initiative; three review points were done in part and stay open |
-| [nothing-stale](active/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Same review | Active (`S01`–`S05` done) | `S06` |
-| [sizing-and-allocation-architecture](input/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) | Same review; split from one-execution-path | Waiting for nothing-stale | Everything |
+| [nothing-stale](archived/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Same review | Done | Nothing of the initiative; some review points it shares stay open |
+| [sizing-and-allocation-architecture](input/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) | Same review; split from one-execution-path | Ready to be approved and started | Everything |
 
 Placing vendor-boundary first is inferred: the program only says that the vendor report became it.
 
@@ -154,4 +154,4 @@ prerequisite, and the third names both.
 | [SPEC-one-execution-path.md](specs/SPEC-one-execution-path.md) | — | Implemented (`S01`–`S04`) | Single trade engine (`StructuredTrade` + `CompositePricer` + main runner), campaign and legacy stack retirement, 4-strike `Condor`/`IronCondor` on `StructureKind` with localized geometry, single `BacktestConfig` boundary |
 | [SPEC-one-definition.md](specs/SPEC-one-definition.md) | — | Implemented (`S01`–`S06`) | One structure table, one capital rule per structure, one pricing constant set, one surface builder and interpolation rule, one owner for entry rules |
 | [SPEC-layers-hold.md](specs/SPEC-layers-hold.md) | — | Implemented (`S01`–`S06`) | Programs only parse and print: clean domain ports, library artifact I/O (`schema_version`), typed investment errors, reporting summaries & policy in library, unified `cs-app` run facade, aligned Python bindings, 3 library examples |
-| [SPEC-nothing-stale.md](specs/SPEC-nothing-stale.md) | — | Active in `work/active/` (`S01`–`S06`) | Remove dead code, unused deps, stub commands & vestigial abstractions; enforce `StructuredTrade` validation & `PerShare`/`PerContract` newtypes; split domain & engine god files; real `parallel` & decoupled hedging ports; granular Python notebooks & synced machine-checked docs |
+| [SPEC-nothing-stale.md](specs/SPEC-nothing-stale.md) | — | Implemented; initiative archived | Remove dead code, unused deps, stub commands & vestigial abstractions; enforce `StructuredTrade` validation & `PerShare`/`PerContract` newtypes; split domain & engine god files; real `parallel` & decoupled hedging ports; granular Python notebooks & synced machine-checked docs |

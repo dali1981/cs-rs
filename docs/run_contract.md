@@ -5,7 +5,7 @@ This document defines the single configuration and recorded-output boundary used
 Source of truth:
 - `cs-backtest/src/config/mod.rs` (`BacktestConfig`)
 - `cs-app/src/run_contract.rs` (`RecordedRunConfig`)
-- `cs-backtest/src/engine/backtest_use_case.rs` (`BacktestResult<StructuredTradeResult>`)
+- `cs-backtest/src/engine/backtest_use_case/results.rs` (`BacktestResult<StructuredTradeResult>`)
 
 ## Overview
 

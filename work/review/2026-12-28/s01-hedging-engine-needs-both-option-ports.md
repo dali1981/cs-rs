@@ -1,6 +1,6 @@
 # Provisional Note: the hedging engine requires both option ports
 
-**State:** Done in [S04](../../active/2026-12-26-01-cleanup-06-nothing-stale/sessions/S04-engine-split-parallel-and-hedging-ports.md).
+**State:** Done in [S04](../../archived/2026-12-26-01-cleanup-06-nothing-stale/sessions/S04-engine-split-parallel-and-hedging-ports.md).
 
 - **Date:** 2026-12-28
 - **Origin:** `layers-hold` S01 (port split, `DOM-07`); raised by the owner after implementation

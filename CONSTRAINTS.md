@@ -17,7 +17,7 @@ a task is not done while `scripts/check.sh task` fails.
 |------|---------|-----|
 | The workspace builds, including `cs-python` | `scripts/check.sh fast` (sets `PYO3_PYTHON` to Python 3.13; PyO3 0.22 rejects 3.14) | A broken build hides every other result |
 | No failing test, and no more ignored tests than the baseline (15) | `cargo test -p <changed crate> --no-fail-fast` (task), `cargo test --workspace --no-fail-fast` (full) | Measured 2026-12-27 at `bc2075f`: 39 suites, 882 pass, 0 fail, 15 ignored (8 unit `#[ignore]` + 7 doc-test `ignore`). Lowered from 19 (`docs/baseline.md`, 2026-10-17). An ignored test is a test nobody runs |
-| The experimental CLI tests pass (unconditional in `full`, when `cs-cli` changes in `task`) | `cargo test -p cs-cli --features experimental-cli` | Non-canonical commands (`analyze`, `price`, `atm-iv`, `earnings-analysis`, `pricing-study`) are behind `experimental-cli`, so the default run never compiles them. All targets compile after removing the 6 dead/ad hoc binaries from `cs-cli/src/bin/` (`PRG-06`) |
+| The experimental CLI tests pass (unconditional in `full`, when `cs-cli` changes in `task`) | `cargo test -p cs-cli --features experimental-cli` | Non-canonical commands (`atm-iv`, `pricing-study`) are behind `experimental-cli`, so the default run never compiles them. All targets compile after removing the 6 dead/ad hoc binaries from `cs-cli/src/bin/` (`PRG-06`) |
 | The three library examples compile and run (in `full`, and in `task` when `cs-pricing` or `cs-app` changes) | `library_examples` in `scripts/check.sh` | A documented example that no longer runs is worse than none. All three are hermetic: in-memory data or the demo fixtures, no vendor crate (`cs-app` ones run with `--no-default-features`) |
 | Formatting is clean | `cargo fmt --all -- --check` (in `fast` and `full`) | One style, so diffs show only changes. Works with `--all` now that sibling repos are pinned git dependencies rather than local path deps |
 | No new `#[ignore]`, `#[allow(..)]`, `todo!()`, `unimplemented!()`; no raised warning baseline | `scripts/check.sh guard` | These are how a bar gets lowered quietly. Skipped or deleted tests are checked by reading the diff at review |
@@ -32,7 +32,7 @@ a task is not done while `scripts/check.sh task` fails.
 |--------|-------|---------|-----|
 | Dependency direction and external ban violations | 0 (15-crate internal allow-list, direct + transitive, zero `SKIP`; `clap` only in `cs-cli`; `polars` forbidden in pure/adapter/FFI crates and normal/build deps of `cs-app`) | `python3 scripts/check_dependencies.py` | `cs-domain` and library axes must not reach up the stack (ADR-0001, ADR-0012, ADR-0013) |
 | Direct vendor dependencies outside owner adapter crate / non-SDK `finq-*` / vendor adapters outside `cs-app` | 0 (`finq-sdk` only in `cs-data-finq`, `ib-data-collector` only in `cs-data-ib`, `earnings-rs` only in `cs-data-earnings`; `cs-data-finq`/`cs-data-ib`/`cs-data-earnings` only in `cs-app`) | `python3 scripts/check_dependencies.py` (tested by `python3 scripts/test_check_dependencies.py`) | Vendor libraries stay isolated per adapter crate (R1, R4), `finq` is reached only via `finq-sdk` (R2), and shared wiring lives solely in `cs-app`; includes normal, dev, build, and optional deps (ADR-0013) |
-| Public API purity violations in `cs-domain` | 0 (92 files clean today) | `bash scripts/check_public_api.sh` | No infrastructure types in domain signatures (ADR-0001, ADR-0004) |
+| Public API purity violations in `cs-domain` | 0 | `bash scripts/check_public_api.sh` | No infrastructure types in domain signatures (ADR-0001, ADR-0004) |
 | Compiler warnings per crate | at most `scripts/warning_baseline.json` (allowed and actual today: 0 in all 15 crates) | `python3 scripts/check_warning_budget.py` | A budget that only goes down. |
 | Vocabulary and `clap` outside `cs-cli` | 0 | `bash scripts/check_arch.sh` | CLI types are DTOs (ADR-0003); retired names stay retired |
 
@@ -40,7 +40,7 @@ a task is not done while `scripts/check.sh task` fails.
 
 | Metric | Today | Command | Note |
 |--------|-------|---------|------|
-| Source lines | 61,442 (was 62,904 after lean phase) | `git ls-files '*.rs' \| xargs cat \| wc -l` | Post SPEC-AXES-001 (P6–P10) extraction across 10 crates. Hold it; do not let it grow without tests |
+| Source lines | 87,055 (measured 2026-12-29) | `git ls-files '*.rs' \| xargs cat \| wc -l` | All 15 crates, tests included. Hold it; do not let it grow without tests |
 
 ## Fixed-backtest regression
 
@@ -113,4 +113,4 @@ Everything else runs in CI or at review.
 Coverage, mutation score, secrets scanning, dependency audit, accessibility and web performance.
 This is an offline research tool with no running URL and no network service, and none of these has a
 tool installed here. A number without a tool is only an aspiration. Coverage can be revisited now that the
-test baseline is stable (652 pass, 0 fail).
+test baseline is stable.

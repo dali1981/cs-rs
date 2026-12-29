@@ -3,6 +3,7 @@
 - **Implements Spec:** [`SPEC-nothing-stale.md`](../../../specs/SPEC-nothing-stale.md) (R6)
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-nothing-stale.md`](../audits/AUDIT-nothing-stale.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings:** `PRG-03`, `APP-05`, `LAY-16`
+- **State:** Done — see [S06-plan](S06-plan.md)
 - **Depends on:** [S01](S01-dead-code-deps-and-stubs.md)–[S05](S05-notebooks-and-root-clutter.md)
 
 ## Goal

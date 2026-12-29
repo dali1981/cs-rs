@@ -31,3 +31,8 @@
 | [`s04-structured-trade-leg-validation-and-malformed-put-straddle.md`](../../../review/2026-12-28/s04-structured-trade-leg-validation-and-malformed-put-straddle.md) | **Done in S02** (was Still live) | `StructuredTrade::new` (`cs-domain/src/entities/structured_trade.rs:223-233`) checks `NoLegs` and 4-strike condor ordering, but lacks per-`StructureKind` leg-count/right/expiry invariants, leaving the two-put short straddle settlement fallthrough open in `cs-position/src/settlement/structured_trade_impl.rs`. |
 | [`s06-surface-spot-serde-and-sample-order.md`](../../../review/2026-12-28/s06-surface-spot-serde-and-sample-order.md) | **Partly done in S02** (obs. 1–2 done in S02; obs. 3 sample order deferred to S04) | `build_iv_surface_minute_aligned` (`cs-pricing/src/iv_surface_builder.rs:120,167,266`) still sets `surface_spot = latest_spot?`; `StructuredTrade` (`cs-domain/src/entities/structured_trade.rs:14,83,211`) still derives `Deserialize` directly on public fields bypassing `new()`. |
 | [`s01-hedging-engine-needs-both-option-ports.md`](../../../review/2026-12-28/s01-hedging-engine-needs-both-option-ports.md) | **Still live** | `OptionsDataRepository: OptionChainRepository + OptionBarRepository` (`cs-domain/src/repositories.rs:271`), and `run_hedge_loop` (`cs-position/src/hedging/engine.rs:82,283,340`) + `simulate_and_finalize*` (`cs-backtest/src/engine/runner.rs:227,360`) still require `Arc<dyn OptionsDataRepository>`. |
+
+## S06 result (2026-12-29)
+
+`PRG-03`, `APP-05`, `LAY-16`: Done. Also: observation 3 of the `s06` handoff (sample order) and the
+open part of `s01` were already done in S04.

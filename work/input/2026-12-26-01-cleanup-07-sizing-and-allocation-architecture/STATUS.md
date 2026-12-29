@@ -2,7 +2,7 @@
 
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md) — **Initiative 7 of 7**
 - **Home:** [`README.md`](README.md)
-- **State:** Staged in `work/input/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/` (queued after [`06-nothing-stale`](../../active/2026-12-26-01-cleanup-06-nothing-stale/README.md))
+- **State:** Staged in `work/input/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/` (ready to be approved; [`06-nothing-stale`](../../archived/2026-12-26-01-cleanup-06-nothing-stale/README.md) is done)
 
 ## Checklist Before Starting
 

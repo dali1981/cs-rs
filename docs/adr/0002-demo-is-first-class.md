@@ -18,16 +18,16 @@ pair with additive `finq`, `ib`, `earnings`, `full` features and runtime `--data
 Current state of the demo path:
 
 - `DemoOptionsRepository`, `DemoEquityRepository`, `DemoEarningsRepository` exist in
-  `cs-domain/src/infrastructure/demo_repos.rs` and are always compiled.
+  `cs-data/src/demo_repos.rs` and are always compiled.
 - Fixture files live in `fixtures/` at the repo root.
 - The demo command is documented in the README with specific date ranges.
-- There are **no automated tests** that verify the demo command succeeds end-to-end.
-- The README commands are not verified against actual behavior. They can silently go stale
-  when strategy defaults, flag names, or output formats change.
+- `cs-cli/tests/demo_smoke.rs` runs the command in `scripts/demo_command.sh` and compares its output
+  with `fixtures/demo_golden.txt`. *(Updated 2026-12-29: path and test status; when this ADR was
+  written there was no end-to-end test.)*
 - The demo repositories use `DEMO_FIXTURES_DIR` env var to locate fixtures, but this is not
   documented in a machine-verifiable way.
 
-The consequence: the demo path breaks silently and is only discovered manually. This is a
+The consequence at the time: the demo path broke silently and is only discovered manually. This is a
 product-quality regression, not a developer inconvenience.
 
 ## Decision
@@ -39,7 +39,7 @@ Rules that follow from this decision:
 
 1. **Smoke tests are required.** At minimum one integration test that runs:
    ```
-   cs backtest --conf configs/demo.toml --start 2024-11-06 --end 2024-11-20
+   cargo run --release --no-default-features -p cs-cli --bin cs -- backtest --data-source demo --no-system-config --conf configs/demo.toml --start 2024-08-14 --end 2024-08-28
    ```
    and asserts successful exit.
 
@@ -79,6 +79,6 @@ Rules that follow from this decision:
 
 - This ADR does not require fixture regeneration on every data update.
 - This ADR does not require the demo path to cover all strategies — one representative path
-  (NVDA calendar spread around earnings) is sufficient.
+  (NVDA long straddle around earnings) is sufficient.
 - This ADR does not specify the test framework (integration test, shell script, or
   `assert_cmd` are all acceptable).
