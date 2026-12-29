@@ -1,7 +1,7 @@
 # SPEC: backtest results can be trusted
 
-- **Status:** Implemented 2026-12-27 (including R6 follow-up in [`work/archived/read-failures-stay-loud/`](../archived/read-failures-stay-loud/README.md))
-- **Initiative:** [`work/archived/trustworthy-results/`](../archived/trustworthy-results/README.md)
+- **Status:** Implemented 2026-12-27 (including R6 follow-up in [`work/archived/2026-12-26-01-cleanup-01b-read-failures-stay-loud/`](../archived/2026-12-26-01-cleanup-01b-read-failures-stay-loud/README.md))
+- **Initiative:** [`work/archived/2026-12-26-01-cleanup-01-trustworthy-results/`](../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md)
 - **Author:** Mohamed-Ali Ben Hamouda · 2026-12-27
 
 ## Rules

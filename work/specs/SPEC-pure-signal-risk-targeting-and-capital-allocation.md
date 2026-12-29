@@ -1,6 +1,6 @@
 # SPEC: Pure Signal Evaluation, Target-Risk Sizing & Strategy Capital Allocation
 
-- **Status:** Active (in [`work/active/pure-signal-risk-allocation/`](../active/pure-signal-risk-allocation/README.md) on branch `feat/pure-signal-risk-allocation`)
+- **Status:** Active (in [`work/active/2026-12-23-01-signals-02-pure-signal-risk-allocation/`](../active/2026-12-23-01-signals-02-pure-signal-risk-allocation/README.md) on branch `feat/pure-signal-risk-allocation`)
 - **Date:** 2026-12-23
 - **Prerequisite Spec:** [`SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md`](SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md) (implemented on `refactor/signal-structure-decoupling` @ `b48e653`)
 - **Related ADRs:** ADR-0001 (bounded contexts), ADR-0003 (CLI DTOs), ADR-0008 (capital basis), ADR-0010 (fill policy), ADR-0012 (pure strategy & position axes)

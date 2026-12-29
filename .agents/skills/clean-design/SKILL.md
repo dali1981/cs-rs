@@ -15,7 +15,7 @@ Write code that needs no follow-up refactor. A change is finished when its tests
 pass **and** every rule below holds for the code it adds or changes.
 
 IDs in brackets are findings from the cs-rs review of 2026-12-26
-(`work/review/2026-12-26/`). They show what each rule prevents.
+(`work/review/2026-12-26/01-cleanup/`). They show what each rule prevents.
 
 ## Rules
 

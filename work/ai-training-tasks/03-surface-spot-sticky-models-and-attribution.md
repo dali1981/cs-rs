@@ -8,9 +8,9 @@
   - **After commit (S06):** `29986c8` (`29986c87edede9099e074abac3b3e79e20ce19f1`, *"refactor(one-definition): attribution pricing model and load invariants (S06)"*)
   - **Docs / Addendum commit:** `480cd89` (`docs(models): describe how volatility surfaces and interpolation work`)
 - **Primary Sources:**
-  - [`work/archived/one-definition/sessions/S06-plan.md`](../archived/one-definition/sessions/S06-plan.md) ("The plan is wrong on one fact", 2026-12-28)
+  - [`work/archived/2026-12-26-01-cleanup-04-one-definition/sessions/S06-plan.md`](../archived/2026-12-26-01-cleanup-04-one-definition/sessions/S06-plan.md) ("The plan is wrong on one fact", 2026-12-28)
   - [`work/review/2026-12-28/s06-surface-spot-serde-and-sample-order.md`](../review/2026-12-28/s06-surface-spot-serde-and-sample-order.md)
-  - [`work/archived/one-definition/STATUS.md`](../archived/one-definition/STATUS.md) (S06 Notes, 2026-12-28)
+  - [`work/archived/2026-12-26-01-cleanup-04-one-definition/STATUS.md`](../archived/2026-12-26-01-cleanup-04-one-definition/STATUS.md) (S06 Notes, 2026-12-28)
   - [`work/review/2026-12-27/pricing-data-calibration-decoupling.md`](../review/2026-12-27/pricing-data-calibration-decoupling.md) (Addendum 2026-12-28, §3 & §5)
 
 ## Plain-English Summary

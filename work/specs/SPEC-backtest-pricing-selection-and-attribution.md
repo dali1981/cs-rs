@@ -1,6 +1,6 @@
 # SPEC — Backtest Pricing Provenance, Contract Selection Horizon, Condition-Tagged Pricing & Mechanical P&L Attribution
 
-- **Status:** Staged for Groups A–D in [`work/input/backtest-pricing-selection-and-pnl-attribution/`](../active/backtest-pricing-selection-and-pnl-attribution/README.md) (Group E deferred to its own spec; §7 policy decisions deferred)
+- **Status:** Staged for Groups A–D in [`work/active/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/`](../active/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/README.md) (Group E deferred to its own spec; §7 policy decisions deferred)
 - **Interactive HTML Companion:** [SPEC-backtest-pricing-selection-and-attribution.html](SPEC-backtest-pricing-selection-and-attribution.html)
 - **Related Diagnostic Notebooks:**
   - [01_pre_earnings_calendar_audit_v2.py](../../notebooks/01_pre_earnings_calendar_audit_v2.py)
@@ -148,4 +148,4 @@ Before executing new features, the current uncommitted working-tree prototype sh
 4. **Task Group D — Condition-Tagged Pricing Framework & Impact Studies (Points 2 & 3):**
    - Investigate zero-call-volume exit cases (`HCA`, `JLL`, `SRE`, `UNP`, `CVE`), define explicit opt-in condition pricing strategies (including deep-ITM outside core IV surface) with mandatory leg/trade tags, and run clean with-vs-without impact studies.
 5. **Task Group E — Deferred to Its Own Dedicated Spec & Session (Point 6):**
-   - Out of scope for `work/input/backtest-pricing-selection-and-pnl-attribution/`; will receive its own dedicated spec and session starting from [05_iron_butterfly_max_loss_study.py](../../notebooks/05_iron_butterfly_max_loss_study.py).
+   - Out of scope for `work/active/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/`; will receive its own dedicated spec and session starting from [05_iron_butterfly_max_loss_study.py](../../notebooks/05_iron_butterfly_max_loss_study.py).

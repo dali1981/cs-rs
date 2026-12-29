@@ -1,0 +1,10 @@
+# Significant results
+
+Changes and bugs that moved this repository's results, one file each. What counts, and who writes
+an entry, is defined in the `session-execution-dev` skill.
+
+**Last reviewed by `improve-from-results`:** never
+
+## Entries, oldest first
+
+- [2026-12-28](2026-12-28-attribution-ignored-pricing-model.md): bug. Daily P&L attribution ignored the run's pricing model (`29986c8`).

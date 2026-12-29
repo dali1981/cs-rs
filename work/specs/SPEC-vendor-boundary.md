@@ -1,7 +1,7 @@
 # SPEC: vendor libraries stay at the boundary
 
 - **Status:** Implemented 2026-12-27 (S01–S05)
-- **Initiative:** [`work/archived/vendor-boundary/`](../archived/vendor-boundary/README.md)
+- **Initiative:** [`work/archived/2026-12-26-01-cleanup-00-vendor-boundary/`](../archived/2026-12-26-01-cleanup-00-vendor-boundary/README.md)
 - **Author:** Mohamed-Ali Ben Hamouda · 2026-12-26 · base `3486ffb`
 
 ## Rules

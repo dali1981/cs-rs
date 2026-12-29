@@ -3,7 +3,7 @@
 - **Date:** 2026-12-27
 - **Status:** Provisional (out of scope for `one-execution-path` S03)
 - **Location:** [`cs-domain/src/accounting/bpr/mod.rs`](../../../cs-domain/src/accounting/bpr/mod.rs) (`RegTOptionEngine::iron_butterfly_margin`)
-- **Discovered during:** [`S03-port-four-strike-condor-and-iron-condor.md`](../../archived/one-execution-path/sessions/S03-port-four-strike-condor-and-iron-condor.md) Phase 0 discovery
+- **Discovered during:** [`S03-port-four-strike-condor-and-iron-condor.md`](../../archived/2026-12-26-01-cleanup-03-one-execution-path/sessions/S03-port-four-strike-condor-and-iron-condor.md) Phase 0 discovery
 
 ## Observation
 

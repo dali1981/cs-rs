@@ -5,7 +5,7 @@
 - **Git Provenance (survives branch deletion):**
   - **Accounting fix (`DOM-05`):** branch `fix/trustworthy-results`, commit `1b67bfe` (`1b67bfe0881d20931180e696ac7e72572b0898b7`; before: `1b67bfe~1`)
   - **Reproducible reference run:** branch `refactor/layers-hold` (and `refactor/one-definition`), commit `d97673b` (`d97673b40b6136491ed854a9f04a8ab42ac9e345`)
-- **Primary Sources:** [`work/active/layers-hold/STATUS.md`](../active/layers-hold/STATUS.md), [`work/archived/trustworthy-results/STATUS.md`](../archived/trustworthy-results/STATUS.md) (S06)
+- **Primary Sources:** [`work/active/2026-12-26-01-cleanup-05-layers-hold/STATUS.md`](../active/2026-12-26-01-cleanup-05-layers-hold/STATUS.md), [`work/archived/2026-12-26-01-cleanup-01-trustworthy-results/STATUS.md`](../archived/2026-12-26-01-cleanup-01-trustworthy-results/STATUS.md) (S06)
 
 ## Plain-English Summary
 

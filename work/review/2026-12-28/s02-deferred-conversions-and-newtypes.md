@@ -2,13 +2,13 @@
 
 - **Status:** Provisional (deferred from `one-definition` S02 on 2026-12-28)
 - **Target Initiative:** Initiative #6 (`nothing-stale`) in [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md)
-- **Origin:** [`S02-plan.md`](../../archived/one-definition/sessions/S02-plan.md) (`D1 = A`, `D-S02-2 = A`) · [`SPEC-one-definition.md`](../../specs/SPEC-one-definition.md)
+- **Origin:** [`S02-plan.md`](../../archived/2026-12-26-01-cleanup-04-one-definition/sessions/S02-plan.md) (`D1 = A`, `D-S02-2 = A`) · [`SPEC-one-definition.md`](../../specs/SPEC-one-definition.md)
 
 Everything intentionally left out of `one-definition` S02 is cataloged here so Initiative #6 picks it up without re-discovery.
 
 ## 1. `DOM-06` Money & Unit Newtypes (Deferred per `D1 = A`)
 
-From [`02-domain-model.md`](../2026-12-26/02-domain-model.md#dom-06-money-and-quantity-types-are-mixed-units-live-in-comments):
+From [`02-domain-model.md`](../2026-12-26/01-cleanup/02-domain-model.md#dom-06-money-and-quantity-types-are-mixed-units-live-in-comments):
 - Introduce `PerShare` and `PerContract` newtypes first (prevents `×100` unit mix-ups across settlement, accounting, BPR, and results).
 - Follow with `Shares`, `Ratio`, and `Symbol` where domain boundaries mix raw `Decimal`, `f64`, `i32`, and `String`.
 - Keep `f64` for Greeks, IV, and model math; keep `Decimal` for exact money at boundaries.

@@ -1,8 +1,8 @@
 # Pricing, calibration, and data decoupling
 
 - **Date:** 2026-12-27
-- **Status:** Provisional — findings and recommendations only (not a normative spec; deferred until after [`trustworthy-results`](../../archived/trustworthy-results/README.md)).
-- **Context:** Surfaced during [`S02`](../../archived/trustworthy-results/sessions/S02-no-substitute-values.md) (`PRC-03`, `PRC-04`, `PRC-06`), [`S03`](../../archived/trustworthy-results/sessions/S03-selection-and-numerics.md) (`PRC-01`, `PRC-02`, `PRC-07`), and [`S04`](../../archived/trustworthy-results/sessions/S04-hedging-and-attribution.md) (`STR-01`, `STR-04`, `STR-10`) in [`STATUS.md`](../../archived/trustworthy-results/STATUS.md).
+- **Status:** Provisional — findings and recommendations only (not a normative spec; deferred until after [`trustworthy-results`](../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md)).
+- **Context:** Surfaced during [`S02`](../../archived/2026-12-26-01-cleanup-01-trustworthy-results/sessions/S02-no-substitute-values.md) (`PRC-03`, `PRC-04`, `PRC-06`), [`S03`](../../archived/2026-12-26-01-cleanup-01-trustworthy-results/sessions/S03-selection-and-numerics.md) (`PRC-01`, `PRC-02`, `PRC-07`), and [`S04`](../../archived/2026-12-26-01-cleanup-01-trustworthy-results/sessions/S04-hedging-and-attribution.md) (`STR-01`, `STR-04`, `STR-10`) in [`STATUS.md`](../../archived/2026-12-26-01-cleanup-01-trustworthy-results/STATUS.md).
 
 ## Findings
 
@@ -43,11 +43,11 @@ For later design (after `trustworthy-results`, not yet scoped or scheduled):
 - Complete checked domain boundaries for remaining sibling kernels (`bs_delta`, `SVIParams::iv`) and align CLI `target_delta` validation to `(0.0, 1.0)` alongside `PRC-08`, `PRC-09`, `PRC-10`, `PRC-11`, and `PRC-13` after `trustworthy-results`.
 - Route hedging delta/gamma evaluation and attribution `SnapshotValuator` through the unified pricing/calibration service with injected `PricingConfig` (`risk_free_rate`, configured `PricingModel`, TTE convention) so BS kernels, surface construction, and `0.05` rates are not duplicated across `cs-position/src/hedging/` and `cs-position/src/attribution/`.
 - Retire the legacy per-structure settlement stack (`STR-05`), eliminating remaining legacy defects such as the `LongIronButterfly` breakeven formula bug (`iron_butterfly_impl.rs:444-449`).
-- Evaluate together with the existing pricing findings (`PRC-08`, `PRC-09`, `PRC-10`, `PRC-12`) in [`2026-12-26/03-analytics-and-pricing.md`](../2026-12-26/03-analytics-and-pricing.md) and [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md).
+- Evaluate together with the existing pricing findings (`PRC-08`, `PRC-09`, `PRC-10`, `PRC-12`) in [`2026-12-26/03-analytics-and-pricing.md`](../2026-12-26/01-cleanup/03-analytics-and-pricing.md) and [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md).
 
 ## Addendum 2026-12-28: volatility models, how they are used, and how they are coupled
 
-- **Status:** Provisional, like the rest of this note. It describes the tree **with S03 of [`one-definition`](../../archived/one-definition/README.md) applied and validated** ([S03 plan](../../archived/one-definition/sessions/S03-plan.md)).
+- **Status:** Provisional, like the rest of this note. It describes the tree **with S03 of [`one-definition`](../../archived/2026-12-26-01-cleanup-04-one-definition/README.md) applied and validated** ([S03 plan](../../archived/2026-12-26-01-cleanup-04-one-definition/sessions/S03-plan.md)).
 - **Supersedes:** where the S03 additions above say the delta surface counts whole calendar days, that is no longer true.
 
 ### 1. Where the volatility data comes from
@@ -95,7 +95,7 @@ The new rule assumes that each day between the two expiries adds the same varian
 
 It is still a modelling assumption fixed in code. Before S03 it was also fixed, in several copies; now there is one function to change.
 
-**Observed effect** (reference run, one week, 10 symbols): total profit and loss moved from −$94.96 to +$66.55, all from two calendar spreads (TXN, NOW) whose long 8 August call had not traded at entry. Details are in the [status file](../../archived/one-definition/STATUS.md). TXN's later input was a single trade at strike 240 applied to strike 217.5, which made total variance fall with time (negative forward variance). **Nothing rejects or reports that.**
+**Observed effect** (reference run, one week, 10 symbols): total profit and loss moved from −$94.96 to +$66.55, all from two calendar spreads (TXN, NOW) whose long 8 August call had not traded at entry. Details are in the [status file](../../archived/2026-12-26-01-cleanup-04-one-definition/STATUS.md). TXN's later input was a single trade at strike 240 applied to strike 217.5, which made total variance fall with time (negative forward variance). **Nothing rejects or reports that.**
 
 ### 5. Two surfaces, two behaviours
 

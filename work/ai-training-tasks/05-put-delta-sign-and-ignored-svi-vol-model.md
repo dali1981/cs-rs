@@ -7,8 +7,8 @@
   - **Before commit (S02):** `bcf23f1` (`bcf23f1ebc2ca5c5e3353b2a82a21d143cea9c9f`)
   - **After commit (S03):** `ba902f1` (`ba902f1824928dabb6c12a99aa1566494361e6a6`, *"fix(analytics,pricing,strategy,position,studies,backtest,python): fix put delta selection, SVI reads, and numeric edges (PRC-01,PRC-02,PRC-07)"*)
 - **Primary Sources:**
-  - [`work/review/2026-12-26/03-analytics-and-pricing.md`](../review/2026-12-26/03-analytics-and-pricing.md) (`PRC-01`, `PRC-02`, `PRC-07`)
-  - [`work/archived/trustworthy-results/STATUS.md`](../archived/trustworthy-results/STATUS.md) (S03)
+  - [`work/review/2026-12-26/01-cleanup/03-analytics-and-pricing.md`](../review/2026-12-26/01-cleanup/03-analytics-and-pricing.md) (`PRC-01`, `PRC-02`, `PRC-07`)
+  - [`work/archived/2026-12-26-01-cleanup-01-trustworthy-results/STATUS.md`](../archived/2026-12-26-01-cleanup-01-trustworthy-results/STATUS.md) (S03)
 
 ## Plain-English Summary
 

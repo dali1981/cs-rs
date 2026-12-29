@@ -1,9 +1,9 @@
 # SPEC: one definition per concept
 
 - **Status:** Implemented (2026-12-28, S01–S06; D1–D5 approved)
-- **Initiative:** [`work/archived/one-definition/`](../archived/one-definition/README.md)
+- **Initiative:** [`work/archived/2026-12-26-01-cleanup-04-one-definition/`](../archived/2026-12-26-01-cleanup-04-one-definition/README.md)
 - **Program:** [`PROGRAM-review-remediation.md`](PROGRAM-review-remediation.md), initiative 4
-- **Sources:** reports [`02`](../review/2026-12-26/02-domain-model.md), [`03`](../review/2026-12-26/03-analytics-and-pricing.md), [`04`](../review/2026-12-26/04-strategy-and-position.md); [`pricing-data-calibration-decoupling.md`](../review/2026-12-27/pricing-data-calibration-decoupling.md) (provisional)
+- **Sources:** reports [`02`](../review/2026-12-26/01-cleanup/02-domain-model.md), [`03`](../review/2026-12-26/01-cleanup/03-analytics-and-pricing.md), [`04`](../review/2026-12-26/01-cleanup/04-strategy-and-position.md); [`pricing-data-calibration-decoupling.md`](../review/2026-12-27/pricing-data-calibration-decoupling.md) (provisional)
 - **Findings:** `PRC-08, 09, 11, 13` · `STR-06–09` · `DOM-04, 06, 07, 09`
 
 Each concept below is defined in one place, and every user reads it from there.

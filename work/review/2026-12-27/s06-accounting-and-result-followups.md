@@ -1,7 +1,7 @@
 # S06 accounting and result-model follow-ups (provisional)
 
 - **Date:** 2026-12-27
-- **Context:** Provisional notes captured during Session S06 (`work/archived/trustworthy-results/sessions/S06-accounting-and-reported-fields.md`) under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R2, R7).
+- **Context:** Provisional notes captured during Session S06 (`work/archived/2026-12-26-01-cleanup-01-trustworthy-results/sessions/S06-accounting-and-reported-fields.md`) under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R2, R7).
 - **Status:** Provisional — deferred out of S06 scope.
 
 ## Deferred items

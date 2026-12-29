@@ -4,10 +4,10 @@
 - **Difficulty:** Hard (empirical diagnostics + multi-structure accounting invariants)
 - **Git Provenance (survives branch deletion):**
   - **Same-event expiry fix (`STR-02`, S01):** branch `fix/trustworthy-results`, commits `d835fc3` (`d835fc397a0a1e79ecc8406e4a69bb6a078a8ad1`) and `c447350` (`c44735005cfc95d3634c3d4df9b53d6121875d1c`; before: `d835fc3~1`)
-  - **Empirical audit reports:** [`AUDIT-2026-12-23-strategy-recap-and-organic-hypothesis-diagnostics.md`](../active/signal-structure-decoupling/audits/AUDIT-2026-12-23-strategy-recap-and-organic-hypothesis-diagnostics.md) and [`AUDIT-hypothesis-mechanism-scorecard.md`](../active/hypothesis-mechanism-first-validation/audits/AUDIT-hypothesis-mechanism-scorecard.md)
+  - **Empirical audit reports:** [`AUDIT-2026-12-23-strategy-recap-and-organic-hypothesis-diagnostics.md`](../active/2026-12-23-01-signals-01-signal-structure-decoupling/audits/AUDIT-2026-12-23-strategy-recap-and-organic-hypothesis-diagnostics.md) and [`AUDIT-hypothesis-mechanism-scorecard.md`](../active/2026-12-23-01-signals-03-hypothesis-mechanism-first-validation/audits/AUDIT-hypothesis-mechanism-scorecard.md)
 - **Primary Sources:**
-  - [`work/review/2026-12-26/04-strategy-and-position.md`](../review/2026-12-26/04-strategy-and-position.md) (`STR-02`)
-  - [`work/archived/trustworthy-results/STATUS.md`](../archived/trustworthy-results/STATUS.md) (S01)
+  - [`work/review/2026-12-26/01-cleanup/04-strategy-and-position.md`](../review/2026-12-26/01-cleanup/04-strategy-and-position.md) (`STR-02`)
+  - [`work/archived/2026-12-26-01-cleanup-01-trustworthy-results/STATUS.md`](../archived/2026-12-26-01-cleanup-01-trustworthy-results/STATUS.md) (S01)
 
 ## Plain-English Summary
 
@@ -34,7 +34,7 @@ Three interlocking research and modeling traps discovered while validating multi
    ```
    And on local market data, run `cs matrix --vehicles straddle-short,iron-butterfly-short,strangle-short ...` and verify that all three vehicles select identical expiries per event and satisfy `straddle_short_pnl - iron_butterfly_short_pnl == strangle_short_pnl`.
 2. **Surface-mark bias & jump dilution:**
-   See the exact Q3 2025 notebook diagnostics and tables in [`AUDIT-2026-12-23-strategy-recap-and-organic-hypothesis-diagnostics.md`](../active/signal-structure-decoupling/audits/AUDIT-2026-12-23-strategy-recap-and-organic-hypothesis-diagnostics.md) and [`AUDIT-hypothesis-mechanism-scorecard.md`](../active/hypothesis-mechanism-first-validation/audits/AUDIT-hypothesis-mechanism-scorecard.md).
+   See the exact Q3 2025 notebook diagnostics and tables in [`AUDIT-2026-12-23-strategy-recap-and-organic-hypothesis-diagnostics.md`](../active/2026-12-23-01-signals-01-signal-structure-decoupling/audits/AUDIT-2026-12-23-strategy-recap-and-organic-hypothesis-diagnostics.md) and [`AUDIT-hypothesis-mechanism-scorecard.md`](../active/2026-12-23-01-signals-03-hypothesis-mechanism-first-validation/audits/AUDIT-hypothesis-mechanism-scorecard.md).
 
 ## Why It Makes a Good AI Training Task
 

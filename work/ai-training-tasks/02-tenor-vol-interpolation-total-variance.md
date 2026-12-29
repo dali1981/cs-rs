@@ -7,8 +7,8 @@
   - **Before commit (S02):** `4aabfdf` (`4aabfdf8c6247486c7e774cffe4e4c460a4ef8b4`)
   - **After commit (S03):** `2317ba2` (`2317ba2161fe890bb771a0b0d17ccae74f9f1097`, *"refactor(one-definition): unify surface builder, leg request, and total-variance time rule (S03)"*)
 - **Primary Sources:**
-  - [`work/archived/one-definition/STATUS.md`](../archived/one-definition/STATUS.md) (S03 Notes, 2026-12-28)
-  - [`work/archived/one-definition/sessions/S03-plan.md`](../archived/one-definition/sessions/S03-plan.md) (`D2 = A`, `PRC-09`)
+  - [`work/archived/2026-12-26-01-cleanup-04-one-definition/STATUS.md`](../archived/2026-12-26-01-cleanup-04-one-definition/STATUS.md) (S03 Notes, 2026-12-28)
+  - [`work/archived/2026-12-26-01-cleanup-04-one-definition/sessions/S03-plan.md`](../archived/2026-12-26-01-cleanup-04-one-definition/sessions/S03-plan.md) (`D2 = A`, `PRC-09`)
   - [`work/review/2026-12-27/pricing-data-calibration-decoupling.md`](../review/2026-12-27/pricing-data-calibration-decoupling.md) (Addendum 2026-12-28, §4)
   - [`docs/models/interpolation.md`](../../docs/models/interpolation.md)
 
