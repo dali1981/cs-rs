@@ -24,6 +24,7 @@ pub(crate) async fn attach_bpr_timeline<T>(
     entry_time: DateTime<Utc>,
     exit_time: DateTime<Utc>,
     pricing_contexts: Option<&[BprPricingContext]>,
+    exit_spot_error: Option<&str>,
     exec_config: &ExecutionConfig,
 ) where
     T: CompositeTrade + Clone + Send + Sync,
@@ -54,6 +55,9 @@ pub(crate) async fn attach_bpr_timeline<T>(
                         failed_timestamps = out.failed_timestamps.len(),
                         "BPR timeline skipped one or more timestamps"
                     );
+                }
+                // A bad exit spot is marked even if the repository could supply one.
+                if !out.failed_timestamps.is_empty() || exit_spot_error.is_some() {
                     result.record_degraded_enrichment(EnrichmentDegradation::BprTimelinePartial);
                 }
             } else {
@@ -201,6 +205,7 @@ async fn attach_daily_marks<T>(
 /// Timing, spot, and precomputed pricing context for post-trade enrichments.
 pub(crate) struct PostTradeEnrichmentContext<'a> {
     pub(crate) bpr_contexts: &'a [BprPricingContext],
+    pub(crate) bpr_exit_spot_error: Option<&'a str>,
     pub(crate) scheduled_entry_time: DateTime<Utc>,
     pub(crate) scheduled_exit_time: DateTime<Utc>,
     pub(crate) sim_entry_time: DateTime<Utc>,
@@ -234,6 +239,7 @@ pub(crate) async fn attach_post_trade_enrichments<T>(
         ctx.sim_entry_time,
         ctx.sim_exit_time,
         Some(ctx.bpr_contexts),
+        ctx.bpr_exit_spot_error,
         exec_config,
     )
     .await;

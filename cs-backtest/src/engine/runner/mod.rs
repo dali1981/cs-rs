@@ -18,6 +18,8 @@ mod entry_pricing;
 mod rules;
 
 #[cfg(test)]
+mod bpr_context_tests;
+#[cfg(test)]
 mod enrichment_tests;
 #[cfg(test)]
 mod fixtures_tests;
@@ -57,25 +59,40 @@ pub(crate) fn drop_error(
     }
 }
 
+struct BprContextBuild {
+    contexts: Vec<BprPricingContext>,
+    exit_spot_error: Option<String>,
+}
+
 fn build_bpr_contexts(
     entry_context: BprPricingContext,
     sim: &HedgedSimulationOutput<CompositePricing>,
-) -> Vec<BprPricingContext> {
+) -> BprContextBuild {
     let mut contexts = Vec::with_capacity(2);
+    let mut exit_spot_error = None;
     let entry_ts = entry_context.ts;
     contexts.push(entry_context);
 
     if sim.exit_time != entry_ts {
-        let fallback_spot = contexts[0].spot;
-        let exit_spot = Decimal::try_from(sim.exit_spot).unwrap_or(fallback_spot);
-        contexts.push(BprPricingContext {
-            ts: sim.exit_time,
-            spot: exit_spot,
-            pricing: sim.exit_pricing.clone(),
-        });
+        match Decimal::try_from(sim.exit_spot) {
+            Ok(spot) => contexts.push(BprPricingContext {
+                ts: sim.exit_time,
+                spot,
+                pricing: sim.exit_pricing.clone(),
+            }),
+            Err(err) => {
+                exit_spot_error = Some(format!(
+                    "exit spot {} is not representable as Decimal: {err}",
+                    sim.exit_spot
+                ));
+            }
+        }
     }
 
-    contexts
+    BprContextBuild {
+        contexts,
+        exit_spot_error,
+    }
 }
 
 pub(crate) async fn simulate_and_finalize_trade<T>(
@@ -152,7 +169,16 @@ where
         )));
     }
 
-    let bpr_contexts = build_bpr_contexts(bpr_entry_context, &sim);
+    let bpr = build_bpr_contexts(bpr_entry_context, &sim);
+    if let Some(reason) = bpr.exit_spot_error.as_deref() {
+        tracing::error!(
+            symbol = %event.symbol,
+            exit_time = %sim.exit_time,
+            exit_spot = sim.exit_spot,
+            error = %reason,
+            "Failed to convert exit spot to Decimal for BPR context; omitting exit context"
+        );
+    }
     let mut result = trade.to_result(
         sim.entry_pricing.clone(),
         sim.exit_pricing.clone(),
@@ -209,7 +235,8 @@ where
         options.chain,
         equity_repo,
         enrichment::PostTradeEnrichmentContext {
-            bpr_contexts: &bpr_contexts,
+            bpr_contexts: &bpr.contexts,
+            bpr_exit_spot_error: bpr.exit_spot_error.as_deref(),
             scheduled_entry_time: entry_time,
             scheduled_exit_time: exit_time,
             sim_entry_time: sim.entry_time,

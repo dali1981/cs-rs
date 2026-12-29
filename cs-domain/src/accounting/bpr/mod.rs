@@ -399,20 +399,26 @@ impl RegTOptionEngine {
             return None;
         }
 
-        let qty = Decimal::from(center_call.qty.unsigned_abs());
-        let net_premium = legs.iter().fold(Decimal::ZERO, |acc, leg| {
-            acc + (Decimal::from(leg.qty) * leg.mark_premium.value())
-        });
+        let q = center_call.qty;
+        if q == 0 || wing_call.qty != -q || wing_put.qty != -q {
+            return None;
+        }
 
-        let net_premium = PerShare::new(net_premium.abs()).to_per_contract();
-        let per_contract = if center_call.qty.signum() < 0 {
-            self.calc
-                .iron_butterfly_margin(net_premium, PerShare::new(wing_width).to_per_contract())
+        let net_cost_per_share = legs.iter().fold(Decimal::ZERO, |acc, leg| {
+            acc + Decimal::from(leg.qty.signum()) * leg.mark_premium.value()
+        });
+        let per_contract = if q < 0 {
+            let net_credit = PerShare::new((-net_cost_per_share).max(Decimal::ZERO));
+            self.calc.iron_butterfly_margin(
+                net_credit.to_per_contract(),
+                PerShare::new(wing_width).to_per_contract(),
+            )
         } else {
-            self.calc.debit_spread_margin(net_premium)
+            let net_debit = PerShare::new(net_cost_per_share.max(Decimal::ZERO));
+            self.calc.debit_spread_margin(net_debit.to_per_contract())
         };
 
-        Some(per_contract.value() * qty)
+        Some(per_contract.value() * Decimal::from(q.unsigned_abs()))
     }
 
     fn short_strangle_margin(&self, legs: &[OptionLegInput], spot: Decimal) -> Option<Decimal> {
@@ -822,6 +828,55 @@ mod tests {
             qty,
             mark_premium: PerShare::new(mark_premium),
         }
+    }
+
+    #[test]
+    fn reg_t_iron_butterfly_symmetric_asymmetric_and_multi_contract() {
+        let engine = RegTOptionEngine::default();
+        let exp = ymd(2025, 3, 21);
+        // q < 0 is a short (credit) butterfly; net premium is 6/share either way.
+        let fly = |put_wing: Decimal, q: i32| {
+            vec![
+                opt_leg(OptionRight::Put, put_wing, exp, -q, dec!(1)),
+                opt_leg(OptionRight::Put, dec!(100), exp, q, dec!(4)),
+                opt_leg(OptionRight::Call, dec!(100), exp, q, dec!(4)),
+                opt_leg(OptionRight::Call, dec!(110), exp, -q, dec!(1)),
+            ]
+        };
+        let margin = |legs| engine.compute(&bpr_inputs(dec!(100), legs));
+
+        for (put_wing, q, expected) in [
+            (dec!(90), -1, dec!(400)),
+            (dec!(90), -2, dec!(800)),
+            (dec!(85), -1, dec!(900)),
+            (dec!(85), -2, dec!(1800)),
+            (dec!(90), 1, dec!(600)),
+            (dec!(90), 2, dec!(1200)),
+        ] {
+            assert_eq!(
+                margin(fly(put_wing, q)),
+                (expected, expected),
+                "put_wing={put_wing} q={q}"
+            );
+        }
+    }
+
+    #[test]
+    fn reg_t_iron_butterfly_unbalanced_or_zero_quantity_is_not_a_spread() {
+        let engine = RegTOptionEngine::default();
+        let exp = ymd(2025, 3, 21);
+        let fly = |center: i32, wing_call: i32, wing_put: i32| {
+            vec![
+                opt_leg(OptionRight::Put, dec!(90), exp, wing_put, dec!(1)),
+                opt_leg(OptionRight::Put, dec!(100), exp, center, dec!(4)),
+                opt_leg(OptionRight::Call, dec!(100), exp, center, dec!(4)),
+                opt_leg(OptionRight::Call, dec!(110), exp, wing_call, dec!(1)),
+            ]
+        };
+
+        assert_eq!(engine.iron_butterfly_margin(&fly(-2, 1, 2)), None);
+        assert_eq!(engine.iron_butterfly_margin(&fly(-2, 2, 1)), None);
+        assert_eq!(engine.iron_butterfly_margin(&fly(0, 1, 1)), None);
     }
 
     #[test]

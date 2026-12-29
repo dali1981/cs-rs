@@ -238,6 +238,7 @@ fn app13_degraded_bpr_attribution_and_daily_marks_are_recorded_on_result() {
         entry,
         exit,
         None,
+        None,
         &exec_config,
     ));
     assert!(
@@ -473,6 +474,7 @@ fn attribution_follows_the_run_pricing_model() {
                 sim_exit_time: exit,
                 sim_entry_spot: 100.0,
                 sim_exit_spot: 100.0,
+                bpr_exit_spot_error: None,
             },
             &exec_config,
         ));

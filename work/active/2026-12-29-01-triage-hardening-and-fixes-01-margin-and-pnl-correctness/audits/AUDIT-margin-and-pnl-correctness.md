@@ -10,6 +10,7 @@ All three findings were verified against the live codebase on 2026-12-29.
 
 ## 1. `TRG-01`: `RegTOptionEngine::iron_butterfly_margin` double-scales `qty > 1`
 
+- **Status:** Done, session `S01`.
 - **Location:** [`cs-domain/src/accounting/bpr/mod.rs:402-415`](../../../../cs-domain/src/accounting/bpr/mod.rs#L402-L415)
 - **Verified code:**
   - Line 402: `let qty = Decimal::from(center_call.qty.unsigned_abs());`
@@ -22,6 +23,7 @@ All three findings were verified against the live codebase on 2026-12-29.
 
 ## 2. `TRG-02`: `build_bpr_contexts` silently substitutes entry spot when exit spot fails `Decimal::try_from`
 
+- **Status:** Done, session `S01`.
 - **Location:** [`cs-backtest/src/engine/runner/mod.rs:60-79`](../../../../cs-backtest/src/engine/runner/mod.rs#L60-L79)
 - **Verified code:**
   - Line 69: `let fallback_spot = contexts[0].spot;`

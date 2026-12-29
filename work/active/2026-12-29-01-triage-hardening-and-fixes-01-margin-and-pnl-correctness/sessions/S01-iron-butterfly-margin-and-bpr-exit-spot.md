@@ -5,7 +5,7 @@
 - **Audit:** [`AUDIT-margin-and-pnl-correctness.md`](../audits/AUDIT-margin-and-pnl-correctness.md)
 - **Findings:** `TRG-01`, `TRG-02` in [`01-findings.md`](../../../review/2026-12-29/01-triage-hardening-and-fixes/01-findings.md)
 - **Depends on:** None
-- **State:** Not started
+- **State:** Done
 
 ## Goal
 
