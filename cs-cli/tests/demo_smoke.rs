@@ -152,6 +152,10 @@ fn demo_backtest_exits_successfully_and_produces_results() {
         .clone();
 
     let stdout = String::from_utf8(output).expect("demo stdout is valid UTF-8");
+    assert!(
+        !stdout.contains("Calendar Spread Backtest - Rust Edition"),
+        "the stdout banner was removed (layers-hold D5)"
+    );
     let results_start = stdout
         .find("Results:")
         .expect("Results: section present in demo stdout");

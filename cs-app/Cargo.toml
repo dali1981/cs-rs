@@ -16,6 +16,7 @@ earnings = ["dep:cs-data-earnings"]
 [dependencies]
 cs-domain = { workspace = true }
 cs-backtest = { workspace = true }
+cs-strategy = { workspace = true }
 cs-studies = { workspace = true }
 cs-data = { workspace = true }
 cs-data-finq = { workspace = true, optional = true }

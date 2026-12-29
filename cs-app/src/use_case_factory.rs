@@ -8,7 +8,7 @@ use cs_studies::{GenerateIvTimeSeriesUseCase, MinuteAlignedIvUseCase};
 use crate::{DataSourceConfig, EarningsSourceConfig, RepositoryFactory};
 
 /// The option bar age bound for use cases without a setting for it.
-fn default_max_bar_age() -> chrono::Duration {
+pub(crate) fn default_max_bar_age() -> chrono::Duration {
     chrono::Duration::minutes(cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES.into())
 }
 

@@ -14,12 +14,12 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::args::GlobalArgs;
+use crate::cli::{Cli, Commands};
+use crate::config::{validate_run_input, BacktestConfigBuilder};
 use clap::Parser;
 use cs_app::{DataSourceConfig, EarningsSourceConfig, RecordedRunConfig};
 use cs_backtest::{BacktestConfig, ConfigError, SelectionType, SpreadType};
-use cs_cli::args::GlobalArgs;
-use cs_cli::cli::{Cli, Commands};
-use cs_cli::config::{validate_run_input, BacktestConfigBuilder};
 
 struct TempDir(PathBuf);
 
@@ -45,7 +45,7 @@ impl Drop for TempDir {
     }
 }
 
-fn parse_backtest_args(extra: &[&str]) -> cs_cli::args::BacktestArgs {
+fn parse_backtest_args(extra: &[&str]) -> crate::args::BacktestArgs {
     let mut argv = vec!["cs", "backtest"];
     argv.extend_from_slice(extra);
     match Cli::try_parse_from(argv).unwrap().command {

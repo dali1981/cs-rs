@@ -3,11 +3,23 @@
 use clap::Args;
 use std::path::PathBuf;
 
-use super::PricingModelArg;
+use super::{DataSourceArg, PricingModelArg};
 
 /// Arguments for the pricing-study command
 #[derive(Debug, Clone, Args)]
 pub struct PricingStudyArgs {
+    /// Configuration file(s), each merged on top of system.toml and the previous one
+    #[arg(long, short = 'c')]
+    pub conf: Vec<PathBuf>,
+
+    /// Market data source provider
+    #[arg(long, value_enum, ignore_case = true, default_value_t)]
+    pub data_source: DataSourceArg,
+
+    /// IB data directory (when using --data-source ib)
+    #[arg(long, env = "IB_DATA_DIR")]
+    pub ib_data_dir: Option<PathBuf>,
+
     /// Symbols to sample (comma-separated)
     #[arg(long, value_delimiter = ',', required = true)]
     pub symbols: Vec<String>,
@@ -41,8 +53,9 @@ pub struct PricingStudyArgs {
     pub horizon_minutes: i64,
 
     /// How a contract without a print is read off the surface
-    #[arg(long, value_enum, default_value = "sticky-moneyness")]
-    pub pricing_model: PricingModelArg,
+    /// (default: [pricing] model, else sticky-moneyness)
+    #[arg(long, value_enum)]
+    pub pricing_model: Option<PricingModelArg>,
 
     /// Let put and call prints inform one surface (each point entered as both types)
     #[arg(long)]

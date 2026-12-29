@@ -40,6 +40,7 @@ pub struct RulesArgs {
 
 impl RulesArgs {
     /// Check if any rule flags were provided
+    #[cfg(test)]
     pub fn has_rules(&self) -> bool {
         self.entry_iv_slope || self.entry_iv_vs_hv
     }

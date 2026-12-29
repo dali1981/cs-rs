@@ -4,7 +4,7 @@
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-layers-hold.md`](../audits/AUDIT-layers-hold.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings:** `PRG-02` · `PRG-07` · `PRG-13` · `PRG-15` · `PRG-16` · `APP-14`
 - **Depends on:** S03
-- **Status:** Planned
+- **Status:** Done
 
 ## Scope
 

@@ -16,14 +16,6 @@ use crate::display::ResultRow;
 pub struct BacktestOutputHandler;
 
 impl BacktestOutputHandler {
-    /// Display backtest results
-    pub fn display(result: &BacktestResult<StructuredTradeResult>) {
-        Self::display_summary(result);
-        Self::display_sample_trades(result);
-        Self::display_dropped_events(result);
-        Self::display_degraded_enrichments(result);
-    }
-
     /// Display backtest results with capital-weighted metrics and trading costs
     pub fn display_with_accounting(result: &BacktestResult<StructuredTradeResult>) {
         Self::display_summary(result);

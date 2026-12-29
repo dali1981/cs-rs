@@ -9,11 +9,7 @@ use cs_domain::WingWidthSpec;
 use cs_strategy::VehicleSpec;
 use rust_decimal::Decimal;
 
-use super::{
-    AttributionArgs, BacktestArgs, CalendarArbPolicyArg, DeepItmPolicyArg, EarningsSourceArg,
-    FillPolicyArg, HedgingArgs, MetricsArgs, MissingQuotePolicyArg, PricingModelArg, RulesArgs,
-    SelectionArgs, StrategyArgs, StrikeMatchModeArg, TimingArgs, VolModelArg,
-};
+use super::CommonRunArgs;
 
 /// Default organic payoff vehicle set covering volatility, smile curvature,
 /// directional/skew, and term-structure hypotheses (11 standalone structures).
@@ -21,46 +17,12 @@ pub const DEFAULT_MATRIX_VEHICLES: &str = "straddle-long,straddle-short,strangle
 
 /// Arguments for the `cs matrix` subcommand (shared-snapshot multi-vehicle runner).
 ///
-/// Reuses [`SelectionArgs`] (including `--min-exit-dte`, defaulting to `1` in matrix mode)
+/// Shares [`CommonRunArgs`] with `backtest` (including `--min-exit-dte`, defaulting to `1` in matrix mode)
 /// without imposing any `min_iv_ratio` or `iv_slope` filter by default.
 #[derive(Debug, Clone, Args)]
 pub struct MatrixArgs {
-    /// Configuration file(s) - can specify multiple, each merges on top of previous
-    #[arg(long, short = 'c')]
-    pub conf: Vec<PathBuf>,
-
-    /// Market data source provider (finq, ib, or demo)
-    #[arg(long, default_value = "finq")]
-    pub data_source: String,
-
-    /// IB data directory (when using --data-source ib)
-    #[arg(long, env = "IB_DATA_DIR")]
-    pub ib_data_dir: Option<PathBuf>,
-
-    /// Earnings calendar data source (defaults to demo when --data-source demo,
-    /// otherwise nasdaq)
-    #[arg(long)]
-    pub earnings_source: Option<EarningsSourceArg>,
-
-    /// Earnings data directory (for earnings-rs adapter)
-    #[arg(long, env = "EARNINGS_DATA_DIR", conflicts_with = "earnings_file")]
-    pub earnings_dir: Option<PathBuf>,
-
-    /// Custom earnings file or directory of earnings_{year}.parquet files
-    #[arg(long, conflicts_with = "earnings_dir")]
-    pub earnings_file: Option<PathBuf>,
-
-    /// Start date (YYYY-MM-DD)
-    #[arg(long)]
-    pub start: String,
-
-    /// End date (YYYY-MM-DD)
-    #[arg(long)]
-    pub end: String,
-
-    /// Filter to specific symbols (comma-separated or repeated)
-    #[arg(long, value_delimiter = ',', num_args = 1..)]
-    pub symbols: Option<Vec<String>>,
+    #[command(flatten)]
+    pub common: CommonRunArgs,
 
     /// Tidy matrix results output path (.parquet or .json)
     #[arg(long)]
@@ -73,38 +35,6 @@ pub struct MatrixArgs {
     /// Optional tidy daily MTM sidecar output path (.parquet or .json); enables daily mark capture
     #[arg(long)]
     pub daily_marks_output: Option<PathBuf>,
-
-    /// Pricing IV interpolation model
-    #[arg(long)]
-    pub pricing_model: Option<PricingModelArg>,
-
-    /// How a leg takes its price from the chain
-    #[arg(long)]
-    pub fill_policy: Option<FillPolicyArg>,
-
-    /// Opt-in policy when same-type surface interpolation fails (default: error)
-    #[arg(long)]
-    pub missing_quote_policy: Option<MissingQuotePolicyArg>,
-
-    /// Opt-in policy for deep-ITM delta-1 contracts outside the core IV surface builder
-    #[arg(long)]
-    pub deep_itm_policy: Option<DeepItmPolicyArg>,
-
-    /// Policy for static calendar no-arbitrage violations on modeled calendars
-    #[arg(long)]
-    pub calendar_arb_policy: Option<CalendarArbPolicyArg>,
-
-    /// Volatility interpolation mode for delta selection
-    #[arg(long)]
-    pub vol_model: Option<VolModelArg>,
-
-    /// Strike matching mode for calendar legs
-    #[arg(long)]
-    pub strike_match_mode: Option<StrikeMatchModeArg>,
-
-    /// Run events sequentially instead of concurrently
-    #[arg(long)]
-    pub no_parallel: bool,
 
     /// Comma-separated canonical payoff vehicle IDs
     #[arg(long, default_value = DEFAULT_MATRIX_VEHICLES)]
@@ -137,24 +67,6 @@ pub struct MatrixArgs {
     /// Optional signal label recorded on every row (inferred from timing if omitted)
     #[arg(long)]
     pub signal_name: Option<String>,
-
-    #[command(flatten)]
-    pub timing: TimingArgs,
-
-    #[command(flatten)]
-    pub selection: SelectionArgs,
-
-    #[command(flatten)]
-    pub hedging: HedgingArgs,
-
-    #[command(flatten)]
-    pub attribution: AttributionArgs,
-
-    #[command(flatten)]
-    pub rules: RulesArgs,
-
-    #[command(flatten)]
-    pub metrics: MetricsArgs,
 }
 
 impl MatrixArgs {
@@ -242,53 +154,6 @@ impl MatrixArgs {
         }
         Ok(vehicles)
     }
-
-    /// Map shared configuration flags into [`BacktestArgs`] for `BacktestConfigBuilder`.
-    ///
-    /// Passes `self.selection.min_exit_dte` verbatim so TOML config values are never
-    /// overwritten; `MatrixCommand::execute` applies the base default `1` below TOML/CLI layers.
-    /// Leaves `StrategyArgs` unset so matrix runs never inherit single-structure legacy overrides.
-    pub fn to_backtest_args(&self) -> BacktestArgs {
-        BacktestArgs {
-            conf: self.conf.clone(),
-            data_source: self.data_source.clone(),
-            ib_data_dir: self.ib_data_dir.clone(),
-            earnings_source: self.earnings_source,
-            earnings_dir: self.earnings_dir.clone(),
-            earnings_file: self.earnings_file.clone(),
-            start: self.start.clone(),
-            end: self.end.clone(),
-            symbols: self.symbols.clone(),
-            output: self.output.clone(),
-            pricing_model: self.pricing_model,
-            fill_policy: self.fill_policy,
-            missing_quote_policy: self.missing_quote_policy,
-            deep_itm_policy: self.deep_itm_policy,
-            calendar_arb_policy: self.calendar_arb_policy,
-            vol_model: self.vol_model,
-            strike_match_mode: self.strike_match_mode,
-            no_parallel: self.no_parallel,
-            timing: self.timing.clone(),
-            selection: self.selection.clone(),
-            strategy: StrategyArgs {
-                spread: None,
-                selection: None,
-                option_type: None,
-                delta_range: None,
-                delta_scan_steps: None,
-                wing_width: None,
-                straddle_entry_days: None,
-                straddle_exit_days: None,
-                min_entry_price: None,
-                max_entry_price: None,
-                post_earnings_holding_days: None,
-            },
-            hedging: self.hedging.clone(),
-            attribution: self.attribution.clone(),
-            rules: self.rules.clone(),
-            metrics: self.metrics.clone(),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -320,9 +185,9 @@ mod tests {
         assert_eq!(vehicles[3].id, "strangle-short");
         assert_eq!(vehicles[10].id, "calendar-straddle");
         assert_eq!(vehicles[0].wing_width, WingWidthSpec::PctOfSpot(0.05));
-        assert!(args.selection.min_iv_ratio.is_none());
-        assert!(!args.rules.has_rules());
-        assert_eq!(args.to_backtest_args().selection.min_exit_dte, None);
+        assert!(args.common.selection.min_iv_ratio.is_none());
+        assert!(!args.common.rules.has_rules());
+        assert_eq!(args.common.selection.min_exit_dte, None);
     }
 
     #[test]
@@ -341,10 +206,10 @@ mod tests {
             let Commands::Matrix(args) = cli.command else {
                 panic!("expected Matrix");
             };
-            BacktestConfigBuilder::from_args(&args.to_backtest_args())
+            BacktestConfigBuilder::from_common(&args.common)
                 .without_system_config()
                 .with_default_min_exit_dte(1)
-                .with_config_files(&args.conf)
+                .with_config_files(&args.common.conf)
                 .unwrap()
                 .build_raw_config()
                 .unwrap()
@@ -451,10 +316,7 @@ mod tests {
             args_delta.parse_wing_width().unwrap(),
             WingWidthSpec::TargetDelta(0.25)
         );
-        assert_eq!(
-            args_delta.to_backtest_args().selection.min_exit_dte,
-            Some(0)
-        );
+        assert_eq!(args_delta.common.selection.min_exit_dte, Some(0));
 
         let cli_abs = Cli::try_parse_from([
             "cs",

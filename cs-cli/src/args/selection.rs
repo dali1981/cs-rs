@@ -2,6 +2,7 @@
 
 use super::market_cap::parse_market_cap;
 use super::IvRatioBasisArg;
+use crate::cli_args::CliSelection;
 use clap::Args;
 
 /// Strike selection and filtering arguments
@@ -52,4 +53,20 @@ pub struct SelectionArgs {
     /// close to the entry or exit time [default: 15]
     #[arg(long, value_name = "MINUTES", value_parser = clap::value_parser!(u32).range(1..))]
     pub max_option_bar_age: Option<u32>,
+}
+
+impl SelectionArgs {
+    /// The `[selection]` keys. The other fields here are top-level or `[strategy]`
+    /// keys, which the config builder places itself.
+    pub fn to_cli_selection(&self) -> CliSelection {
+        CliSelection {
+            min_short_dte: self.min_short_dte,
+            max_short_dte: self.max_short_dte,
+            min_long_dte: self.min_long_dte,
+            max_long_dte: self.max_long_dte,
+            min_exit_dte: self.min_exit_dte,
+            min_iv_ratio: self.min_iv_ratio,
+            min_iv_ratio_basis: self.min_iv_ratio_basis.map(Into::into),
+        }
+    }
 }

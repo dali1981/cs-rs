@@ -266,6 +266,13 @@ prod_code_check "no Result<_, String> in cs-backtest investment" 'Result<.*,\s*S
 # CONSTRAINTS.md: the count of production `.unwrap()` lines only goes down
 PROD_MAX=27 prod_code_check "no new unwrap() in production code" '\.unwrap\(\)'
 prod_code_check "no substituted values in the ATM IV writers" 'unwrap_or\(\s*0\.0\s*\)' cs-data/src/artifacts/atm_iv.rs
+# layers-hold S04: one run facade, thin CLI
+prod_code_check "no Default impl on Demo repositories" 'impl\s+Default\s+for\s+Demo(Options|Equity|Earnings)Repository' cs-data/src/demo_repos.rs
+prod_code_check "no literal 15-minute bar age in cs-cli" 'Duration::minutes\(\s*15\s*\)' cs-cli/src
+prod_code_check "no Calendar Spread Backtest banner in cs-cli" 'Calendar Spread Backtest - Rust Edition' cs-cli/src
+prod_code_check "no MatrixArgs::to_backtest_args" '\bfn\s+to_backtest_args\b' cs-cli/src
+prod_code_check "no infer_signal_name in cs-cli" '\bfn\s+infer_signal_name\b' cs-cli/src
+prod_code_check "no pub mod in cs-cli lib.rs" '^\s*pub\s+mod\b' cs-cli/src/lib.rs
 
 # one-definition S03 stage 1: one bar-to-point path, one leg-pricing entry point
 PROD_MAX=1 prod_code_check "one IV solve in the surface builder"  'bs_implied_volatility\(' cs-pricing/src/iv_surface_builder.rs

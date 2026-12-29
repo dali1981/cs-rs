@@ -285,12 +285,9 @@ impl Default for AppConfig {
 impl Default for PathsConfig {
     fn default() -> Self {
         Self {
-            data_dir: dirs::home_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join("polygon/data"),
-            earnings_dir: dirs::home_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join("trading_project/nasdaq_earnings/data"),
+            // Home defaults only: the env variables arrive as CLI overrides
+            data_dir: cs_app::default_data_dir_path(),
+            earnings_dir: cs_app::default_earnings_dir_path(),
         }
     }
 }
@@ -400,8 +397,30 @@ pub fn load_config_with_base(
     load_config_with_system_and_base(base, system_config.as_deref(), conf_files, cli_overrides)
 }
 
+/// Load [`AppConfig`] for a command without run flags: system.toml (unless
+/// `--no-system-config`), then `--conf` files, then `--data-dir` and `overrides`
+#[cfg(feature = "experimental-cli")]
+pub fn load_app_config(
+    global: &crate::args::GlobalArgs,
+    conf_files: &[PathBuf],
+    mut overrides: CliOverrides,
+) -> Result<AppConfig> {
+    if let Some(data_dir) = global.data_dir.clone() {
+        overrides
+            .paths
+            .get_or_insert_with(Default::default)
+            .data_dir = Some(data_dir);
+    }
+    if global.no_system_config {
+        load_config_with_system(None, conf_files, overrides)
+    } else {
+        load_config_with_base(AppConfig::default(), conf_files, overrides)
+    }
+}
+
 /// Load configuration over an explicit system config (None = no system
 /// config), so tests do not depend on the machine's files
+#[cfg(any(test, feature = "experimental-cli"))]
 pub fn load_config_with_system(
     system_config: Option<&Path>,
     conf_files: &[PathBuf],

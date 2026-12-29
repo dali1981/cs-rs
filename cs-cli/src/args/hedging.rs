@@ -1,6 +1,7 @@
 //! Delta hedging configuration arguments
 
 use super::{HedgeCapitalBasisArg, HedgeDeltaModeArg, HedgeStrategyArg};
+use crate::cli_args::CliHedging;
 use clap::Args;
 
 /// Delta hedging arguments
@@ -59,5 +60,23 @@ impl HedgingArgs {
             || self.hv_window.is_some()
             || self.track_realized_vol
             || self.hedge_capital_basis.is_some()
+    }
+}
+
+impl HedgingArgs {
+    /// Every flag overrides its `[hedging]` key and only `--hedge` turns hedging on
+    pub fn to_cli_hedging(&self) -> CliHedging {
+        CliHedging {
+            enabled: self.hedge.then_some(true),
+            strategy: self.hedge_strategy.map(|s| s.to_string()),
+            delta_threshold: self.delta_threshold,
+            interval_hours: self.hedge_interval_hours,
+            max_rehedges: self.max_rehedges,
+            delta_mode: self.hedge_delta_mode.map(|m| m.to_string()),
+            hv_window: self.hv_window,
+            cost_per_share: self.hedge_cost_per_share,
+            track_realized_vol: self.track_realized_vol.then_some(true),
+            capital_basis: self.hedge_capital_basis.map(Into::into),
+        }
     }
 }

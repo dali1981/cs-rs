@@ -1,11 +1,24 @@
 //! ATM IV time series generation command arguments
 
+use super::DataSourceArg;
 use clap::Args;
 use std::path::PathBuf;
 
 /// Arguments for the atm-iv command
 #[derive(Debug, Clone, Args)]
 pub struct AtmIvArgs {
+    /// Configuration file(s), each merged on top of system.toml and the previous one
+    #[arg(long, short = 'c')]
+    pub conf: Vec<PathBuf>,
+
+    /// Market data source provider
+    #[arg(long, value_enum, ignore_case = true, default_value_t)]
+    pub data_source: DataSourceArg,
+
+    /// IB data directory (when using --data-source ib)
+    #[arg(long, env = "IB_DATA_DIR")]
+    pub ib_data_dir: Option<PathBuf>,
+
     /// Symbol(s) to analyze (comma-separated)
     #[arg(long, value_delimiter = ',')]
     pub symbols: Vec<String>,

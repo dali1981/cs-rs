@@ -1,6 +1,8 @@
 //! Timing-related arguments
 
 use super::TimingStrategyArg;
+use crate::cli_args::CliTiming;
+use crate::parsing::parse_time;
 use clap::Args;
 
 /// Timing configuration arguments
@@ -37,4 +39,23 @@ pub struct TimingArgs {
     /// Exit days after event (for CrossEarnings)
     #[arg(long)]
     pub exit_days_after: Option<u16>,
+}
+
+impl TimingArgs {
+    pub fn to_cli_timing(&self) -> anyhow::Result<CliTiming> {
+        let (entry_hour, entry_minute) = parse_time(self.entry_time.clone())?;
+        let (exit_hour, exit_minute) = parse_time(self.exit_time.clone())?;
+        Ok(CliTiming {
+            entry_hour,
+            entry_minute,
+            exit_hour,
+            exit_minute,
+            timing_strategy: self.timing_strategy.map(|t| t.to_string()),
+            entry_days_before: self.entry_days_before,
+            exit_days_before: self.exit_days_before,
+            entry_offset: self.entry_offset,
+            holding_days: self.holding_days,
+            exit_days_after: self.exit_days_after,
+        })
+    }
 }

@@ -60,7 +60,7 @@ The table below classifies all audited executable surfaces (entrypoints, orchest
 | `cs-app/src/run_contract.rs::RecordedRunConfig` | `production` | Serialized run-config metadata payload combining top-level infrastructure fields + flattened `BacktestConfig`. |
 | `cs-cli/src/output/backtest.rs::{display_with_accounting,save}` | `production` | Canonical output path. |
 | `cs-domain/src/repositories.rs` + `cs-data/src/{custom_file_earnings.rs,earnings_repo.rs,demo_repos.rs}` + `cs-data-finq/src/*` + `cs-data-ib/src/*` + `cs-data-earnings/src/*` | `production` | Domain ports and per-vendor adapter crates wired by `cs-app`. |
-| `cs-cli/tests/backtest_config_boundary.rs` | `test-support` | Verifies single `BacktestConfig` boundary invariants only in tests. |
+| `cs-cli/src/config/boundary_tests.rs` | `test-support` | Verifies single `BacktestConfig` boundary invariants only in tests. |
 | `cs-cli/tests/demo_smoke.rs` | `test-support` | Demo smoke contract test, not runtime production code. |
 | `cs-backtest/tests/run_contract_spec.rs` | `test-support` | Run-contract and docs guard tests. |
 | `cs-cli/src/parsing/time_config.rs` test module (`#[cfg(test)]`) | `test-support` | Test-only validation of parsing helpers. |

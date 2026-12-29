@@ -55,5 +55,5 @@ Summary statistics (win rate, total/option/hedge P&L, mean/std return, Sharpe, b
 
 Contract-level deterministic tests exist in:
 - `cs-backtest/tests/run_contract_spec.rs` (`backtest_config_serializes_without_infrastructure_fields`, `backtest_config_deserializes_legacy_json_with_data_dir`, `backtest_result_summary_invariants`, `spec_docs_exist_with_required_sections`)
-- `cs-cli/tests/backtest_config_boundary.rs` (`backtest_config_builder_is_deterministic_and_separates_infra`, `built_backtest_config_carries_zero_infrastructure_fields`, `recorded_run_config_flattens_backtest_config_beside_infra`, `builder_rejects_invalid_dates_and_unsupported_spread_options`)
+- `cs-cli/src/config/boundary_tests.rs` (`backtest_config_builder_is_deterministic_and_separates_infra`, `built_backtest_config_carries_zero_infrastructure_fields`, `recorded_run_config_flattens_backtest_config_beside_infra`, `builder_rejects_invalid_dates_and_unsupported_spread_options`)
 - `cs-app/src/run_contract.rs` unit tests (`recorded_run_config_*`)

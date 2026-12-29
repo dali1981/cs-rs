@@ -1027,6 +1027,7 @@ dependencies = [
  "cs-data-finq",
  "cs-data-ib",
  "cs-domain",
+ "cs-strategy",
  "cs-studies",
  "polars 0.41.3",
  "rust_decimal",

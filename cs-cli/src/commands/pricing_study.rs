@@ -4,11 +4,13 @@ use anyhow::{bail, Context, Result};
 use async_trait::async_trait;
 use chrono::{Duration, NaiveDate, NaiveTime};
 use console::style;
+use cs_analytics::PricingModel;
 
 use super::CommandHandler;
 use crate::args::{GlobalArgs, PricingStudyArgs};
-use cs_app::{DataSourceConfig, RepositoryFactory};
-use cs_studies::pricing_study::{self, Row, StudyConfig};
+use crate::cli_args::{CliOverrides, CliPricing};
+use crate::config::load_app_config;
+use cs_studies::pricing_study::{Row, StudyConfig};
 
 /// Runs the strategy-free pricing study and writes its rows to CSV
 pub struct PricingStudyCommand {
@@ -21,7 +23,7 @@ impl PricingStudyCommand {
         Self { args, global }
     }
 
-    fn config(&self) -> Result<StudyConfig> {
+    fn config(&self, pricing_model: PricingModel) -> Result<StudyConfig> {
         let a = &self.args;
         let date = |s: &str| {
             NaiveDate::parse_from_str(s, "%Y-%m-%d")
@@ -51,7 +53,7 @@ impl PricingStudyCommand {
             contracts_per_sample: a.contracts,
             window: Duration::minutes(a.window_minutes),
             horizon: Duration::minutes(a.horizon_minutes),
-            pricing_model: a.pricing_model.into(),
+            pricing_model,
             merge_types: a.merge_types,
         })
     }
@@ -60,20 +62,24 @@ impl PricingStudyCommand {
 #[async_trait]
 impl CommandHandler for PricingStudyCommand {
     async fn execute(&self) -> Result<()> {
-        let cfg = self.config()?;
-        let data_dir = self
-            .global
-            .data_dir
-            .clone()
-            .context("Data directory not specified. Use --data-dir or set FINQ_DATA_DIR")?;
+        let overrides = CliOverrides {
+            pricing: Some(CliPricing {
+                model: self.args.pricing_model.map(Into::into),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let app_config = load_app_config(&self.global, &self.args.conf, overrides)?;
+        let cfg = self.config(app_config.pricing.model)?;
+        let data_source = self
+            .args
+            .data_source
+            .into_data_source_config(app_config.paths.data_dir, self.args.ib_data_dir.clone())?;
 
         println!("{}", style("Pricing study").bold().cyan());
-        let data_source = DataSourceConfig::for_data_dir(data_dir);
-        // The age bound is not used: the study reads the day's bars and applies its own window
-        let (options, equity) =
-            RepositoryFactory::create_market_data_repos(&data_source, Duration::minutes(15))?;
-
-        let (rows, counts) = pricing_study::run(&cfg, options.as_ref(), equity.as_ref()).await?;
+        println!("Data source: {:?}", data_source);
+        println!("Pricing model: {:?}", cfg.pricing_model);
+        let (rows, counts) = cs_app::run_pricing_study(&cfg, &data_source).await?;
 
         let mut csv = String::from(Row::CSV_HEADER);
         csv.push('\n');

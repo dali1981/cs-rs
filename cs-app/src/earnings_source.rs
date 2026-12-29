@@ -42,17 +42,18 @@ impl std::str::FromStr for EarningsProvider {
     }
 }
 
-/// Default earnings data directory
+/// `~/trading_project/nasdaq_earnings/data`, ignoring the environment
+pub fn default_earnings_dir_path() -> PathBuf {
+    std::env::home_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("trading_project/nasdaq_earnings/data")
+}
+
+/// `EARNINGS_DATA_DIR`, else [`default_earnings_dir_path`]
 fn default_earnings_dir() -> PathBuf {
-    std::env::var("EARNINGS_DATA_DIR")
-        .ok()
+    std::env::var_os("EARNINGS_DATA_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join("trading_project/nasdaq_earnings/data")
-        })
+        .unwrap_or_else(default_earnings_dir_path)
 }
 
 /// Unified earnings source configuration (composition concern).

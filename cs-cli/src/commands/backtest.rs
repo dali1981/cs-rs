@@ -8,14 +8,14 @@ use super::CommandHandler;
 use crate::args::{BacktestArgs, GlobalArgs};
 use crate::config::{BacktestConfigBuilder, PathsConfig};
 use crate::output::BacktestOutputHandler;
-use cs_app::{DataSourceConfig, EarningsSourceConfig, RecordedRunConfig, UseCaseFactory};
+use cs_app::{DataSourceConfig, EarningsSourceConfig, RecordedRunConfig};
 use cs_backtest::BacktestConfig;
 
 /// Backtest command handler.
 ///
 /// Responsible for parsing CLI args and TOML config into a validated
 /// `BacktestConfig` + infrastructure providers, then delegating to
-/// `UseCaseFactory`. No business logic lives here.
+/// `cs_app::run_backtest`. No business logic lives here.
 pub struct BacktestCommand {
     args: BacktestArgs,
     global: GlobalArgs,
@@ -34,7 +34,7 @@ impl BacktestCommand {
     fn build_config(&self) -> Result<(BacktestConfig, DataSourceConfig, EarningsSourceConfig)> {
         let mut builder = BacktestConfigBuilder::from_args(&self.args)
             .with_global(&self.global)
-            .with_config_files(&self.args.conf)?;
+            .with_config_files(&self.args.common.conf)?;
         if self.global.no_system_config {
             builder = builder.without_system_config();
         }
@@ -90,14 +90,8 @@ impl CommandHandler for BacktestCommand {
         println!("  Period: {} to {}", config.start_date, config.end_date);
         println!();
 
-        // 2. Wire repositories and create use case via cs-app
-        let use_case = UseCaseFactory::create_backtest(config, &data_source, &earnings_source)?;
-
-        // 3. Execute
-        let result = use_case
-            .execute()
-            .await
-            .context("Backtest execution failed")?;
+        // 2-3. Wire repositories and execute via cs-app
+        let result = cs_app::run_backtest(config, &data_source, &earnings_source).await?;
 
         // 4. Display results
         BacktestOutputHandler::display_with_accounting(&result);

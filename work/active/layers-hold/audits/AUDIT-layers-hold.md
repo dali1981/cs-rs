@@ -29,6 +29,7 @@ All 21 findings assigned to Initiative 05 were re-checked against the current co
 - **`PRC-12` (Partly resolved):** `cvar_constrained_allocation` now documents its heuristic. Still open: `cs-analytics/src/investment/` (`2,989` lines) uses `Vec<Vec<f64>>` and `Result<_, String>`, and `CONTRACT_MULTIPLIER` is defined 3 times (`cs-domain/src/lib.rs:6`, `cs-domain/src/trading_costs/models/mod.rs:30`, `cs-analytics/src/investment/unit_risk.rs:7`).
 
 ### 4. Run Facade, Config Layering & CLI (`PRG-02`, `PRG-07`, `PRG-13`, `PRG-15`, `PRG-16`, `APP-14`)
+- **S04 update (2026-12-29):** `PRG-02`, `PRG-07`, `PRG-13`, `PRG-15`, `PRG-16` and `APP-14` are addressed; committed. The text below describes the code before S04.
 - **`PRG-02` / `APP-14` (Partly resolved):** `cs-app` unifies `RepositoryFactory`/`UseCaseFactory` with additive features. Still open: matrix orchestration lives in `cs-cli/src/commands/matrix.rs:58-87,198-256`; `cs-python/src/backtest.rs:78-85,260-271` uses `09:35/15:55` defaults, `Calendar`+`ATM` only, and inline `HOME/trading_project/nasdaq_earnings/data`; `Demo*::default()` in `cs-data/src/demo_repos.rs:73-79,265-270,421-426` still `.expect()`; `pricing_study.rs:72` passes literal `Duration::minutes(15)`.
 - **`PRG-07` (Partly resolved):** `campaign` removed. Still open: `atm_iv.rs:62-71` and `pricing_study.rs:63-67` bypass `AppConfig`; `args/matrix.rs:116-205` has no TOML section; defaults split across 3 places.
 - **`PRG-13` (Still present):** `cs-cli/src/lib.rs:1-8` exports all 8 internal modules as `pub`.

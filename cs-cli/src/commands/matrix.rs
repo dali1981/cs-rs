@@ -4,8 +4,6 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use console::style;
 use cs_backtest::MatrixBacktestResult;
-use cs_domain::TradingPeriodSpec;
-use cs_strategy::{RuleEvaluator, SignalSpec};
 use tabled::{Table, Tabled};
 
 use cs_app::artifacts;
@@ -14,7 +12,6 @@ use super::CommandHandler;
 use crate::args::{GlobalArgs, MatrixArgs};
 use crate::config::{validate_run_input, BacktestConfigBuilder};
 use crate::output;
-use cs_app::UseCaseFactory;
 
 /// Thin composition-root handler for `cs matrix`.
 pub struct MatrixCommand {
@@ -50,36 +47,6 @@ struct VehicleSummaryRow {
     dte0: usize,
     #[tabled(rename = "Drops")]
     drops: usize,
-}
-
-fn infer_signal_name(spec: &TradingPeriodSpec) -> String {
-    match spec {
-        TradingPeriodSpec::PreEarnings {
-            entry_days_before,
-            exit_days_before,
-            ..
-        } => format!("pre-earnings-{entry_days_before}-{exit_days_before}"),
-        TradingPeriodSpec::CrossEarnings {
-            entry_days_before,
-            exit_days_after,
-            ..
-        } => format!("cross-earnings-{entry_days_before}-{exit_days_after}"),
-        TradingPeriodSpec::PostEarnings {
-            entry_offset,
-            holding_days,
-            ..
-        } => format!("post-earnings-{entry_offset}-{holding_days}"),
-        TradingPeriodSpec::FixedDates {
-            entry_date,
-            exit_date,
-            ..
-        } => format!("fixed-dates-{entry_date}-{exit_date}"),
-        TradingPeriodSpec::HoldingPeriod {
-            entry_date,
-            holding_days,
-            ..
-        } => format!("holding-period-{entry_date}-{holding_days}"),
-    }
 }
 
 fn print_summary_table(result: &MatrixBacktestResult) {
@@ -150,11 +117,10 @@ impl CommandHandler for MatrixCommand {
             artifacts::validate_output_extension(marks_path, "--daily-marks-output")?;
         }
 
-        let bt_args = self.args.to_backtest_args();
-        let mut builder = BacktestConfigBuilder::from_args(&bt_args)
+        let mut builder = BacktestConfigBuilder::from_common(&self.args.common)
             .with_global(&self.global)
-            .with_default_min_exit_dte(1)
-            .with_config_files(&self.args.conf)?;
+            .with_default_min_exit_dte(cs_app::DEFAULT_MATRIX_MIN_EXIT_DTE)
+            .with_config_files(&self.args.common.conf)?;
         if self.global.no_system_config {
             builder = builder.without_system_config();
         }
@@ -168,22 +134,8 @@ impl CommandHandler for MatrixCommand {
             .args
             .parse_vehicles_for_schedule(&config.expiry_schedule())?;
 
-        let timing_spec = config
-            .timing_spec()
-            .map_err(|e| anyhow::anyhow!("Invalid timing strategy configuration: {e}"))?;
-        config
-            .validate_for_matrix_vehicles(&vehicles)
-            .context("Invalid matrix configuration")?;
-
-        let rules_cfg = config
-            .build_rules_config()
-            .context("Failed to build signal rules")?;
-        let signal_name = self
-            .args
-            .signal_name
-            .clone()
-            .unwrap_or_else(|| infer_signal_name(&timing_spec));
-        let signal = SignalSpec::new(signal_name, RuleEvaluator::new(rules_cfg));
+        let signal =
+            cs_app::resolve_matrix_signal(&config, &vehicles, self.args.signal_name.clone())?;
 
         validate_run_input(&config, &data_source, &earnings_source)
             .context("Matrix input validation failed")?;
@@ -202,13 +154,14 @@ impl CommandHandler for MatrixCommand {
         println!("  Earnings source: {}", style(&earnings_source).cyan());
         println!();
 
-        let use_case =
-            UseCaseFactory::create_matrix_backtest(config, &data_source, &earnings_source)?;
-
-        let result = use_case
-            .execute_vehicle_matrix(&signal, &vehicles)
-            .await
-            .context("Matrix execution failed")?;
+        let result = cs_app::run_matrix(
+            config,
+            &vehicles,
+            Some(signal.name),
+            &data_source,
+            &earnings_source,
+        )
+        .await?;
 
         print_summary_table(&result);
 

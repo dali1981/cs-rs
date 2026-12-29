@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use std::path::PathBuf;
 
 use super::validation::validate_run_input;
-use crate::args::{BacktestArgs, GlobalArgs};
+use crate::args::{BacktestArgs, CommonRunArgs, GlobalArgs, StrategyArgs};
 use crate::cli_args::CliOverrides;
 use crate::config::{load_config_with_base, load_config_with_system_and_base, AppConfig};
 use cs_app::{DataSourceConfig, EarningsProvider, EarningsSourceConfig};
@@ -15,7 +15,9 @@ use cs_backtest::BacktestConfig;
 pub struct BacktestConfigBuilder {
     config_files: Vec<PathBuf>,
     global: Option<GlobalArgs>,
-    args: Option<BacktestArgs>,
+    args: Option<CommonRunArgs>,
+    /// Single-structure overrides; `matrix` has none
+    strategy: Option<StrategyArgs>,
     /// Optional lowest-priority default for `selection.min_exit_dte`.
     default_min_exit_dte: Option<i64>,
     /// Read the machine's system.toml (off in tests)
@@ -29,6 +31,7 @@ impl BacktestConfigBuilder {
             config_files: Vec::new(),
             global: None,
             args: None,
+            strategy: None,
             default_min_exit_dte: None,
             read_system_config: true,
         }
@@ -37,11 +40,16 @@ impl BacktestConfigBuilder {
     /// Create builder from backtest args
     pub fn from_args(args: &BacktestArgs) -> Self {
         Self {
-            config_files: Vec::new(),
-            global: None,
+            strategy: Some(args.strategy.clone()),
+            ..Self::from_common(&args.common)
+        }
+    }
+
+    /// Create builder from the flags every run command shares
+    pub fn from_common(args: &CommonRunArgs) -> Self {
+        Self {
             args: Some(args.clone()),
-            default_min_exit_dte: None,
-            read_system_config: true,
+            ..Self::new()
         }
     }
 
@@ -150,8 +158,7 @@ impl BacktestConfigBuilder {
 
         // Handle data source configuration from CLI args
         let data_source = if let Some(ref args) = self.args {
-            DataSourceConfig::resolve(
-                &args.data_source,
+            args.data_source.into_data_source_config(
                 app_config.paths.data_dir.clone(),
                 args.ib_data_dir.clone(),
             )?
@@ -249,13 +256,9 @@ impl BacktestConfigBuilder {
             .with_context(|| format!("Invalid date format: {}. Use YYYY-MM-DD", s))
     }
 
-    /// Build CliOverrides from BacktestArgs and GlobalArgs
+    /// Build CliOverrides from the run args and GlobalArgs
     fn build_cli_overrides(&self) -> Result<CliOverrides> {
-        use crate::cli_args::{
-            CliAttribution, CliHedging, CliMetrics, CliPaths, CliPricing, CliSelection,
-            CliStrategy, CliTiming,
-        };
-        use crate::parsing::{parse_delta_range, parse_time};
+        use crate::cli_args::CliPaths;
 
         let mut overrides = CliOverrides::default();
 
@@ -270,216 +273,31 @@ impl BacktestConfigBuilder {
             });
         }
 
-        // Apply backtest args
-        if let Some(ref args) = self.args {
-            // Strategy - only add if explicitly provided
-            let mut strategy = CliStrategy::default();
-            let mut has_strategy_override = false;
+        let Some(ref args) = self.args else {
+            return Ok(overrides);
+        };
 
-            if let Some(spread) = args.strategy.spread {
-                strategy.spread_type = Some(format!("{}", spread));
-                has_strategy_override = true;
-            }
-
-            if let Some(selection) = args.strategy.selection {
-                strategy.selection_type = Some(format!("{}", selection));
-                has_strategy_override = true;
-            }
-
-            // Parsed and never copied before RS-1.4, so puts traded as calls
-            if let Some(option_type) = args.strategy.option_type {
-                strategy.option_type = Some(option_type.into());
-                has_strategy_override = true;
-            }
-
-            if let Some(delta) = args.selection.target_delta {
-                strategy.target_delta = Some(delta);
-                has_strategy_override = true;
-            }
-
-            if let Some(delta_range) = parse_delta_range(args.strategy.delta_range.clone())? {
-                strategy.delta_range = Some(delta_range);
-                has_strategy_override = true;
-            }
-
-            if let Some(delta_scan_steps) = args.strategy.delta_scan_steps {
-                strategy.delta_scan_steps = Some(delta_scan_steps);
-                has_strategy_override = true;
-            }
-
-            if let Some(wing_width) = args.strategy.wing_width {
-                strategy.wing_width = Some(wing_width);
-                has_strategy_override = true;
-            }
-
-            if let Some(straddle_entry_days) = args.strategy.straddle_entry_days {
-                strategy.straddle_entry_days = Some(straddle_entry_days);
-                has_strategy_override = true;
-            }
-
-            if let Some(straddle_exit_days) = args.strategy.straddle_exit_days {
-                strategy.straddle_exit_days = Some(straddle_exit_days);
-                has_strategy_override = true;
-            }
-
-            if let Some(min_entry_price) = args.strategy.min_entry_price {
-                strategy.min_entry_price = Some(min_entry_price);
-                has_strategy_override = true;
-            }
-
-            if let Some(max_entry_price) = args.strategy.max_entry_price {
-                strategy.max_entry_price = Some(max_entry_price);
-                has_strategy_override = true;
-            }
-
-            if let Some(post_earnings_holding_days) = args.strategy.post_earnings_holding_days {
-                strategy.post_earnings_holding_days = Some(post_earnings_holding_days);
-                has_strategy_override = true;
-            }
-
-            // Only set overrides.strategy if user provided at least one strategy field
-            if has_strategy_override {
-                overrides.strategy = Some(strategy);
-            }
-
-            // Timing - parse time strings to hour/minute and populate generic timing fields
-            let mut timing = CliTiming::default();
-            if let Some(ref entry_time) = args.timing.entry_time {
-                let (hour, minute) = parse_time(Some(entry_time.clone()))?;
-                timing.entry_hour = hour;
-                timing.entry_minute = minute;
-            }
-            if let Some(ref exit_time) = args.timing.exit_time {
-                let (hour, minute) = parse_time(Some(exit_time.clone()))?;
-                timing.exit_hour = hour;
-                timing.exit_minute = minute;
-            }
-            // Populate generic timing fields from CLI args
-            timing.timing_strategy = args.timing.timing_strategy.map(|t| t.to_string());
-            timing.entry_days_before = args.timing.entry_days_before;
-            timing.exit_days_before = args.timing.exit_days_before;
-            timing.entry_offset = args.timing.entry_offset;
-            timing.holding_days = args.timing.holding_days;
-            timing.exit_days_after = args.timing.exit_days_after;
-
-            if timing.entry_hour.is_some()
-                || timing.exit_hour.is_some()
-                || timing.timing_strategy.is_some()
-                || timing.entry_days_before.is_some()
-                || timing.exit_days_before.is_some()
-                || timing.entry_offset.is_some()
-                || timing.holding_days.is_some()
-                || timing.exit_days_after.is_some()
-            {
-                overrides.timing = Some(timing);
-            }
-
-            // Metrics
-            let mut metrics = CliMetrics::default();
-            let mut has_metrics_override = false;
-            if let Some(return_basis) = args.metrics.return_basis {
-                metrics.return_basis = Some(return_basis.into());
-                has_metrics_override = true;
-            }
-            if has_metrics_override {
-                overrides.metrics = Some(metrics);
-            }
-
-            // Pricing
-            let mut pricing = CliPricing::default();
-            let mut has_pricing_override = false;
-            if let Some(pricing_model) = args.pricing_model {
-                pricing.model = Some(pricing_model.into());
-                has_pricing_override = true;
-            }
-            if let Some(vol_model) = args.vol_model {
-                pricing.vol_model = Some(vol_model.into());
-                has_pricing_override = true;
-            }
-            if let Some(fill_policy) = args.fill_policy {
-                pricing.fill = Some(fill_policy.into());
-                has_pricing_override = true;
-            }
-            if let Some(missing_quote_policy) = args.missing_quote_policy {
-                pricing.missing_quote_policy = Some(missing_quote_policy.into());
-                has_pricing_override = true;
-            }
-            if let Some(deep_itm_policy) = args.deep_itm_policy {
-                pricing.deep_itm_policy = Some(deep_itm_policy.into());
-                has_pricing_override = true;
-            }
-            if let Some(calendar_arb_policy) = args.calendar_arb_policy {
-                pricing.calendar_arb_policy = Some(calendar_arb_policy.into());
-                has_pricing_override = true;
-            }
-            if has_pricing_override {
-                overrides.pricing = Some(pricing);
-            }
-
-            // Strike matching
-            if let Some(strike_match_mode) = args.strike_match_mode {
-                overrides.strike_match_mode = Some(strike_match_mode.into());
-            }
-
-            // Selection criteria
-            overrides.selection = Some(CliSelection {
-                min_short_dte: args.selection.min_short_dte,
-                max_short_dte: args.selection.max_short_dte,
-                min_long_dte: args.selection.min_long_dte,
-                max_long_dte: args.selection.max_long_dte,
-                min_exit_dte: args.selection.min_exit_dte,
-                min_iv_ratio: args.selection.min_iv_ratio,
-                min_iv_ratio_basis: args.selection.min_iv_ratio_basis.map(Into::into),
-            });
-
-            // Symbols and filters
-            if let Some(ref symbols) = args.symbols {
-                if !symbols.is_empty() {
-                    overrides.symbols = Some(symbols.clone());
-                }
-            }
-            // --min-market-cap parses into SelectionArgs but is a top-level BacktestConfig field,
-            // so it is not carried by the CliSelection block above. Without this
-            // the flag is accepted, logged as "Market cap filter: NOT CONFIGURED"
-            // and silently ignored. Threshold is in DOLLARS (cs-domain
-            // rules/event.rs:15), not millions.
-            if let Some(min_cap) = args.selection.min_market_cap {
-                overrides.min_market_cap = Some(min_cap);
-            }
-            // Same situation as --min-market-cap: parsed in SelectionArgs, but
-            // top-level AppConfig fields. Without these two lines both flags were
-            // accepted and dropped (RS-1.3).
-            overrides.min_notional = args.selection.min_notional;
-            overrides.max_option_bar_age_minutes = args.selection.max_option_bar_age;
-            if args.no_parallel {
-                overrides.parallel = Some(false);
-            }
-
-            // Hedging: every flag overrides its [hedging] key and only --hedge
-            // turns hedging on. The flags used to be read only with --hedge,
-            // so a TOML-enabled hedge ignored them (RS-2.6), and
-            // --track-realized-vol was never read at all (RS-2.3).
-            let hedging = &args.hedging;
-            overrides.hedging = Some(CliHedging {
-                enabled: hedging.hedge.then_some(true),
-                strategy: hedging.hedge_strategy.map(|s| s.to_string()),
-                delta_threshold: hedging.delta_threshold,
-                interval_hours: hedging.hedge_interval_hours,
-                max_rehedges: hedging.max_rehedges,
-                delta_mode: hedging.hedge_delta_mode.map(|m| m.to_string()),
-                hv_window: hedging.hv_window,
-                cost_per_share: hedging.hedge_cost_per_share,
-                track_realized_vol: hedging.track_realized_vol.then_some(true),
-                capital_basis: hedging.hedge_capital_basis.map(Into::into),
-            });
-
-            // Attribution: the same rule as hedging (RS-2.6)
-            overrides.attribution = Some(CliAttribution {
-                enabled: args.attribution.attribution.then_some(true),
-                vol_source: args.attribution.attribution_vol_source.clone(),
-                snapshot_times: args.attribution.attribution_snapshots.clone(),
-            });
-        }
+        // A group with no flag given serializes empty and overrides nothing
+        let mut strategy = match &self.strategy {
+            Some(strategy) => strategy.to_cli_strategy()?,
+            None => Default::default(),
+        };
+        strategy.target_delta = args.selection.target_delta;
+        overrides.strategy = Some(strategy);
+        overrides.timing = Some(args.timing.to_cli_timing()?);
+        overrides.metrics = Some(args.metrics.to_cli_metrics());
+        overrides.pricing = Some(args.to_cli_pricing());
+        overrides.selection = Some(args.selection.to_cli_selection());
+        overrides.hedging = Some(args.hedging.to_cli_hedging());
+        overrides.attribution = Some(args.attribution.to_cli_attribution());
+        overrides.strike_match_mode = args.strike_match_mode.map(Into::into);
+        overrides.symbols = args.symbols.clone().filter(|s| !s.is_empty());
+        // Parsed with the selection flags but top-level config keys (RS-1.3);
+        // --min-market-cap is in dollars (cs-domain rules/event.rs)
+        overrides.min_market_cap = args.selection.min_market_cap;
+        overrides.min_notional = args.selection.min_notional;
+        overrides.max_option_bar_age_minutes = args.selection.max_option_bar_age;
+        overrides.parallel = args.no_parallel.then_some(false);
 
         Ok(overrides)
     }

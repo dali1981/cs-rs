@@ -70,14 +70,6 @@ impl DemoOptionsRepository {
     }
 }
 
-impl Default for DemoOptionsRepository {
-    fn default() -> Self {
-        Self::new().expect(
-            "Failed to load demo options data. Ensure fixtures/nvda_options.parquet exists.",
-        )
-    }
-}
-
 #[async_trait]
 impl OptionChainRepository for DemoOptionsRepository {
     async fn get_option_bars_at_time_within(
@@ -223,13 +215,6 @@ impl DemoEquityRepository {
             .map_err(|e| RepositoryError::Storage(e.to_string()))?;
 
         Ok(Self { equity_df })
-    }
-}
-
-impl Default for DemoEquityRepository {
-    fn default() -> Self {
-        Self::new()
-            .expect("Failed to load demo equity data. Ensure fixtures/nvda_equity.parquet exists.")
     }
 }
 
@@ -379,13 +364,6 @@ impl DemoEarningsRepository {
         }
 
         Ok(Self { earnings })
-    }
-}
-
-impl Default for DemoEarningsRepository {
-    fn default() -> Self {
-        Self::new()
-            .expect("Failed to load demo earnings data. Ensure fixtures/earnings.csv exists.")
     }
 }
 

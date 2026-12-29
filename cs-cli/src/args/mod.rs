@@ -11,6 +11,8 @@ pub mod atm_iv;
 pub mod attribution;
 pub mod backtest;
 pub mod common;
+pub mod common_run;
+pub mod data_source;
 #[cfg(feature = "experimental-cli")]
 pub mod earnings;
 pub mod hedging;
@@ -31,6 +33,7 @@ pub mod hedge_strategy;
 pub mod iv_ratio_basis;
 pub mod option_type;
 pub mod pricing_model;
+#[cfg(feature = "experimental-cli")]
 pub mod pricing_study;
 pub mod return_basis;
 pub mod selection_type;
@@ -45,13 +48,12 @@ pub use atm_iv::AtmIvArgs;
 pub use attribution::AttributionArgs;
 pub use backtest::BacktestArgs;
 pub use common::GlobalArgs;
+pub use common_run::CommonRunArgs;
+pub use data_source::DataSourceArg;
 #[cfg(feature = "experimental-cli")]
 pub use earnings::EarningsAnalysisArgs;
 pub use hedging::HedgingArgs;
-pub use investment::{
-    AllocateArgs, AllocationPolicyArg, EvaluateArgs, RebalanceArg, RiskMeasureArg, RiskSweepArgs,
-    RiskSweepPolicyArg,
-};
+pub use investment::{AllocateArgs, EvaluateArgs, RiskSweepArgs};
 pub use matrix::MatrixArgs;
 pub use metrics::MetricsArgs;
 #[cfg(feature = "experimental-cli")]
@@ -70,6 +72,7 @@ pub use pricing_model::{
     CalendarArbPolicyArg, DeepItmPolicyArg, FillPolicyArg, MissingQuotePolicyArg, PricingModelArg,
     VolModelArg,
 };
+#[cfg(feature = "experimental-cli")]
 pub use pricing_study::PricingStudyArgs;
 pub use return_basis::ReturnBasisArg;
 pub use selection_type::SelectionTypeArg;

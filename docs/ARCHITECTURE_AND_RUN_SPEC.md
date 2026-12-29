@@ -129,7 +129,7 @@ Each invariant is intentionally testable and tied to concrete code paths.
 
 1. Determinism envelope:
 - Invariant: same dataset + same `(BacktestConfig, DataSourceConfig, EarningsSourceConfig)` produce the same `BacktestResult<StructuredTradeResult>` metrics (`total_opportunities`, `successful_trades()`, `win_rate()`, `total_pnl()`), assuming identical underlying data files and deterministic providers.
-- Verification point: use fixed fixtures (`fixtures/demo_golden.txt`) and boundary tests (`cs-backtest/tests/run_contract_spec.rs`, `cs-cli/tests/backtest_config_boundary.rs`).
+- Verification point: use fixed fixtures (`fixtures/demo_golden.txt`) and boundary tests (`cs-backtest/tests/run_contract_spec.rs`, `cs-cli/src/config/boundary_tests.rs`).
 
 2. Fast config failure:
 - Invariant: malformed dates, unknown timing strategy, or missing IB dir fail before event loading/execution.

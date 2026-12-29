@@ -9,8 +9,9 @@ use cs_domain::value_objects::{AtmIvConfig, HvConfig, IvInterpolationMethod};
 
 use super::CommandHandler;
 use crate::args::{AtmIvArgs, GlobalArgs};
+use crate::config::load_app_config;
 use cs_app::artifacts::{write_atm_iv_parquet, write_minute_aligned_iv_parquet};
-use cs_app::{DataSourceConfig, UseCaseFactory};
+use cs_app::UseCaseFactory;
 
 /// ATM IV command handler
 pub struct AtmIvCommand {
@@ -60,17 +61,11 @@ impl CommandHandler for AtmIvCommand {
             None
         };
 
-        // Determine data directory
-        let data_dir = self
-            .global
-            .data_dir
-            .clone()
-            .or_else(|| {
-                std::env::var("FINQ_DATA_DIR")
-                    .ok()
-                    .map(std::path::PathBuf::from)
-            })
-            .context("Data directory not specified. Use --data-dir or set FINQ_DATA_DIR")?;
+        let app_config = load_app_config(&self.global, &self.args.conf, Default::default())?;
+        let data_source = self
+            .args
+            .data_source
+            .into_data_source_config(app_config.paths.data_dir, self.args.ib_data_dir.clone())?;
 
         println!("{}", style("ATM IV Time Series Generation").bold().cyan());
         println!(
@@ -89,6 +84,7 @@ impl CommandHandler for AtmIvCommand {
                     "Constant-Maturity (variance interpolation)",
             }
         );
+        println!("Data source: {:?}", data_source);
         println!("Symbols: {}", self.args.symbols.join(", "));
         println!("Date range: {} to {}", start_date, end_date);
         println!("Maturities: {:?}", config.maturity_targets);
@@ -99,8 +95,6 @@ impl CommandHandler for AtmIvCommand {
 
         // Create output directory
         std::fs::create_dir_all(&self.args.output)?;
-
-        let data_source = DataSourceConfig::for_data_dir(data_dir);
 
         // Process each symbol based on mode (minute-aligned is default)
         if !self.args.eod_pricing {

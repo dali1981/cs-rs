@@ -2,16 +2,18 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-fn default_finq_dir() -> PathBuf {
-    std::env::var("FINQ_DATA_DIR")
-        .ok()
+/// `~/polygon/data`, ignoring the environment: the lowest config layer
+pub fn default_data_dir_path() -> PathBuf {
+    std::env::home_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("polygon/data")
+}
+
+/// `FINQ_DATA_DIR`, else [`default_data_dir_path`]
+fn default_finq_data_dir() -> PathBuf {
+    std::env::var_os("FINQ_DATA_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join("polygon/data")
-        })
+        .unwrap_or_else(default_data_dir_path)
 }
 
 /// Market data provider configuration (composition concern).
@@ -28,7 +30,7 @@ pub enum DataSourceConfig {
 impl Default for DataSourceConfig {
     fn default() -> Self {
         Self::Finq {
-            data_dir: default_finq_dir(),
+            data_dir: default_finq_data_dir(),
         }
     }
 }
