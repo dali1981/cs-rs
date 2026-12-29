@@ -4,7 +4,8 @@ description: >-
   Use only when the user names `session-execution-dev`. Trial version of
   `session-execution` that also enforces the `clean-design`
   rules, with the commands `to-initiatives`, `to-sessions`, `plan`, `implement`,
-  `validate` (alias `review`), `commit` and `align` (bring `work/` to the standard layout). For a request that
+  `validate` (alias `review`), `commit`, `triage` (go through what was set aside) and
+  `align` (bring `work/` to the standard layout). For a request that
   says plain `session-execution`, or does not name a skill, use
   `session-execution` instead.
 ---
@@ -22,9 +23,9 @@ implementation, and validation independently across any repository:
 | `validate` / `review` | 3. **Validator** | Gemini Neon (Zed AGY ACP) | **No** (writes only Validation Report + provisional review notes) | **Never** |
 | `commit` | 3b. **Committer** (after explicit owner sign-off) | Validator session or owner | Finalize session docs status only | **Yes — one commit for all session work (only after explicit owner approval)** |
 
-Three commands are not part of a session: `to-initiatives` and `to-sessions` do the
-planning that comes before one, and `align` brings a repository's `work/` folder to the
-standard layout.
+Four commands are not part of a session: `to-initiatives` and `to-sessions` do the
+planning that comes before one, `triage` goes through what sessions set aside, and `align`
+brings a repository's `work/` folder to the standard layout.
 
 [`references/work-layout.md`](references/work-layout.md) defines the folders,
 names and records under `work/`. Read it before creating, naming or moving
@@ -79,6 +80,7 @@ Invoke the skill by name:
 - `/session-execution-dev implement S02`
 - `/session-execution-dev validate S02` (or `/session-execution-dev review S02`)
 - `/session-execution-dev commit S02`
+- `/session-execution-dev triage` (no target)
 - `/session-execution-dev align` (no target)
 
 This is a trial version and works in any repository. It needs the `clean-design`
@@ -114,6 +116,8 @@ Determine the requested command from the user's message:
     report what is missing before reviewing.
 - **`commit <target>`** (or explicit owner reply approving commit after a
   `Validated: PASS` report): run **Command 4 (`commit`)**.
+- **`triage`**: follow [`references/triage.md`](references/triage.md). It needs no
+  session card or plan.
 - **`align`**: follow [`references/align.md`](references/align.md). It needs no
   session card or plan.
 
@@ -234,7 +238,10 @@ Once the owner answers the open decisions and approves the plan:
    decision defers work to a later initiative, name that initiative and record it
    directly in the program roadmap (e.g. `work/specs/PROGRAM-*.md`), update the
    spec decision row, and log a provisional file:line catalog under
-   `work/review/<YYYY-MM-DD>/` linked from both. Note any pre-existing planning
+   `work/review/<YYYY-MM-DD>/` linked from both, with the state `Planned`. If a
+   non-goal leaves real work that no initiative will take, record it as open: what is
+   left of a review point goes in its row of `REVIEW-POINTS.md`, anything else in a
+   loose note (see `work-layout.md`). Note any pre-existing planning
    doc edits at the top of `S<NN>-plan.md` so the Validator does not mistake
    them for Implementer scope creep.
 3. Provide the short handoff command for Agent Session 2 (Implementer):
@@ -311,6 +318,8 @@ architecture checks, or warning/test baselines.
      - Exact verification & parity command outputs, including each reference
        run before and after
      - Links to the significant-result entries written, or "none"
+     - **Checks not run:** every check that the plan or the gates ask for and you did
+       not run, manual ones included, with the reason and what you did instead, or "none"
      - Any deviations, edge cases, or out-of-scope observations
    - Flip `- **State:**` in `sessions/S<NN>-plan.md` to
      `Implemented (uncommitted, awaiting validation)`.
@@ -355,12 +364,17 @@ re-running verification.
      significant result, confirm the entry's numbers and check its cause against
      the diff. A shift with no entry, or an entry with a wrong cause, is a
      blocking issue. The Implementer corrects the entry, not you.
+   - Run every check listed under *Checks not run* that you can. A missing list is a
+     blocking issue. A check that you cannot run either does not block, but the owner
+     must see it before approving the commit.
 4. **Findings vs. Specs Rule (Out-of-Scope Observations):**
    - Record any raw out-of-scope observations, architectural root causes, or
      future ideas (from your audit or the Implementer's report) as lightweight
      **Provisional** notes under a dated review folder (e.g.
      `work/review/<YYYY-MM-DD>/<topic>.md`) — **not** as normative spec files
-     under `work/specs/`. Verify zero broken relative links.
+     under `work/specs/`. One note holds one thing and starts with its state (see
+     `work-layout.md`). What is left of a review point goes in its row of
+     `REVIEW-POINTS.md` instead. Verify zero broken relative links.
 5. **Write `## Validation Report` & Owner Check Gate (Hard Stop):**
    - Fill `## Validation Report` in `sessions/S<NN>-plan.md` with:
      - **Verdict:** `PASS` or `NEEDS FIXES`
@@ -368,11 +382,12 @@ re-running verification.
        Parity, Significant Results, Docs & Links) and the answered `clean-design` checklist
      - Independent verification outputs
      - Blocking issues (`file:line` + concrete fix required) if `NEEDS FIXES`
+     - Checks still not run, and why, or "none"
      - Provisional review notes logged (if any)
    - Set `- **State:**` to `Validated: PASS (awaiting owner commit approval)` or
      `Validated: NEEDS FIXES`.
-   - Present a concise review summary to the owner (modified files with
-     clickable links, independent verification results, verdict, explicit
+   - Present a concise review summary to the owner (checks still not run first, modified
+     files with clickable links, independent verification results, verdict, explicit
      confirmation all changes remain uncommitted) and **STOP**.
    - If `NEEDS FIXES`, provide `/session-execution-dev implement S<NN>` to send back
      to the Implementer. If `PASS`, ask the owner for explicit commit approval
@@ -395,6 +410,9 @@ commit, and never ask the owner about commit granularity.
      Committed`) from `Implemented (uncommitted, awaiting validation)` /
      `Validated: PASS` to `Done` / `Committed`, removing any `(uncommitted)`
      markers. If the initiative changes state, follow the last rule of `work-layout.md`.
+   - Update the state of every review point and loose note that this session settles, in
+     full or in part.
+   - A check still not run when the owner approves the commit becomes an open loose note.
 2. **Commit-message & gate check:**
    - When a commit intentionally replaces/removes a test assertion or deletes an
      obsolete test, state the exact reason in the commit message (per repo

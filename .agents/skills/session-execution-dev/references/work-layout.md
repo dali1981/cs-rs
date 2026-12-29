@@ -56,6 +56,12 @@ owner. `align` leaves its name and contents alone and only repairs its links.
 - **A review has `REVIEW-POINTS.md`** beside its reports. Every point has a row: what it
   is, in words with a link to the report; the initiatives that handle it, one or several,
   or `None` and why; and its state.
+- **A loose note holds one thing** and has its state directly under its title:
+  `**State:** Open`.
+- **Review points and loose notes have the same four states:** `Open`; `Planned`, with a
+  link to the initiative or review that takes it; `Done`, with a link to the session or
+  commit; `Dropped`, and why. One that is done in part is still `Open`, followed by what is
+  left, in words. One with none of these states is read as `Open`.
 - **Refer to things in words, with a link.** Never use a code or a finding ID alone.
 - **`work/README.md` lists every initiative**, grouped by where it came from, in order,
   with its origin, its state and what is left.
