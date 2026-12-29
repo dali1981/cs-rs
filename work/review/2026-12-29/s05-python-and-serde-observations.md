@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-29
 - **Status:** Provisional (out-of-scope observations from `refactor/layers-hold` S05)
-- **Source Session:** [`S05-plan.md`](../../active/2026-12-26-01-cleanup-05-layers-hold/sessions/S05-plan.md)
+- **Source Session:** [`S05-plan.md`](../../archived/2026-12-26-01-cleanup-05-layers-hold/sessions/S05-plan.md)
 
 These observations were noted during S05 implementation and validation and are intentionally left out of S05 scope:
 

@@ -99,7 +99,7 @@ Grouped by where they came from, in order.
 | [believable-gates](active/2026-12-26-01-cleanup-02-believable-gates/README.md) | Same review | Sessions done | One live run of the online checks |
 | [one-execution-path](archived/2026-12-26-01-cleanup-03-one-execution-path/README.md) | Same review | Done | Nothing |
 | [one-definition](archived/2026-12-26-01-cleanup-04-one-definition/README.md) | Same review | Done | Nothing |
-| [layers-hold](active/2026-12-26-01-cleanup-05-layers-hold/README.md) | Same review | In progress: four of six sessions done | The Python session and the library-examples session |
+| [layers-hold](archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Same review | Done | Nothing of the initiative; three review points were done in part and stay open |
 | [nothing-stale](input/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Same review | Next | Everything |
 | [sizing-and-allocation-architecture](input/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) | Same review; split from one-execution-path | Waiting for nothing-stale | Everything |
 
@@ -153,4 +153,4 @@ prerequisite, and the third names both.
 | [SPEC-believable-gates.md](specs/SPEC-believable-gates.md) | — | Active in `work/active/` (`S01`–`S03`) | Fail-closed local gates, 14-crate dependency allow-list, directory `.gitignore`, zero `.ipynb`, additive features, hermetic demo, pinned sibling repos with committed lockfiles, single-entrypoint CI |
 | [SPEC-one-execution-path.md](specs/SPEC-one-execution-path.md) | — | Implemented (`S01`–`S04`) | Single trade engine (`StructuredTrade` + `CompositePricer` + main runner), campaign and legacy stack retirement, 4-strike `Condor`/`IronCondor` on `StructureKind` with localized geometry, single `BacktestConfig` boundary |
 | [SPEC-one-definition.md](specs/SPEC-one-definition.md) | — | Implemented (`S01`–`S06`) | One structure table, one capital rule per structure, one pricing constant set, one surface builder and interpolation rule, one owner for entry rules |
-| [SPEC-layers-hold.md](specs/SPEC-layers-hold.md) | — | Active in `work/active/` (`S01`–`S06`) | Programs only parse and print: clean domain ports, library artifact I/O (`schema_version`), typed investment errors, reporting summaries & policy in library, unified `cs-app` run facade, aligned Python bindings, 3 library examples |
+| [SPEC-layers-hold.md](specs/SPEC-layers-hold.md) | — | Implemented (`S01`–`S06`) | Programs only parse and print: clean domain ports, library artifact I/O (`schema_version`), typed investment errors, reporting summaries & policy in library, unified `cs-app` run facade, aligned Python bindings, 3 library examples |

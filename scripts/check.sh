@@ -3,7 +3,7 @@
 #   fast  seconds, in the edit loop: dependency direction, public API, cargo check of changed crates
 #   task  under 2 minutes, before handing work back: fast + check_arch.sh + tests of changed crates + guard
 #   full  CI equivalent: fmt, dep tests, api-purity tests, check_arch.sh, workspace tests + ignored ceiling,
-#         experimental-cli tests, demo_smoke, cs-domain clippy, guard
+#         experimental-cli tests, demo_smoke, library examples, cs-domain clippy, guard
 #   guard fail if the diff weakens the bar: new #[ignore]/#[allow], stubs, a raised warning baseline
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -127,6 +127,20 @@ demo_golden() {
   cargo test "${LOCKED_ARGS[@]}" -q --no-default-features -p cs-cli --test demo_smoke
 }
 
+# S06: the library examples are hermetic, so they are run, not only compiled
+library_examples() {
+  cargo run "${LOCKED_ARGS[@]}" -q -p cs-pricing --example price_and_greeks >/dev/null
+  cargo run "${LOCKED_ARGS[@]}" -q --no-default-features -p cs-app --example run_backtest >/dev/null
+  cargo run "${LOCKED_ARGS[@]}" -q --no-default-features -p cs-app --example run_matrix_and_evaluate >/dev/null
+  echo "library_examples: ok"
+}
+
+library_examples_if_changed() {
+  case " $(changed_crates | tr '\n' ' ') " in
+    *" cs-pricing "* | *" cs-app "*) library_examples ;;
+  esac
+}
+
 workspace_tests_with_ignored_ceiling() {
   local log_file status=0 py_status=0
   log_file="$(mktemp)"
@@ -190,6 +204,7 @@ task() {
   done
   experimental_cli_tests
   demo_golden
+  library_examples_if_changed
   clippy_domain
   guard
 }
@@ -202,6 +217,7 @@ full() {
   workspace_tests_with_ignored_ceiling
   experimental_cli_tests_unconditional
   demo_golden
+  library_examples
   clippy_domain_unconditional
   guard
 }

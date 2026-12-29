@@ -2,7 +2,7 @@
 
 **Where it came from:** The [codebase review of 2026-12-26](../../review/2026-12-26/01-cleanup/00-INDEX.md). See [what the review found and who handles it](../../review/2026-12-26/01-cleanup/REVIEW-POINTS.md).
 
-- **State:** `active` (`work/active/2026-12-26-01-cleanup-05-layers-hold/`, branch `refactor/layers-hold`) — `D1`–`D5` approved 2026-12-28
+- **State:** `archived` (`work/archived/2026-12-26-01-cleanup-05-layers-hold/`, branch `refactor/layers-hold`, all six sessions done) — `D1`–`D5` approved 2026-12-28
 - **Implements Spec:** [`SPEC-layers-hold.md`](../../specs/SPEC-layers-hold.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md) — **Initiative 5 of 7** (2026-12-26 codebase review remediation)
 - **Starts after:** [`one-definition`](../../archived/2026-12-26-01-cleanup-04-one-definition/README.md) (`29986c8` / `2b548da`)
@@ -65,4 +65,4 @@ Make `cs-cli` and `cs-python` thin entry points that only parse inputs, call the
 | [S03](sessions/S03-reporting-maths-and-research-policy.md) | Move BPR/matrix summary maths and hard-coded research policy out of `cs-cli`; single `CONTRACT_MULTIPLIER` | `PRG-08, 09` · `PRC-12` | R3, R7 | Done |
 | [S04](sessions/S04-app-facade-config-layering-and-cli-thinning.md) | Add `cs-app` run facade, unify config layering, `CommonRunArgs`, `--data-source` enum, thin `cs-cli/src/lib.rs` | `PRG-02, 07, 13, 15, 16` · `APP-14` | R4, R7 | Done |
 | [S05](sessions/S05-python-alignment-and-domain-serde.md) | Align `cs-python` with `cs-app` facade & add `pyproject.toml`; clean `DeltaComputation`/`HedgeStrategy` serde | `PRG-12` · `DOM-13` · `LAY-10` | R5, R7 | Done |
-| [S06](sessions/S06-library-examples-and-arch-guards.md) | Add 3 runnable library examples & wire into `scripts/check.sh` | `PRG-14` | R6, R7 | Planned |
+| [S06](sessions/S06-library-examples-and-arch-guards.md) | Add 3 runnable library examples & wire into `scripts/check.sh` | `PRG-14` | R6, R7 | Done |
