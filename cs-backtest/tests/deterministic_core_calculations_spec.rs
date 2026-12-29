@@ -5,6 +5,7 @@ use cs_domain::{
     EventRule, LegContext, MarginCalculator, RulesConfig, StructureKind, TradeAccounting,
     TradeRule, TradingContext, TradingCostConfig, TradingPeriodSpec, TradingRange,
 };
+use cs_domain::{PerContract, PerShare};
 use cs_strategy::RuleEvaluator;
 use rust_decimal::Decimal;
 
@@ -31,8 +32,8 @@ fn transaction_costs_are_deterministic() {
 
     let context = TradingContext::new(
         vec![
-            LegContext::long(Decimal::new(250, 2), None),
-            LegContext::long(Decimal::new(200, 2), None),
+            LegContext::long(PerShare::new(Decimal::new(250, 2)), None),
+            LegContext::long(PerShare::new(Decimal::new(200, 2)), None),
         ],
         "AAPL".to_string(),
         175.0,
@@ -55,13 +56,23 @@ fn transaction_costs_are_deterministic() {
 fn margin_calculations_are_deterministic() {
     let margin = MarginCalculator::reg_t();
 
-    let credit_spread_requirement =
-        margin.credit_spread_margin(Decimal::new(150, 2), Decimal::new(500, 2));
-    let iron_butterfly_requirement =
-        margin.iron_butterfly_margin(Decimal::new(130, 2), Decimal::new(500, 2));
+    let credit_spread_requirement = margin.credit_spread_margin(
+        PerContract::new(Decimal::new(150, 2)),
+        PerContract::new(Decimal::new(500, 2)),
+    );
+    let iron_butterfly_requirement = margin.iron_butterfly_margin(
+        PerContract::new(Decimal::new(130, 2)),
+        PerContract::new(Decimal::new(500, 2)),
+    );
 
-    assert_eq!(credit_spread_requirement, Decimal::new(350, 2));
-    assert_eq!(iron_butterfly_requirement, Decimal::new(370, 2));
+    assert_eq!(
+        credit_spread_requirement,
+        PerContract::new(Decimal::new(350, 2))
+    );
+    assert_eq!(
+        iron_butterfly_requirement,
+        PerContract::new(Decimal::new(370, 2))
+    );
 }
 
 #[test]

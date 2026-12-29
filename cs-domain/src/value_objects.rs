@@ -233,8 +233,94 @@ impl SpotPrice {
         Self { value, timestamp }
     }
 
-    pub fn to_f64(&self) -> f64 {
-        self.value.try_into().unwrap_or(0.0)
+    pub fn try_to_f64(&self) -> Option<f64> {
+        decimal_to_f64(self.value)
+    }
+}
+
+/// Checked `Decimal` to `f64`: `None` rather than a substituted value.
+pub fn decimal_to_f64(value: Decimal) -> Option<f64> {
+    rust_decimal::prelude::ToPrimitive::to_f64(&value).filter(|v| v.is_finite())
+}
+
+/// A money amount in one unit. Same-unit arithmetic only, so per-share and
+/// per-contract values cannot be mixed. Serializes like the raw `Decimal`.
+macro_rules! money_unit {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(
+            Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+        )]
+        #[serde(transparent)]
+        pub struct $name(Decimal);
+
+        impl $name {
+            pub const ZERO: Self = Self(Decimal::ZERO);
+
+            pub const fn new(value: Decimal) -> Self {
+                Self(value)
+            }
+
+            pub fn value(self) -> Decimal {
+                self.0
+            }
+
+            pub fn abs(self) -> Self {
+                Self(self.0.abs())
+            }
+
+            pub fn checked_to_f64(self) -> Option<f64> {
+                decimal_to_f64(self.0)
+            }
+        }
+
+        impl std::ops::Add for $name {
+            type Output = Self;
+            fn add(self, rhs: Self) -> Self {
+                Self(self.0 + rhs.0)
+            }
+        }
+
+        impl std::ops::Sub for $name {
+            type Output = Self;
+            fn sub(self, rhs: Self) -> Self {
+                Self(self.0 - rhs.0)
+            }
+        }
+
+        impl std::ops::Neg for $name {
+            type Output = Self;
+            fn neg(self) -> Self {
+                Self(-self.0)
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                std::fmt::Display::fmt(&self.0, f)
+            }
+        }
+    };
+}
+
+money_unit!(
+    /// Money per underlying share (an option quote).
+    PerShare
+);
+money_unit!(
+    /// Money per option contract (`CONTRACT_MULTIPLIER` shares).
+    PerContract
+);
+
+impl PerShare {
+    pub fn to_per_contract(self) -> PerContract {
+        PerContract::new(self.0 * Decimal::from(crate::CONTRACT_MULTIPLIER))
+    }
+}
+
+impl PerContract {
+    pub fn to_per_share(self) -> PerShare {
+        PerShare::new(self.0 / Decimal::from(crate::CONTRACT_MULTIPLIER))
     }
 }
 
@@ -730,10 +816,10 @@ mod tests {
     }
 
     #[test]
-    fn test_spot_price_to_f64() {
+    fn test_spot_price_try_to_f64() {
         let now = Utc::now();
         let spot = SpotPrice::new(Decimal::new(10050, 2), now); // 100.50
-        assert_eq!(spot.to_f64(), 100.50);
+        assert_eq!(spot.try_to_f64(), Some(100.50));
     }
 
     #[test]
@@ -815,5 +901,38 @@ mod tests {
         }
         let back: TimingConfig = serde_json::from_value(valid.clone()).unwrap();
         assert_eq!(serde_json::to_value(back).unwrap(), valid);
+    }
+
+    #[test]
+    fn per_share_and_per_contract_convert_and_serialize_like_decimal() {
+        use rust_decimal_macros::dec;
+        let share = PerShare::new(dec!(-1.25));
+        assert_eq!(share.to_per_contract(), PerContract::new(dec!(-125)));
+        assert_eq!(share.to_per_contract().to_per_share(), share);
+        assert_eq!(share.abs().value(), dec!(1.25));
+        assert_eq!((share - share, -share), (PerShare::ZERO, share.abs()));
+        assert_eq!(format!("{:.1}", PerContract::new(dec!(2))), "2.0");
+        assert_eq!(
+            serde_json::to_string(&share).unwrap(),
+            serde_json::to_string(&dec!(-1.25)).unwrap()
+        );
+        assert_eq!(
+            serde_json::from_str::<PerShare>("\"-1.25\"").unwrap(),
+            share
+        );
+        assert_eq!(share.checked_to_f64(), Some(-1.25));
+    }
+
+    #[test]
+    fn spot_price_converts_to_f64_without_a_fallback() {
+        use rust_decimal_macros::dec;
+        assert_eq!(
+            SpotPrice::new(dec!(101.5), Utc::now()).try_to_f64(),
+            Some(101.5)
+        );
+        assert_eq!(
+            decimal_to_f64(Decimal::MAX),
+            Some(Decimal::MAX.to_string().parse().unwrap())
+        );
     }
 }

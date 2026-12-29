@@ -167,7 +167,8 @@ impl<T: CompositeTrade + Clone> SnapshotCollector<T> {
             .get_spot_price(&self.symbol, timestamp)
             .await
             .map_err(|e| e.to_string())?
-            .to_f64();
+            .try_to_f64()
+            .ok_or_else(|| format!("spot at {timestamp} is not representable as f64"))?;
 
         // 2. Evaluate volatility and Greeks via the pre-resolved valuator (single pass, no fallback)
         let eval = self

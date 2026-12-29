@@ -5,6 +5,7 @@
 // - Compute IV with perfectly aligned data
 
 use chrono::{DateTime, NaiveDate, Utc};
+use cs_domain::decimal_to_f64;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -238,7 +239,9 @@ impl MinuteAlignedIvUseCase {
                 continue;
             }
 
-            let spot_f64 = spot_price.to_f64();
+            let Some(spot_f64) = spot_price.try_to_f64() else {
+                continue;
+            };
             let iv = cs_analytics::bs_implied_volatility(
                 opt.price,
                 spot_f64,
@@ -267,6 +270,10 @@ impl MinuteAlignedIvUseCase {
         }
 
         // Select ATM strikes for each maturity and compute average IV
+        let Some(spot_f64) = decimal_to_f64(representative_spot) else {
+            skip_counts.days_missing_spot += 1;
+            return Ok(None);
+        };
         let mut obs = AtmIvObservation::new(symbol.to_string(), date, representative_spot);
 
         // Convert ATM method
@@ -277,7 +284,6 @@ impl MinuteAlignedIvUseCase {
         };
 
         // Find and compute nearest expiration IV (>3 DTE to avoid expiry effects)
-        let spot_f64 = obs.spot.to_string().parse::<f64>().unwrap_or(0.0);
         if let Some((nearest_dte, nearest_exp)) = iv_results
             .keys()
             .filter(|(dte, _)| *dte > 3) // Only consider >3 DTE
@@ -313,7 +319,6 @@ impl MinuteAlignedIvUseCase {
         }
 
         // Branch based on interpolation method
-        let spot_f64 = obs.spot.to_string().parse::<f64>().unwrap_or(0.0);
         match config.interpolation_method {
             IvInterpolationMethod::Rolling => {
                 self.compute_rolling_ivs(&mut obs, &iv_results, spot_f64, config, atm_method);
@@ -601,7 +606,9 @@ impl MinuteAlignedIvUseCase {
             return;
         }
 
-        let spot_f64 = obs.spot.to_string().parse::<f64>().unwrap_or(0.0);
+        let Some(spot_f64) = decimal_to_f64(obs.spot) else {
+            return;
+        };
         if spot_f64 <= 0.0 {
             return;
         }

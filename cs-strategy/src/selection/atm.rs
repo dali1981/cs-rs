@@ -208,10 +208,10 @@ mod tests {
                 far,
             )
             .unwrap();
-        assert_eq!(long_cal.legs[0].0.expiration, near);
-        assert_eq!(long_cal.legs[0].1, LegPosition::Short);
-        assert_eq!(long_cal.legs[1].0.expiration, far);
-        assert_eq!(long_cal.legs[1].1, LegPosition::Long);
+        assert_eq!(long_cal.legs_slice()[0].0.expiration, near);
+        assert_eq!(long_cal.legs_slice()[0].1, LegPosition::Short);
+        assert_eq!(long_cal.legs_slice()[1].0.expiration, far);
+        assert_eq!(long_cal.legs_slice()[1].1, LegPosition::Long);
 
         let short_cal = selector
             .select_calendar_spread_for_expiries(
@@ -224,12 +224,12 @@ mod tests {
                 far,
             )
             .unwrap();
-        assert_eq!(short_cal.vehicle_id, "calendar-call-short");
-        assert_eq!(short_cal.direction, TradeDirection::Short);
-        assert_eq!(short_cal.legs[0].0.expiration, near);
-        assert_eq!(short_cal.legs[0].1, LegPosition::Long);
-        assert_eq!(short_cal.legs[1].0.expiration, far);
-        assert_eq!(short_cal.legs[1].1, LegPosition::Short);
+        assert_eq!(short_cal.vehicle_id(), "calendar-call-short");
+        assert_eq!(short_cal.direction(), TradeDirection::Short);
+        assert_eq!(short_cal.legs_slice()[0].0.expiration, near);
+        assert_eq!(short_cal.legs_slice()[0].1, LegPosition::Long);
+        assert_eq!(short_cal.legs_slice()[1].0.expiration, far);
+        assert_eq!(short_cal.legs_slice()[1].1, LegPosition::Short);
     }
 
     #[test]

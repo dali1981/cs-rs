@@ -591,6 +591,7 @@ struct BprPortfolioOutput {
 mod save_tests {
     use super::*;
     use cs_backtest::TradeGenerationError;
+    use cs_domain::PerContract;
     use cs_domain::{EarningsTime, MarginConfig, StructuredTradeResult};
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -682,9 +683,9 @@ mod save_tests {
             spot_at_exit: 100.0,
             spot_ret_pct: Some(0.0),
             is_0dte_exit: false,
-            entry_net_cost: Decimal::from(100),
-            exit_net_cost: Decimal::from(125),
-            capital_required_val: Some(Decimal::from(100)),
+            entry_net_cost: PerContract::new(Decimal::from(100)),
+            exit_net_cost: PerContract::new(Decimal::from(125)),
+            capital_required_val: Some(PerContract::new(Decimal::from(100))),
             theoretical_max_loss: None,
             has_static_arb_violation: false,
             entry_leg_sources: LegSources::default(),
@@ -704,9 +705,9 @@ mod save_tests {
             gamma_1pct_delta_drift: None,
             vega_pct_spot: None,
             theta_pct_spot: None,
-            gross_pnl: Decimal::from(25),
-            trading_costs: Decimal::ZERO,
-            pnl: Decimal::from(25),
+            gross_pnl: PerContract::new(Decimal::from(25)),
+            trading_costs: PerContract::new(Decimal::ZERO),
+            pnl: PerContract::new(Decimal::from(25)),
             pnl_pct: Decimal::from(25),
             ret_on_max_loss_pct: None,
             hedge_position: Some(cs_domain::HedgePosition {
@@ -796,9 +797,9 @@ mod save_tests {
                 spot_at_exit: 100.0,
                 spot_ret_pct: Some(0.0),
                 is_0dte_exit: false,
-                entry_net_cost: Decimal::from(100),
-                exit_net_cost: Decimal::from(125),
-                capital_required_val: Some(Decimal::from(100)),
+                entry_net_cost: PerContract::new(Decimal::from(100)),
+                exit_net_cost: PerContract::new(Decimal::from(125)),
+                capital_required_val: Some(PerContract::new(Decimal::from(100))),
                 theoretical_max_loss: None,
                 has_static_arb_violation: false,
                 entry_leg_sources: LegSources::default(),
@@ -818,9 +819,9 @@ mod save_tests {
                 gamma_1pct_delta_drift: None,
                 vega_pct_spot: None,
                 theta_pct_spot: None,
-                gross_pnl: Decimal::from(25),
-                trading_costs: Decimal::ZERO,
-                pnl: Decimal::from(25),
+                gross_pnl: PerContract::new(Decimal::from(25)),
+                trading_costs: PerContract::new(Decimal::ZERO),
+                pnl: PerContract::new(Decimal::from(25)),
                 pnl_pct: Decimal::from(25),
                 ret_on_max_loss_pct: None,
                 hedge_position: None,

@@ -141,6 +141,7 @@ mod tests {
     use super::*;
     use crate::trading_costs::{LegContext, TradeSide};
     use crate::value_objects::StructureKind;
+    use crate::PerShare;
     use chrono::Utc;
     use rust_decimal_macros::dec;
 
@@ -150,8 +151,8 @@ mod tests {
 
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(2.50), None), // Call
-                LegContext::long(dec!(2.50), None), // Put
+                LegContext::long(PerShare::new(dec!(2.50)), None), // Call
+                LegContext::long(PerShare::new(dec!(2.50)), None), // Put
             ],
             "TEST".to_string(),
             100.0,
@@ -174,7 +175,7 @@ mod tests {
         let calc = CompositeCostCalculator::realistic();
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(3.00), None)],
+            vec![LegContext::long(PerShare::new(dec!(3.00)), None)],
             "TEST".to_string(),
             100.0,
             Utc::now(),
@@ -197,7 +198,7 @@ mod tests {
         let calc = CompositeCostCalculator::tastytrade();
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(3.00), None)],
+            vec![LegContext::long(PerShare::new(dec!(3.00)), None)],
             "TEST".to_string(),
             100.0,
             Utc::now(),
@@ -222,7 +223,7 @@ mod tests {
         let calc = CompositeCostCalculator::new(); // Empty!
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(3.00), None)],
+            vec![LegContext::long(PerShare::new(dec!(3.00)), None)],
             "TEST".to_string(),
             100.0,
             Utc::now(),

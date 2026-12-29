@@ -1,5 +1,7 @@
 # S02 Deferred Items: Money/Unit Newtypes & Non-Pricing Conversion Fallbacks
 
+**State:** Open. `PerShare`/`PerContract`, `OptionLeg::occ_ticker` removal, `SpotPrice::try_to_f64`, and non-pricing `.unwrap_or(0.0)` sites done in [S02](../../active/2026-12-26-01-cleanup-06-nothing-stale/sessions/S02-trade-invariants-and-typed-units.md). Left: `Shares`, `Ratio`, and `Symbol` newtypes (deferred per `D1 = A`).
+
 - **Status:** Provisional (deferred from `one-definition` S02 on 2026-12-28)
 - **Target Initiative:** Initiative #6 (`nothing-stale`) in [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md)
 - **Origin:** [`S02-plan.md`](../../archived/2026-12-26-01-cleanup-04-one-definition/sessions/S02-plan.md) (`D1 = A`, `D-S02-2 = A`) · [`SPEC-one-definition.md`](../../specs/SPEC-one-definition.md)

@@ -306,7 +306,7 @@ impl CommandHandler for RiskSweepCommand {
                 rows.push(RiskSweepRow {
                     vehicle: curve.vehicle_id.clone(),
                     target: format!("{:.3}", p.target_risk),
-                    equity: format!("${:.0}", p.initial_equity.to_f64().unwrap_or(0.0)),
+                    equity: format!("${:.0}", p.initial_equity.round_dp(0)),
                     ret_pct: format!("{:.2}%", p.total_return_pct),
                     ann_vol: output::or_na(p.realized_ann_vol.map(|v| v * 100.0), 2, "%"),
                     sharpe: output::or_na(p.ann_sharpe, 2, ""),
@@ -450,8 +450,8 @@ impl CommandHandler for AllocateCommand {
         }
         println!(
             "  Equity: ${:.2} -> ${:.2} ({:.2}%) | AnnVol: {} | Sharpe: {} | MaxDD: {:.2}%",
-            rep.initial_equity.to_f64().unwrap_or(0.0),
-            rep.final_equity.to_f64().unwrap_or(0.0),
+            rep.initial_equity.round_dp(2),
+            rep.final_equity.round_dp(2),
             rm.total_return_pct,
             output::or_na(rm.ann_vol.map(|v| v * 100.0), 2, "%"),
             output::or_na(rm.ann_sharpe, 2, ""),
@@ -486,7 +486,7 @@ impl CommandHandler for AllocateCommand {
                     rc_pct: output::or_na(w.and_then(|x| x.risk_contribution_pct), 1, "%"),
                     pnl: format!(
                         "${:.2}",
-                        a.map_or(0.0, |x| x.realized_pnl.to_f64().unwrap_or(0.0))
+                        a.map_or(Decimal::ZERO, |x| x.realized_pnl).round_dp(2)
                     ),
                     executed: a.map_or(0, |x| x.trades_executed),
                     skip_lot: a.map_or(0, |x| x.trades_skipped_min_lot),
@@ -513,6 +513,7 @@ mod tests {
     use chrono::{Datelike, NaiveDate, TimeZone, Utc};
     use cs_backtest::MatrixBacktestResult;
     use cs_domain::position::DailyMarkSnapshot;
+    use cs_domain::PerContract;
     use cs_domain::{
         CallPut, EarningsTime, LegSources, MarginConfig, ReturnBasis, Strike, StructureKind,
         StructuredTradeResult, SurfaceFeatureSnapshot, TradeDirection, TradingCalendar,
@@ -606,9 +607,9 @@ mod tests {
             spot_at_exit: 152.0,
             spot_ret_pct: Some(1.33),
             is_0dte_exit: false,
-            entry_net_cost: Decimal::from(-800),
-            exit_net_cost: Decimal::from(-800) + gross_pnl,
-            capital_required_val: Some(cap),
+            entry_net_cost: PerContract::new(Decimal::from(-800)),
+            exit_net_cost: PerContract::new(Decimal::from(-800) + gross_pnl),
+            capital_required_val: Some(PerContract::new(cap)),
             theoretical_max_loss: None,
             has_static_arb_violation: false,
             entry_leg_sources: LegSources {
@@ -638,9 +639,9 @@ mod tests {
             gamma_1pct_delta_drift: None,
             vega_pct_spot: None,
             theta_pct_spot: None,
-            gross_pnl,
-            trading_costs: costs,
-            pnl: net,
+            gross_pnl: PerContract::new(gross_pnl),
+            trading_costs: PerContract::new(costs),
+            pnl: PerContract::new(net),
             pnl_pct: net / cap * Decimal::from(100),
             ret_on_max_loss_pct: None,
             hedge_position: None,
@@ -981,8 +982,8 @@ mod tests {
             cost: Decimal::new(20, 2),
         });
         r.hedge_position = Some(hp);
-        r.hedge_pnl = Some(Decimal::from(60));
-        r.total_pnl_with_hedge = Some(r.pnl + Decimal::from(60));
+        r.hedge_pnl = Some(PerContract::new(Decimal::from(60)));
+        r.total_pnl_with_hedge = Some(r.pnl + PerContract::new(Decimal::from(60)));
         // Non-trivial BPR timeline peak option_initial ($3,100 > capital_required_val $2,000).
         r.bpr_timeline = Some(BprTimeline::new(vec![
             BprSnapshot {

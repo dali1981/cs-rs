@@ -229,7 +229,7 @@ fn density_policy_prices_an_old_print_off_the_surface() {
     let priced = leg(&chain, 100.0, true).unwrap();
     assert_eq!(priced.source, PriceSource::Surface);
     // a flat 40 % surface prices the strike at about the Black-Scholes value
-    assert!(priced.price > rust_decimal::Decimal::ZERO);
+    assert!(priced.price > PerShare::new(rust_decimal::Decimal::ZERO));
 }
 
 #[test]
@@ -346,7 +346,7 @@ fn density_policy_uses_parity_when_the_contract_never_printed() {
         vec![PricingConditionTag::PutCallParityPrice]
     );
     let call = bs_price(100.0, 100.0, ttm, 0.40, true, 0.05).expect("valid bs_price inputs");
-    let price: f64 = priced.price.try_into().unwrap();
+    let price: f64 = priced.price.value().try_into().unwrap();
     assert!((price - call).abs() < 0.10, "{price} vs {call}");
 }
 
@@ -386,7 +386,7 @@ fn legacy_policy_prices_a_print_and_rejects_a_nan_close() {
     let old = call_bar(100.0, 40);
     let priced = price(&[old.clone()]).unwrap();
     assert_eq!(priced.source, PriceSource::Print);
-    let close: f64 = priced.price.try_into().unwrap();
+    let close: f64 = priced.price.value().try_into().unwrap();
     assert!((close - old.close.unwrap()).abs() < 1e-9);
 
     let mut nan = old;
@@ -457,7 +457,7 @@ fn print_with_unsolvable_iv_returns_no_greeks() {
                 same_day_surface: None,
             })
             .unwrap();
-        assert_eq!(priced.price, Decimal::new(50, 2), "{label}");
+        assert_eq!(priced.price, PerShare::new(Decimal::new(50, 2)), "{label}");
         assert_eq!(priced.source, PriceSource::Print, "{label}");
         assert!(priced.iv.is_none(), "{label}: expected None iv");
         assert!(priced.greeks.is_none(), "{label}: expected None greeks");
@@ -622,7 +622,7 @@ fn parity_selects_latest_valid_opposite_type_bar() {
     let ttm =
         crate::iv_surface_builder::calculate_ttm(pricing_time(), exp, &MarketTime::new(16, 0));
     let expected = 6.0 + 100.0 - 100.0 * (-0.05 * ttm).exp();
-    let actual: f64 = priced.price.try_into().unwrap();
+    let actual: f64 = priced.price.value().try_into().unwrap();
     assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");
 }
 

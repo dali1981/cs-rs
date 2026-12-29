@@ -51,6 +51,7 @@ mod tests {
         LegSources, MarginConfig, PositionAttribution, ReturnBasis, Strike, StructureKind,
         SurfaceFeatureSnapshot, DEFAULT_HEDGE_MARGIN_RATE,
     };
+    use cs_domain::{PerContract, PerShare};
     use cs_domain::{PricingConditionTag, StructuredTradeResult, TradeDirection};
     use polars::prelude::*;
     use rust_decimal::Decimal;
@@ -230,7 +231,9 @@ mod tests {
             upper_strike: with_daily_attr.then(|| Strike::new(Decimal::from(210)).unwrap()),
             front_expiry: Some(front),
             back_expiry: (!with_daily_attr).then(|| NaiveDate::from_ymd_opt(2025, 9, 19).unwrap()),
-            wing_width_abs: with_daily_attr.then(|| Decimal::from(10)),
+            wing_width_abs: with_daily_attr
+                .then(|| Decimal::from(10))
+                .map(PerShare::new),
             wing_width_pct_spot: with_daily_attr.then_some(5.0),
             is_asymmetric_wings: false,
             surface_features: SurfaceFeatureSnapshot {
@@ -253,17 +256,19 @@ mod tests {
             spot_ret_pct: Some(2.0),
             is_0dte_exit: false,
             entry_net_cost: if with_daily_attr {
-                Decimal::from(-600)
+                PerContract::new(Decimal::from(-600))
             } else {
-                Decimal::from(300)
+                PerContract::new(Decimal::from(300))
             },
             exit_net_cost: if with_daily_attr {
-                Decimal::from(-450)
+                PerContract::new(Decimal::from(-450))
             } else {
-                Decimal::from(360)
+                PerContract::new(Decimal::from(360))
             },
-            capital_required_val: Some(Decimal::from(400)),
-            theoretical_max_loss: with_daily_attr.then(|| Decimal::from(400)),
+            capital_required_val: Some(PerContract::new(Decimal::from(400))),
+            theoretical_max_loss: with_daily_attr
+                .then(|| Decimal::from(400))
+                .map(PerContract::new),
             has_static_arb_violation: false,
             entry_leg_sources: if with_daily_attr {
                 LegSources {
@@ -324,23 +329,27 @@ mod tests {
             gamma_1pct_delta_drift: Some(0.02),
             vega_pct_spot: Some(-0.06),
             theta_pct_spot: Some(0.025),
-            gross_pnl: Decimal::from(150),
-            trading_costs: Decimal::from(10),
-            pnl: Decimal::from(140),
+            gross_pnl: PerContract::new(Decimal::from(150)),
+            trading_costs: PerContract::new(Decimal::from(10)),
+            pnl: PerContract::new(Decimal::from(140)),
             pnl_pct: Decimal::from(35),
             ret_on_max_loss_pct: with_daily_attr.then(|| Decimal::from(35)),
             hedge_position: with_daily_attr.then_some(hedge),
-            hedge_pnl: with_daily_attr.then(|| Decimal::from(20)),
-            total_pnl_with_hedge: with_daily_attr.then(|| Decimal::from(160)),
+            hedge_pnl: with_daily_attr
+                .then(|| Decimal::from(20))
+                .map(PerContract::new),
+            total_pnl_with_hedge: with_daily_attr
+                .then(|| Decimal::from(160))
+                .map(PerContract::new),
             cost_summary: None,
             position_attribution,
             bpr_timeline: None,
             daily_marks: None,
-            delta_pnl: Some(Decimal::from(99)),
-            gamma_pnl: Some(Decimal::from(88)),
-            theta_pnl: Some(Decimal::from(77)),
-            vega_pnl: Some(Decimal::from(66)),
-            unexplained_pnl: Some(Decimal::from(55)),
+            delta_pnl: Some(PerContract::new(Decimal::from(99))),
+            gamma_pnl: Some(PerContract::new(Decimal::from(88))),
+            theta_pnl: Some(PerContract::new(Decimal::from(77))),
+            vega_pnl: Some(PerContract::new(Decimal::from(66))),
+            unexplained_pnl: Some(PerContract::new(Decimal::from(55))),
             degraded_enrichments: std::collections::BTreeSet::new(),
             success: true,
         }

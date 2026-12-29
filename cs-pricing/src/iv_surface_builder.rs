@@ -117,6 +117,10 @@ pub fn build_iv_surface(
 /// returns `Err(ReadFailure)` naming the symbol, timestamp, and cause (R6).
 ///
 /// The `chain` slice must include bars with `timestamp` set.
+///
+/// Each [`IVPoint`] is solved at the spot matched to its own bar. The surface's
+/// `as_of_time()` and `spot_price()` are those of the latest accepted bar, so the
+/// two always describe the same instant.
 pub async fn build_iv_surface_minute_aligned<R: EquityDataRepository + ?Sized>(
     chain: &[OptionBar],
     equity_repo: &R,
@@ -130,7 +134,7 @@ pub async fn build_iv_surface_minute_aligned<R: EquityDataRepository + ?Sized>(
         }
         match equity_repo.get_spot_price(symbol, ts).await {
             Ok(sp) => {
-                spots.insert(ts, Some(sp.to_f64()));
+                spots.insert(ts, sp.try_to_f64());
             }
             Err(RepositoryError::NotFound(e)) => {
                 debug!("No spot price at {} for {} - {}", ts, symbol, e);
@@ -149,6 +153,9 @@ pub async fn build_iv_surface_minute_aligned<R: EquityDataRepository + ?Sized>(
 /// The surface of [`build_iv_surface_minute_aligned`] with the spot at each
 /// option's timestamp given by `spot_at`, so a caller that holds the day's
 /// equity bars does not look every timestamp up in a repository.
+///
+/// As there, `as_of_time()` and `spot_price()` intentionally record the latest
+/// accepted option print's timestamp and its matched equity spot.
 pub fn build_iv_surface_with_spots(
     chain: &[OptionBar],
     spot_at: &dyn Fn(DateTime<Utc>) -> Option<f64>,
@@ -329,6 +336,27 @@ mod tests {
         let pricing_time = Utc::now();
         let surface = build_iv_surface(&chain, 100.0, pricing_time, "TEST");
         assert!(surface.is_none());
+    }
+
+    #[test]
+    fn surface_time_and_spot_come_from_the_latest_bar() {
+        let exp = NaiveDate::from_ymd_opt(2025, 2, 21).unwrap();
+        let day = NaiveDate::from_ymd_opt(2025, 1, 15).unwrap();
+        let at = |h| day.and_hms_opt(h, 0, 0).unwrap().and_utc();
+        // Latest bar listed first: the result must follow timestamps, not order.
+        let chain: Vec<OptionBar> = [(17, 105.0, 1.5), (15, 100.0, 3.5)]
+            .into_iter()
+            .map(|(hour, strike, close)| OptionBar {
+                timestamp: Some(at(hour)),
+                ..make_bar(strike, exp, true, close)
+            })
+            .collect();
+        let spot_at = |ts| Some(if ts == at(17) { 102.0 } else { 100.0 });
+
+        let surface = build_iv_surface_with_spots(&chain, &spot_at, "TEST").unwrap();
+
+        assert_eq!(surface.as_of_time(), at(17));
+        assert_eq!(surface.spot_price(), Decimal::from(102));
     }
 
     #[tokio::test]

@@ -11,7 +11,6 @@ use cs_position::{
 use cs_pricing::composite_pricer::{CompositePricer, CompositePricing};
 use cs_strategy::market_snapshot::PreparedData;
 use cs_strategy::rules::RuleEvaluator;
-use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use std::sync::Arc;
 
@@ -76,11 +75,21 @@ pub(crate) fn passes_market_rules(
 pub(crate) fn passes_trade_rules(
     rule_evaluator: &RuleEvaluator,
     event: &EarningsEvent,
-    entry_price: f64,
+    entry_price: Option<f64>,
 ) -> Result<(), TradeGenerationError> {
     if !rule_evaluator.has_trade_rules() {
         return Ok(());
     }
+    let Some(entry_price) = entry_price else {
+        return Err(TradeGenerationError {
+            symbol: event.symbol.clone(),
+            earnings_date: event.earnings_date,
+            earnings_time: event.earnings_time,
+            reason: "TRADE_RULE_FAILED".into(),
+            details: Some("entry price is not representable".into()),
+            phase: "filter".into(),
+        });
+    };
 
     match rule_evaluator.eval_trade_rules_with_reason(event, entry_price) {
         None => Ok(()),
@@ -98,10 +107,8 @@ pub(crate) fn passes_trade_rules(
     }
 }
 
-pub(crate) fn entry_price_per_contract(pricing: &CompositePricing) -> f64 {
-    (pricing.net_cost.abs() * Decimal::from(CONTRACT_MULTIPLIER))
-        .to_f64()
-        .unwrap_or(0.0)
+pub(crate) fn entry_price_per_contract(pricing: &CompositePricing) -> Option<f64> {
+    pricing.net_cost.abs().to_per_contract().checked_to_f64()
 }
 
 fn build_bpr_contexts(
@@ -186,13 +193,21 @@ where
         Some((chain, surface)) => (chain.as_slice(), surface.as_ref()),
         None => (data.entry_chain.as_slice(), Some(&data.surface)),
     };
+    let Some(spot_f64) = data.spot.try_to_f64() else {
+        return Err(StepError::Drop(drop_error(
+            event,
+            "PRICING_FAILED",
+            "entry spot is not representable".to_string(),
+            "entry",
+        )));
+    };
     let entry_pricing = match cs_pricing::price_trade_with_same_day_fallback(
         pricer,
         trade,
         cs_pricing::SameDayPricingInput {
             symbol: ExecutableTrade::symbol(trade).unwrap_or(&event.symbol),
             chain: pricing_chain,
-            spot: data.spot.to_f64(),
+            spot: spot_f64,
             timestamp: entry_time,
             iv_surface: pricing_surface,
         },
@@ -239,6 +254,14 @@ where
         + Send
         + Sync,
 {
+    let Some(spot_f64) = data.spot.try_to_f64() else {
+        return Ok(TradeExecutionOutcome::Dropped(drop_error(
+            event,
+            "PRICING_FAILED",
+            "entry spot is not representable".to_string(),
+            "entry",
+        )));
+    };
     let bpr_entry_context = BprPricingContext {
         ts: entry_time,
         spot: data.spot.value,
@@ -246,7 +269,7 @@ where
     };
     let entry_context = EntryPricingContext {
         pricing: entry_pricing,
-        spot: data.spot.to_f64(),
+        spot: spot_f64,
         surface_time: entry_surface_time,
     };
     let sim = match simulate_with_hedging_prepriced(
@@ -326,7 +349,12 @@ where
             }
         };
         let total_pnl = TradeResult::pnl(&result) + hedge_pnl - pos.total_cost;
-        result.apply_hedge_results(pos, hedge_pnl, total_pnl, None);
+        result.apply_hedge_results(
+            pos,
+            PerContract::new(hedge_pnl),
+            PerContract::new(total_pnl),
+            None,
+        );
     }
 
     enrichment::attach_post_trade_enrichments(
@@ -539,8 +567,11 @@ mod tests {
             let strat = build_composed_strategy(&config).unwrap();
             let spread =
                 VehicleBuilder::build_trade(strat.vehicle(), &ctx, &selector).expect("a calendar");
-            assert_eq!(spread.legs.len(), 2);
-            assert!(spread.legs.iter().all(|(l, _)| l.option_type == traded));
+            assert_eq!(spread.legs_slice().len(), 2);
+            assert!(spread
+                .legs_slice()
+                .iter()
+                .all(|(l, _)| l.option_type == traded));
         }
     }
 
@@ -1014,7 +1045,7 @@ mod tests {
         )
         .unwrap();
         let no_iv = |cents, expiration| LegPricing {
-            price: Decimal::new(cents, 2),
+            price: PerShare::new(Decimal::new(cents, 2)),
             iv: None,
             greeks: None,
             expiration,
@@ -1219,7 +1250,7 @@ mod tests {
         let entry_pricing = CompositePricing::from_legs(vec![
             (
                 LegPricing {
-                    price: Decimal::new(200, 2),
+                    price: PerShare::new(Decimal::new(200, 2)),
                     iv: Some(0.30),
                     greeks: Some(Greeks {
                         delta: 0.5,
@@ -1236,7 +1267,7 @@ mod tests {
             ),
             (
                 LegPricing {
-                    price: Decimal::new(300, 2),
+                    price: PerShare::new(Decimal::new(300, 2)),
                     iv: None,
                     greeks: None,
                     expiration: long_exp,

@@ -1,5 +1,6 @@
 //! Stage 2: strictly causal event-time target-risk simulator and 2D risk-response sweep.
 
+use super::error::money_f64;
 use super::error::InvestmentError;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -296,9 +297,9 @@ impl RiskTargetSimulator {
                         open_positions.values().map(|p| p.capital_committed).sum();
                     let open_risk_used: f64 =
                         open_positions.values().map(|p| p.risk_committed).sum();
-                    let equity_f64 = equity.to_f64().unwrap_or(0.0).max(0.0);
+                    let equity_f64 = money_f64(equity, "equity")?.max(0.0);
                     let total_avail_bpr =
-                        ((equity_f64 * max_bpr_util) - bpr_used.to_f64().unwrap_or(0.0)).max(0.0);
+                        ((equity_f64 * max_bpr_util) - money_f64(bpr_used, "bpr_used")?).max(0.0);
                     let total_avail_risk = max_open_risk_pct
                         .map(|r_max| (equity_f64 * r_max - open_risk_used).max(0.0));
 
@@ -432,14 +433,14 @@ impl RiskTargetSimulator {
                 if equity > peak_equity {
                     peak_equity = equity;
                 }
-                let prev_f = prev_eod_equity.to_f64().unwrap_or(0.0);
-                let eq_f = equity.to_f64().unwrap_or(0.0);
+                let prev_f = money_f64(prev_eod_equity, "prev_eod_equity")?;
+                let eq_f = money_f64(equity, "equity")?;
                 let daily_return = if prev_f > 0.0 {
                     Some((eq_f - prev_f) / prev_f)
                 } else {
                     None
                 };
-                let peak_f = peak_equity.to_f64().unwrap_or(0.0);
+                let peak_f = money_f64(peak_equity, "peak_equity")?;
                 let drawdown_pct = if peak_f > 0.0 {
                     ((peak_f - eq_f) / peak_f * 100.0).max(0.0)
                 } else {
@@ -447,7 +448,7 @@ impl RiskTargetSimulator {
                 };
                 let bpr_used: Decimal = open_positions.values().map(|p| p.capital_committed).sum();
                 let bpr_util_pct = if eq_f > 0.0 {
-                    bpr_used.to_f64().unwrap_or(0.0) / eq_f * 100.0
+                    money_f64(bpr_used, "bpr_used")? / eq_f * 100.0
                 } else {
                     0.0
                 };
@@ -483,7 +484,7 @@ impl RiskTargetSimulator {
             &equity_curve,
             &decisions,
             series_mode,
-        );
+        )?;
 
         Ok(RiskSimulationOutput {
             equity_curve,
@@ -1013,10 +1014,10 @@ fn summarize_response_point(
     equity_curve: &[EquityCurvePoint],
     decisions: &[SizingDecision],
     series_mode: CalendarSeriesMode,
-) -> RiskResponsePoint {
+) -> Result<RiskResponsePoint, InvestmentError> {
     let target_risk = target_risk_scalar(policy);
-    let init_f = initial_equity.to_f64().unwrap_or(0.0);
-    let final_f = final_equity.to_f64().unwrap_or(0.0);
+    let init_f = money_f64(initial_equity, "initial_equity")?;
+    let final_f = money_f64(final_equity, "final_equity")?;
     let total_return_pct = if init_f > 0.0 {
         (final_f - init_f) / init_f * 100.0
     } else {
@@ -1134,7 +1135,7 @@ fn summarize_response_point(
         BindingRegime::LinearRiskTargeted
     };
 
-    RiskResponsePoint {
+    Ok(RiskResponsePoint {
         target_risk,
         initial_equity,
         final_equity,
@@ -1156,13 +1157,14 @@ fn summarize_response_point(
         peak_bpr_util_pct,
         binding_regime,
         series_mode,
-    }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono::TimeZone;
+    use cs_domain::PerShare;
     use cs_domain::{StructureKind, TradeDirection};
 
     fn make_trade(
@@ -1709,7 +1711,7 @@ mod tests {
         );
         let ts = t.entry_time;
         let leg = LegContext {
-            price: Decimal::from(4),
+            price: PerShare::new(Decimal::from(4)),
             iv: Some(0.40),
             is_long: false,
         };
@@ -1759,7 +1761,7 @@ mod tests {
         t.total_pnl_with_hedge = Some(Decimal::new(69240, 2)); // 497.40 + 200 - 5
 
         let leg = LegContext {
-            price: Decimal::from(4),
+            price: PerShare::new(Decimal::from(4)),
             iv: Some(0.40),
             is_long: false,
         };

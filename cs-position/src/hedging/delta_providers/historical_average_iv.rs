@@ -92,7 +92,10 @@ impl<T: CompositeTrade> HistoricalAverageIVProvider<T> {
         };
 
         let spot = match self.equity_repo.get_spot_price(&self.symbol, close).await {
-            Ok(spot) => spot.to_f64(),
+            Ok(spot) => match spot.try_to_f64() {
+                Some(spot) => spot,
+                None => return Ok(None),
+            },
             Err(RepositoryError::NotFound(_)) => return Ok(None),
             Err(err) => return Err(ReadFailure::new(&self.symbol, close, err)),
         };

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use crate::entities::StructuredTradeResult;
 use crate::value_objects::{
-    CallPut, EarningsTime, LegSources, Strike, StructureKind, SurfaceFeatureSnapshot,
+    CallPut, EarningsTime, LegSources, PerContract, Strike, StructureKind, SurfaceFeatureSnapshot,
     TradeDirection,
 };
 use chrono::{NaiveDate, TimeZone, Utc};
@@ -54,10 +54,10 @@ pub(crate) fn structured_result(
         spot_at_exit: 238.0,
         spot_ret_pct: Some(1.2766),
         is_0dte_exit: false,
-        entry_net_cost,
-        exit_net_cost,
-        capital_required_val,
-        theoretical_max_loss,
+        entry_net_cost: PerContract::new(entry_net_cost),
+        exit_net_cost: PerContract::new(exit_net_cost),
+        capital_required_val: capital_required_val.map(PerContract::new),
+        theoretical_max_loss: theoretical_max_loss.map(PerContract::new),
         has_static_arb_violation: false,
         entry_leg_sources: LegSources::default(),
         exit_leg_sources: LegSources::default(),
@@ -76,9 +76,9 @@ pub(crate) fn structured_result(
         gamma_1pct_delta_drift: None,
         vega_pct_spot: None,
         theta_pct_spot: None,
-        gross_pnl,
-        trading_costs: Decimal::ZERO,
-        pnl: gross_pnl,
+        gross_pnl: PerContract::new(gross_pnl),
+        trading_costs: PerContract::ZERO,
+        pnl: PerContract::new(gross_pnl),
         pnl_pct,
         ret_on_max_loss_pct: None,
         hedge_position: None,

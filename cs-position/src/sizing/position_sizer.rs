@@ -1,5 +1,6 @@
 //! Discrete 100-multiplier integer contract sizing and contract-scaled transaction costs.
 
+use cs_domain::decimal_to_f64;
 use cs_domain::investment::{
     CostStressSpec, RiskEstimateSource, RiskTargetPolicy, SizingDecision, SkipReason,
     TradeUnitSnapshot, UnitRiskMeasure,
@@ -122,12 +123,10 @@ impl PositionSizer {
         }
 
         let single_trade_bpr_cap = equity_f64 * max_single_trade_bpr_pct;
-        let avail_bpr_f64 = budget
-            .available_bpr
-            .to_f64()
-            .filter(|v| v.is_finite())
-            .unwrap_or(0.0)
-            .max(0.0);
+        let Some(avail_bpr_f64) = decimal_to_f64(budget.available_bpr) else {
+            return base_decision(SkipReason::InsufficientBpr, None, 0, 0);
+        };
+        let avail_bpr_f64 = avail_bpr_f64.max(0.0);
         let bpr_budget = avail_bpr_f64.min(single_trade_bpr_cap).max(0.0);
         let q_bpr = floor_to_u32(bpr_budget / c_min_f64);
 
@@ -307,6 +306,7 @@ pub fn stress_round_trip_cost_for_contracts(
 mod tests {
     use super::*;
     use chrono::TimeZone;
+    use cs_domain::PerShare;
     use cs_domain::{StructureKind, TradeDirection};
 
     fn snap(hold_days: u32) -> TradeUnitSnapshot {
@@ -483,7 +483,7 @@ mod tests {
         let calc = CommissionModel::ibkr(); // $0.65/contract, max $10/leg, min $1/order
         let ts = chrono::Utc.with_ymd_and_hms(2025, 8, 1, 19, 55, 0).unwrap();
         let leg = LegContext {
-            price: Decimal::from(5),
+            price: PerShare::new(Decimal::from(5)),
             iv: Some(0.30),
             is_long: false,
         };
@@ -514,7 +514,7 @@ mod tests {
         // Single-leg q = 1 hits $1.00 minimum per order -> $2.00 round-trip
         let single_ctx = TradingContext::new(
             vec![LegContext {
-                price: Decimal::from(5),
+                price: PerShare::new(Decimal::from(5)),
                 iv: Some(0.30),
                 is_long: false,
             }],

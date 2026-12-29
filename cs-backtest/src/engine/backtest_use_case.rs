@@ -1,4 +1,5 @@
 use chrono::NaiveDate;
+use cs_domain::decimal_to_f64;
 use rust_decimal::Decimal;
 use std::sync::Arc;
 use tracing::{debug, info, warn};
@@ -66,13 +67,13 @@ impl TradeResultMethods for StructuredTradeResult {
         self.is_winner()
     }
     fn pnl(&self) -> Decimal {
-        self.pnl
+        self.pnl.value()
     }
     fn pnl_pct(&self) -> Decimal {
         self.pnl_pct
     }
     fn pnl_pct_basis(&self) -> Decimal {
-        self.entry_net_cost
+        self.entry_net_cost.value()
     }
     fn has_hedge_data(&self) -> bool {
         self.hedge_pnl.is_some()
@@ -81,14 +82,13 @@ impl TradeResultMethods for StructuredTradeResult {
         self.entry_iv_ratio()
     }
     fn hedge_pnl(&self) -> Option<Decimal> {
-        self.hedge_pnl
+        self.hedge_pnl.map(|v| v.value())
     }
     fn total_pnl_with_hedge(&self) -> Option<Decimal> {
-        self.total_pnl_with_hedge
+        self.total_pnl_with_hedge.map(|v| v.value())
     }
     fn entry_price(&self) -> Option<f64> {
-        use rust_decimal::prelude::ToPrimitive;
-        self.entry_net_cost.abs().to_f64()
+        self.entry_net_cost.abs().checked_to_f64()
     }
     fn degraded_enrichments(&self) -> &std::collections::BTreeSet<EnrichmentDegradation> {
         &self.degraded_enrichments
@@ -151,10 +151,8 @@ impl<R: TradeResultMethods> BacktestResult<R> {
     fn pnl_pcts(&self) -> Vec<f64> {
         self.results
             .iter()
-            .map(|r| {
-                let pnl_pct: f64 = r.net_total_pnl_pct().try_into().unwrap_or(0.0);
-                pnl_pct / 100.0 // Convert from percentage to decimal (50% -> 0.5)
-            })
+            .filter_map(|r| decimal_to_f64(r.net_total_pnl_pct()))
+            .map(|pct| pct / 100.0) // percentage to decimal (50% -> 0.5)
             .collect()
     }
 
@@ -241,14 +239,12 @@ fn average_pnl_pct<R: TradeResultMethods>(results: &[&R]) -> f64 {
     if results.is_empty() {
         0.0
     } else {
-        let sum: f64 = results
+        let pcts: Vec<f64> = results
             .iter()
-            .map(|r| {
-                let pct: f64 = r.net_total_pnl_pct().try_into().unwrap_or(0.0);
-                pct / 100.0
-            })
-            .sum();
-        sum / results.len() as f64
+            .filter_map(|r| decimal_to_f64(r.net_total_pnl_pct()))
+            .map(|pct| pct / 100.0)
+            .collect();
+        pcts.iter().sum::<f64>() / pcts.len() as f64
     }
 }
 
@@ -265,8 +261,6 @@ impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
     /// This fixes the issue where simple mean return can show positive returns
     /// while total P&L is negative (when larger positions have losses).
     pub fn capital_weighted_return(&self) -> f64 {
-        use rust_decimal::prelude::ToPrimitive;
-
         let mut weighted_sum = 0.0;
         let mut total_basis = 0.0;
 
@@ -286,7 +280,9 @@ impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
                 continue;
             };
 
-            let basis_f = basis.to_f64().unwrap_or(0.0);
+            let Some(basis_f) = decimal_to_f64(basis) else {
+                continue;
+            };
             if basis_f > 0.0 {
                 weighted_sum += basis_f * ret;
                 total_basis += basis_f;
@@ -316,7 +312,6 @@ impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
 
     /// Return on total basis (total P&L / total basis)
     pub fn return_on_capital(&self) -> f64 {
-        use rust_decimal::prelude::ToPrimitive;
         let mut total_basis = Decimal::ZERO;
         let mut total_pnl = Decimal::ZERO;
 
@@ -334,12 +329,11 @@ impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
         if total_basis.is_zero() {
             return 0.0;
         }
-        (total_pnl / total_basis).to_f64().unwrap_or(0.0)
+        decimal_to_f64(total_pnl / total_basis).unwrap_or(f64::NAN)
     }
 
     /// Profit factor (gross profit / gross loss, hedge included)
     pub fn profit_factor(&self) -> f64 {
-        use rust_decimal::prelude::ToPrimitive;
         let gross_profit: Decimal = self
             .results
             .iter()
@@ -361,7 +355,7 @@ impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
                 0.0
             }
         } else {
-            (gross_profit / gross_loss).to_f64().unwrap_or(0.0)
+            decimal_to_f64(gross_profit / gross_loss).unwrap_or(f64::NAN)
         }
     }
 
@@ -489,15 +483,13 @@ impl<R: TradeResultMethods + cs_domain::HasTradingCost> BacktestResult<R> {
     /// Shows how much of the gross P&L was consumed by trading costs.
     /// Returns 0.0 if gross P&L is zero.
     pub fn cost_impact_pct(&self) -> f64 {
-        use rust_decimal::prelude::ToPrimitive;
-
         let gross = self.total_gross_pnl();
         if gross.is_zero() {
             return 0.0;
         }
 
         let costs = self.total_trading_costs();
-        (costs / gross.abs()).to_f64().unwrap_or(0.0) * 100.0
+        decimal_to_f64(costs / gross.abs()).unwrap_or(f64::NAN) * 100.0
     }
 
     /// Number of trades that had costs applied
@@ -945,10 +937,10 @@ mod statistics_tests {
                 spot_at_exit: 101.0,
                 spot_ret_pct: Some(1.0),
                 is_0dte_exit: false,
-                entry_net_cost: d(500),
-                exit_net_cost: d(600),
-                capital_required_val: cap,
-                theoretical_max_loss: Some(d(500)),
+                entry_net_cost: PerContract::new(d(500)),
+                exit_net_cost: PerContract::new(d(600)),
+                capital_required_val: cap.map(PerContract::new),
+                theoretical_max_loss: Some(PerContract::new(d(500))),
                 has_static_arb_violation: false,
                 entry_leg_sources: LegSources::default(),
                 exit_leg_sources: LegSources::default(),
@@ -967,14 +959,14 @@ mod statistics_tests {
                 gamma_1pct_delta_drift: None,
                 vega_pct_spot: None,
                 theta_pct_spot: None,
-                gross_pnl,
-                trading_costs,
-                pnl: option_pnl,
+                gross_pnl: PerContract::new(gross_pnl),
+                trading_costs: PerContract::new(trading_costs),
+                pnl: PerContract::new(option_pnl),
                 pnl_pct: d(18),
                 ret_on_max_loss_pct: Some(d(18)),
                 hedge_position,
-                hedge_pnl,
-                total_pnl_with_hedge,
+                hedge_pnl: hedge_pnl.map(PerContract::new),
+                total_pnl_with_hedge: total_pnl_with_hedge.map(PerContract::new),
                 cost_summary: Some(CostSummary::new(
                     TradingCost::slippage(trading_costs, TradeSide::RoundTrip),
                     gross_pnl,

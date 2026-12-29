@@ -263,8 +263,8 @@ mod tests {
     fn svi_vol_model_selects_on_a_full_smile() {
         let full = [80, 85, 90, 95, 100, 105, 110, 115, 120];
         let spread = select(InterpolationMode::SVI, &full).unwrap();
-        assert_eq!(spread.legs[0].0.expiration, ymd(2025, 1, 31));
-        assert_eq!(spread.legs[1].0.expiration, ymd(2025, 2, 14));
+        assert_eq!(spread.legs_slice()[0].0.expiration, ymd(2025, 1, 31));
+        assert_eq!(spread.legs_slice()[1].0.expiration, ymd(2025, 2, 14));
     }
 
     #[test]
@@ -323,13 +323,13 @@ mod tests {
             .expect("put delta scan should select a strike");
 
         assert!(
-            put_25.legs[0].0.strike < put_50.legs[0].0.strike,
+            put_25.legs_slice()[0].0.strike < put_50.legs_slice()[0].0.strike,
             "put_25={:?} put_50={:?}",
-            put_25.legs[0].0.strike,
-            put_50.legs[0].0.strike
+            put_25.legs_slice()[0].0.strike,
+            put_50.legs_slice()[0].0.strike
         );
-        assert!(put_25.legs[0].0.strike.to_f64().unwrap() < 100.0);
-        assert!(put_scan.legs[0].0.strike.to_f64().unwrap() < 100.0);
+        assert!(put_25.legs_slice()[0].0.strike.to_f64().unwrap() < 100.0);
+        assert!(put_scan.legs_slice()[0].0.strike.to_f64().unwrap() < 100.0);
     }
 
     #[test]

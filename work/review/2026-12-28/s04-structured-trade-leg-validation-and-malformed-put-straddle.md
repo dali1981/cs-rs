@@ -1,5 +1,7 @@
 # Provisional: `StructuredTrade::new` leg-shape invariants & malformed two-put short straddle capital
 
+**State:** Done in [S02](../../active/2026-12-26-01-cleanup-06-nothing-stale/sessions/S02-trade-invariants-and-typed-units.md).
+
 - **Status:** Provisional (out-of-scope observations from [`one-definition/sessions/S04-plan.md`](../../archived/2026-12-26-01-cleanup-04-one-definition/sessions/S04-plan.md) implementation & validation)
 - **Date:** 2026-12-28
 - **Related Finding / Spec:** `DOM-04`, [`SPEC-one-definition.md`](../../specs/SPEC-one-definition.md) (R7 in S06) / future domain-invariant cleanup

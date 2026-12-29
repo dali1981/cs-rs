@@ -1,4 +1,5 @@
 use chrono::{DateTime, Duration, NaiveDate, Utc};
+use cs_domain::PerShare;
 use rust_decimal::Decimal;
 use tracing::{debug, warn};
 
@@ -105,7 +106,7 @@ pub struct LegPriceRequest<'a> {
 /// Pricing result for a single option leg
 #[derive(Debug, Clone)]
 pub struct LegPricing {
-    pub price: Decimal,
+    pub price: PerShare,
     pub iv: Option<f64>,
     pub greeks: Option<Greeks>,
     pub expiration: NaiveDate, // Needed for calendar detection in composite pricing
@@ -495,7 +496,7 @@ impl SpreadPricer {
         })?;
         let greeks = bs_greeks(p.spot, p.strike, p.ttm, iv, is_call, r);
         Ok(LegPricing {
-            price: price_to_decimal(price, "estimated price")?,
+            price: PerShare::new(price_to_decimal(price, "estimated price")?),
             iv: Some(iv),
             greeks,
             expiration: p.expiration,
@@ -553,7 +554,7 @@ impl SpreadPricer {
         });
 
         Ok(LegPricing {
-            price: price_to_decimal(market_price, "market price")?,
+            price: PerShare::new(price_to_decimal(market_price, "market price")?),
             iv,
             greeks,
             expiration,
@@ -627,7 +628,7 @@ impl SpreadPricer {
         });
 
         Some(LegPricing {
-            price: price_to_decimal(derived_price, "parity price").ok()?,
+            price: PerShare::new(price_to_decimal(derived_price, "parity price").ok()?),
             iv,
             greeks,
             expiration: p.expiration,

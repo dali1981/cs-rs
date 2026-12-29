@@ -2,6 +2,7 @@
 //!
 //! Implements sections 1-4 of the PnL computation spec.
 
+use crate::value_objects::decimal_to_f64;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -82,10 +83,7 @@ impl TradePnlRecord {
         if self.peak_capital.is_zero() {
             return 0.0;
         }
-        let r: f64 = (self.total_pnl() / self.peak_capital)
-            .try_into()
-            .unwrap_or(0.0);
-        r
+        decimal_to_f64(self.total_pnl() / self.peak_capital).unwrap_or(f64::NAN)
     }
 
     /// Daily-equivalent return (spec section 5).
@@ -124,10 +122,7 @@ impl TradePnlRecord {
         if self.option_premium.is_zero() {
             return 0.0;
         }
-        let ratio: f64 = (self.hedge_costs / self.option_premium)
-            .try_into()
-            .unwrap_or(0.0);
-        ratio
+        decimal_to_f64(self.hedge_costs / self.option_premium).unwrap_or(f64::NAN)
     }
 
     /// Check if hedge costs are excessive (>30% of option premium).

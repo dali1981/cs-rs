@@ -99,31 +99,6 @@ impl OptionLeg {
         }
     }
 
-    /// Generate OCC ticker (e.g., "O:AAPL250117C00180000")
-    pub fn occ_ticker(&self) -> String {
-        let opt_char = match self.option_type {
-            CallPut::Call => 'C',
-            CallPut::Put => 'P',
-        };
-        // Convert strike to cents (multiply by 1000 for OCC format)
-        let strike_millis = self.strike.value() * Decimal::from(1000);
-        // Round to nearest integer and convert
-        let strike_int = strike_millis
-            .round()
-            .to_string()
-            .split('.')
-            .next()
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(0);
-        format!(
-            "O:{}{}{}{:08}",
-            self.symbol,
-            self.expiration.format("%y%m%d"),
-            opt_char,
-            strike_int
-        )
-    }
-
     /// Days to expiry from given date
     pub fn dte(&self, from: NaiveDate) -> i32 {
         (self.expiration - from).num_days() as i32
@@ -159,32 +134,6 @@ mod tests {
 
         assert_eq!(event.market_cap, Some(3_000_000_000_000));
         assert_eq!(event.company_name, Some("Apple Inc.".to_string()));
-    }
-
-    #[test]
-    fn test_option_leg_occ_ticker() {
-        let leg = OptionLeg::new(
-            "AAPL".to_string(),
-            Strike::new(Decimal::new(180, 0)).unwrap(),
-            NaiveDate::from_ymd_opt(2025, 1, 17).unwrap(),
-            CallPut::Call,
-        );
-
-        let ticker = leg.occ_ticker();
-        assert_eq!(ticker, "O:AAPL250117C00180000");
-    }
-
-    #[test]
-    fn test_option_leg_occ_ticker_put() {
-        let leg = OptionLeg::new(
-            "AAPL".to_string(),
-            Strike::new(Decimal::new(1755, 1)).unwrap(), // 175.5
-            NaiveDate::from_ymd_opt(2025, 1, 17).unwrap(),
-            CallPut::Put,
-        );
-
-        let ticker = leg.occ_ticker();
-        assert_eq!(ticker, "O:AAPL250117P00175500");
     }
 
     #[test]

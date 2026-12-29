@@ -96,7 +96,7 @@ impl TradingCostCalculator for HalfSpreadSlippage {
         let leg_cost: Decimal = context
             .legs
             .iter()
-            .map(|leg| self.half_spread(leg.price))
+            .map(|leg| self.half_spread(leg.price.value()))
             .sum();
 
         let total =
@@ -139,6 +139,7 @@ mod tests {
     use super::*;
     use crate::trading_costs::LegContext;
     use crate::value_objects::StructureKind;
+    use crate::PerShare;
     use chrono::Utc;
 
     #[test]
@@ -146,7 +147,7 @@ mod tests {
         let calc = HalfSpreadSlippage::new(0.04); // 4% spread
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(3.00), None)],
+            vec![LegContext::long(PerShare::new(dec!(3.00)), None)],
             "TEST".to_string(),
             100.0,
             Utc::now(),
@@ -165,8 +166,8 @@ mod tests {
 
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(2.50), None), // Call
-                LegContext::long(dec!(2.50), None), // Put
+                LegContext::long(PerShare::new(dec!(2.50)), None), // Call
+                LegContext::long(PerShare::new(dec!(2.50)), None), // Put
             ],
             "TEST".to_string(),
             100.0,
@@ -185,7 +186,7 @@ mod tests {
         let calc = HalfSpreadSlippage::new(0.04);
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(3.00), None)],
+            vec![LegContext::long(PerShare::new(dec!(3.00)), None)],
             "TEST".to_string(),
             100.0,
             Utc::now(),
@@ -203,7 +204,7 @@ mod tests {
         let calc = HalfSpreadSlippage::new(0.04);
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(0.05), None)], // Very cheap option
+            vec![LegContext::long(PerShare::new(dec!(0.05)), None)], // Very cheap option
             "TEST".to_string(),
             100.0,
             Utc::now(),

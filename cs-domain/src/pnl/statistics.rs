@@ -2,6 +2,7 @@
 //!
 //! Implements section 6 of the PnL computation spec.
 
+use crate::value_objects::decimal_to_f64;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -159,10 +160,7 @@ impl PnlStatistics {
         // Trades beyond total loss have no daily return and no weight
         let weighted: Vec<(f64, f64)> = records
             .iter()
-            .filter_map(|r| {
-                let capital: f64 = r.peak_capital.try_into().unwrap_or(0.0);
-                Some((capital, r.daily_return()?))
-            })
+            .filter_map(|r| Some((decimal_to_f64(r.peak_capital)?, r.daily_return()?)))
             .collect();
         let weighted_sum: f64 = weighted.iter().map(|(c, d)| c * d).sum();
         let total_capital: f64 = weighted.iter().map(|(c, _)| c).sum();

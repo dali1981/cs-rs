@@ -2,7 +2,7 @@
 
 **Where it came from:** The [codebase review of 2026-12-26](../../review/2026-12-26/01-cleanup/00-INDEX.md). See [what the review found and who handles it](../../review/2026-12-26/01-cleanup/REVIEW-POINTS.md).
 
-- **State:** `active` (`work/active/2026-12-26-01-cleanup-06-nothing-stale/`) — S01 done, ready for `plan S02`
+- **State:** `active` (`work/active/2026-12-26-01-cleanup-06-nothing-stale/`) — S01–S02 done
 - **Implements Spec:** [`SPEC-nothing-stale.md`](../../specs/SPEC-nothing-stale.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md) — **Initiative 6 of 7** (2026-12-26 codebase review remediation)
 - **Starts after:** [`layers-hold`](../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md)
@@ -29,7 +29,7 @@ Remove dead code and vestigial abstractions, close `StructuredTrade` validation 
 | Session | Scope | Findings / Handoffs | Spec Rule | Status |
 |---|---|---|---|---|
 | [S01](sessions/S01-dead-code-deps-and-stubs.md) | Dead code, unused deps, vestigial abstractions, CLI stubs | `LAY-04`, `DOM-12`, `PRC-14`, `STR-12`, `PRG-05`, #4 S01 handoff | R1 | Done |
-| [S02](sessions/S02-trade-invariants-and-typed-units.md) | `StructuredTrade` invariants & serde, `PerShare`/`PerContract`, silent conversions | `DOM-04` remainder, `DOM-06`, `s02`/`s04`/`s06` handoffs | R2 | Not started |
+| [S02](sessions/S02-trade-invariants-and-typed-units.md) | `StructuredTrade` invariants & serde, `PerShare`/`PerContract`, silent conversions | `DOM-04` remainder, `DOM-06`, `s02`/`s04`/`s06` handoffs | R2 | Done |
 | [S03](sessions/S03-split-domain-god-files.md) | Split `cs-domain` god files (`hedging/mod.rs`, `value_objects.rs`, `structured_trade.rs`) | `DOM-08` | R3 | Not started |
 | [S04](sessions/S04-engine-split-parallel-and-hedging-ports.md) | Split `cs-backtest/src/engine/` god files, real `parallel`, hedging port decoupling | `APP-15`, `APP-18` (engine), `s01` handoff | R4 | Not started |
 | [S05](sessions/S05-notebooks-and-root-clutter.md) | Notebooks cleanup (**Owner Granularity Gate**, D5) & root clutter | `PRG-11`, `LAY-15` | R5 | Not started |

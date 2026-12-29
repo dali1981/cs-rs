@@ -4,6 +4,7 @@
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-nothing-stale.md`](../audits/AUDIT-nothing-stale.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings / Handoffs:** `DOM-04` (remainder), `DOM-06` (`D1 = A`), plus [`s02-deferred-conversions-and-newtypes.md`](../../../review/2026-12-28/s02-deferred-conversions-and-newtypes.md), [`s04-structured-trade-leg-validation-and-malformed-put-straddle.md`](../../../review/2026-12-28/s04-structured-trade-leg-validation-and-malformed-put-straddle.md), and [`s06-surface-spot-serde-and-sample-order.md`](../../../review/2026-12-28/s06-surface-spot-serde-and-sample-order.md)
 - **Depends on:** [S01](S01-dead-code-deps-and-stubs.md)
+- **Status:** Done · [`S02-plan.md`](S02-plan.md)
 
 ## Goal
 

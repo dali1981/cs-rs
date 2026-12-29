@@ -192,7 +192,14 @@ where
         }
         let close_ts = TradingCalendar::trade_time(date, close_et);
         let spot = match equity_repo.get_spot_price(input.symbol, close_ts).await {
-            Ok(s) => s.to_f64(),
+            Ok(s) => match s.try_to_f64() {
+                Some(v) => v,
+                None => {
+                    let reason = format!("spot {} at {close_ts} is not representable", s.value);
+                    missing_dates.push((date, reason));
+                    continue;
+                }
+            },
             Err(e) => {
                 let reason = format!("spot fetch failed at {close_ts}: {e}");
                 tracing::warn!(symbol = %input.symbol, %date, %reason, "Skipping daily MTM mark");
@@ -241,7 +248,7 @@ where
         };
 
         let hedge_gross = hedge_gross_cum_pnl_at(input.hedge_position, close_ts, spot)?;
-        let option_mark_value = pricing.net_cost * mult;
+        let option_mark_value = pricing.net_cost.value() * mult;
         let opt_cum_pnl = option_mark_value - input.entry_net_cost;
         let opt_daily_mtm = opt_cum_pnl - prev_opt_cum_pnl;
         prev_opt_cum_pnl = opt_cum_pnl;

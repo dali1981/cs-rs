@@ -1,5 +1,6 @@
 //! Run summaries the front ends print: buying-power metrics and the per-vehicle matrix table.
 
+use cs_domain::decimal_to_f64;
 use std::collections::{BTreeMap, HashMap};
 
 use cs_domain::{
@@ -105,8 +106,9 @@ impl BacktestResult<StructuredTradeResult> {
             if denom.is_zero() {
                 continue;
             }
-            let roc = (trade.net_total_pnl() / denom).to_f64().unwrap_or(0.0);
-            trade_rocs.push(roc);
+            if let Some(roc) = decimal_to_f64(trade.net_total_pnl() / denom) {
+                trade_rocs.push(roc);
+            }
         }
         if trade_rocs.is_empty() {
             return None;
@@ -120,7 +122,7 @@ impl BacktestResult<StructuredTradeResult> {
         let portfolio_roc = if portfolio_max_bpr.is_zero() {
             0.0
         } else {
-            (total_pnl / portfolio_max_bpr).to_f64().unwrap_or(0.0)
+            decimal_to_f64(total_pnl / portfolio_max_bpr)?
         };
 
         Some(BprMetricsSummary {
@@ -223,6 +225,7 @@ impl MatrixBacktestResult {
 mod tests {
     use chrono::{TimeZone, Utc};
     use cs_domain::accounting::{BprSnapshot, BprTimeline};
+    use cs_domain::PerContract;
     use cs_domain::{
         HedgeCapitalBasis, MarginConfig, ReturnBasis, StructureKind, StructuredTradeResult,
         TradeDirection, DEFAULT_HEDGE_MARGIN_RATE,
@@ -246,7 +249,7 @@ mod tests {
             None,
         );
         t.vehicle_id = vehicle.into();
-        t.pnl = d(pnl);
+        t.pnl = PerContract::new(d(pnl));
         t
     }
 
@@ -290,8 +293,8 @@ mod tests {
         let mut second = trade("a", -10);
         second.bpr_timeline = timeline((200, 100), (0, 0));
         // Hedged P&L replaces option P&L in both the per-trade and the portfolio return.
-        second.hedge_pnl = Some(d(-10));
-        second.total_pnl_with_hedge = Some(d(-20));
+        second.hedge_pnl = Some(PerContract::new(d(-10)));
+        second.total_pnl_with_hedge = Some(PerContract::new(d(-20)));
         let results = vec![first, second, trade("a", 7)];
 
         let maint = backtest(results.clone(), true).bpr_summary().unwrap();
@@ -320,14 +323,14 @@ mod tests {
     #[test]
     fn matrix_summary_uses_the_configured_return_basis_and_hedged_pnl() {
         let mut winner = trade("a", 50);
-        winner.entry_net_cost = d(200);
-        winner.capital_required_val = Some(d(400));
+        winner.entry_net_cost = PerContract::new(d(200));
+        winner.capital_required_val = Some(PerContract::new(d(400)));
         winner.is_0dte_exit = true;
         winner.has_static_arb_violation = true;
         let mut loser = trade("a", -10);
-        loser.entry_net_cost = d(600);
-        loser.capital_required_val = Some(d(100));
-        loser.total_pnl_with_hedge = Some(d(-30));
+        loser.entry_net_cost = PerContract::new(d(600));
+        loser.capital_required_val = Some(PerContract::new(d(100)));
+        loser.total_pnl_with_hedge = Some(PerContract::new(d(-30)));
         let dropped = TradeGenerationError {
             symbol: "X".into(),
             earnings_date: chrono::NaiveDate::from_ymd_opt(2025, 2, 12).unwrap(),

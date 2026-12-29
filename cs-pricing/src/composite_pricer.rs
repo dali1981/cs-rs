@@ -3,11 +3,11 @@
 use chrono::{DateTime, Utc};
 use cs_analytics::{IVSurface, PricingModel};
 use cs_domain::trade::{CompositeTrade, LegPosition};
+use cs_domain::PerShare;
 use cs_domain::{
     ConditionPricingConfig, LegContext, OptionBar, PricingConditionTag, StructureKind,
     TradingContext,
 };
-use rust_decimal::Decimal;
 
 use crate::condition_pricer::{apply_calendar_arb_to_composite, normalize_conditions};
 use crate::spread_pricer::{LegPriceRequest, LegPricing, PricingError, SpreadPricer};
@@ -18,7 +18,7 @@ pub struct CompositePricing {
     /// Individual leg pricings with their positions
     pub legs: Vec<(LegPricing, LegPosition)>,
     /// Net cost (positive = debit, negative = credit)
-    pub net_cost: Decimal,
+    pub net_cost: PerShare,
     /// Net Greeks (`None` when `legs` is empty or any leg lacks finite Greeks)
     pub net_delta: Option<f64>,
     pub net_gamma: Option<f64>,
@@ -50,7 +50,7 @@ impl CompositePricing {
         legs: Vec<(LegPricing, LegPosition)>,
         mut extra_conditions: Vec<PricingConditionTag>,
     ) -> Self {
-        let mut net_cost = Decimal::ZERO;
+        let mut net_cost = PerShare::ZERO;
         let mut net_delta = 0.0;
         let mut net_gamma = 0.0;
         let mut net_theta = 0.0;
@@ -64,7 +64,7 @@ impl CompositePricing {
             let sign_f64 = position.sign();
 
             // Long = pay (positive), Short = receive (negative)
-            net_cost += pricing.price * sign;
+            net_cost = net_cost + PerShare::new(pricing.price.value() * sign);
 
             match &pricing.greeks {
                 Some(greeks)
@@ -349,6 +349,7 @@ impl Default for CompositePricer {
 mod tests {
     use super::*;
     use cs_domain::trade::LegPosition;
+    use rust_decimal::Decimal;
 
     #[test]
     fn test_composite_pricing_from_legs() {
@@ -359,7 +360,7 @@ mod tests {
 
         // Create mock leg pricings
         let leg1 = LegPricing {
-            price: Decimal::from(100),
+            price: PerShare::new(Decimal::from(100)),
             iv: Some(0.25),
             greeks: Some(Greeks {
                 delta: 0.5,
@@ -374,7 +375,7 @@ mod tests {
         };
 
         let leg2 = LegPricing {
-            price: Decimal::from(50),
+            price: PerShare::new(Decimal::from(50)),
             iv: Some(0.30),
             greeks: Some(Greeks {
                 delta: 0.3,
@@ -394,7 +395,7 @@ mod tests {
         let pricing = CompositePricing::from_legs(legs);
 
         // Verify net cost: 100 * 1 + 50 * (-1) = 50
-        assert_eq!(pricing.net_cost, Decimal::from(50));
+        assert_eq!(pricing.net_cost, PerShare::new(Decimal::from(50)));
 
         // Verify net delta: 0.5 * 1 + 0.3 * (-1) = 0.2
         assert_eq!(pricing.net_delta, Some(0.2));
@@ -414,7 +415,7 @@ mod tests {
 
         let exp = chrono::NaiveDate::from_ymd_opt(2025, 3, 21).expect("valid test timestamp");
         let no_iv = LegPricing {
-            price: Decimal::from(10),
+            price: PerShare::new(Decimal::from(10)),
             iv: None,
             greeks: None,
             expiration: exp,
@@ -433,7 +434,7 @@ mod tests {
 
         let exp = NaiveDate::from_ymd_opt(2025, 3, 21).unwrap();
         let make_leg = |greeks| LegPricing {
-            price: Decimal::from(10),
+            price: PerShare::new(Decimal::from(10)),
             iv: Some(0.25),
             greeks,
             expiration: exp,
@@ -560,7 +561,7 @@ mod tests {
                 .into_iter()
                 .map(|(l, p)| (l.clone(), p))
                 .collect(),
-            Some(Decimal::from(10)),
+            Some(PerShare::new(Decimal::from(10))),
             false,
         )
         .unwrap();
@@ -575,7 +576,7 @@ mod tests {
                 (leg(Decimal::from(110), CallPut::Call), LegPosition::Long),
                 (leg(Decimal::from(90), CallPut::Put), LegPosition::Long),
             ],
-            Some(Decimal::from(10)),
+            Some(PerShare::new(Decimal::from(10))),
             false,
         )
         .unwrap();
@@ -600,8 +601,8 @@ mod tests {
         assert_eq!(bfly_fallback.net_cost, bfly_px.net_cost);
 
         // Long Call Butterfly pays debit (> 0); Short Iron Butterfly receives credit (< 0).
-        let bfly_debit = bfly_px.net_cost.to_f64().unwrap();
-        let ib_credit = -ib_px.net_cost.to_f64().unwrap();
+        let bfly_debit = bfly_px.net_cost.value().to_f64().unwrap();
+        let ib_credit = -ib_px.net_cost.value().to_f64().unwrap();
         assert!(bfly_debit > 0.0);
         assert!(ib_credit > 0.0);
 

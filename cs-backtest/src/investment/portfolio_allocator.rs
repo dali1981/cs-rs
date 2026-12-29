@@ -1,6 +1,7 @@
 //! Stage 3: sleeve screening, dependence estimation, walk-forward OOS allocation, and
 //! unified multi-sleeve integer-lot portfolio simulation.
 
+use super::error::money_f64;
 use super::error::InvestmentError;
 use cs_domain::investment::{
     PortfolioAllocationResult, PortfolioRealizedMetrics, RebalanceWeightRecord,
@@ -493,7 +494,7 @@ impl PortfolioAllocator {
                 config,
             )?;
 
-        let realized_metrics = compute_realized_metrics(initial_equity, &equity_curve);
+        let realized_metrics = compute_realized_metrics(initial_equity, &equity_curve)?;
         let latest = rebalance_history.last();
         let weights = latest.map_or_else(
             || zero_sleeve_weights(&all_sleeve_ids),
@@ -1269,18 +1270,18 @@ fn simulate_unified_ledger(
                     .unwrap_or(0.0);
                 let port_ann_vol = active_rebal.and_then(|r| r.portfolio_ann_vol);
 
-                let equity_f64 = equity.to_f64().unwrap_or(0.0).max(0.0);
+                let equity_f64 = money_f64(equity, "equity")?.max(0.0);
                 let global_bpr_used: f64 = open_positions
                     .values()
-                    .map(|p| p.capital_committed.to_f64().unwrap_or(0.0))
-                    .sum();
+                    .map(|p| money_f64(p.capital_committed, "bpr_used"))
+                    .sum::<Result<f64, _>>()?;
                 let global_bpr_cap = equity_f64 * config.max_bpr_utilization;
                 let global_rem_bpr = (global_bpr_cap - global_bpr_used).max(0.0);
 
                 let mut sleeve_bpr_used: BTreeMap<&str, f64> = BTreeMap::new();
                 for pos in open_positions.values() {
                     *sleeve_bpr_used.entry(pos.sleeve_id.as_str()).or_insert(0.0) +=
-                        pos.capital_committed.to_f64().unwrap_or(0.0);
+                        money_f64(pos.capital_committed, "sleeve_bpr_used")?;
                 }
                 let raw_sleeve_rem: BTreeMap<String, f64> = entries_by_sleeve
                     .keys()
@@ -1551,14 +1552,14 @@ fn simulate_unified_ledger(
             if equity > peak_equity {
                 peak_equity = equity;
             }
-            let prev_f = prev_eod_equity.to_f64().unwrap_or(0.0);
-            let eq_f = equity.to_f64().unwrap_or(0.0);
+            let prev_f = money_f64(prev_eod_equity, "prev_eod_equity")?;
+            let eq_f = money_f64(equity, "equity")?;
             let daily_return = if prev_f > 0.0 {
                 Some((eq_f - prev_f) / prev_f)
             } else {
                 None
             };
-            let peak_f = peak_equity.to_f64().unwrap_or(0.0);
+            let peak_f = money_f64(peak_equity, "peak_equity")?;
             let drawdown_pct = if peak_f > 0.0 {
                 ((peak_f - eq_f) / peak_f * 100.0).max(0.0)
             } else {
@@ -1566,7 +1567,7 @@ fn simulate_unified_ledger(
             };
             let bpr_used: Decimal = open_positions.values().map(|p| p.capital_committed).sum();
             let bpr_utilization_pct = if eq_f > 0.0 {
-                bpr_used.to_f64().unwrap_or(0.0) / eq_f * 100.0
+                money_f64(bpr_used, "bpr_used")? / eq_f * 100.0
             } else {
                 0.0
             };
@@ -1594,24 +1595,24 @@ fn simulate_unified_ledger(
             .then_with(|| a.trade_id.cmp(&b.trade_id))
     });
 
-    let init_f = initial_equity.to_f64().unwrap_or(1.0).max(1e-12);
+    let init_f = money_f64(initial_equity, "initial_equity")?.max(1e-12);
     let attributions: Vec<SleeveAttribution> = all_sleeves
         .iter()
         .map(|s| {
             let st = sleeve_stats
                 .get(s.spec.sleeve_id.as_str())
                 .expect("sleeve stats initialized");
-            let contrib_pct = st.realized_pnl.to_f64().unwrap_or(0.0) / init_f * 100.0;
-            SleeveAttribution {
+            let contrib_pct = money_f64(st.realized_pnl, "realized_pnl")? / init_f * 100.0;
+            Ok(SleeveAttribution {
                 sleeve_id: s.spec.sleeve_id.clone(),
                 realized_pnl: st.realized_pnl,
                 contribution_to_return_pct: contrib_pct,
                 trades_executed: st.trades_executed,
                 trades_skipped_min_lot: st.trades_skipped_min_lot,
                 trades_skipped_bpr: st.trades_skipped_bpr,
-            }
+            })
         })
-        .collect();
+        .collect::<Result<_, InvestmentError>>()?;
 
     Ok((equity_curve, sized_trades, decisions, attributions, equity))
 }
@@ -1731,12 +1732,12 @@ fn size_sleeve_batch<'a>(
 fn compute_realized_metrics(
     initial_equity: Decimal,
     equity_curve: &[EquityCurvePoint],
-) -> PortfolioRealizedMetrics {
-    let init_f = initial_equity.to_f64().unwrap_or(0.0);
-    let final_f = equity_curve
-        .last()
-        .and_then(|p| p.equity.to_f64())
-        .unwrap_or(init_f);
+) -> Result<PortfolioRealizedMetrics, InvestmentError> {
+    let init_f = money_f64(initial_equity, "initial_equity")?;
+    let final_f = match equity_curve.last() {
+        Some(p) => money_f64(p.equity, "final_equity")?,
+        None => init_f,
+    };
     let total_return_pct = if init_f > 0.0 {
         (final_f - init_f) / init_f * 100.0
     } else {
@@ -1800,7 +1801,7 @@ fn compute_realized_metrics(
         .map(|p| p.bpr_utilization_pct)
         .fold(0.0_f64, f64::max);
 
-    PortfolioRealizedMetrics {
+    Ok(PortfolioRealizedMetrics {
         total_return_pct,
         cagr,
         ann_vol,
@@ -1811,7 +1812,7 @@ fn compute_realized_metrics(
         worst_day_pct,
         mean_bpr_util_pct,
         peak_bpr_util_pct,
-    }
+    })
 }
 
 #[cfg(test)]

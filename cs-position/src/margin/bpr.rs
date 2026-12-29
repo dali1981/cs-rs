@@ -1,7 +1,7 @@
 //! BPR timeline computation for trades.
 
 use chrono::{DateTime, Utc};
-use rust_decimal::prelude::ToPrimitive;
+use cs_domain::decimal_to_f64;
 use rust_decimal::Decimal;
 use std::collections::BTreeSet;
 
@@ -188,7 +188,10 @@ where
                 continue;
             }
         };
-        let spot_f64 = spot.to_f64().unwrap_or(0.0);
+        let Some(spot_f64) = decimal_to_f64(spot) else {
+            failed_timestamps.push((ts, format!("spot {spot} is not representable as f64")));
+            continue;
+        };
         let pricing = match pricer.price(trade, &chain, spot_f64, ts, surface.as_ref()) {
             Ok(p) => p,
             Err(e) => {

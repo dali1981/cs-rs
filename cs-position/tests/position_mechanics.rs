@@ -8,6 +8,7 @@ use cs_domain::{
     OptionsDataRepository, RepositoryError, SpotPrice, StructureKind, TradeDirection, TradeResult,
     TradingCostConfig,
 };
+use cs_domain::{PerContract, PerShare};
 use cs_position::{
     compute_position_attribution, ExecutableTrade, ExecutionConfig, HedgePathInput, HedgingEngine,
     SimulationOutput,
@@ -155,7 +156,7 @@ async fn position_settlement_hedging_and_attribution_run_without_backtest() {
     .unwrap();
 
     let leg = |cents: i64| LegPricing {
-        price: Decimal::new(cents, 2),
+        price: PerShare::new(Decimal::new(cents, 2)),
         iv: Some(0.30),
         greeks: None,
         expiration: exp,
@@ -180,7 +181,7 @@ async fn position_settlement_hedging_and_attribution_run_without_backtest() {
         exit_time,
     );
     let mut result = straddle.to_result(entry_pricing.clone(), exit_pricing.clone(), &output, None);
-    assert_eq!(result.pnl, Decimal::new(5000, 2)); // $0.50 * 100
+    assert_eq!(result.pnl, PerContract::new(Decimal::new(5000, 2))); // $0.50 * 100
 
     let exec_config = ExecutionConfig::new(None).with_trading_costs(TradingCostConfig::default());
     exec_config.apply_trading_costs(
@@ -249,6 +250,11 @@ async fn position_settlement_hedging_and_attribution_run_without_backtest() {
     )
     .await
     .unwrap();
-    result.apply_hedge_results(hedge_pos, hedge_pnl, total_pnl, Some(attr));
+    result.apply_hedge_results(
+        hedge_pos,
+        PerContract::new(hedge_pnl),
+        PerContract::new(total_pnl),
+        Some(attr),
+    );
     assert!(result.hedge_position.is_some());
 }

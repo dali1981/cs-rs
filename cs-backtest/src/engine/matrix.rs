@@ -52,7 +52,7 @@ impl MatrixBacktestResult {
 }
 
 fn entry_iv_ratio_from_pricing(trade: &StructuredTrade, pricing: &CompositePricing) -> Option<f64> {
-    if !trade.structure_kind.is_multi_expiry() {
+    if !trade.structure_kind().is_multi_expiry() {
         return None;
     }
     let front_expiry = trade.front_expiry()?;
@@ -374,7 +374,7 @@ impl BacktestUseCase {
                             }
                         }
 
-                        let structure_kind = trade.structure_kind;
+                        let structure_kind = trade.structure_kind();
                         let outcome = simulate_and_finalize_trade(
                             trade.clone(),
                             pricer,
@@ -444,6 +444,7 @@ impl BacktestUseCase {
 
 #[cfg(test)]
 mod tests {
+    use cs_domain::{PerContract, PerShare};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use async_trait::async_trait;
@@ -794,7 +795,7 @@ mod tests {
         // Premium and overall trade counts stay accurate while CapitalRequired reports (1, 2).
         let mut missing_cap = matrix.results[0].clone();
         missing_cap.capital_required_val = None;
-        missing_cap.pnl = Decimal::from(99999);
+        missing_cap.pnl = PerContract::new(Decimal::from(99999));
         let with_missing_bt = BacktestResult {
             results: vec![matrix.results[0].clone(), missing_cap],
             total_opportunities: 2,
@@ -1068,14 +1069,17 @@ mod tests {
             .iter()
             .find(|r| r.vehicle_id == "vertical-call-long")
             .unwrap();
-        assert_eq!(vert.trading_costs, Decimal::from(4));
-        assert_eq!(vert.pnl, vert.gross_pnl - Decimal::from(4));
+        assert_eq!(vert.trading_costs, PerContract::new(Decimal::from(4)));
+        assert_eq!(
+            vert.pnl,
+            vert.gross_pnl - PerContract::new(Decimal::from(4))
+        );
         let pos = vert.hedge_position.as_ref().expect("hedge position kept");
         assert!(pos.rehedge_count() > 0);
         let hedge_pnl = vert.hedge_pnl.expect("hedge pnl present");
         assert_eq!(
             vert.total_pnl_with_hedge,
-            Some(vert.pnl + hedge_pnl - pos.total_cost)
+            Some(vert.pnl + hedge_pnl - PerContract::new(pos.total_cost))
         );
         let attr = vert
             .position_attribution
@@ -1092,8 +1096,8 @@ mod tests {
             .iter()
             .find(|r| r.vehicle_id == "iron-butterfly-short")
             .unwrap();
-        assert_eq!(ib.trading_costs, Decimal::from(8));
-        assert_eq!(ib.pnl, ib.gross_pnl - Decimal::from(8));
+        assert_eq!(ib.trading_costs, PerContract::new(Decimal::from(8)));
+        assert_eq!(ib.pnl, ib.gross_pnl - PerContract::new(Decimal::from(8)));
         assert!(ib.cost_summary.is_some());
 
         // Shared market-rule rejection drops all vehicles after one snapshot fetch.
@@ -1215,7 +1219,10 @@ mod tests {
             long.pnl + short.pnl,
             -(long.trading_costs + short.trading_costs)
         );
-        assert_eq!(long.pnl + short.pnl, Decimal::new(-520, 2));
+        assert_eq!(
+            long.pnl + short.pnl,
+            PerContract::new(Decimal::new(-520, 2))
+        );
     }
 
     #[test]
@@ -1526,7 +1533,7 @@ mod tests {
             .as_ref()
             .expect("daily_marks must be captured");
         assert!(marks.len() >= 2);
-        let expected_total = res.total_pnl_with_hedge.unwrap_or(res.pnl);
+        let expected_total = res.total_pnl_with_hedge.unwrap_or(res.pnl).value();
         let sum_mtm: Decimal = marks.iter().map(|m| m.daily_mtm_pnl).sum();
         let sum_opt: Decimal = marks
             .iter()
@@ -1540,7 +1547,7 @@ mod tests {
             "daily_mtm_pnl sum ({sum_mtm}) != total pnl ({expected_total})"
         );
         assert!(
-            (sum_opt - res.pnl).abs() < Decimal::new(1, 5),
+            (sum_opt - res.pnl.value()).abs() < Decimal::new(1, 5),
             "option_daily_mtm_pnl sum ({sum_opt}) != option pnl ({})",
             res.pnl
         );
@@ -2121,7 +2128,10 @@ mod tests {
                 res.upper_strike,
                 Some(Strike::new(Decimal::from(110)).unwrap())
             );
-            assert_eq!(res.wing_width_abs, Some(Decimal::from(5)));
+            assert_eq!(
+                res.wing_width_abs,
+                Some(Decimal::from(5)).map(PerShare::new)
+            );
             assert!(!res.is_asymmetric_wings);
             assert!(!res.has_static_arb_violation, "{}", res.vehicle_id);
             assert!(res.theoretical_max_loss.is_some(), "{}", res.vehicle_id);
@@ -2134,7 +2144,12 @@ mod tests {
                 .first()
                 .expect("entry snapshot")
                 .option_initial;
-            assert_eq!(entry_bpr, cap, "Reg-T BPR parity for {}", res.vehicle_id);
+            assert_eq!(
+                entry_bpr,
+                cap.value(),
+                "Reg-T BPR parity for {}",
+                res.vehicle_id
+            );
         }
 
         // 2. Asymmetric wings: [80, 95, 100, 105, 110] with body=5, wing=10 => 80/95/105/110
@@ -2157,7 +2172,10 @@ mod tests {
             asym_mx.dropped_events
         );
         for res in &asym_mx.results {
-            assert_eq!(res.wing_width_abs, Some(Decimal::from(15)));
+            assert_eq!(
+                res.wing_width_abs,
+                Some(Decimal::from(15)).map(PerShare::new)
+            );
             assert!(res.is_asymmetric_wings);
             let cap = res.capital_required_val.expect("capital required");
             let entry_bpr = res
@@ -2169,7 +2187,8 @@ mod tests {
                 .expect("entry snapshot")
                 .option_initial;
             assert_eq!(
-                entry_bpr, cap,
+                entry_bpr,
+                cap.value(),
                 "Asymmetric Reg-T BPR parity for {}",
                 res.vehicle_id
             );

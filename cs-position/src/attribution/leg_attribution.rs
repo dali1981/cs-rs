@@ -117,6 +117,7 @@ impl LegAttributionCalculator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cs_domain::PerShare;
 
     #[test]
     fn leg_attribution_signs_follow_the_position() {
@@ -125,7 +126,7 @@ mod tests {
         use cs_pricing::LegPricing;
 
         let leg = |delta: f64, theta: f64| LegPricing {
-            price: Decimal::ONE,
+            price: PerShare::new(Decimal::ONE),
             iv: Some(0.30),
             greeks: Some(Greeks {
                 delta,
@@ -173,7 +174,7 @@ mod tests {
         use cs_pricing::LegPricing;
 
         let leg = |delta: f64| LegPricing {
-            price: Decimal::ONE,
+            price: PerShare::new(Decimal::ONE),
             iv: Some(0.30),
             greeks: Some(Greeks {
                 delta,
@@ -225,7 +226,7 @@ mod tests {
         use cs_pricing::LegPricing;
 
         let leg = |greeks: Option<Greeks>| LegPricing {
-            price: Decimal::ONE,
+            price: PerShare::new(Decimal::ONE),
             iv: Some(0.30),
             greeks,
             expiration: chrono::NaiveDate::from_ymd_opt(2025, 2, 21).unwrap(),

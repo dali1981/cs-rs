@@ -95,14 +95,14 @@ pub fn structured_matrix_row_from_result(
     hedge_margin_rate: f64,
 ) -> Result<StructuredMatrixRow, MatrixRowError> {
     let sf = &r.surface_features;
-    let total_pnl_dec = r.total_pnl_with_hedge.unwrap_or(r.pnl);
+    let total_pnl_dec = r.total_pnl_with_hedge.unwrap_or(r.pnl).value();
     let option_ret_on_capital_pct = match r
         .try_capital_required()
         .map(|c| c.initial_requirement)
         .filter(|c| *c > Decimal::ZERO)
     {
         Some(cap) => Some(dec_f64(
-            r.pnl / cap * Decimal::from(100),
+            r.pnl.value() / cap * Decimal::from(100),
             "option_ret_on_capital_pct",
         )?),
         None => None,
@@ -148,12 +148,20 @@ pub fn structured_matrix_row_from_result(
             )
         } else {
             (
-                r.delta_pnl.map(|d| dec_f64(d, "delta_pnl")).transpose()?,
-                r.gamma_pnl.map(|d| dec_f64(d, "gamma_pnl")).transpose()?,
-                r.theta_pnl.map(|d| dec_f64(d, "theta_pnl")).transpose()?,
-                r.vega_pnl.map(|d| dec_f64(d, "vega_pnl")).transpose()?,
+                r.delta_pnl
+                    .map(|d| dec_f64(d.value(), "delta_pnl"))
+                    .transpose()?,
+                r.gamma_pnl
+                    .map(|d| dec_f64(d.value(), "gamma_pnl"))
+                    .transpose()?,
+                r.theta_pnl
+                    .map(|d| dec_f64(d.value(), "theta_pnl"))
+                    .transpose()?,
+                r.vega_pnl
+                    .map(|d| dec_f64(d.value(), "vega_pnl"))
+                    .transpose()?,
                 r.unexplained_pnl
-                    .map(|d| dec_f64(d, "unexplained_pnl"))
+                    .map(|d| dec_f64(d.value(), "unexplained_pnl"))
                     .transpose()?,
             )
         };
@@ -227,7 +235,7 @@ pub fn structured_matrix_row_from_result(
         back_expiry: r.back_expiry.map(|d| d.format("%Y-%m-%d").to_string()),
         wing_width_abs: r
             .wing_width_abs
-            .map(|d| dec_f64(d, "wing_width_abs"))
+            .map(|d| dec_f64(d.value(), "wing_width_abs"))
             .transpose()?,
         wing_width_pct_spot: r.wing_width_pct_spot,
         is_asymmetric_wings: r.is_asymmetric_wings,
@@ -257,11 +265,11 @@ pub fn structured_matrix_row_from_result(
         gamma_1pct_delta_drift: r.gamma_1pct_delta_drift,
         vega_pct_spot: r.vega_pct_spot,
         theta_pct_spot: r.theta_pct_spot,
-        entry_net_cost: dec_f64(r.entry_net_cost, "entry_net_cost")?,
-        exit_net_cost: dec_f64(r.exit_net_cost, "exit_net_cost")?,
+        entry_net_cost: dec_f64(r.entry_net_cost.value(), "entry_net_cost")?,
+        exit_net_cost: dec_f64(r.exit_net_cost.value(), "exit_net_cost")?,
         capital_required: r
             .capital_required_val
-            .map(|cap| dec_f64(cap, "capital_required"))
+            .map(|cap| dec_f64(cap.value(), "capital_required"))
             .transpose()?,
         bpr_peak_option,
         hedge_capital,
@@ -275,7 +283,7 @@ pub fn structured_matrix_row_from_result(
         gross_leg_premium_exit,
         theoretical_max_loss: r
             .theoretical_max_loss
-            .map(|d| dec_f64(d, "theoretical_max_loss"))
+            .map(|d| dec_f64(d.value(), "theoretical_max_loss"))
             .transpose()?,
         has_static_arb_violation: r.has_static_arb_violation,
         entry_static_arb_violation: snap.entry_static_arb_violation,
@@ -294,10 +302,13 @@ pub fn structured_matrix_row_from_result(
         any_surface,
         entry_pricing_conditions: join_pricing_conditions(&r.entry_pricing_conditions),
         exit_pricing_conditions: join_pricing_conditions(&r.exit_pricing_conditions),
-        gross_pnl: dec_f64(r.gross_pnl, "gross_pnl")?,
-        trading_costs: dec_f64(r.trading_costs, "trading_costs")?,
-        option_pnl: dec_f64(r.pnl, "option_pnl")?,
-        hedge_pnl: r.hedge_pnl.map(|d| dec_f64(d, "hedge_pnl")).transpose()?,
+        gross_pnl: dec_f64(r.gross_pnl.value(), "gross_pnl")?,
+        trading_costs: dec_f64(r.trading_costs.value(), "trading_costs")?,
+        option_pnl: dec_f64(r.pnl.value(), "option_pnl")?,
+        hedge_pnl: r
+            .hedge_pnl
+            .map(|d| dec_f64(d.value(), "hedge_pnl"))
+            .transpose()?,
         total_pnl: dec_f64(total_pnl_dec, "total_pnl")?,
         option_ret_on_capital_pct,
         ret_on_capital_pct,

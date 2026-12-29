@@ -11,8 +11,8 @@ use crate::hedging::HedgePosition;
 use crate::position::{DailyMarkSnapshot, PositionAttribution};
 use crate::trade::{CompositeIV, LegPosition, TradeResult};
 use crate::value_objects::{
-    CallPut, EarningsTime, EnrichmentDegradation, LegSources, PriceSource, PricingConditionTag,
-    Strike, StructureKind, SurfaceFeatureSnapshot, TradeDirection,
+    CallPut, EarningsTime, EnrichmentDegradation, LegSources, PerContract, PerShare, PriceSource,
+    PricingConditionTag, Strike, StructureKind, SurfaceFeatureSnapshot, TradeDirection,
 };
 use crate::BprTimeline;
 
@@ -24,8 +24,8 @@ pub struct LegExecutionRecord {
     pub expiration: NaiveDate,
     pub option_type: CallPut,
     pub position: LegPosition,
-    pub entry_price: Decimal,
-    pub exit_price: Decimal,
+    pub entry_price: PerShare,
+    pub exit_price: PerShare,
     pub entry_iv: Option<f64>,
     pub exit_iv: Option<f64>,
     /// Raw unsigned per-share option delta at entry (`None` when IV solve failed or non-finite).
@@ -75,7 +75,7 @@ pub struct StructuredTradeResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub back_expiry: Option<NaiveDate>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub wing_width_abs: Option<Decimal>,
+    pub wing_width_abs: Option<PerShare>,
     /// Wing width as percentage points of entry spot (e.g. `5.0` = `5%`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wing_width_pct_spot: Option<f64>,
@@ -94,11 +94,11 @@ pub struct StructuredTradeResult {
     pub is_0dte_exit: bool,
 
     // Execution & provenance
-    pub entry_net_cost: Decimal,
-    pub exit_net_cost: Decimal,
-    pub capital_required_val: Option<Decimal>,
+    pub entry_net_cost: PerContract,
+    pub exit_net_cost: PerContract,
+    pub capital_required_val: Option<PerContract>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub theoretical_max_loss: Option<Decimal>,
+    pub theoretical_max_loss: Option<PerContract>,
     pub has_static_arb_violation: bool,
     #[serde(default)]
     pub entry_leg_sources: LegSources,
@@ -127,18 +127,18 @@ pub struct StructuredTradeResult {
     pub theta_pct_spot: Option<f64>,
 
     // P&L, costs, hedging & attribution
-    pub gross_pnl: Decimal,
-    pub trading_costs: Decimal,
-    pub pnl: Decimal,
+    pub gross_pnl: PerContract,
+    pub trading_costs: PerContract,
+    pub pnl: PerContract,
     pub pnl_pct: Decimal,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ret_on_max_loss_pct: Option<Decimal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hedge_position: Option<HedgePosition>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub hedge_pnl: Option<Decimal>,
+    pub hedge_pnl: Option<PerContract>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub total_pnl_with_hedge: Option<Decimal>,
+    pub total_pnl_with_hedge: Option<PerContract>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cost_summary: Option<CostSummary>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -147,11 +147,11 @@ pub struct StructuredTradeResult {
     pub bpr_timeline: Option<BprTimeline>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub daily_marks: Option<Vec<DailyMarkSnapshot>>,
-    pub delta_pnl: Option<Decimal>,
-    pub gamma_pnl: Option<Decimal>,
-    pub theta_pnl: Option<Decimal>,
-    pub vega_pnl: Option<Decimal>,
-    pub unexplained_pnl: Option<Decimal>,
+    pub delta_pnl: Option<PerContract>,
+    pub gamma_pnl: Option<PerContract>,
+    pub theta_pnl: Option<PerContract>,
+    pub vega_pnl: Option<PerContract>,
+    pub unexplained_pnl: Option<PerContract>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub degraded_enrichments: BTreeSet<EnrichmentDegradation>,
     pub success: bool,
@@ -159,7 +159,7 @@ pub struct StructuredTradeResult {
 
 impl StructuredTradeResult {
     pub fn is_winner(&self) -> bool {
-        self.success && self.pnl > Decimal::ZERO
+        self.success && self.pnl > PerContract::ZERO
     }
 
     /// Record a degraded optional enrichment in sorted, deduplicated order.
@@ -233,8 +233,8 @@ impl StructuredTradeResult {
     pub fn apply_hedge_results(
         &mut self,
         position: HedgePosition,
-        hedge_pnl: Decimal,
-        total_pnl: Decimal,
+        hedge_pnl: PerContract,
+        total_pnl: PerContract,
         attribution: Option<PositionAttribution>,
     ) {
         self.hedge_position = Some(position);
@@ -250,15 +250,15 @@ impl TradeResult for StructuredTradeResult {
     }
 
     fn pnl(&self) -> Decimal {
-        self.pnl
+        self.pnl.value()
     }
 
     fn entry_cost(&self) -> Decimal {
-        self.entry_net_cost
+        self.entry_net_cost.value()
     }
 
     fn exit_value(&self) -> Decimal {
-        self.exit_net_cost
+        self.exit_net_cost.value()
     }
 
     fn success(&self) -> bool {
@@ -308,11 +308,11 @@ impl TradeResult for StructuredTradeResult {
     }
 
     fn hedge_pnl(&self) -> Option<Decimal> {
-        self.hedge_pnl
+        self.hedge_pnl.map(PerContract::value)
     }
 
     fn total_pnl_with_hedge(&self) -> Option<Decimal> {
-        self.total_pnl_with_hedge
+        self.total_pnl_with_hedge.map(PerContract::value)
     }
 
     fn hedge_position(&self) -> Option<&HedgePosition> {
@@ -357,7 +357,7 @@ mod tests {
             upper_strike: Some(Strike::new(dec!(110)).unwrap()),
             front_expiry: Some(front),
             back_expiry: None,
-            wing_width_abs: Some(dec!(10)),
+            wing_width_abs: Some(PerShare::new(dec!(10))),
             wing_width_pct_spot: Some(10.0),
             is_asymmetric_wings: false,
             surface_features: SurfaceFeatureSnapshot::default(),
@@ -368,10 +368,10 @@ mod tests {
             spot_at_exit: 101.0,
             spot_ret_pct: Some(1.0),
             is_0dte_exit: false,
-            entry_net_cost,
-            exit_net_cost,
-            capital_required_val,
-            theoretical_max_loss,
+            entry_net_cost: PerContract::new(entry_net_cost),
+            exit_net_cost: PerContract::new(exit_net_cost),
+            capital_required_val: capital_required_val.map(PerContract::new),
+            theoretical_max_loss: theoretical_max_loss.map(PerContract::new),
             has_static_arb_violation: false,
             entry_leg_sources: LegSources::default(),
             exit_leg_sources: LegSources::default(),
@@ -390,9 +390,9 @@ mod tests {
             gamma_1pct_delta_drift: Some(0.02),
             vega_pct_spot: Some(-0.15),
             theta_pct_spot: Some(0.10),
-            gross_pnl,
-            trading_costs: Decimal::ZERO,
-            pnl: gross_pnl,
+            gross_pnl: PerContract::new(gross_pnl),
+            trading_costs: PerContract::new(Decimal::ZERO),
+            pnl: PerContract::new(gross_pnl),
             pnl_pct: Decimal::ZERO,
             ret_on_max_loss_pct: None,
             hedge_position: None,
@@ -436,9 +436,9 @@ mod tests {
         );
 
         res.apply_costs(TradingCost::slippage(dec!(20), TradeSide::RoundTrip));
-        assert_eq!(res.gross_pnl, dec!(300));
-        assert_eq!(res.trading_costs, dec!(20));
-        assert_eq!(res.pnl, dec!(280));
+        assert_eq!(res.gross_pnl, PerContract::new(dec!(300)));
+        assert_eq!(res.trading_costs, PerContract::new(dec!(20)));
+        assert_eq!(res.pnl, PerContract::new(dec!(280)));
         assert_eq!(res.pnl_pct, dec!(35)); // 280 / 800 * 100
         assert_eq!(res.ret_on_max_loss_pct, Some(dec!(140))); // 280 / 200 * 100
         assert_eq!(res.cost_summary().unwrap().gross_pnl, dec!(300));
@@ -465,8 +465,8 @@ mod tests {
             expiration,
             option_type,
             position,
-            entry_price: dec!(2.0),
-            exit_price: dec!(2.5),
+            entry_price: PerShare::new(dec!(2.0)),
+            exit_price: PerShare::new(dec!(2.5)),
             entry_iv,
             exit_iv,
             entry_delta: None,
@@ -554,15 +554,15 @@ mod tests {
             Some(dec!(0)),
         );
         zero_basis.apply_costs(TradingCost::zero());
-        assert_eq!(zero_basis.pnl, dec!(50));
+        assert_eq!(zero_basis.pnl, PerContract::new(dec!(50)));
         assert_eq!(zero_basis.pnl_pct, dec!(0));
         assert_eq!(zero_basis.ret_on_max_loss_pct, None);
         assert!(zero_basis.cost_summary().is_none());
 
         zero_basis.apply_costs(TradingCost::slippage(dec!(10), TradeSide::RoundTrip));
-        assert_eq!(zero_basis.gross_pnl, dec!(50));
-        assert_eq!(zero_basis.trading_costs, dec!(10));
-        assert_eq!(zero_basis.pnl, dec!(40));
+        assert_eq!(zero_basis.gross_pnl, PerContract::new(dec!(50)));
+        assert_eq!(zero_basis.trading_costs, PerContract::new(dec!(10)));
+        assert_eq!(zero_basis.pnl, PerContract::new(dec!(40)));
         assert_eq!(zero_basis.pnl_pct, dec!(0));
         assert_eq!(zero_basis.ret_on_max_loss_pct, None);
 
@@ -575,19 +575,30 @@ mod tests {
             Some(dec!(200)),
             Some(dec!(200)),
         );
-        res.apply_hedge_results(HedgePosition::new(), dec!(25), dec!(325), None);
+        res.apply_hedge_results(
+            HedgePosition::new(),
+            PerContract::new(dec!(25)),
+            PerContract::new(dec!(325)),
+            None,
+        );
         res.apply_costs(TradingCost::slippage(dec!(20), TradeSide::RoundTrip));
-        assert_eq!(res.gross_pnl, dec!(300));
-        assert_eq!(res.pnl, dec!(280));
-        assert_eq!(res.total_pnl_with_hedge, Some(dec!(305)));
+        assert_eq!(res.gross_pnl, PerContract::new(dec!(300)));
+        assert_eq!(res.pnl, PerContract::new(dec!(280)));
+        assert_eq!(
+            res.total_pnl_with_hedge,
+            Some(dec!(305)).map(PerContract::new)
+        );
         assert_eq!(res.ret_on_max_loss_pct, Some(dec!(140)));
 
         // Re-applying costs uses preserved gross_pnl rather than subtracting twice.
         res.apply_costs(TradingCost::slippage(dec!(30), TradeSide::RoundTrip));
-        assert_eq!(res.gross_pnl, dec!(300));
-        assert_eq!(res.trading_costs, dec!(30));
-        assert_eq!(res.pnl, dec!(270));
-        assert_eq!(res.total_pnl_with_hedge, Some(dec!(295)));
+        assert_eq!(res.gross_pnl, PerContract::new(dec!(300)));
+        assert_eq!(res.trading_costs, PerContract::new(dec!(30)));
+        assert_eq!(res.pnl, PerContract::new(dec!(270)));
+        assert_eq!(
+            res.total_pnl_with_hedge,
+            Some(dec!(295)).map(PerContract::new)
+        );
         assert_eq!(res.pnl_pct, dec!(33.75)); // 270 / 800 * 100
         assert_eq!(res.ret_on_max_loss_pct, Some(dec!(135))); // 270 / 200 * 100
         assert_eq!(res.cost_summary().unwrap().gross_pnl, dec!(300));
@@ -617,15 +628,26 @@ mod tests {
             Some(dec!(200)),
         );
         // gross = 300, hedge_pnl = 25, hedge_cost = 5 => total_pnl_with_hedge = 320
-        res.apply_hedge_results(position, dec!(25), dec!(320), None);
+        res.apply_hedge_results(
+            position,
+            PerContract::new(dec!(25)),
+            PerContract::new(dec!(320)),
+            None,
+        );
         res.apply_costs(TradingCost::slippage(dec!(20), TradeSide::RoundTrip));
-        assert_eq!(res.pnl, dec!(280));
-        assert_eq!(res.total_pnl_with_hedge, Some(dec!(300))); // 280 + 25 - 5
+        assert_eq!(res.pnl, PerContract::new(dec!(280)));
+        assert_eq!(
+            res.total_pnl_with_hedge,
+            Some(dec!(300)).map(PerContract::new)
+        ); // 280 + 25 - 5
 
         // Re-apply idempotently with different cost.
         res.apply_costs(TradingCost::slippage(dec!(30), TradeSide::RoundTrip));
-        assert_eq!(res.pnl, dec!(270));
-        assert_eq!(res.total_pnl_with_hedge, Some(dec!(290))); // 270 + 25 - 5
+        assert_eq!(res.pnl, PerContract::new(dec!(270)));
+        assert_eq!(
+            res.total_pnl_with_hedge,
+            Some(dec!(290)).map(PerContract::new)
+        ); // 270 + 25 - 5
 
         // try_capital_required returns None on zero/non-finite spot for short unbounded trades.
         for kind in [

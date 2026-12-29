@@ -73,6 +73,7 @@ mod tests {
     use super::*;
     use crate::trading_costs::{LegContext, TradeSide, TradingCostBreakdown};
     use crate::value_objects::StructureKind;
+    use crate::PerShare;
     use chrono::Utc;
     use rust_decimal_macros::dec;
 
@@ -113,8 +114,8 @@ mod tests {
 
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(2.50), None),
-                LegContext::long(dec!(2.50), None),
+                LegContext::long(PerShare::new(dec!(2.50)), None),
+                LegContext::long(PerShare::new(dec!(2.50)), None),
             ],
             "TEST".to_string(),
             100.0,

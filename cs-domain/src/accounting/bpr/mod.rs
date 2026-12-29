@@ -5,7 +5,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::accounting::MarginCalculator;
-use crate::CONTRACT_MULTIPLIER;
+use crate::value_objects::PerShare;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -22,7 +22,7 @@ pub struct OptionLegInput {
     /// Signed contract quantity (+long, -short).
     pub qty: i32,
     /// Per-share premium (not multiplied by 100).
-    pub mark_premium: Decimal,
+    pub mark_premium: PerShare,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -253,7 +253,6 @@ pub struct RegTOptionEngine {
 impl OptionMarginEngine for RegTOptionEngine {
     fn compute(&self, inputs: &BprInputs) -> (Decimal, Decimal) {
         let mut total = Decimal::ZERO;
-        let contract_multiplier = Decimal::from(CONTRACT_MULTIPLIER);
         let spot = inputs.underlying_spot;
 
         if let Some(margin) = self.straddle_margin(&inputs.option_legs, spot) {
@@ -305,7 +304,7 @@ impl OptionMarginEngine for RegTOptionEngine {
             };
 
             let qty = Decimal::from(leg.qty.unsigned_abs());
-            total += per_share_margin * contract_multiplier * qty;
+            total += per_share_margin.to_per_contract().value() * qty;
         }
 
         (total, total)
@@ -346,7 +345,7 @@ impl RegTOptionEngine {
                 .short_straddle_margin(call_premium, put_premium, spot, call.strike)
         };
 
-        Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty)
+        Some(per_share.to_per_contract().value() * qty)
     }
 
     fn iron_butterfly_margin(&self, legs: &[OptionLegInput]) -> Option<Decimal> {
@@ -402,18 +401,18 @@ impl RegTOptionEngine {
 
         let qty = Decimal::from(center_call.qty.unsigned_abs());
         let net_premium = legs.iter().fold(Decimal::ZERO, |acc, leg| {
-            acc + (Decimal::from(leg.qty) * leg.mark_premium)
+            acc + (Decimal::from(leg.qty) * leg.mark_premium.value())
         });
 
-        let per_share = if center_call.qty.signum() < 0 {
-            let net_credit = net_premium.abs();
-            self.calc.iron_butterfly_margin(net_credit, wing_width)
+        let net_premium = PerShare::new(net_premium.abs()).to_per_contract();
+        let per_contract = if center_call.qty.signum() < 0 {
+            self.calc
+                .iron_butterfly_margin(net_premium, PerShare::new(wing_width).to_per_contract())
         } else {
-            let net_debit = net_premium.abs();
-            self.calc.debit_spread_margin(net_debit)
+            self.calc.debit_spread_margin(net_premium)
         };
 
-        Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty)
+        Some(per_contract.value() * qty)
     }
 
     fn short_strangle_margin(&self, legs: &[OptionLegInput], spot: Decimal) -> Option<Decimal> {
@@ -442,7 +441,7 @@ impl RegTOptionEngine {
             put.strike,
         );
 
-        Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty)
+        Some(per_share.to_per_contract().value() * qty)
     }
 
     fn vertical_spread_margin(&self, legs: &[OptionLegInput]) -> Option<Decimal> {
@@ -476,14 +475,14 @@ impl RegTOptionEngine {
         };
         let width = (long_leg.strike - short_leg.strike).abs();
         let net_premium = long_leg.mark_premium - short_leg.mark_premium;
-        let per_share = if is_credit {
-            width
+        let per_contract = if is_credit {
+            PerShare::new(width).to_per_contract()
         } else {
-            self.calc.debit_spread_margin(net_premium)
+            self.calc.debit_spread_margin(net_premium.to_per_contract())
         };
         let qty = Decimal::from(left.qty.unsigned_abs());
 
-        Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty)
+        Some(per_contract.value() * qty)
     }
 
     fn standard_butterfly_margin(&self, legs: &[OptionLegInput]) -> Option<Decimal> {
@@ -513,7 +512,7 @@ impl RegTOptionEngine {
         }
 
         let net_cost_per_share = sorted.iter().fold(Decimal::ZERO, |acc, leg| {
-            acc + Decimal::from(leg.qty.signum()) * leg.mark_premium
+            acc + Decimal::from(leg.qty.signum()) * leg.mark_premium.value()
         });
         let breakpoints = [
             Decimal::ZERO,
@@ -537,7 +536,7 @@ impl RegTOptionEngine {
 
         let max_loss_per_share = (-min_pnl).max(Decimal::ZERO);
         let qty = Decimal::from(q.unsigned_abs());
-        Some(max_loss_per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty)
+        Some(PerShare::new(max_loss_per_share).to_per_contract().value() * qty)
     }
 
     fn condor_margin(&self, legs: &[OptionLegInput]) -> Option<Decimal> {
@@ -568,7 +567,7 @@ impl RegTOptionEngine {
         }
 
         let net_cost_per_share = sorted.iter().fold(Decimal::ZERO, |acc, leg| {
-            acc + Decimal::from(leg.qty.signum()) * leg.mark_premium
+            acc + Decimal::from(leg.qty.signum()) * leg.mark_premium.value()
         });
         let breakpoints = [
             Decimal::ZERO,
@@ -593,7 +592,7 @@ impl RegTOptionEngine {
 
         let max_loss_per_share = (-min_pnl).max(Decimal::ZERO);
         let qty = Decimal::from(q.unsigned_abs());
-        Some(max_loss_per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty)
+        Some(PerShare::new(max_loss_per_share).to_per_contract().value() * qty)
     }
 
     fn iron_condor_margin(&self, legs: &[OptionLegInput]) -> Option<Decimal> {
@@ -635,22 +634,23 @@ impl RegTOptionEngine {
         }
 
         let net_cost_per_share = legs.iter().fold(Decimal::ZERO, |acc, leg| {
-            acc + Decimal::from(leg.qty.signum()) * leg.mark_premium
+            acc + Decimal::from(leg.qty.signum()) * leg.mark_premium.value()
         });
         let put_wing = p_high.strike - p_low.strike;
         let call_wing = c_high.strike - c_low.strike;
-        let per_share = if q > 0 {
+        let per_contract = |per_share: Decimal| PerShare::new(per_share).to_per_contract();
+        let margin = if q > 0 {
             self.calc.iron_condor_margin(
-                (-net_cost_per_share).max(Decimal::ZERO),
-                put_wing,
-                call_wing,
+                per_contract((-net_cost_per_share).max(Decimal::ZERO)),
+                per_contract(put_wing),
+                per_contract(call_wing),
             )
         } else {
             self.calc
-                .debit_spread_margin(net_cost_per_share.max(Decimal::ZERO))
+                .debit_spread_margin(per_contract(net_cost_per_share.max(Decimal::ZERO)))
         };
 
-        Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * Decimal::from(q.unsigned_abs()))
+        Some(margin.value() * Decimal::from(q.unsigned_abs()))
     }
 
     fn calendar_spread_margin(&self, legs: &[OptionLegInput], spot: Decimal) -> Option<Decimal> {
@@ -687,12 +687,12 @@ impl RegTOptionEngine {
                 matches!(back.right, OptionRight::Call),
             )
         } else {
-            let net_premium = Decimal::from(left.qty.signum()) * left.mark_premium
-                + Decimal::from(right.qty.signum()) * right.mark_premium;
-            net_premium.abs()
+            let net_premium = Decimal::from(left.qty.signum()) * left.mark_premium.value()
+                + Decimal::from(right.qty.signum()) * right.mark_premium.value();
+            PerShare::new(net_premium.abs())
         };
 
-        Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty)
+        Some(per_share.to_per_contract().value() * qty)
     }
 
     fn calendar_straddle_margin(&self, legs: &[OptionLegInput], spot: Decimal) -> Option<Decimal> {
@@ -733,15 +733,15 @@ impl RegTOptionEngine {
             let per_share =
                 self.calc
                     .short_strangle_margin(call_prem, put_prem, spot, call.strike, put.strike);
-            return Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty);
+            return Some(per_share.to_per_contract().value() * qty);
         }
 
         if back_legs.iter().all(|l| l.qty > 0) && front_legs.iter().all(|l| l.qty < 0) {
             let net_premium = legs.iter().fold(Decimal::ZERO, |acc, leg| {
-                acc + (Decimal::from(leg.qty.signum()) * leg.mark_premium)
+                acc + (Decimal::from(leg.qty.signum()) * leg.mark_premium.value())
             });
-            let per_share = net_premium.abs();
-            return Some(per_share * Decimal::from(CONTRACT_MULTIPLIER) * qty);
+            let per_share = PerShare::new(net_premium.abs());
+            return Some(per_share.to_per_contract().value() * qty);
         }
 
         None
@@ -820,7 +820,7 @@ mod tests {
             strike,
             expiry,
             qty,
-            mark_premium,
+            mark_premium: PerShare::new(mark_premium),
         }
     }
 

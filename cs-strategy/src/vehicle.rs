@@ -1,6 +1,7 @@
 //! Payoff vehicle specifications, declarative leg specs, expiry slot resolution,
 //! and composed strategy adapter.
 
+use cs_domain::PerShare;
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
@@ -581,10 +582,11 @@ impl VehicleBuilder {
             .topological_order()
             .map_err(SelectionError::UnsupportedStrategy)?;
 
-        let spot_f64 = ctx.spot.to_f64();
-        if !spot_f64.is_finite() || spot_f64 <= 0.0 {
-            return Err(SelectionError::NoStrikes);
-        }
+        let spot_f64 = ctx
+            .spot
+            .try_to_f64()
+            .filter(|v| *v > 0.0)
+            .ok_or(SelectionError::NoStrikes)?;
 
         let entry_date = ctx.entry_time.date_naive();
         let mut expirations = ctx.surface.expirations();
@@ -692,8 +694,7 @@ impl VehicleBuilder {
             )));
         }
 
-        let spot_f64 = ctx.spot.to_f64();
-        if !spot_f64.is_finite() || spot_f64 <= 0.0 {
+        if ctx.spot.try_to_f64().is_none_or(|v| v <= 0.0) {
             return Err(SelectionError::NoStrikes);
         }
 
@@ -810,7 +811,7 @@ impl VehicleBuilder {
             spec.direction,
             spec.option_type,
             built_legs,
-            wing_width_abs,
+            wing_width_abs.map(PerShare::new),
             is_asymmetric_wings,
         )
         .map_err(Into::into)
@@ -1000,7 +1001,7 @@ fn build_four_strike_trade(
         spec.direction,
         spec.option_type,
         built_legs,
-        wing_width_abs,
+        wing_width_abs.map(PerShare::new),
         is_asymmetric_wings,
     )
     .map_err(Into::into)
@@ -1115,7 +1116,7 @@ fn resolve_offset_target(
     center: Strike,
     is_upper: bool,
 ) -> Result<f64, SelectionError> {
-    let spot_f64 = spot.to_f64();
+    let spot_f64 = spot.try_to_f64().ok_or(SelectionError::NoStrikes)?;
     match spec {
         WingWidthSpec::Absolute(width) => {
             let signed = if is_upper { width } else { -width };
@@ -1504,8 +1505,9 @@ mod tests {
         assert_eq!(t50.center_strike().unwrap().value(), Decimal::from(50));
         assert!(t50.lower_strike().unwrap().value() < Decimal::from(50));
         assert!(t50.upper_strike().unwrap().value() > Decimal::from(50));
-        let pct_w50: f64 = f64::try_from(t50.wing_width_abs.unwrap()).unwrap() / 50.0;
-        let pct_w2000: f64 = f64::try_from(t2000.wing_width_abs.unwrap()).unwrap() / 2000.0;
+        let pct_w50: f64 = f64::try_from(t50.wing_width_abs().unwrap().value()).unwrap() / 50.0;
+        let pct_w2000: f64 =
+            f64::try_from(t2000.wing_width_abs().unwrap().value()).unwrap() / 2000.0;
         assert!((pct_w50 - 0.05).abs() <= 0.02);
         assert!((pct_w2000 - 0.05).abs() <= 0.01);
 
@@ -1620,7 +1622,7 @@ mod tests {
 
         let leg_sig = |t: &StructuredTrade| -> Vec<(Decimal, NaiveDate, CallPut, LegPosition)> {
             let mut v: Vec<_> = t
-                .legs
+                .legs_slice()
                 .iter()
                 .map(|(l, p)| (l.strike.value(), l.expiration, l.option_type, *p))
                 .collect();
@@ -2362,7 +2364,7 @@ mod tests {
 
         let leg_sig = |t: &StructuredTrade| -> Vec<(Decimal, CallPut, LegPosition)> {
             let mut v: Vec<_> = t
-                .legs
+                .legs_slice()
                 .iter()
                 .map(|(l, p)| (l.strike.value(), l.option_type, *p))
                 .collect();
@@ -2434,8 +2436,11 @@ mod tests {
             assert_eq!(trade.center_strike(), None, "{id}");
             assert_eq!(trade.lower_strike().unwrap().value(), Decimal::from(90));
             assert_eq!(trade.upper_strike().unwrap().value(), Decimal::from(110));
-            assert_eq!(trade.wing_width_abs, Some(Decimal::from(5)));
-            assert!(!trade.is_asymmetric_wings);
+            assert_eq!(
+                trade.wing_width_abs(),
+                Some(Decimal::from(5)).map(PerShare::new)
+            );
+            assert!(!trade.is_asymmetric_wings());
 
             // PctOfSpot (0.05 on spot=100) produces identical strikes
             let spec_pct = VehicleSpec::parse(id, pct5, Some(pct5)).unwrap();
@@ -2454,7 +2459,11 @@ mod tests {
             let spec = VehicleSpec::parse("iron-condor-short", wing, Some(body)).unwrap();
             let trade = VehicleBuilder::build_trade(&spec, &ctx, &selector)
                 .unwrap_or_else(|e| panic!("{label} failed: {e}"));
-            let mut ks: Vec<Decimal> = trade.legs.iter().map(|(l, _)| l.strike.value()).collect();
+            let mut ks: Vec<Decimal> = trade
+                .legs_slice()
+                .iter()
+                .map(|(l, _)| l.strike.value())
+                .collect();
             ks.sort();
             assert!(
                 ks[0] < ks[1]
@@ -2486,8 +2495,11 @@ mod tests {
             asym_trade.upper_strike().unwrap().value(),
             Decimal::from(110)
         );
-        assert_eq!(asym_trade.wing_width_abs, Some(Decimal::from(15)));
-        assert!(asym_trade.is_asymmetric_wings);
+        assert_eq!(
+            asym_trade.wing_width_abs(),
+            Some(Decimal::from(15)).map(PerShare::new)
+        );
+        assert!(asym_trade.is_asymmetric_wings());
 
         // Collapsed inner-to-ATM: [90, 100, 110] with body=1, wing=5
         let coarse_surf = make_surface(entry, 100.0, &[front], &[90.0, 100.0, 110.0], 0.35);

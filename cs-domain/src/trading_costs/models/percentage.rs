@@ -94,7 +94,7 @@ impl TradingCostCalculator for PercentageOfPremiumSlippage {
         let leg_cost: Decimal = context
             .legs
             .iter()
-            .map(|leg| self.calculate_leg_cost(leg.price))
+            .map(|leg| self.calculate_leg_cost(leg.price.value()))
             .sum();
 
         let total =
@@ -136,6 +136,7 @@ mod tests {
     use super::*;
     use crate::trading_costs::LegContext;
     use crate::value_objects::StructureKind;
+    use crate::PerShare;
     use chrono::Utc;
 
     #[test]
@@ -144,8 +145,8 @@ mod tests {
 
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(2.00), None), // $2.00 call
-                LegContext::long(dec!(2.00), None), // $2.00 put
+                LegContext::long(PerShare::new(dec!(2.00)), None), // $2.00 call
+                LegContext::long(PerShare::new(dec!(2.00)), None), // $2.00 put
             ],
             "TEST".to_string(),
             100.0,
@@ -164,7 +165,7 @@ mod tests {
 
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(0.05), None), // Very cheap option
+                LegContext::long(PerShare::new(dec!(0.05)), None), // Very cheap option
             ],
             "TEST".to_string(),
             100.0,
@@ -184,7 +185,7 @@ mod tests {
 
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(20.00), None), // Expensive option
+                LegContext::long(PerShare::new(dec!(20.00)), None), // Expensive option
             ],
             "TEST".to_string(),
             100.0,

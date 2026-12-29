@@ -37,12 +37,13 @@ pub use strike_selection::{
     TradeSelectionCriteria,
 };
 pub use value_objects::{
-    count_degraded_enrichments, count_degraded_trades, AtmIvConfig, AtmIvObservation, AtmMethod,
-    CalendarArbPolicy, CallPut, ConditionPricingConfig, DeepItmPolicy, DensityFill, EarningsTime,
-    EnrichmentDegradation, EquityBar, FailureReason, FillPolicy, HvConfig, IvInterpolationMethod,
-    LegSources, LegSpec, LegStrikeSpec, MissingQuotePolicy, OptionBar, PriceSource,
-    PricingConditionTag, SpotPrice, Strike, StructureKind, SurfaceFeatureSnapshot, TimingConfig,
-    TradeDirection, ValidationError, WingSide, WingWidthSpec,
+    count_degraded_enrichments, count_degraded_trades, decimal_to_f64, AtmIvConfig,
+    AtmIvObservation, AtmMethod, CalendarArbPolicy, CallPut, ConditionPricingConfig, DeepItmPolicy,
+    DensityFill, EarningsTime, EnrichmentDegradation, EquityBar, FailureReason, FillPolicy,
+    HvConfig, IvInterpolationMethod, LegSources, LegSpec, LegStrikeSpec, MissingQuotePolicy,
+    OptionBar, PerContract, PerShare, PriceSource, PricingConditionTag, SpotPrice, Strike,
+    StructureKind, SurfaceFeatureSnapshot, TimingConfig, TradeDirection, ValidationError, WingSide,
+    WingWidthSpec,
 };
 
 pub use accounting::{

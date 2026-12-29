@@ -5,10 +5,10 @@ use cs_domain::entities::cost_impls::pnl_pct_on;
 use cs_domain::trade::{CompositeTrade, LegPosition};
 use cs_domain::{
     CallPut, EarningsEvent, LegExecutionRecord, MarginCalculator, StructureKind, StructuredTrade,
-    StructuredTradeResult, SurfaceFeatureSnapshot, TradeDirection, CONTRACT_MULTIPLIER,
+    StructuredTradeResult, SurfaceFeatureSnapshot, TradeDirection,
 };
+use cs_domain::{PerContract, PerShare};
 use cs_pricing::composite_pricer::CompositePricing;
-use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 
 use super::traits::ExecutableTrade;
@@ -24,34 +24,36 @@ pub fn validate_structured_entry(
     pricing: &CompositePricing,
     config: &ExecutionConfig,
 ) -> Result<(), ExecutionError> {
-    if trade.legs.is_empty() {
+    if trade.legs_slice().is_empty() {
         return Err(ExecutionError::InvalidSpread(format!(
             "Structured trade {} has no legs",
-            trade.vehicle_id
+            trade.vehicle_id()
         )));
     }
-    if pricing.legs.len() != trade.legs.len() {
+    if pricing.legs.len() != trade.legs_slice().len() {
         return Err(ExecutionError::InvalidSpread(format!(
             "Structured trade leg count mismatch for {}: priced {} vs trade {}",
-            trade.vehicle_id,
+            trade.vehicle_id(),
             pricing.legs.len(),
-            trade.legs.len()
+            trade.legs_slice().len()
         )));
     }
 
     trade.validate_entry(pricing, config)?;
 
-    match trade.direction {
-        TradeDirection::Long if pricing.net_cost <= Decimal::ZERO => {
+    match trade.direction() {
+        TradeDirection::Long if pricing.net_cost <= PerShare::ZERO => {
             Err(ExecutionError::InvalidSpread(format!(
                 "Invalid long {} entry: net_cost={} (expected positive debit)",
-                trade.vehicle_id, pricing.net_cost
+                trade.vehicle_id(),
+                pricing.net_cost
             )))
         }
-        TradeDirection::Short if pricing.net_cost >= Decimal::ZERO => {
+        TradeDirection::Short if pricing.net_cost >= PerShare::ZERO => {
             Err(ExecutionError::InvalidSpread(format!(
                 "Invalid short {} entry: net_cost={} (expected negative credit)",
-                trade.vehicle_id, pricing.net_cost
+                trade.vehicle_id(),
+                pricing.net_cost
             )))
         }
         _ => Ok(()),
@@ -61,14 +63,13 @@ pub fn validate_structured_entry(
 fn capital_required_per_contract(
     trade: &StructuredTrade,
     entry_pricing: &CompositePricing,
-    entry_net_cost: Decimal,
-    theoretical_max_loss: Option<Decimal>,
+    entry_net_cost: PerContract,
+    theoretical_max_loss: Option<PerContract>,
     entry_spot: f64,
-) -> Option<Decimal> {
+) -> Option<PerContract> {
     let calc = MarginCalculator::default();
-    let mult = Decimal::from(CONTRACT_MULTIPLIER);
 
-    if entry_net_cost >= Decimal::ZERO {
+    if entry_net_cost >= PerContract::ZERO {
         let required = match theoretical_max_loss {
             Some(ml) => entry_net_cost.max(ml),
             None => entry_net_cost,
@@ -78,20 +79,24 @@ fn capital_required_per_contract(
 
     let credit = entry_net_cost.abs();
 
-    if trade.structure_kind == StructureKind::IronButterfly {
-        if let Some(wing_width) = trade.wing_width_abs {
-            return Some(calc.iron_butterfly_margin(credit, wing_width * mult));
+    if trade.structure_kind() == StructureKind::IronButterfly {
+        if let Some(wing_width) = trade.wing_width_abs() {
+            return Some(calc.iron_butterfly_margin(credit, wing_width.to_per_contract()));
         }
     }
 
-    if trade.structure_kind == StructureKind::IronCondor
-        && trade.direction == TradeDirection::Short
-        && trade.legs.len() == 4
+    if trade.structure_kind() == StructureKind::IronCondor
+        && trade.direction() == TradeDirection::Short
+        && trade.legs_slice().len() == 4
     {
-        let mut strikes: Vec<Decimal> = trade.legs.iter().map(|(l, _)| l.strike.value()).collect();
+        let mut strikes: Vec<Decimal> = trade
+            .legs_slice()
+            .iter()
+            .map(|(l, _)| l.strike.value())
+            .collect();
         strikes.sort();
-        let put_wing = (strikes[1] - strikes[0]) * mult;
-        let call_wing = (strikes[3] - strikes[2]) * mult;
+        let put_wing = PerShare::new(strikes[1] - strikes[0]).to_per_contract();
+        let call_wing = PerShare::new(strikes[3] - strikes[2]).to_per_contract();
         return Some(calc.iron_condor_margin(credit, put_wing, call_wing));
     }
 
@@ -106,16 +111,16 @@ fn capital_required_per_contract(
         .ok()
         .filter(|s| *s > Decimal::ZERO)?;
 
-    if trade.legs.len() != entry_pricing.legs.len() {
+    if trade.legs_slice().len() != entry_pricing.legs.len() {
         return None;
     }
 
-    match trade.structure_kind {
-        StructureKind::Straddle if trade.legs.len() == 2 => {
+    match trade.structure_kind() {
+        StructureKind::Straddle if trade.legs_slice().len() == 2 => {
             let mut call_prem = None;
             let mut put_prem = None;
             let mut strike = None;
-            for ((leg, _), (lp, _)) in trade.legs.iter().zip(entry_pricing.legs.iter()) {
+            for ((leg, _), (lp, _)) in trade.legs_slice().iter().zip(entry_pricing.legs.iter()) {
                 strike.get_or_insert(leg.strike.value());
                 match leg.option_type {
                     CallPut::Call => call_prem = Some(lp.price),
@@ -123,31 +128,33 @@ fn capital_required_per_contract(
                 }
             }
             match (call_prem, put_prem, strike) {
-                (Some(c), Some(p), Some(k)) => {
-                    Some(calc.short_straddle_margin(c, p, spot_dec, k) * mult)
-                }
+                (Some(c), Some(p), Some(k)) => Some(
+                    calc.short_straddle_margin(c, p, spot_dec, k)
+                        .to_per_contract(),
+                ),
                 (None, _, _) | (_, None, _) | (_, _, None) => None,
             }
         }
-        StructureKind::Strangle if trade.legs.len() == 2 => {
+        StructureKind::Strangle if trade.legs_slice().len() == 2 => {
             let mut call_leg = None;
             let mut put_leg = None;
-            for ((leg, _), (lp, _)) in trade.legs.iter().zip(entry_pricing.legs.iter()) {
+            for ((leg, _), (lp, _)) in trade.legs_slice().iter().zip(entry_pricing.legs.iter()) {
                 match leg.option_type {
                     CallPut::Call => call_leg = Some((lp.price, leg.strike.value())),
                     CallPut::Put => put_leg = Some((lp.price, leg.strike.value())),
                 }
             }
             match (call_leg, put_leg) {
-                (Some((cp, ck)), Some((pp, pk))) => {
-                    Some(calc.short_strangle_margin(cp, pp, spot_dec, ck, pk) * mult)
-                }
+                (Some((cp, ck)), Some((pp, pk))) => Some(
+                    calc.short_strangle_margin(cp, pp, spot_dec, ck, pk)
+                        .to_per_contract(),
+                ),
                 (None, _) | (_, None) => None,
             }
         }
         StructureKind::Calendar | StructureKind::CalendarStraddle => {
             let short_legs: Vec<_> = trade
-                .legs
+                .legs_slice()
                 .iter()
                 .zip(entry_pricing.legs.iter())
                 .filter(|((_, pos), _)| *pos == LegPosition::Short)
@@ -160,7 +167,10 @@ fn capital_required_per_contract(
                 let c = short_legs.iter().find(|(_, _, t)| *t == CallPut::Call);
                 let p = short_legs.iter().find(|(_, _, t)| *t == CallPut::Put);
                 if let (Some((cp, ck, _)), Some((pp, pk, _))) = (c, p) {
-                    return Some(calc.short_strangle_margin(*cp, *pp, spot_dec, *ck, *pk) * mult);
+                    return Some(
+                        calc.short_strangle_margin(*cp, *pp, spot_dec, *ck, *pk)
+                            .to_per_contract(),
+                    );
                 }
             }
             Some(
@@ -169,8 +179,8 @@ fn capital_required_per_contract(
                     .map(|(prem, k, opt)| {
                         calc.naked_short_equity_margin(prem, spot_dec, k, opt == CallPut::Call)
                     })
-                    .sum::<Decimal>()
-                    * mult,
+                    .fold(PerShare::ZERO, |acc, m| acc + m)
+                    .to_per_contract(),
             )
         }
         StructureKind::Straddle | StructureKind::Strangle => None,
@@ -184,19 +194,19 @@ fn capital_required_per_contract(
 
 fn has_static_arb_violation(
     trade: &StructuredTrade,
-    entry_net_cost_per_share: Decimal,
-    exit_net_cost: Decimal,
-    gross_pnl: Decimal,
-    theoretical_max_loss: Option<Decimal>,
+    entry_net_cost_per_share: PerShare,
+    exit_net_cost: PerContract,
+    gross_pnl: PerContract,
+    theoretical_max_loss: Option<PerContract>,
 ) -> bool {
     let entry_violation = trade.has_entry_static_arb_violation(entry_net_cost_per_share);
-    let exit_violation = match trade.structure_kind {
+    let exit_violation = match trade.structure_kind() {
         // Call calendars only, for the reason given on the entry rule.
         StructureKind::Calendar => {
-            trade.option_type == CallPut::Call
-                && match trade.direction {
-                    TradeDirection::Long => exit_net_cost < Decimal::ZERO,
-                    TradeDirection::Short => exit_net_cost > Decimal::ZERO,
+            trade.option_type() == CallPut::Call
+                && match trade.direction() {
+                    TradeDirection::Long => exit_net_cost < PerContract::ZERO,
+                    TradeDirection::Short => exit_net_cost > PerContract::ZERO,
                 }
         }
         StructureKind::CalendarStraddle => false,
@@ -207,20 +217,20 @@ fn has_static_arb_violation(
         | StructureKind::Condor
         | StructureKind::IronCondor
         | StructureKind::Vertical => {
-            let exceeded_max_loss =
-                theoretical_max_loss.is_some_and(|ml| gross_pnl < -ml - Decimal::ONE);
-            let inverted_exit = match trade.direction {
+            let exceeded_max_loss = theoretical_max_loss
+                .is_some_and(|ml| gross_pnl < -ml - PerContract::new(Decimal::ONE));
+            let inverted_exit = match trade.direction() {
                 TradeDirection::Long => {
                     trade
-                        .unclamped_min_terminal_pnl_per_share(Decimal::ZERO)
-                        .is_some_and(|min_payoff| min_payoff >= Decimal::ZERO)
-                        && exit_net_cost < Decimal::ZERO
+                        .unclamped_min_terminal_pnl_per_share(PerShare::ZERO)
+                        .is_some_and(|min_payoff| min_payoff >= PerShare::ZERO)
+                        && exit_net_cost < PerContract::ZERO
                 }
                 TradeDirection::Short => {
                     trade
-                        .unclamped_max_terminal_pnl_per_share(Decimal::ZERO)
-                        .is_some_and(|max_payoff| max_payoff <= Decimal::ZERO)
-                        && exit_net_cost > Decimal::ZERO
+                        .unclamped_max_terminal_pnl_per_share(PerShare::ZERO)
+                        .is_some_and(|max_payoff| max_payoff <= PerShare::ZERO)
+                        && exit_net_cost > PerContract::ZERO
                 }
             };
             exceeded_max_loss || inverted_exit
@@ -298,7 +308,7 @@ impl ExecutableTrade for StructuredTrade {
     }
 
     fn structure_kind(&self) -> StructureKind {
-        self.structure_kind
+        self.structure_kind()
     }
 
     fn validate_entry(
@@ -325,17 +335,19 @@ impl ExecutableTrade for StructuredTrade {
             }
         }
 
-        if pricing.net_cost == Decimal::ZERO {
+        if pricing.net_cost == PerShare::ZERO {
             return Err(ExecutionError::InvalidSpread(
                 "Entry net_cost cannot be zero".to_string(),
             ));
         }
 
-        let min_cost = config.min_entry_cost.for_structure(self.structure_kind);
-        if pricing.net_cost.abs() < min_cost {
+        let min_cost = config.min_entry_cost.for_structure(self.structure_kind());
+        if pricing.net_cost.abs().value() < min_cost {
             return Err(ExecutionError::InvalidSpread(format!(
                 "Entry |net_cost| too small for {:?}: |{}| < {}",
-                self.structure_kind, pricing.net_cost, min_cost
+                self.structure_kind(),
+                pricing.net_cost,
+                min_cost
             )));
         }
 
@@ -349,13 +361,12 @@ impl ExecutableTrade for StructuredTrade {
         output: &SimulationOutput,
         event: Option<&EarningsEvent>,
     ) -> StructuredTradeResult {
-        let mult = Decimal::from(CONTRACT_MULTIPLIER);
-        let entry_net_cost = entry_pricing.net_cost * mult;
-        let exit_net_cost = exit_pricing.net_cost * mult;
+        let entry_net_cost = entry_pricing.net_cost.to_per_contract();
+        let exit_net_cost = exit_pricing.net_cost.to_per_contract();
         let gross_pnl = exit_net_cost - entry_net_cost;
         let theoretical_max_loss = self
             .theoretical_max_loss_per_share(entry_pricing.net_cost)
-            .map(|ml| ml * mult);
+            .map(PerShare::to_per_contract);
         let capital_required_val = capital_required_per_contract(
             self,
             &entry_pricing,
@@ -370,10 +381,10 @@ impl ExecutableTrade for StructuredTrade {
             gross_pnl,
             theoretical_max_loss,
         );
-        let pnl_pct = pnl_pct_on(gross_pnl, entry_net_cost);
+        let pnl_pct = pnl_pct_on(gross_pnl.value(), entry_net_cost.value());
         let ret_on_max_loss_pct = theoretical_max_loss
-            .filter(|ml| *ml > Decimal::ZERO)
-            .map(|ml| gross_pnl / ml * Decimal::from(100));
+            .filter(|ml| *ml > PerContract::ZERO)
+            .map(|ml| gross_pnl.value() / ml.value() * Decimal::from(100));
 
         let front_expiry = self.front_expiry();
         let back_expiry = self.back_expiry();
@@ -412,8 +423,8 @@ impl ExecutableTrade for StructuredTrade {
         };
 
         let wing_width_pct_spot = if spot_valid {
-            self.wing_width_abs
-                .and_then(|w| w.to_f64())
+            self.wing_width_abs()
+                .and_then(PerShare::checked_to_f64)
                 .map(|wf| wf / output.entry_spot * 100.0)
         } else {
             None
@@ -442,11 +453,11 @@ impl ExecutableTrade for StructuredTrade {
                 &entry_pricing,
                 &exit_pricing,
                 output,
-                gross_pnl,
+                gross_pnl.value(),
             );
 
         let legs: Vec<LegExecutionRecord> = self
-            .legs
+            .legs_slice()
             .iter()
             .zip(entry_pricing.legs.iter())
             .zip(exit_pricing.legs.iter())
@@ -471,24 +482,24 @@ impl ExecutableTrade for StructuredTrade {
 
         StructuredTradeResult {
             signal_name: String::new(),
-            vehicle_id: self.vehicle_id.clone(),
-            structure_kind: self.structure_kind,
-            direction: self.direction,
-            option_type: self.option_type,
+            vehicle_id: self.vehicle_id().to_string(),
+            structure_kind: self.structure_kind(),
+            direction: self.direction(),
+            option_type: self.option_type(),
             symbol: resolved_symbol.to_string(),
             earnings_date: event.map(|e| e.earnings_date),
             earnings_time: event.map(|e| e.earnings_time),
             entry_time: output.entry_time,
             exit_time: output.exit_time,
-            n_legs: self.legs.len(),
+            n_legs: self.legs_slice().len(),
             center_strike: self.center_strike(),
             lower_strike: self.lower_strike(),
             upper_strike: self.upper_strike(),
             front_expiry,
             back_expiry,
-            wing_width_abs: self.wing_width_abs,
+            wing_width_abs: self.wing_width_abs(),
             wing_width_pct_spot,
-            is_asymmetric_wings: self.is_asymmetric_wings,
+            is_asymmetric_wings: self.is_asymmetric_wings(),
             surface_features: SurfaceFeatureSnapshot::default(),
             iv_entry,
             iv_exit,
@@ -520,7 +531,7 @@ impl ExecutableTrade for StructuredTrade {
             vega_pct_spot,
             theta_pct_spot,
             gross_pnl,
-            trading_costs: Decimal::ZERO,
+            trading_costs: PerContract::ZERO,
             pnl: gross_pnl,
             pnl_pct,
             ret_on_max_loss_pct,
@@ -531,11 +542,11 @@ impl ExecutableTrade for StructuredTrade {
             position_attribution: None,
             bpr_timeline: None,
             daily_marks: None,
-            delta_pnl,
-            gamma_pnl,
-            theta_pnl,
-            vega_pnl,
-            unexplained_pnl,
+            delta_pnl: delta_pnl.map(PerContract::new),
+            gamma_pnl: gamma_pnl.map(PerContract::new),
+            theta_pnl: theta_pnl.map(PerContract::new),
+            vega_pnl: vega_pnl.map(PerContract::new),
+            unexplained_pnl: unexplained_pnl.map(PerContract::new),
             degraded_enrichments: std::collections::BTreeSet::new(),
             success: true,
         }
@@ -569,7 +580,7 @@ mod tests {
 
     fn lp(price: Decimal, iv: Option<f64>, exp: NaiveDate, greeks: Option<Greeks>) -> LegPricing {
         LegPricing {
-            price,
+            price: PerShare::new(price),
             iv,
             greeks,
             expiration: exp,
@@ -602,7 +613,7 @@ mod tests {
                 (leg(dec(110), exp, CallPut::Call), LegPosition::Short),
                 (leg(dec(90), exp, CallPut::Put), LegPosition::Short),
             ],
-            Some(dec(10)),
+            Some(PerShare::new(dec(10))),
             false,
         )
         .unwrap();
@@ -617,7 +628,7 @@ mod tests {
                 (leg(dec(110), exp, CallPut::Call), LegPosition::Long),
                 (leg(dec(90), exp, CallPut::Put), LegPosition::Long),
             ],
-            Some(dec(10)),
+            Some(PerShare::new(dec(10))),
             false,
         )
         .unwrap();
@@ -763,10 +774,13 @@ mod tests {
         let res = cal.to_result(cal_entry, cal_exit, &out, None);
 
         assert!(res.is_0dte_exit);
-        assert_eq!(res.entry_net_cost, dec(200));
-        assert_eq!(res.exit_net_cost, dec(250));
-        assert_eq!(res.gross_pnl, dec(50));
-        assert_eq!(res.capital_required_val, Some(dec(200)));
+        assert_eq!(res.entry_net_cost, PerContract::new(dec(200)));
+        assert_eq!(res.exit_net_cost, PerContract::new(dec(250)));
+        assert_eq!(res.gross_pnl, PerContract::new(dec(50)));
+        assert_eq!(
+            res.capital_required_val,
+            Some(dec(200)).map(PerContract::new)
+        );
         assert_eq!(res.theoretical_max_loss, None);
         assert!(!res.has_static_arb_violation);
         assert!((res.front_vega.unwrap() - (-0.10)).abs() < 1e-12);
@@ -790,7 +804,7 @@ mod tests {
                 (leg(dec(110), back, CallPut::Call), LegPosition::Long),
                 (leg(dec(90), back, CallPut::Put), LegPosition::Long),
             ],
-            Some(dec(10)),
+            Some(PerShare::new(dec(10))),
             false,
         )
         .unwrap();
@@ -834,7 +848,10 @@ mod tests {
         ]);
         let st_out = SimulationOutput::new(entry, exit_0dte, 99.46, 100.0, None, exit_0dte);
         let st_res = straddle.to_result(st_entry, st_exit, &st_out, None);
-        assert_eq!(st_res.capital_required_val, Some(dec2(290420)));
+        assert_eq!(
+            st_res.capital_required_val,
+            Some(dec2(290420)).map(PerContract::new)
+        );
         assert!(!st_res.has_static_arb_violation);
         assert_eq!(
             ExecutableTrade::structure_kind(&straddle),
@@ -900,7 +917,7 @@ mod tests {
                 (leg(dec(100), back, CallPut::Call), LegPosition::Short),
                 (leg(dec(115), back, CallPut::Call), LegPosition::Long),
             ],
-            Some(dec(15)),
+            Some(PerShare::new(dec(15))),
             true,
         )
         .unwrap();
@@ -917,10 +934,16 @@ mod tests {
             (lp(dec(2), Some(0.30), back, None), LegPosition::Long),
         ]);
         let asym_res = asym_bfly.to_result(asym_entry, asym_exit, &out, None);
-        assert_eq!(asym_res.entry_net_cost, dec(200));
-        assert_eq!(asym_res.exit_net_cost, dec(-100));
-        assert_eq!(asym_res.theoretical_max_loss, Some(dec(700)));
-        assert_eq!(asym_res.capital_required_val, Some(dec(700)));
+        assert_eq!(asym_res.entry_net_cost, PerContract::new(dec(200)));
+        assert_eq!(asym_res.exit_net_cost, PerContract::new(dec(-100)));
+        assert_eq!(
+            asym_res.theoretical_max_loss,
+            Some(dec(700)).map(PerContract::new)
+        );
+        assert_eq!(
+            asym_res.capital_required_val,
+            Some(dec(700)).map(PerContract::new)
+        );
         assert!(!asym_res.has_static_arb_violation);
         assert_eq!(asym_res.wing_width_pct_spot, Some(15.0));
         assert_eq!(
@@ -1011,7 +1034,7 @@ mod tests {
                 (leg(dec(100), back, CallPut::Call), LegPosition::Long),
                 (leg(dec(110), back, CallPut::Call), LegPosition::Short),
             ],
-            Some(dec(10)),
+            Some(PerShare::new(dec(10))),
             false,
         )
         .unwrap();
@@ -1127,15 +1150,18 @@ mod tests {
                     underlying_symbol: "TEST".to_string(),
                     underlying_spot: dec(100),
                     option_legs: vec![
-                        input(OptionRight::Call, dec(110), dec(2)),
-                        input(OptionRight::Put, dec(90), dec(3)),
+                        input(OptionRight::Call, dec(110), PerShare::new(dec(2))),
+                        input(OptionRight::Put, dec(90), PerShare::new(dec(3))),
                     ],
                     hedge: None,
                 },
                 &config,
             )
             .option_initial;
-        assert_eq!(settled.capital_required_val, Some(reg_t));
+        assert_eq!(
+            settled.capital_required_val,
+            Some(reg_t).map(PerContract::new)
+        );
     }
 
     #[test]
@@ -1219,14 +1245,11 @@ mod tests {
     }
 
     #[test]
-    fn malformed_short_straddle_has_no_capital_figure() {
-        let entry = chrono::Utc
-            .with_ymd_and_hms(2025, 2, 10, 20, 55, 0)
-            .unwrap();
+    fn malformed_short_straddle_cannot_be_built() {
         let expiry = ymd(2025, 3, 19);
-        let out = SimulationOutput::new(entry, entry, 100.0, 100.0, None, entry);
         for rights in [
             &[CallPut::Call, CallPut::Call][..],
+            &[CallPut::Put, CallPut::Put][..],
             &[CallPut::Call, CallPut::Put, CallPut::Call][..],
         ] {
             let trade = StructuredTrade::new(
@@ -1240,16 +1263,8 @@ mod tests {
                     .collect(),
                 None,
                 false,
-            )
-            .unwrap();
-            let pricing = CompositePricing::from_legs(
-                rights
-                    .iter()
-                    .map(|_| (lp(dec(3), Some(0.40), expiry, None), LegPosition::Short))
-                    .collect(),
             );
-            let res = trade.to_result(pricing.clone(), pricing, &out, None);
-            assert_eq!(res.capital_required_val, None, "{rights:?}");
+            assert!(trade.is_err(), "{rights:?}");
         }
     }
 
@@ -1288,10 +1303,13 @@ mod tests {
             (lp(dec(1), Some(0.30), back, None), LegPosition::Short),
         ]);
         let ss_res = short_strangle.to_result(ss_entry, ss_exit, &out, None);
-        assert_eq!(ss_res.entry_net_cost, dec(-500));
-        assert_eq!(ss_res.gross_pnl, dec(300));
+        assert_eq!(ss_res.entry_net_cost, PerContract::new(dec(-500)));
+        assert_eq!(ss_res.gross_pnl, PerContract::new(dec(300)));
         assert_eq!(ss_res.theoretical_max_loss, None);
-        assert_eq!(ss_res.capital_required_val, Some(dec(1500)));
+        assert_eq!(
+            ss_res.capital_required_val,
+            Some(dec(1500)).map(PerContract::new)
+        );
         assert!(!ss_res.has_static_arb_violation);
 
         // Short vertical (bear call 100/110, credit $4 => max loss $6 = $600)
@@ -1304,7 +1322,7 @@ mod tests {
                 (leg(dec(100), back, CallPut::Call), LegPosition::Short),
                 (leg(dec(110), back, CallPut::Call), LegPosition::Long),
             ],
-            Some(dec(10)),
+            Some(PerShare::new(dec(10))),
             false,
         )
         .unwrap();
@@ -1317,9 +1335,15 @@ mod tests {
             (lp(dec(1), Some(0.30), back, None), LegPosition::Long),
         ]);
         let sv_res = short_vert.to_result(sv_entry, sv_exit, &out, None);
-        assert_eq!(sv_res.entry_net_cost, dec(-400));
-        assert_eq!(sv_res.theoretical_max_loss, Some(dec(600)));
-        assert_eq!(sv_res.capital_required_val, Some(dec(600)));
+        assert_eq!(sv_res.entry_net_cost, PerContract::new(dec(-400)));
+        assert_eq!(
+            sv_res.theoretical_max_loss,
+            Some(dec(600)).map(PerContract::new)
+        );
+        assert_eq!(
+            sv_res.capital_required_val,
+            Some(dec(600)).map(PerContract::new)
+        );
         assert!(!sv_res.has_static_arb_violation);
 
         // Short calendar (long front 100C @ 2, short back 100C @ 5 => naked back 100C = $2,500)
@@ -1345,9 +1369,12 @@ mod tests {
             (lp(dec(3), Some(0.30), back, None), LegPosition::Short),
         ]);
         let sc_res = short_cal.to_result(sc_entry, sc_exit, &out, None);
-        assert_eq!(sc_res.entry_net_cost, dec(-300));
+        assert_eq!(sc_res.entry_net_cost, PerContract::new(dec(-300)));
         assert_eq!(sc_res.theoretical_max_loss, None);
-        assert_eq!(sc_res.capital_required_val, Some(dec(2500)));
+        assert_eq!(
+            sc_res.capital_required_val,
+            Some(dec(2500)).map(PerContract::new)
+        );
         assert!(!sc_res.has_static_arb_violation);
 
         // Short calendar straddle (short back 100C @ 5, 100P @ 4 => naked straddle = $2,900)
@@ -1379,9 +1406,12 @@ mod tests {
             (lp(dec(2), Some(0.30), back, None), LegPosition::Short),
         ]);
         let scs_res = short_cs.to_result(scs_entry, scs_exit, &out, None);
-        assert_eq!(scs_res.entry_net_cost, dec(-500));
+        assert_eq!(scs_res.entry_net_cost, PerContract::new(dec(-500)));
         assert_eq!(scs_res.theoretical_max_loss, None);
-        assert_eq!(scs_res.capital_required_val, Some(dec(2900)));
+        assert_eq!(
+            scs_res.capital_required_val,
+            Some(dec(2900)).map(PerContract::new)
+        );
         assert!(!scs_res.has_static_arb_violation);
     }
 
@@ -1431,7 +1461,7 @@ mod tests {
 
         let s_res = structured.to_result(entry_pricing, exit_pricing, &out, None);
 
-        assert_eq!(s_res.pnl, Decimal::from(200));
+        assert_eq!(s_res.pnl, PerContract::new(Decimal::from(200)));
         assert_eq!(
             s_res.try_capital_required().unwrap().initial_requirement,
             Decimal::new(290420, 2)
@@ -1467,7 +1497,7 @@ mod tests {
                 (leg(dec(105), exp, CallPut::Call), LegPosition::Long),
                 (leg(dec(90), exp, CallPut::Put), LegPosition::Long),
             ],
-            Some(dec(10)),
+            Some(PerShare::new(dec(10))),
             true,
         )
         .unwrap();
@@ -1491,7 +1521,10 @@ mod tests {
         let out = SimulationOutput::new(entry, exit, 100.0, 100.0, None, exit);
         let res = trade.to_result(pricing.clone(), pricing, &out, None);
 
-        assert_eq!(res.theoretical_max_loss, Some(dec(700)));
+        assert_eq!(
+            res.theoretical_max_loss,
+            Some(dec(700)).map(PerContract::new)
+        );
         assert_eq!(
             res.try_capital_required().unwrap().initial_requirement,
             dec(700)
@@ -1582,29 +1615,30 @@ mod tests {
             let res = trade.to_result(entry_px.clone(), exit_px.clone(), &out, None);
             assert_eq!(
                 res.theoretical_max_loss,
-                Some(expected_ml),
+                Some(expected_ml).map(PerContract::new),
                 "{}",
-                trade.vehicle_id
+                trade.vehicle_id()
             );
             assert_eq!(
                 res.capital_required_val,
-                Some(expected_cap),
+                Some(expected_cap).map(PerContract::new),
                 "{}",
-                trade.vehicle_id
+                trade.vehicle_id()
             );
             assert_eq!(
                 res.try_capital_required().unwrap().initial_requirement,
                 expected_cap,
                 "{}",
-                trade.vehicle_id
+                trade.vehicle_id()
             );
             assert_eq!(
-                res.has_static_arb_violation, expected_arb,
+                res.has_static_arb_violation,
+                expected_arb,
                 "{}",
-                trade.vehicle_id
+                trade.vehicle_id()
             );
             let bpr_legs: Vec<OptionLegInput> = trade
-                .legs
+                .legs_slice()
                 .iter()
                 .zip(entry_px.legs.iter())
                 .map(|((l, pos), (ep, _))| OptionLegInput {
@@ -1635,7 +1669,7 @@ mod tests {
                 (snap.option_initial, snap.option_maint),
                 (expected_cap, expected_cap),
                 "BPR parity {}",
-                trade.vehicle_id
+                trade.vehicle_id()
             );
         };
 
@@ -1651,7 +1685,7 @@ mod tests {
                 (leg(dec(105), exp, CallPut::Call), LegPosition::Short),
                 (leg(dec(110), exp, CallPut::Call), LegPosition::Long),
             ],
-            Some(dec(5)),
+            Some(PerShare::new(dec(5))),
             false,
         )
         .unwrap();
@@ -1697,7 +1731,7 @@ mod tests {
                 (leg(dec(105), exp, CallPut::Call), LegPosition::Short),
                 (leg(dec(120), exp, CallPut::Call), LegPosition::Long),
             ],
-            Some(dec(15)),
+            Some(PerShare::new(dec(15))),
             true,
         )
         .unwrap();
@@ -1734,7 +1768,7 @@ mod tests {
                 (leg(dec(105), exp, CallPut::Call), LegPosition::Long),
                 (leg(dec(120), exp, CallPut::Call), LegPosition::Short),
             ],
-            Some(dec(15)),
+            Some(PerShare::new(dec(15))),
             true,
         )
         .unwrap();
@@ -1765,7 +1799,7 @@ mod tests {
                 (leg(dec(105), exp, CallPut::Put), LegPosition::Long),
                 (leg(dec(120), exp, CallPut::Put), LegPosition::Short),
             ],
-            Some(dec(15)),
+            Some(PerShare::new(dec(15))),
             true,
         )
         .unwrap();
@@ -1797,7 +1831,7 @@ mod tests {
                 (leg(dec(105), exp, CallPut::Put), LegPosition::Short),
                 (leg(dec(120), exp, CallPut::Put), LegPosition::Long),
             ],
-            Some(dec(15)),
+            Some(PerShare::new(dec(15))),
             true,
         )
         .unwrap();
@@ -1828,7 +1862,7 @@ mod tests {
                 (leg(dec(105), exp, CallPut::Call), LegPosition::Short),
                 (leg(dec(120), exp, CallPut::Call), LegPosition::Long),
             ],
-            Some(dec(15)),
+            Some(PerShare::new(dec(15))),
             true,
         )
         .unwrap();
@@ -1874,7 +1908,7 @@ mod tests {
                 (leg(dec(105), exp, CallPut::Call), LegPosition::Long),
                 (leg(dec(120), exp, CallPut::Call), LegPosition::Short),
             ],
-            Some(dec(15)),
+            Some(PerShare::new(dec(15))),
             true,
         )
         .unwrap();

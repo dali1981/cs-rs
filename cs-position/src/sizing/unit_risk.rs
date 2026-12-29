@@ -9,6 +9,7 @@ use cs_domain::{
     has_entry_static_arb_violation, sample_std, CallPut, HedgeCapitalBasis, LegPosition, OptionLeg,
     StructuredTradeResult, TradingCalendar, CONTRACT_MULTIPLIER,
 };
+use cs_domain::{LegExecutionRecord, PerContract, PerShare};
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 
@@ -350,7 +351,7 @@ fn entry_static_arb_from_result(result: &StructuredTradeResult) -> bool {
         result.direction,
         result.option_type,
         &leg_refs,
-        result.entry_net_cost / Decimal::from(CONTRACT_MULTIPLIER),
+        result.entry_net_cost.to_per_share(),
     )
 }
 
@@ -379,7 +380,7 @@ fn compute_bs_stress_from_result(
     for leg in &result.legs {
         let strike = leg.strike.value().to_f64()?;
         let entry_iv = leg.entry_iv.filter(|v| v.is_finite() && *v > 0.0)?;
-        let entry_price = leg.entry_price.to_f64()?;
+        let entry_price = leg.entry_price.checked_to_f64()?;
         if !entry_price.is_finite() || entry_price < 0.0 {
             return None;
         }
@@ -400,8 +401,8 @@ fn compute_bs_stress_from_result(
 
     let max_loss_f64 = result
         .theoretical_max_loss
-        .filter(|v| *v > Decimal::ZERO)
-        .and_then(|v| v.to_f64())
+        .filter(|v| *v > PerContract::ZERO)
+        .and_then(PerContract::checked_to_f64)
         .filter(|v| v.is_finite() && *v > 0.0);
 
     compute_bs_stress_loss(
@@ -434,13 +435,23 @@ pub fn unit_snapshot_from_structured_result(
         .or(result.iv_entry)
         .filter(|v| v.is_finite() && *v > 0.0);
 
-    let mult = Decimal::from(CONTRACT_MULTIPLIER);
+    let entry_cost = result.entry_net_cost.value();
+    let max_loss = result.theoretical_max_loss.map(PerContract::value);
+    let engine_capital = result.capital_required_val.map(PerContract::value);
     let (gross_leg_premium_entry, gross_leg_premium_exit) = if result.legs.is_empty() {
         (None, None)
     } else {
-        let entry_sum: Decimal = result.legs.iter().map(|l| l.entry_price.abs()).sum();
-        let exit_sum: Decimal = result.legs.iter().map(|l| l.exit_price.abs()).sum();
-        (Some(entry_sum * mult), Some(exit_sum * mult))
+        let premium = |price: fn(&LegExecutionRecord) -> PerShare| {
+            let sum = result
+                .legs
+                .iter()
+                .fold(PerShare::ZERO, |acc, l| acc + price(l).abs());
+            sum.to_per_contract().value()
+        };
+        (
+            Some(premium(|l| l.entry_price)),
+            Some(premium(|l| l.exit_price)),
+        )
     };
 
     let hedge_capital = match result.hedge_position.as_ref() {
@@ -466,7 +477,7 @@ pub fn unit_snapshot_from_structured_result(
         .as_ref()
         .and_then(|tl| tl.snapshots.iter().map(|s| s.option_initial).max())
         .filter(|v| *v > Decimal::ZERO);
-    let capital_required_val = match (result.capital_required_val, bpr_peak_option) {
+    let capital_required_val = match (engine_capital, bpr_peak_option) {
         (Some(cap), Some(bpr)) => Some(cap.max(bpr)),
         (Some(cap), None) => Some(cap),
         (None, Some(bpr)) => Some(bpr),
@@ -474,15 +485,15 @@ pub fn unit_snapshot_from_structured_result(
     };
 
     // Stage 2 strictly entry-observable initial margin (NEVER post-entry BPR peaks or hedge rebalances).
-    let entry_opt_margin = if result.entry_net_cost >= Decimal::ZERO {
-        match result.theoretical_max_loss {
-            Some(ml) => Some(result.entry_net_cost.max(ml)),
-            None => Some(result.entry_net_cost),
+    let entry_opt_margin = if entry_cost >= Decimal::ZERO {
+        match max_loss {
+            Some(ml) => Some(entry_cost.max(ml)),
+            None => Some(entry_cost),
         }
-    } else if let Some(ml) = result.theoretical_max_loss {
+    } else if let Some(ml) = max_loss {
         Some(ml)
     } else {
-        result.capital_required_val
+        engine_capital
     };
     let entry_hedge_cap = match result.hedge_position.as_ref() {
         None => Some(Decimal::ZERO),
@@ -556,18 +567,18 @@ pub fn unit_snapshot_from_structured_result(
         n_legs: result.n_legs,
         spot_at_entry: result.spot_at_entry,
         atm_iv_front,
-        entry_net_cost: result.entry_net_cost,
+        entry_net_cost: entry_cost,
         gross_leg_premium_entry,
         gross_leg_premium_exit,
         capital_required_val,
         entry_initial_margin,
-        theoretical_max_loss: result.theoretical_max_loss,
+        theoretical_max_loss: max_loss,
         hedge_capital,
-        gross_pnl: result.gross_pnl,
-        trading_costs: result.trading_costs,
-        net_pnl: result.pnl,
-        hedge_pnl: result.hedge_pnl,
-        total_pnl_with_hedge: result.total_pnl_with_hedge,
+        gross_pnl: result.gross_pnl.value(),
+        trading_costs: result.trading_costs.value(),
+        net_pnl: result.pnl.value(),
+        hedge_pnl: result.hedge_pnl.map(PerContract::value),
+        total_pnl_with_hedge: result.total_pnl_with_hedge.map(PerContract::value),
         has_static_arb_violation: result.has_static_arb_violation,
         entry_static_arb_violation,
         is_0dte_exit: result.is_0dte_exit,
@@ -865,9 +876,9 @@ mod tests {
             spot_at_exit: 202.0,
             spot_ret_pct: Some(1.0),
             is_0dte_exit: false,
-            entry_net_cost: Decimal::from(-800),
-            exit_net_cost: Decimal::from(-500),
-            capital_required_val: Some(Decimal::from(2500)),
+            entry_net_cost: PerContract::new(Decimal::from(-800)),
+            exit_net_cost: PerContract::new(Decimal::from(-500)),
+            capital_required_val: Some(PerContract::new(Decimal::from(2500))),
             theoretical_max_loss: None,
             has_static_arb_violation: true, // Exit-only arb flag
             entry_leg_sources: LegSources {
@@ -889,8 +900,8 @@ mod tests {
                     expiration: exp,
                     option_type: CallPut::Call,
                     position: LegPosition::Short,
-                    entry_price: Decimal::from(4),
-                    exit_price: Decimal::new(250, 2),
+                    entry_price: PerShare::new(Decimal::from(4)),
+                    exit_price: PerShare::new(Decimal::new(250, 2)),
                     entry_iv: Some(0.40),
                     exit_iv: Some(0.25),
                     entry_delta: None,
@@ -906,8 +917,8 @@ mod tests {
                     expiration: exp,
                     option_type: CallPut::Put,
                     position: LegPosition::Short,
-                    entry_price: Decimal::from(4),
-                    exit_price: Decimal::new(250, 2),
+                    entry_price: PerShare::new(Decimal::from(4)),
+                    exit_price: PerShare::new(Decimal::new(250, 2)),
                     entry_iv: Some(0.40),
                     exit_iv: Some(0.25),
                     entry_delta: None,
@@ -928,14 +939,14 @@ mod tests {
             gamma_1pct_delta_drift: None,
             vega_pct_spot: None,
             theta_pct_spot: None,
-            gross_pnl: Decimal::from(300),
-            trading_costs: Decimal::new(260, 2),
-            pnl: Decimal::new(29740, 2),
+            gross_pnl: PerContract::new(Decimal::from(300)),
+            trading_costs: PerContract::new(Decimal::new(260, 2)),
+            pnl: PerContract::new(Decimal::new(29740, 2)),
             pnl_pct: Decimal::ZERO,
             ret_on_max_loss_pct: None,
             hedge_position: Some(hp),
-            hedge_pnl: Some(Decimal::from(-400)),
-            total_pnl_with_hedge: Some(Decimal::new(-10310, 2)),
+            hedge_pnl: Some(PerContract::new(Decimal::from(-400))),
+            total_pnl_with_hedge: Some(PerContract::new(Decimal::new(-10310, 2))),
             cost_summary: None,
             position_attribution: None,
             bpr_timeline: Some(bpr),

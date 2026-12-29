@@ -118,7 +118,7 @@ impl TradingCostCalculator for IVBasedSlippage {
             .iter()
             .map(|leg| {
                 let leg_iv = leg.iv.filter(|v| v.is_finite()).unwrap_or(default_iv);
-                self.half_spread_cost(leg.price, leg_iv)
+                self.half_spread_cost(leg.price.value(), leg_iv)
             })
             .sum();
 
@@ -161,6 +161,7 @@ mod tests {
     use super::*;
     use crate::trading_costs::LegContext;
     use crate::value_objects::StructureKind;
+    use crate::PerShare;
     use chrono::Utc;
     use rust_decimal_macros::dec;
 
@@ -169,7 +170,7 @@ mod tests {
         let calc = IVBasedSlippage::new(0.02, 0.05); // 2% base + 5% per IV
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(3.00), Some(0.20))], // 20% IV
+            vec![LegContext::long(PerShare::new(dec!(3.00)), Some(0.20))], // 20% IV
             "TEST".to_string(),
             100.0,
             Utc::now(),
@@ -188,7 +189,7 @@ mod tests {
         let calc = IVBasedSlippage::new(0.02, 0.05); // 2% base + 5% per IV
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(5.00), Some(0.80))], // 80% IV (earnings!)
+            vec![LegContext::long(PerShare::new(dec!(5.00)), Some(0.80))], // 80% IV (earnings!)
             "TEST".to_string(),
             100.0,
             Utc::now(),
@@ -208,7 +209,7 @@ mod tests {
         calc.max_spread_pct = 0.10; // Cap at 10%
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(4.00), Some(1.50))], // 150% IV
+            vec![LegContext::long(PerShare::new(dec!(4.00)), Some(1.50))], // 150% IV
             "TEST".to_string(),
             100.0,
             Utc::now(),
@@ -230,8 +231,8 @@ mod tests {
         // Calendar spread with different IVs
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(3.00), Some(0.40)), // Far leg, lower IV
-                LegContext::short(dec!(2.00), Some(0.80)), // Near leg, higher IV
+                LegContext::long(PerShare::new(dec!(3.00)), Some(0.40)), // Far leg, lower IV
+                LegContext::short(PerShare::new(dec!(2.00)), Some(0.80)), // Near leg, higher IV
             ],
             "TEST".to_string(),
             100.0,

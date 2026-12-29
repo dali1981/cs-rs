@@ -9,6 +9,7 @@ use cs_analytics::{
     bs_delta, bs_greeks, bs_price, Greeks, IVSurface, PricingIVProvider, YEAR_DAYS,
 };
 use cs_domain::trade::LegPosition;
+use cs_domain::PerShare;
 use cs_domain::{
     datetime::EASTERN, eastern_to_utc, CalendarArbPolicy, CallPut, DeepItmPolicy,
     EquityDataRepository, MissingQuotePolicy, OptionBar, OptionChainRepository, OptionLeg,
@@ -209,7 +210,7 @@ pub fn try_price_deep_itm(
     );
 
     Some(Ok(LegPricing {
-        price,
+        price: PerShare::new(price),
         iv: None,
         greeks: Some(greeks),
         expiration: contract.expiration,
@@ -299,8 +300,8 @@ pub fn apply_calendar_arb_pair(
             long_expiry: long_leg.expiration,
             short_iv: short_leg.iv,
             long_iv: long_leg.iv,
-            short_price: short_leg.price,
-            long_price: long_leg.price,
+            short_price: short_leg.price.value(),
+            long_price: long_leg.price.value(),
         }),
         CalendarArbPolicy::Clamp => {
             let Some(long_iv) = long_leg.iv.filter(|v| v.is_finite() && *v > 0.0) else {
@@ -311,8 +312,8 @@ pub fn apply_calendar_arb_pair(
                     long_expiry: long_leg.expiration,
                     short_iv: short_leg.iv,
                     long_iv: long_leg.iv,
-                    short_price: short_leg.price,
-                    long_price: long_leg.price,
+                    short_price: short_leg.price.value(),
+                    long_price: long_leg.price.value(),
                 });
             };
 
@@ -357,7 +358,7 @@ pub fn apply_calendar_arb_pair(
                 "Calendar static arbitrage clamped via Gatheral variance bound"
             );
 
-            short_leg.price = repriced_price;
+            short_leg.price = PerShare::new(repriced_price);
             short_leg.iv = Some(clamped_short_iv);
             short_leg.greeks = repriced_greeks;
             short_leg.source = PriceSource::Surface;
@@ -650,7 +651,7 @@ mod tests {
             vec![PricingConditionTag::OppositeTypeIvFallback]
         );
         assert!((leg.iv.unwrap() - 0.40).abs() < 1e-6);
-        assert!(leg.price > Decimal::ZERO);
+        assert!(leg.price > PerShare::new(Decimal::ZERO));
     }
 
     #[test]
@@ -703,7 +704,7 @@ mod tests {
             priced.conditions,
             vec![PricingConditionTag::SameDaySameTypeFallback]
         );
-        assert!(priced.net_cost > Decimal::ZERO);
+        assert!(priced.net_cost > PerShare::new(Decimal::ZERO));
     }
 
     #[test]
@@ -721,7 +722,7 @@ mod tests {
 
         // Short leg keeps corrupted 131.54% IV -> inverted negative net_cost (zero price mutation)
         assert!(
-            priced.net_cost < Decimal::ZERO,
+            priced.net_cost < PerShare::new(Decimal::ZERO),
             "default Allow must not mutate price"
         );
         assert_eq!(
@@ -749,7 +750,7 @@ mod tests {
         let long = &priced.legs[1].0;
 
         // Short 1-DTE leg priced via discounted intrinsic (~$1.668/sh), tagged DeepItmIntrinsic
-        let short_px = short.price.to_f64().unwrap();
+        let short_px = short.price.value().to_f64().unwrap();
         assert!(
             (short_px - 1.668).abs() < 0.005,
             "expected ~$1.668 discounted intrinsic, got {short_px}"
@@ -768,7 +769,7 @@ mod tests {
         assert!((long.iv.unwrap() - 0.3956).abs() < 1e-6);
 
         // Calendar exit value is positive (~$0.08/sh = ~$8/ctr) with no arb inversion
-        assert!(priced.net_cost > Decimal::ZERO);
+        assert!(priced.net_cost > PerShare::new(Decimal::ZERO));
         assert_eq!(
             priced.conditions,
             vec![PricingConditionTag::DeepItmIntrinsic]
@@ -808,7 +809,7 @@ mod tests {
             .unwrap();
 
         assert!(
-            priced.net_cost >= Decimal::ZERO,
+            priced.net_cost >= PerShare::new(Decimal::ZERO),
             "clamped calendar must be non-negative, got {}",
             priced.net_cost
         );

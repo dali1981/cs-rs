@@ -157,6 +157,7 @@ mod tests {
     use super::*;
     use crate::trading_costs::LegContext;
     use crate::value_objects::StructureKind;
+    use crate::PerShare;
     use chrono::Utc;
 
     #[test]
@@ -165,8 +166,8 @@ mod tests {
 
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(2.50), None),
-                LegContext::long(dec!(2.50), None),
+                LegContext::long(PerShare::new(dec!(2.50)), None),
+                LegContext::long(PerShare::new(dec!(2.50)), None),
             ],
             "TEST".to_string(),
             100.0,
@@ -185,7 +186,7 @@ mod tests {
         let calc = CommissionModel::ibkr();
 
         let mut ctx = TradingContext::new(
-            vec![LegContext::long(dec!(2.50), None)],
+            vec![LegContext::long(PerShare::new(dec!(2.50)), None)],
             "TEST".to_string(),
             100.0,
             Utc::now(),
@@ -205,8 +206,8 @@ mod tests {
 
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(2.50), None),
-                LegContext::long(dec!(2.50), None),
+                LegContext::long(PerShare::new(dec!(2.50)), None),
+                LegContext::long(PerShare::new(dec!(2.50)), None),
             ],
             "TEST".to_string(),
             100.0,
@@ -229,7 +230,7 @@ mod tests {
         let calc = CommissionModel::zero();
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(2.50), None)],
+            vec![LegContext::long(PerShare::new(dec!(2.50)), None)],
             "TEST".to_string(),
             100.0,
             Utc::now(),
@@ -245,7 +246,7 @@ mod tests {
         let calc = CommissionModel::ibkr();
 
         let mut ctx = TradingContext::new(
-            vec![LegContext::long(dec!(0.10), None)], // Cheap option
+            vec![LegContext::long(PerShare::new(dec!(0.10)), None)], // Cheap option
             "TEST".to_string(),
             100.0,
             Utc::now(),

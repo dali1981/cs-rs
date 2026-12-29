@@ -156,6 +156,11 @@ impl GenerateIvTimeSeriesUseCase {
             Err(e) => return Err(e.into()),
         };
 
+        let Some(spot_f64) = spot_price.try_to_f64() else {
+            skip_counts.days_missing_spot += 1;
+            return Ok(None);
+        };
+
         // Get option chain for this date
         let chain = match self.options_repo.get_option_bars(symbol, date).await {
             Ok(bars) => bars,
@@ -188,7 +193,7 @@ impl GenerateIvTimeSeriesUseCase {
 
         let _results = self.atm_computer.compute_atm_ivs(
             &options,
-            spot_price.to_f64(),
+            spot_f64,
             pricing_time,
             &config.maturity_targets,
             config.maturity_tolerance,
@@ -205,7 +210,7 @@ impl GenerateIvTimeSeriesUseCase {
                 self.compute_rolling_ivs(
                     &mut obs,
                     &options,
-                    spot_price.to_f64(),
+                    spot_f64,
                     pricing_time,
                     config,
                     atm_method,
@@ -216,7 +221,7 @@ impl GenerateIvTimeSeriesUseCase {
                 self.compute_constant_maturity_ivs(
                     &mut obs,
                     &options,
-                    spot_price.to_f64(),
+                    spot_f64,
                     pricing_time,
                     config,
                     atm_method,
@@ -226,7 +231,7 @@ impl GenerateIvTimeSeriesUseCase {
                 self.compute_rolling_ivs(
                     &mut obs,
                     &options,
-                    spot_price.to_f64(),
+                    spot_f64,
                     pricing_time,
                     config,
                     atm_method,
@@ -238,7 +243,7 @@ impl GenerateIvTimeSeriesUseCase {
         self.compute_nearest_iv(
             &mut obs,
             &options,
-            spot_price.to_f64(),
+            spot_f64,
             pricing_time,
             atm_method,
             config,

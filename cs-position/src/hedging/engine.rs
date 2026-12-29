@@ -299,7 +299,7 @@ where
         .get_spot_price(symbol, entry_time)
         .await
         .map_err(|e| ExecutionError::from_spot_error(symbol, entry_time, e))?;
-    let entry_spot_f64 = entry_spot.to_f64();
+    let entry_spot_f64 = entry_spot.try_to_f64().ok_or(ExecutionError::NoSpotPrice)?;
     let entry_chain = options_repo
         .get_option_bars_at_time(symbol, entry_time)
         .await
@@ -418,7 +418,7 @@ where
         .get_spot_price(symbol, exit_time)
         .await
         .map_err(|e| ExecutionError::from_spot_error(symbol, exit_time, e))?;
-    let exit_spot_f64 = exit_spot.to_f64();
+    let exit_spot_f64 = exit_spot.try_to_f64().ok_or(ExecutionError::NoSpotPrice)?;
 
     // Get option chain at exit (with tolerance for timing)
     let (exit_chain, exit_surface_time) = match pricer.inner().fill_policy() {
@@ -520,7 +520,9 @@ async fn run_hedge_loop_with_options<P: cs_domain::DeltaProvider>(
         // fails the hedge (HEDGE_FAILED) and any other RepositoryError stops
         // the run (R6).
         let spot = match equity_repo.get_spot_price(input.symbol, rehedge_time).await {
-            Ok(sp) => sp.to_f64(),
+            Ok(sp) => sp.try_to_f64().ok_or_else(|| {
+                HedgeError::Unavailable(format!("unrepresentable spot at {rehedge_time}"))
+            })?,
             Err(RepositoryError::NotFound(e)) => {
                 return Err(HedgeError::Unavailable(format!(
                     "rehedge spot at {rehedge_time}: {e}"
@@ -552,7 +554,9 @@ async fn run_hedge_loop_with_options<P: cs_domain::DeltaProvider>(
             .get_spot_price(input.symbol, input.exit_time)
             .await
         {
-            Ok(sp) => sp.to_f64(),
+            Ok(sp) => sp.try_to_f64().ok_or_else(|| {
+                HedgeError::Unavailable(format!("unrepresentable spot at {}", input.exit_time))
+            })?,
             Err(RepositoryError::NotFound(e)) => {
                 return Err(HedgeError::Unavailable(format!(
                     "exit spot at {}: {e}",
@@ -654,6 +658,7 @@ impl HasIV for CompositePricing {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cs_domain::PerShare;
 
     #[test]
     fn test_hedged_output_defaults() {
@@ -834,7 +839,7 @@ mod tests {
         let pricing = CompositePricing::from_legs(vec![
             (
                 LegPricing {
-                    price: Decimal::new(200, 2),
+                    price: PerShare::new(Decimal::new(200, 2)),
                     iv: Some(0.30),
                     greeks: Some(Greeks {
                         delta: 0.5,
@@ -851,7 +856,7 @@ mod tests {
             ),
             (
                 LegPricing {
-                    price: Decimal::new(300, 2),
+                    price: PerShare::new(Decimal::new(300, 2)),
                     iv: None,
                     greeks: None,
                     expiration: long_exp,
@@ -1048,7 +1053,7 @@ mod tests {
         let pricing = CompositePricing::from_legs(vec![
             (
                 cs_pricing::LegPricing {
-                    price: Decimal::new(200, 2),
+                    price: PerShare::new(Decimal::new(200, 2)),
                     iv: Some(0.30),
                     greeks: Some(cs_analytics::Greeks {
                         delta: 0.5,
@@ -1065,7 +1070,7 @@ mod tests {
             ),
             (
                 cs_pricing::LegPricing {
-                    price: Decimal::new(300, 2),
+                    price: PerShare::new(Decimal::new(300, 2)),
                     iv: Some(0.30),
                     greeks: Some(cs_analytics::Greeks {
                         delta: 0.5,

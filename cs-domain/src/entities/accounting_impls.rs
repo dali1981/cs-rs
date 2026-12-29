@@ -7,21 +7,21 @@ use rust_decimal::Decimal;
 use crate::accounting::{CapitalRequirement, HasAccounting};
 use crate::entities::StructuredTradeResult;
 use crate::hedging::HedgePosition;
-use crate::value_objects::TradeDirection;
+use crate::value_objects::{PerContract, TradeDirection};
 use crate::BprTimeline;
 
 impl HasAccounting for StructuredTradeResult {
     fn try_capital_required(&self) -> Option<CapitalRequirement> {
-        let capital = self.capital_required_val?;
+        let capital = self.capital_required_val?.value();
         let is_short_unbounded = self.direction == TradeDirection::Short
             && self.theoretical_max_loss.is_none()
             && self.structure_kind.is_unbounded_when_short();
         if is_short_unbounded && !(self.spot_at_entry.is_finite() && self.spot_at_entry > 0.0) {
             return None;
         }
-        if self.entry_net_cost < Decimal::ZERO {
+        if self.entry_net_cost < PerContract::ZERO {
             Some(CapitalRequirement::for_credit_margin(
-                self.entry_net_cost.abs(),
+                self.entry_net_cost.abs().value(),
                 capital.abs(),
             ))
         } else {
@@ -31,32 +31,32 @@ impl HasAccounting for StructuredTradeResult {
 
     fn entry_cash_flow(&self) -> Decimal {
         // entry_net_cost is signed cost (> 0 debit paid, < 0 credit received).
-        -self.entry_net_cost
+        -self.entry_net_cost.value()
     }
 
     fn exit_cash_flow(&self) -> Decimal {
         // exit_net_cost is signed close value so exit - entry == gross_pnl.
-        self.exit_net_cost
+        self.exit_net_cost.value()
     }
 
     fn option_pnl(&self) -> Decimal {
-        self.pnl
+        self.pnl.value()
     }
 
     fn option_trading_costs(&self) -> Decimal {
-        self.trading_costs
+        self.trading_costs.value()
     }
 
     fn realized_pnl(&self) -> Decimal {
-        self.total_pnl_with_hedge.unwrap_or(self.pnl)
+        self.total_pnl_with_hedge.unwrap_or(self.pnl).value()
     }
 
     fn max_loss(&self) -> Option<Decimal> {
-        self.theoretical_max_loss.map(|v| v.abs())
+        self.theoretical_max_loss.map(|v| v.abs().value())
     }
 
     fn hedge_pnl(&self) -> Option<Decimal> {
-        self.hedge_pnl
+        self.hedge_pnl.map(PerContract::value)
     }
 
     fn hedge_position(&self) -> Option<&HedgePosition> {
@@ -74,7 +74,7 @@ mod tests {
     use crate::accounting::{MarginCalculator, ReturnBasis};
     use crate::entities::test_fixtures::structured_result;
     use crate::value_objects::StructureKind;
-    use crate::CONTRACT_MULTIPLIER;
+    use crate::PerShare;
     use rust_decimal_macros::dec;
 
     #[test]
@@ -152,12 +152,15 @@ mod tests {
         use crate::pnl::ToPnlRecord;
 
         // ENTG short straddle: spot 99.46, strike 100, call $4.78, put $4.37, credit $915, pnl +$200
-        let margin = MarginCalculator::default().short_straddle_margin(
-            dec!(4.78),
-            dec!(4.37),
-            dec!(99.46),
-            dec!(100),
-        ) * Decimal::from(CONTRACT_MULTIPLIER);
+        let margin = MarginCalculator::default()
+            .short_straddle_margin(
+                PerShare::new(dec!(4.78)),
+                PerShare::new(dec!(4.37)),
+                dec!(99.46),
+                dec!(100),
+            )
+            .to_per_contract()
+            .value();
         let mut result = structured_result(
             StructureKind::Straddle,
             TradeDirection::Short,

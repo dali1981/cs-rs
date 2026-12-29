@@ -57,12 +57,13 @@ pub fn extract_surface_features(
         ..SurfaceFeatureSnapshot::default()
     };
 
-    let spot_f64 = spot.to_f64();
+    let Some(spot_f64) = spot.try_to_f64() else {
+        return snap;
+    };
     let Ok(surface_spot_f64) = f64::try_from(surface.spot_price()) else {
         return snap;
     };
-    if !spot_f64.is_finite()
-        || spot_f64 <= 0.0
+    if spot_f64 <= 0.0
         || !surface_spot_f64.is_finite()
         || surface_spot_f64 <= 0.0
         || surface_point_count == 0

@@ -1,3 +1,4 @@
+use crate::value_objects::decimal_to_f64;
 use chrono::NaiveDate;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
@@ -207,7 +208,7 @@ impl PositionAttribution {
         if self.daily.is_empty() {
             0.0
         } else {
-            self.total_net_delta_pnl.to_f64().unwrap_or(0.0) / self.daily.len() as f64
+            decimal_to_f64(self.total_net_delta_pnl).unwrap_or(f64::NAN) / self.daily.len() as f64
         }
     }
 }

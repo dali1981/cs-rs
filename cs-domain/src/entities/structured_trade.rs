@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::entities::OptionLeg;
 use crate::trade::{CompositeTrade, LegPosition};
-use crate::value_objects::{CallPut, Strike, StructureKind, TradeDirection, ValidationError};
+use crate::value_objects::{
+    CallPut, PerShare, Strike, StructureKind, TradeDirection, ValidationError,
+};
 
 /// Single-expiry vertical spread (one long leg + one short leg, same option type, distinct strikes).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -208,15 +210,45 @@ impl CompositeTrade for StandardButterfly {
 }
 
 /// Structure-agnostic signed-multiset trade carrying vehicle metadata.
+///
+/// Fields are private: every value, deserialized ones included, passed [`StructuredTrade::new`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(try_from = "StructuredTradeRaw")]
 pub struct StructuredTrade {
-    pub vehicle_id: String,
-    pub structure_kind: StructureKind,
-    pub direction: TradeDirection,
-    pub option_type: CallPut,
-    pub legs: Vec<(OptionLeg, LegPosition)>,
-    pub wing_width_abs: Option<Decimal>,
-    pub is_asymmetric_wings: bool,
+    vehicle_id: String,
+    structure_kind: StructureKind,
+    direction: TradeDirection,
+    option_type: CallPut,
+    legs: Vec<(OptionLeg, LegPosition)>,
+    wing_width_abs: Option<PerShare>,
+    is_asymmetric_wings: bool,
+}
+
+#[derive(Deserialize)]
+struct StructuredTradeRaw {
+    vehicle_id: String,
+    structure_kind: StructureKind,
+    direction: TradeDirection,
+    option_type: CallPut,
+    legs: Vec<(OptionLeg, LegPosition)>,
+    wing_width_abs: Option<PerShare>,
+    is_asymmetric_wings: bool,
+}
+
+impl TryFrom<StructuredTradeRaw> for StructuredTrade {
+    type Error = ValidationError;
+
+    fn try_from(raw: StructuredTradeRaw) -> Result<Self, Self::Error> {
+        Self::new(
+            raw.vehicle_id,
+            raw.structure_kind,
+            raw.direction,
+            raw.option_type,
+            raw.legs,
+            raw.wing_width_abs,
+            raw.is_asymmetric_wings,
+        )
+    }
 }
 
 impl StructuredTrade {
@@ -226,7 +258,7 @@ impl StructuredTrade {
         direction: TradeDirection,
         option_type: CallPut,
         legs: Vec<(OptionLeg, LegPosition)>,
-        wing_width_abs: Option<Decimal>,
+        wing_width_abs: Option<PerShare>,
         is_asymmetric_wings: bool,
     ) -> Result<Self, ValidationError> {
         let Some((first, _)) = legs.first() else {
@@ -240,9 +272,7 @@ impl StructuredTrade {
                 ));
             }
         }
-        if structure_kind.is_four_strike() {
-            validate_four_strike_legs(structure_kind, direction, option_type, &legs)?;
-        }
+        validate_legs(structure_kind, direction, option_type, &legs)?;
         Ok(Self {
             vehicle_id: vehicle_id.into(),
             structure_kind,
@@ -252,6 +282,34 @@ impl StructuredTrade {
             wing_width_abs,
             is_asymmetric_wings,
         })
+    }
+
+    pub fn vehicle_id(&self) -> &str {
+        &self.vehicle_id
+    }
+
+    pub fn structure_kind(&self) -> StructureKind {
+        self.structure_kind
+    }
+
+    pub fn direction(&self) -> TradeDirection {
+        self.direction
+    }
+
+    pub fn option_type(&self) -> CallPut {
+        self.option_type
+    }
+
+    pub fn legs_slice(&self) -> &[(OptionLeg, LegPosition)] {
+        &self.legs
+    }
+
+    pub fn wing_width_abs(&self) -> Option<PerShare> {
+        self.wing_width_abs
+    }
+
+    pub fn is_asymmetric_wings(&self) -> bool {
+        self.is_asymmetric_wings
     }
 
     pub fn front_expiry(&self) -> Option<NaiveDate> {
@@ -316,8 +374,8 @@ impl StructuredTrade {
     /// (negative asymptotic call slope as `S -> +infinity`).
     pub fn unclamped_min_terminal_pnl_per_share(
         &self,
-        entry_net_cost_per_share: Decimal,
-    ) -> Option<Decimal> {
+        entry_net_cost_per_share: PerShare,
+    ) -> Option<PerShare> {
         crate::payoff::unclamped_min_terminal_pnl_per_share(&self.legs(), entry_net_cost_per_share)
     }
 
@@ -328,8 +386,8 @@ impl StructuredTrade {
     /// (positive asymptotic call slope as `S -> +infinity`).
     pub fn unclamped_max_terminal_pnl_per_share(
         &self,
-        entry_net_cost_per_share: Decimal,
-    ) -> Option<Decimal> {
+        entry_net_cost_per_share: PerShare,
+    ) -> Option<PerShare> {
         crate::payoff::unclamped_max_terminal_pnl_per_share(&self.legs(), entry_net_cost_per_share)
     }
 
@@ -338,13 +396,13 @@ impl StructuredTrade {
     /// Returns `None` for multi-expiry trades or unbounded right-tail loss.
     pub fn theoretical_max_loss_per_share(
         &self,
-        entry_net_cost_per_share: Decimal,
-    ) -> Option<Decimal> {
+        entry_net_cost_per_share: PerShare,
+    ) -> Option<PerShare> {
         crate::payoff::theoretical_max_loss_per_share(&self.legs(), entry_net_cost_per_share)
     }
 
     /// See [`crate::payoff::has_entry_static_arb_violation`].
-    pub fn has_entry_static_arb_violation(&self, entry_net_cost_per_share: Decimal) -> bool {
+    pub fn has_entry_static_arb_violation(&self, entry_net_cost_per_share: PerShare) -> bool {
         crate::payoff::has_entry_static_arb_violation(
             self.structure_kind,
             self.direction,
@@ -359,6 +417,94 @@ impl CompositeTrade for StructuredTrade {
     fn legs(&self) -> Vec<(&OptionLeg, LegPosition)> {
         self.legs.iter().map(|(leg, pos)| (leg, *pos)).collect()
     }
+}
+
+/// Leg count, rights, expiries, strike order and positions for each [`StructureKind`].
+fn validate_legs(
+    kind: StructureKind,
+    direction: TradeDirection,
+    option_type: CallPut,
+    legs: &[(OptionLeg, LegPosition)],
+) -> Result<(), ValidationError> {
+    use CallPut::{Call, Put};
+
+    let (pos, opp) = match direction {
+        TradeDirection::Long => (LegPosition::Long, LegPosition::Short),
+        TradeDirection::Short => (LegPosition::Short, LegPosition::Long),
+    };
+    // Ordered by expiry, then strike, then put before call.
+    let mut sorted: Vec<&(OptionLeg, LegPosition)> = legs.iter().collect();
+    sorted.sort_by_key(|(leg, _)| (leg.expiration, leg.strike, leg.option_type == Call));
+
+    let same_expiry = |a: &OptionLeg, b: &OptionLeg| a.expiration == b.expiration;
+    let valid = match kind {
+        StructureKind::Condor | StructureKind::IronCondor => {
+            return validate_four_strike_legs(kind, direction, option_type, legs);
+        }
+        StructureKind::Straddle => matches!(sorted[..], [(p, pp), (c, cp)]
+            if p.option_type == Put && c.option_type == Call
+                && same_expiry(p, c) && p.strike == c.strike
+                && *pp == pos && *cp == pos),
+        StructureKind::Strangle => matches!(sorted[..], [(p, pp), (c, cp)]
+            if p.option_type == Put && c.option_type == Call
+                && same_expiry(p, c) && p.strike < c.strike
+                && *pp == pos && *cp == pos),
+        StructureKind::Vertical => {
+            // Calls are bought low to be long the spread; puts are bought high.
+            let lower = match option_type {
+                Call => pos,
+                Put => opp,
+            };
+            matches!(sorted[..], [(a, ap), (b, bp)]
+                if a.option_type == option_type && b.option_type == option_type
+                    && same_expiry(a, b) && a.strike < b.strike
+                    && *ap == lower && *bp != lower)
+        }
+        StructureKind::Butterfly => matches!(sorted[..], [(a, ap), (b, bp), (c, cp), (d, dp)]
+            if [a, b, c, d].iter().all(|l| l.option_type == option_type && same_expiry(a, l))
+                && a.strike < b.strike && b.strike == c.strike && c.strike < d.strike
+                && [*ap, *bp, *cp, *dp] == [pos, opp, opp, pos]),
+        StructureKind::IronButterfly => {
+            matches!(sorted[..], [(a, ap), (b, bp), (c, cp), (d, dp)]
+                if [a.option_type, b.option_type, c.option_type, d.option_type]
+                    == [Put, Put, Call, Call]
+                    && [b, c, d].iter().all(|l| same_expiry(a, l))
+                    && a.strike < b.strike && b.strike == c.strike && c.strike < d.strike
+                    && [*ap, *bp, *cp, *dp] == [opp, pos, pos, opp])
+        }
+        StructureKind::Calendar => matches!(sorted[..], [(front, fp), (back, bp)]
+            if front.option_type == option_type && back.option_type == option_type
+                && front.expiration < back.expiration
+                && *fp == opp && *bp == pos),
+        StructureKind::CalendarStraddle => {
+            matches!(sorted[..], [(a, ap), (b, bp), (c, cp), (d, dp)]
+                if [a.option_type, b.option_type, c.option_type, d.option_type]
+                    == [Put, Call, Put, Call]
+                    && same_expiry(a, b) && same_expiry(c, d) && a.expiration < c.expiration
+                    && a.strike == b.strike && c.strike == d.strike
+                    && [*ap, *bp, *cp, *dp] == [opp, opp, pos, pos])
+        }
+    };
+    if valid {
+        return Ok(());
+    }
+    let shape: Vec<String> = sorted
+        .iter()
+        .map(|(l, p)| {
+            format!(
+                "{p:?} {} {} {}",
+                l.option_type.as_str(),
+                l.strike.value(),
+                l.expiration
+            )
+        })
+        .collect();
+    Err(ValidationError::InvalidStrikeOrder(format!(
+        "{} ({direction:?} {}) has invalid legs: [{}]",
+        kind.as_str(),
+        option_type.as_str(),
+        shape.join(", ")
+    )))
 }
 
 fn validate_four_strike_legs(
@@ -562,7 +708,10 @@ mod tests {
                 .map(|(l, p)| (l.clone(), p))
                 .collect(),
         );
-        assert_eq!(trade.theoretical_max_loss_per_share(dec!(2)), Some(dec!(2)));
+        assert_eq!(
+            trade.theoretical_max_loss_per_share(PerShare::new(dec!(2))),
+            Some(dec!(2)).map(PerShare::new)
+        );
         assert_eq!(trade.center_strike(), Some(Strike::new(dec!(100)).unwrap()));
         assert_eq!(trade.lower_strike(), Some(Strike::new(dec!(90)).unwrap()));
         assert_eq!(trade.upper_strike(), Some(Strike::new(dec!(110)).unwrap()));
@@ -570,12 +719,12 @@ mod tests {
 
         // Impossible credit (-$1) on long call butterfly: unclamped min PnL = +$1 > 0
         assert_eq!(
-            trade.unclamped_min_terminal_pnl_per_share(dec!(-1)),
-            Some(dec!(1))
+            trade.unclamped_min_terminal_pnl_per_share(PerShare::new(dec!(-1))),
+            Some(dec!(1)).map(PerShare::new)
         );
         assert_eq!(
-            trade.theoretical_max_loss_per_share(dec!(-1)),
-            Some(dec!(0))
+            trade.theoretical_max_loss_per_share(PerShare::new(dec!(-1))),
+            Some(dec!(0)).map(PerShare::new)
         );
 
         // Asymmetric short put butterfly (90/100/115), credit $4 => entry_net_cost = -4
@@ -600,8 +749,8 @@ mod tests {
                 .collect(),
         );
         assert_eq!(
-            trade.theoretical_max_loss_per_share(dec!(-4)),
-            Some(dec!(11))
+            trade.theoretical_max_loss_per_share(PerShare::new(dec!(-4))),
+            Some(dec!(11)).map(PerShare::new)
         );
 
         // Asymmetric short iron butterfly (90/100/115), credit $6 => max loss = 15 - 6 = $9
@@ -618,8 +767,8 @@ mod tests {
             ],
         );
         assert_eq!(
-            ib_short.theoretical_max_loss_per_share(dec!(-6)),
-            Some(dec!(9))
+            ib_short.theoretical_max_loss_per_share(PerShare::new(dec!(-6))),
+            Some(dec!(9)).map(PerShare::new)
         );
 
         // Asymmetric long iron butterfly (90/100/115), debit $6 => max loss = $6
@@ -636,8 +785,8 @@ mod tests {
             ],
         );
         assert_eq!(
-            ib_long.theoretical_max_loss_per_share(dec!(6)),
-            Some(dec!(6))
+            ib_long.theoretical_max_loss_per_share(PerShare::new(dec!(6))),
+            Some(dec!(6)).map(PerShare::new)
         );
 
         // Bull call debit vertical (100/110), debit $4 => max loss = $4
@@ -652,8 +801,8 @@ mod tests {
             ],
         );
         assert_eq!(
-            bull_call.theoretical_max_loss_per_share(dec!(4)),
-            Some(dec!(4))
+            bull_call.theoretical_max_loss_per_share(PerShare::new(dec!(4))),
+            Some(dec!(4)).map(PerShare::new)
         );
         assert_eq!(bull_call.structure_kind, StructureKind::Vertical);
 
@@ -669,8 +818,8 @@ mod tests {
             ],
         );
         assert_eq!(
-            bear_call.theoretical_max_loss_per_share(dec!(-4)),
-            Some(dec!(6))
+            bear_call.theoretical_max_loss_per_share(PerShare::new(dec!(-4))),
+            Some(dec!(6)).map(PerShare::new)
         );
 
         // Bear put debit vertical (100/90), debit $3.50 => max loss = $3.50
@@ -685,8 +834,8 @@ mod tests {
             ],
         );
         assert_eq!(
-            bear_put.theoretical_max_loss_per_share(dec!(3.5)),
-            Some(dec!(3.5))
+            bear_put.theoretical_max_loss_per_share(PerShare::new(dec!(3.5))),
+            Some(dec!(3.5)).map(PerShare::new)
         );
 
         // Bull put credit vertical (100/90), credit $3.50 => max loss = $6.50
@@ -701,8 +850,8 @@ mod tests {
             ],
         );
         assert_eq!(
-            bull_put.theoretical_max_loss_per_share(dec!(-3.5)),
-            Some(dec!(6.5))
+            bull_put.theoretical_max_loss_per_share(PerShare::new(dec!(-3.5))),
+            Some(dec!(6.5)).map(PerShare::new)
         );
 
         // Long straddle debit $8 => max loss = $8; short straddle => unbounded (None)
@@ -717,8 +866,8 @@ mod tests {
             ],
         );
         assert_eq!(
-            long_straddle.theoretical_max_loss_per_share(dec!(8)),
-            Some(dec!(8))
+            long_straddle.theoretical_max_loss_per_share(PerShare::new(dec!(8))),
+            Some(dec!(8)).map(PerShare::new)
         );
         assert_eq!(long_straddle.lower_strike(), None);
         assert_eq!(long_straddle.upper_strike(), None);
@@ -734,7 +883,7 @@ mod tests {
             ],
         );
         assert_eq!(
-            short_straddle.theoretical_max_loss_per_share(dec!(-8)),
+            short_straddle.theoretical_max_loss_per_share(PerShare::new(dec!(-8))),
             None
         );
 
@@ -750,8 +899,8 @@ mod tests {
             ],
         );
         assert_eq!(
-            long_strangle.theoretical_max_loss_per_share(dec!(5)),
-            Some(dec!(5))
+            long_strangle.theoretical_max_loss_per_share(PerShare::new(dec!(5))),
+            Some(dec!(5)).map(PerShare::new)
         );
 
         let short_strangle = structured(
@@ -765,7 +914,7 @@ mod tests {
             ],
         );
         assert_eq!(
-            short_strangle.theoretical_max_loss_per_share(dec!(-5)),
+            short_strangle.theoretical_max_loss_per_share(PerShare::new(dec!(-5))),
             None
         );
 
@@ -790,8 +939,8 @@ mod tests {
                 .collect(),
         );
         assert_eq!(
-            asym_call_trade.theoretical_max_loss_per_share(dec!(2)),
-            Some(dec!(7))
+            asym_call_trade.theoretical_max_loss_per_share(PerShare::new(dec!(2))),
+            Some(dec!(7)).map(PerShare::new)
         );
 
         // Asymmetric long put butterfly (85/100/110), debit $2
@@ -815,44 +964,44 @@ mod tests {
                 .collect(),
         );
         assert_eq!(
-            asym_put_trade.theoretical_max_loss_per_share(dec!(2)),
-            Some(dec!(7))
+            asym_put_trade.theoretical_max_loss_per_share(PerShare::new(dec!(2))),
+            Some(dec!(7)).map(PerShare::new)
         );
 
         // Short iron butterfly with impossible credit > wider wing ($18 > $15) => unclamped +3, max loss 0.
         assert_eq!(
-            ib_short.unclamped_min_terminal_pnl_per_share(dec!(-18)),
-            Some(dec!(3))
+            ib_short.unclamped_min_terminal_pnl_per_share(PerShare::new(dec!(-18))),
+            Some(dec!(3)).map(PerShare::new)
         );
         assert_eq!(
-            ib_short.theoretical_max_loss_per_share(dec!(-18)),
-            Some(dec!(0))
+            ib_short.theoretical_max_loss_per_share(PerShare::new(dec!(-18))),
+            Some(dec!(0)).map(PerShare::new)
         );
 
         // Overpaid long vertical (debit $12 > width $10) => max loss = $12, max PnL = -$2.
         assert_eq!(
-            bull_call.theoretical_max_loss_per_share(dec!(12)),
-            Some(dec!(12))
+            bull_call.theoretical_max_loss_per_share(PerShare::new(dec!(12))),
+            Some(dec!(12)).map(PerShare::new)
         );
         assert_eq!(
-            bull_call.unclamped_max_terminal_pnl_per_share(dec!(12)),
-            Some(dec!(-2))
+            bull_call.unclamped_max_terminal_pnl_per_share(PerShare::new(dec!(12))),
+            Some(dec!(-2)).map(PerShare::new)
         );
         assert_eq!(
-            long_straddle.unclamped_max_terminal_pnl_per_share(dec!(8)),
+            long_straddle.unclamped_max_terminal_pnl_per_share(PerShare::new(dec!(8))),
             None
         );
         assert_eq!(
-            short_straddle.unclamped_max_terminal_pnl_per_share(dec!(0)),
-            Some(dec!(0))
+            short_straddle.unclamped_max_terminal_pnl_per_share(PerShare::new(dec!(0))),
+            Some(dec!(0)).map(PerShare::new)
         );
         assert_eq!(
-            asym_call_trade.unclamped_min_terminal_pnl_per_share(dec!(0)),
-            Some(dec!(-5))
+            asym_call_trade.unclamped_min_terminal_pnl_per_share(PerShare::new(dec!(0))),
+            Some(dec!(-5)).map(PerShare::new)
         );
         assert_eq!(
-            asym_call_trade.unclamped_max_terminal_pnl_per_share(dec!(12)),
-            Some(dec!(-2))
+            asym_call_trade.unclamped_max_terminal_pnl_per_share(PerShare::new(dec!(12))),
+            Some(dec!(-2)).map(PerShare::new)
         );
 
         // Multi-expiry calendar => None
@@ -869,9 +1018,18 @@ mod tests {
         assert!(calendar.is_multi_expiry());
         assert_eq!(calendar.front_expiry(), Some(front));
         assert_eq!(calendar.back_expiry(), Some(back));
-        assert_eq!(calendar.theoretical_max_loss_per_share(dec!(2)), None);
-        assert_eq!(calendar.unclamped_min_terminal_pnl_per_share(dec!(2)), None);
-        assert_eq!(calendar.unclamped_max_terminal_pnl_per_share(dec!(2)), None);
+        assert_eq!(
+            calendar.theoretical_max_loss_per_share(PerShare::new(dec!(2))),
+            None
+        );
+        assert_eq!(
+            calendar.unclamped_min_terminal_pnl_per_share(PerShare::new(dec!(2))),
+            None
+        );
+        assert_eq!(
+            calendar.unclamped_max_terminal_pnl_per_share(PerShare::new(dec!(2))),
+            None
+        );
 
         // Multi-expiry calendar straddle => None
         let cal_straddle = structured(
@@ -887,9 +1045,12 @@ mod tests {
             ],
         );
         assert!(cal_straddle.is_multi_expiry());
-        assert_eq!(cal_straddle.theoretical_max_loss_per_share(dec!(3)), None);
         assert_eq!(
-            cal_straddle.unclamped_min_terminal_pnl_per_share(dec!(3)),
+            cal_straddle.theoretical_max_loss_per_share(PerShare::new(dec!(3))),
+            None
+        );
+        assert_eq!(
+            cal_straddle.unclamped_min_terminal_pnl_per_share(PerShare::new(dec!(3))),
             None
         );
     }
@@ -981,7 +1142,7 @@ mod tests {
                 (leg(dec!(110), exp, CallPut::Call), LegPosition::Long),
                 (leg(dec!(95), exp, CallPut::Call), LegPosition::Short),
             ],
-            Some(dec!(5)),
+            Some(PerShare::new(dec!(5))),
             false,
         )
         .unwrap();
@@ -996,12 +1157,12 @@ mod tests {
         );
         assert_eq!(long_call_condor.structure_kind, StructureKind::Condor);
         assert_eq!(
-            long_call_condor.theoretical_max_loss_per_share(dec!(2)),
-            Some(dec!(2))
+            long_call_condor.theoretical_max_loss_per_share(PerShare::new(dec!(2))),
+            Some(dec!(2)).map(PerShare::new)
         );
         assert_eq!(
-            long_call_condor.unclamped_max_terminal_pnl_per_share(dec!(2)),
-            Some(dec!(3))
+            long_call_condor.unclamped_max_terminal_pnl_per_share(PerShare::new(dec!(2))),
+            Some(dec!(3)).map(PerShare::new)
         );
 
         // Asymmetric broken-wing long call condor (85/95/105/120), debit 3 => max loss 8
@@ -1018,12 +1179,12 @@ mod tests {
             ],
         );
         assert_eq!(
-            asym_long_condor.theoretical_max_loss_per_share(dec!(3)),
-            Some(dec!(8))
+            asym_long_condor.theoretical_max_loss_per_share(PerShare::new(dec!(3))),
+            Some(dec!(8)).map(PerShare::new)
         );
         assert_eq!(
-            asym_long_condor.unclamped_min_terminal_pnl_per_share(dec!(3)),
-            Some(dec!(-8))
+            asym_long_condor.unclamped_min_terminal_pnl_per_share(PerShare::new(dec!(3))),
+            Some(dec!(-8)).map(PerShare::new)
         );
 
         // Asymmetric short put condor (85/95/105/120), credit 3 => max loss 12
@@ -1040,8 +1201,8 @@ mod tests {
             ],
         );
         assert_eq!(
-            asym_short_put_condor.theoretical_max_loss_per_share(dec!(-3)),
-            Some(dec!(12))
+            asym_short_put_condor.theoretical_max_loss_per_share(PerShare::new(dec!(-3))),
+            Some(dec!(12)).map(PerShare::new)
         );
 
         // Asymmetric short iron condor (85P/95P/105C/120C), credit 3 => max loss 12
@@ -1068,12 +1229,12 @@ mod tests {
         );
         assert_eq!(short_ic.structure_kind, StructureKind::IronCondor);
         assert_eq!(
-            short_ic.theoretical_max_loss_per_share(dec!(-3)),
-            Some(dec!(12))
+            short_ic.theoretical_max_loss_per_share(PerShare::new(dec!(-3))),
+            Some(dec!(12)).map(PerShare::new)
         );
         assert_eq!(
-            short_ic.unclamped_max_terminal_pnl_per_share(dec!(-3)),
-            Some(dec!(3))
+            short_ic.unclamped_max_terminal_pnl_per_share(PerShare::new(dec!(-3))),
+            Some(dec!(3)).map(PerShare::new)
         );
 
         // Valid long iron condor (85P/95P/105C/120C), debit 3 => max loss 3
@@ -1090,8 +1251,8 @@ mod tests {
             ],
         );
         assert_eq!(
-            long_ic.theoretical_max_loss_per_share(dec!(3)),
-            Some(dec!(3))
+            long_ic.theoretical_max_loss_per_share(PerShare::new(dec!(3))),
+            Some(dec!(3)).map(PerShare::new)
         );
 
         // Rejections: 3 legs, 5 legs, mixed expiry, collapsed K2==K3 (legacy IB as Condor),
@@ -1261,5 +1422,250 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(err, ValidationError::NoLegs), "{err:?}");
+    }
+
+    /// `spec` is `(strike, is_back_expiry, right, position)` per leg.
+    fn attempt(
+        kind: StructureKind,
+        dir: TradeDirection,
+        opt: CallPut,
+        spec: &[(Decimal, bool, CallPut, LegPosition)],
+    ) -> Result<StructuredTrade, ValidationError> {
+        let legs = spec
+            .iter()
+            .map(|&(k, back, right, pos)| {
+                let exp = if back {
+                    ymd(2025, 3, 21)
+                } else {
+                    ymd(2025, 2, 21)
+                };
+                (leg(k, exp, right), pos)
+            })
+            .collect();
+        StructuredTrade::new("v", kind, dir, opt, legs, None, false)
+    }
+
+    #[test]
+    fn every_structure_kind_rejects_malformed_legs() {
+        use CallPut::{Call as C, Put as P};
+        use LegPosition::{Long as L, Short as S};
+        use StructureKind as K;
+        use TradeDirection::{Long, Short};
+        let (a, b, c, d) = (dec!(90), dec!(100), dec!(110), dec!(120));
+        let f = false;
+        let bk = true;
+        let bad: Vec<(
+            &str,
+            K,
+            TradeDirection,
+            Vec<(Decimal, bool, CallPut, LegPosition)>,
+        )> = vec![
+            (
+                "straddle two puts",
+                K::Straddle,
+                Short,
+                vec![(b, f, P, S), (b, f, P, S)],
+            ),
+            (
+                "straddle two calls",
+                K::Straddle,
+                Short,
+                vec![(b, f, C, S), (b, f, C, S)],
+            ),
+            (
+                "straddle 3 legs",
+                K::Straddle,
+                Short,
+                vec![(b, f, C, S), (b, f, P, S), (b, f, C, S)],
+            ),
+            (
+                "straddle two strikes",
+                K::Straddle,
+                Long,
+                vec![(b, f, C, L), (c, f, P, L)],
+            ),
+            (
+                "straddle two expiries",
+                K::Straddle,
+                Long,
+                vec![(b, f, C, L), (b, bk, P, L)],
+            ),
+            (
+                "straddle wrong position",
+                K::Straddle,
+                Long,
+                vec![(b, f, C, L), (b, f, P, S)],
+            ),
+            (
+                "strangle same strike",
+                K::Strangle,
+                Long,
+                vec![(b, f, P, L), (b, f, C, L)],
+            ),
+            (
+                "strangle inverted",
+                K::Strangle,
+                Long,
+                vec![(c, f, P, L), (a, f, C, L)],
+            ),
+            (
+                "strangle two calls",
+                K::Strangle,
+                Long,
+                vec![(a, f, C, L), (c, f, C, L)],
+            ),
+            (
+                "vertical same strike",
+                K::Vertical,
+                Long,
+                vec![(b, f, C, L), (b, f, C, S)],
+            ),
+            (
+                "vertical mixed rights",
+                K::Vertical,
+                Long,
+                vec![(b, f, C, L), (c, f, P, S)],
+            ),
+            (
+                "vertical same positions",
+                K::Vertical,
+                Long,
+                vec![(b, f, C, L), (c, f, C, L)],
+            ),
+            (
+                "vertical wrong order",
+                K::Vertical,
+                Long,
+                vec![(b, f, C, S), (c, f, C, L)],
+            ),
+            (
+                "butterfly 3 legs",
+                K::Butterfly,
+                Long,
+                vec![(a, f, C, L), (b, f, C, S), (c, f, C, L)],
+            ),
+            (
+                "butterfly 4 strikes",
+                K::Butterfly,
+                Long,
+                vec![(a, f, C, L), (b, f, C, S), (c, f, C, S), (d, f, C, L)],
+            ),
+            (
+                "butterfly 2-1-1",
+                K::Butterfly,
+                Long,
+                vec![(a, f, C, L), (a, f, C, S), (b, f, C, S), (c, f, C, L)],
+            ),
+            (
+                "butterfly flipped",
+                K::Butterfly,
+                Long,
+                vec![(a, f, C, S), (b, f, C, L), (b, f, C, L), (c, f, C, S)],
+            ),
+            (
+                "iron butterfly rights",
+                K::IronButterfly,
+                Short,
+                vec![(a, f, C, L), (b, f, P, S), (b, f, C, S), (c, f, P, L)],
+            ),
+            (
+                "iron butterfly strikes",
+                K::IronButterfly,
+                Short,
+                vec![(a, f, P, L), (b, f, P, S), (c, f, C, S), (d, f, C, L)],
+            ),
+            (
+                "iron butterfly flipped",
+                K::IronButterfly,
+                Short,
+                vec![(a, f, P, S), (b, f, P, L), (b, f, C, L), (c, f, C, S)],
+            ),
+            (
+                "calendar one expiry",
+                K::Calendar,
+                Long,
+                vec![(b, f, C, S), (b, f, C, L)],
+            ),
+            (
+                "calendar wrong right",
+                K::Calendar,
+                Long,
+                vec![(b, f, P, S), (b, bk, P, L)],
+            ),
+            (
+                "calendar flipped",
+                K::Calendar,
+                Long,
+                vec![(b, f, C, L), (b, bk, C, S)],
+            ),
+            (
+                "calendar straddle one expiry",
+                K::CalendarStraddle,
+                Long,
+                vec![(b, f, C, S), (b, f, P, S), (b, f, C, L), (b, f, P, L)],
+            ),
+            (
+                "calendar straddle no back put",
+                K::CalendarStraddle,
+                Long,
+                vec![(b, f, C, S), (b, f, P, S), (b, bk, C, L), (b, bk, C, L)],
+            ),
+            (
+                "calendar straddle flipped",
+                K::CalendarStraddle,
+                Long,
+                vec![(b, f, C, L), (b, f, P, L), (b, bk, C, S), (b, bk, P, S)],
+            ),
+            (
+                "condor 2 legs",
+                K::Condor,
+                Long,
+                vec![(a, f, C, L), (b, f, C, S)],
+            ),
+            (
+                "iron condor 2 legs",
+                K::IronCondor,
+                Long,
+                vec![(a, f, P, L), (b, f, C, S)],
+            ),
+        ];
+        let accepted: Vec<&str> = bad
+            .into_iter()
+            .filter(|(_, kind, dir, spec)| attempt(*kind, *dir, C, spec).is_ok())
+            .map(|(name, ..)| name)
+            .collect();
+        assert!(
+            accepted.is_empty(),
+            "accepted malformed shapes: {accepted:?}"
+        );
+    }
+
+    #[test]
+    fn deserialize_goes_through_the_validating_constructor() {
+        let valid = structured(
+            "v",
+            StructureKind::Straddle,
+            TradeDirection::Short,
+            CallPut::Call,
+            vec![
+                (
+                    leg(dec!(100), ymd(2025, 2, 21), CallPut::Call),
+                    LegPosition::Short,
+                ),
+                (
+                    leg(dec!(100), ymd(2025, 2, 21), CallPut::Put),
+                    LegPosition::Short,
+                ),
+            ],
+        );
+        let mut json = serde_json::to_value(&valid).unwrap();
+        assert!(serde_json::from_value::<StructuredTrade>(json.clone()).is_ok());
+
+        let first_leg = json["legs"][1].clone();
+        json["legs"][0] = first_leg; // two short puts
+        assert!(serde_json::from_value::<StructuredTrade>(json.clone()).is_err());
+
+        json["legs"] = serde_json::json!([]);
+        assert!(serde_json::from_value::<StructuredTrade>(json).is_err());
     }
 }

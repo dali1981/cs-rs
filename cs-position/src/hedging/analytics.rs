@@ -1,3 +1,4 @@
+use cs_domain::decimal_to_f64;
 use cs_domain::{per_trade_sharpe, StructuredTradeResult};
 use rust_decimal::Decimal;
 
@@ -17,14 +18,14 @@ impl HedgingComparison {
     pub fn from_result(result: &StructuredTradeResult) -> Option<Self> {
         let hedge_pos = result.hedge_position.as_ref()?;
         let _hedge_pnl = result.hedge_pnl?;
-        let total_pnl = result.total_pnl_with_hedge?;
+        let total_pnl = result.total_pnl_with_hedge?.value();
 
-        let unhedged_pnl = result.pnl;
+        let unhedged_pnl = result.pnl.value();
         let hedge_contribution = total_pnl - unhedged_pnl;
         let hedge_cost = hedge_pos.total_cost;
 
         let hedge_efficiency = if hedge_cost > Decimal::ZERO {
-            (hedge_contribution / hedge_cost).try_into().unwrap_or(0.0)
+            decimal_to_f64(hedge_contribution / hedge_cost)?
         } else {
             0.0
         };
@@ -70,7 +71,7 @@ impl HedgingStats {
                 hedged_trades += 1;
                 total_rehedges += comparison.num_rehedges;
                 total_hedge_cost += comparison.hedge_cost;
-                total_hedge_pnl += result.hedge_pnl.unwrap_or(Decimal::ZERO);
+                total_hedge_pnl += result.hedge_pnl.map_or(Decimal::ZERO, |h| h.value());
                 sum_efficiency += comparison.hedge_efficiency;
                 hedged_pnls.push(comparison.hedged_pnl);
                 unhedged_pnls.push(comparison.unhedged_pnl);

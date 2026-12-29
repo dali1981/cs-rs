@@ -1,19 +1,16 @@
 //! Strategy-agnostic result views for library and FFI consumers (e.g. Python).
 
+use cs_domain::decimal_to_f64;
 use cs_domain::trade::LegPosition;
 use cs_domain::{LegExecutionRecord, PriceSource, StructuredTradeResult};
-use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 
-fn decimal_to_f64(value: Decimal, field: &str) -> Result<f64, String> {
-    value
-        .to_f64()
-        .filter(|v| v.is_finite())
-        .ok_or_else(|| format!("non-finite or unrepresentable {field}: {value}"))
+fn checked_field(value: Decimal, field: &str) -> Result<f64, String> {
+    decimal_to_f64(value).ok_or_else(|| format!("non-finite or unrepresentable {field}: {value}"))
 }
 
 fn opt_decimal_to_f64(value: Option<Decimal>, field: &str) -> Result<Option<f64>, String> {
-    value.map(|d| decimal_to_f64(d, field)).transpose()
+    value.map(|d| checked_field(d, field)).transpose()
 }
 
 fn opt_finite(value: Option<f64>) -> Option<f64> {
@@ -53,15 +50,15 @@ impl LegExecutionView {
     pub fn try_from_record(leg: &LegExecutionRecord) -> Result<Self, String> {
         Ok(Self {
             symbol: leg.symbol.clone(),
-            strike: decimal_to_f64(leg.strike.value(), "leg.strike")?,
+            strike: checked_field(leg.strike.value(), "leg.strike")?,
             expiration: leg.expiration.to_string(),
             option_type: leg.option_type.as_str().to_string(),
             position: match leg.position {
                 LegPosition::Long => "long".to_string(),
                 LegPosition::Short => "short".to_string(),
             },
-            entry_price: decimal_to_f64(leg.entry_price, "leg.entry_price")?,
-            exit_price: decimal_to_f64(leg.exit_price, "leg.exit_price")?,
+            entry_price: checked_field(leg.entry_price.value(), "leg.entry_price")?,
+            exit_price: checked_field(leg.exit_price.value(), "leg.exit_price")?,
             entry_iv: opt_finite(leg.entry_iv),
             exit_iv: opt_finite(leg.exit_iv),
             entry_delta: opt_finite(leg.entry_delta),
@@ -150,11 +147,14 @@ impl TradeResultView {
             upper_strike: opt_decimal_to_f64(r.upper_strike.map(|s| s.value()), "upper_strike")?,
             front_expiry: r.front_expiry.map(|d| d.to_string()),
             back_expiry: r.back_expiry.map(|d| d.to_string()),
-            entry_net_cost: decimal_to_f64(r.entry_net_cost, "entry_net_cost")?,
-            exit_net_cost: decimal_to_f64(r.exit_net_cost, "exit_net_cost")?,
-            capital_required: opt_decimal_to_f64(r.capital_required_val, "capital_required_val")?,
-            pnl: decimal_to_f64(r.pnl, "pnl")?,
-            pnl_pct: decimal_to_f64(r.pnl_pct, "pnl_pct")?,
+            entry_net_cost: checked_field(r.entry_net_cost.value(), "entry_net_cost")?,
+            exit_net_cost: checked_field(r.exit_net_cost.value(), "exit_net_cost")?,
+            capital_required: opt_decimal_to_f64(
+                r.capital_required_val.map(|v| v.value()),
+                "capital_required_val",
+            )?,
+            pnl: checked_field(r.pnl.value(), "pnl")?,
+            pnl_pct: checked_field(r.pnl_pct, "pnl_pct")?,
             net_delta: opt_finite(r.net_delta),
             net_gamma: opt_finite(r.net_gamma),
             net_theta: opt_finite(r.net_theta),
@@ -163,11 +163,14 @@ impl TradeResultView {
             iv_exit: opt_finite(r.iv_exit),
             iv_change: opt_finite(r.iv_change),
             entry_iv_ratio: opt_finite(r.entry_iv_ratio()),
-            delta_pnl: opt_decimal_to_f64(r.delta_pnl, "delta_pnl")?,
-            gamma_pnl: opt_decimal_to_f64(r.gamma_pnl, "gamma_pnl")?,
-            theta_pnl: opt_decimal_to_f64(r.theta_pnl, "theta_pnl")?,
-            vega_pnl: opt_decimal_to_f64(r.vega_pnl, "vega_pnl")?,
-            unexplained_pnl: opt_decimal_to_f64(r.unexplained_pnl, "unexplained_pnl")?,
+            delta_pnl: opt_decimal_to_f64(r.delta_pnl.map(|v| v.value()), "delta_pnl")?,
+            gamma_pnl: opt_decimal_to_f64(r.gamma_pnl.map(|v| v.value()), "gamma_pnl")?,
+            theta_pnl: opt_decimal_to_f64(r.theta_pnl.map(|v| v.value()), "theta_pnl")?,
+            vega_pnl: opt_decimal_to_f64(r.vega_pnl.map(|v| v.value()), "vega_pnl")?,
+            unexplained_pnl: opt_decimal_to_f64(
+                r.unexplained_pnl.map(|v| v.value()),
+                "unexplained_pnl",
+            )?,
             spot_at_entry: r.spot_at_entry,
             spot_at_exit: r.spot_at_exit,
             legs,
@@ -187,6 +190,7 @@ pub(crate) mod tests {
         CallPut, EarningsTime, LegSources, Strike, StructureKind, SurfaceFeatureSnapshot,
         TradeDirection,
     };
+    use cs_domain::{PerContract, PerShare};
     use std::collections::BTreeSet;
 
     fn make_leg(
@@ -203,8 +207,8 @@ pub(crate) mod tests {
             expiration,
             option_type,
             position,
-            entry_price: Decimal::new(300, 2),
-            exit_price: Decimal::new(200, 2),
+            entry_price: PerShare::new(Decimal::new(300, 2)),
+            exit_price: PerShare::new(Decimal::new(200, 2)),
             entry_iv,
             exit_iv: Some(0.30),
             entry_delta: greeks.map(|g| g.0),
@@ -252,9 +256,9 @@ pub(crate) mod tests {
             spot_at_exit: 101.0,
             spot_ret_pct: Some(1.0),
             is_0dte_exit: false,
-            entry_net_cost: Decimal::from(200),
-            exit_net_cost: Decimal::from(250),
-            capital_required_val: Some(Decimal::from(200)),
+            entry_net_cost: PerContract::new(Decimal::from(200)),
+            exit_net_cost: PerContract::new(Decimal::from(250)),
+            capital_required_val: Some(PerContract::new(Decimal::from(200))),
             theoretical_max_loss: None,
             has_static_arb_violation: false,
             entry_leg_sources: LegSources::default(),
@@ -274,9 +278,9 @@ pub(crate) mod tests {
             gamma_1pct_delta_drift: None,
             vega_pct_spot: None,
             theta_pct_spot: None,
-            gross_pnl: Decimal::from(50),
-            trading_costs: Decimal::ZERO,
-            pnl: Decimal::from(50),
+            gross_pnl: PerContract::new(Decimal::from(50)),
+            trading_costs: PerContract::new(Decimal::ZERO),
+            pnl: PerContract::new(Decimal::from(50)),
             pnl_pct: Decimal::from(25),
             ret_on_max_loss_pct: None,
             hedge_position: None,

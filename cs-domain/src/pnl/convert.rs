@@ -54,10 +54,10 @@ impl ToPnlRecord for StructuredTradeResult {
         margin_rate: f64,
     ) -> Result<TradePnlRecord, String> {
         let duration_days = (self.exit_time - self.entry_time).num_days();
-        let option_premium = self.entry_net_cost.abs();
+        let option_premium = self.entry_net_cost.abs().value();
         let option_capital = option_capital_for(&self.symbol, self)?;
-        let option_pnl = self.pnl;
-        let hedge_pnl = self.hedge_pnl.unwrap_or(Decimal::ZERO);
+        let option_pnl = self.pnl.value();
+        let hedge_pnl = self.hedge_pnl.map_or(Decimal::ZERO, |h| h.value());
         let hedge_costs = hedge_costs(self.hedge_position.as_ref());
         let hedge_capital = hedge_capital_for(
             &self.symbol,
@@ -84,6 +84,7 @@ mod tests {
     use crate::entities::test_fixtures::calendar_result;
     use crate::hedging::DEFAULT_HEDGE_MARGIN_RATE;
     use crate::trading_costs::{ApplyCosts, TradeSide, TradingCost};
+    use crate::PerContract;
     use rust_decimal_macros::dec;
 
     #[test]
@@ -111,15 +112,19 @@ mod tests {
             ..HedgePosition::default()
         };
         result.hedge_position = Some(position);
-        result.hedge_pnl = Some(dec!(40.00));
+        result.hedge_pnl = Some(PerContract::new(dec!(40.00)));
         // As the executors set it: option pnl + hedge pnl - hedge costs
-        result.total_pnl_with_hedge = Some(dec!(-76.14) + dec!(40.00) - dec!(12.50));
+        result.total_pnl_with_hedge =
+            Some(PerContract::new(dec!(-76.14) + dec!(40.00) - dec!(12.50)));
         let record = result
             .to_pnl_record(HedgeCapitalBasis::PeakMargin, DEFAULT_HEDGE_MARGIN_RATE)
             .unwrap();
 
         assert_eq!(record.hedge_costs, dec!(12.50));
-        assert_eq!(record.total_pnl(), result.total_pnl_with_hedge.unwrap());
+        assert_eq!(
+            record.total_pnl(),
+            result.total_pnl_with_hedge.unwrap().value()
+        );
     }
 
     #[test]

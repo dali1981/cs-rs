@@ -116,3 +116,36 @@ Asking by delta instead of by strike is a reasonable difference. Different answe
 2. **Name an owner for the rule across expiries**, so it can be chosen like the other two choices, and have it report negative forward variance and estimates that rest on a distant single point.
 3. **Define one lookup contract for both surfaces** (missing data, calls and puts, extrapolation). This belongs with the single calibration layer recommended above. [`SPEC-one-definition.md`](../../specs/SPEC-one-definition.md) excludes that redesign, so it needs its own specification.
 4. **Pass the configured pricing model to attribution, hedging and the entry IV rule**, or state for each why it must be fixed. Attribution is already in scope of S06 of `one-definition`.
+
+## Addendum 2026-12-29: `PricingMarketData` coherence, surface vs. snapshot spot, and vol surface/model separation
+
+- **Status:** Provisional (deferred from [`nothing-stale` S02](../../active/2026-12-26-01-cleanup-06-nothing-stale/sessions/S02-plan.md), `D-S02-4 = 4C`, following up on [`s06-surface-spot-serde-and-sample-order.md`](../2026-12-28/s06-surface-spot-serde-and-sample-order.md) observation 1).
+- **Audited at:** `ef3cca3` on `refactor/nothing-stale`.
+
+### 1. Why a plain `PricingMarketData` wrapper is not enough on its own
+
+During `S02` planning we evaluated grouping `{ chain, spot, pricing_time, iv_surface, same_day_surface }` into a `PricingMarketData<'a>` struct in `cs-pricing`. Inspection showed that grouping alone only tidies the 5–6 loose arguments on `CompositePricer::price` / `price_with_same_day` (`cs-pricing/src/composite_pricer.rs:261-279`) and `LegPriceRequest` (`cs-pricing/src/spread_pricer.rs:92-103`) — it does **not** make spot, time, and vol surface mathematically coherent:
+
+1. **Two distinct spots exist at pricing time:**
+   - The **evaluation snapshot** has `(pricing_time, spot)` (the instant being priced).
+   - `IVSurface` built by `build_iv_surface_minute_aligned` / `build_iv_surface_with_spots` (`cs-pricing/src/iv_surface_builder.rs:120-275`) has `(as_of_time = latest_timestamp, spot_price = latest_spot)` — the latest option print in the chain. Each `IVPoint` also stores its own bar-minute `underlying_price`.
+   - When the latest option print is older than `pricing_time` and equity spot moved between those two instants, `PricingIVProvider::get_iv(&self, surface: &IVSurface, strike, expiration, is_call)` ignores the evaluation snapshot `spot` and reads `surface.spot_price()`:
+     - `StickyMoneynessPricing::get_iv` (`cs-analytics/src/iv_model.rs:76-94`) computes `target_moneyness = strike / surface.spot_price()` instead of `strike / query_spot`.
+     - `StickyDeltaPricing::get_iv` (`cs-analytics/src/iv_model.rs:266-310`) builds `DeltaSmile` and solves BS delta at `(surface.spot_price(), surface.as_of_time())` instead of `(query_spot, pricing_time)`.
+2. **Surface construction does not uniformly consume a single-spot `PricingMarketData`:**
+   - **9 production callers** use `build_iv_surface_minute_aligned(&chain, equity_repo, symbol)` (per-bar spot lookups, no snapshot spot passed): `cs-backtest/src/engine/{trade_simulator.rs:81, runner.rs:160}`, `cs-pricing/src/condition_pricer.rs:475`, `cs-position/src/margin/bpr.rs:182`, `cs-position/src/attribution/{valuation.rs:134, snapshot_collector.rs:800, daily_marks.rs:223}`, `cs-position/src/hedging/engine.rs:307,445`, plus `build_iv_surface_with_spots` in `cs-studies/src/pricing_study.rs:210,233`.
+   - Only **3 callers** use single-spot `build_iv_surface(&chain, spot, pricing_time, symbol)`: `cs-position/src/hedging/delta_providers/{historical_average_iv.rs:99, current_market_iv.rs:91}` (neither calls `CompositePricer`) and `cs-pricing/examples/price_and_greeks.rs:60`.
+   - **6 production/example callers** call `CompositePricer::{price, price_with_same_day}`: `cs-pricing/src/condition_pricer.rs:445,476`, `cs-position/src/margin/bpr.rs:192`, `cs-position/src/attribution/daily_marks.rs:233`, `cs-position/src/hedging/engine.rs:310`, `cs-pricing/examples/price_and_greeks.rs:61`.
+3. **Vol surface data vs. vol model remain partially coupled in `cs-analytics`:**
+   - `IVSurface` (`cs-analytics/src/iv_surface.rs:36-175`) mixes raw observed `IVPoint` storage with linear strike interpolation + flat extrapolation (`get_iv`, `interpolate_strike`, `interpolate_expiration`, `get_iv_by_moneyness_ttm`), which `StickyStrikePricing` calls directly while `StickyMoneynessPricing` and `StickyDeltaPricing` re-implement grouping/interpolation over `surface.points()`.
+   - `DeltaVolSurface` (`cs-analytics/src/delta_surface.rs:17-100`) remains a separate surface/slice representation (`VolSlice` + SVI / linear / cubic spline) used by `cs-strategy`, separate from `PricingIVProvider`.
+
+### 2. Target crate boundaries & data to pick up in a dedicated pricing/analytics initiative
+
+The workspace dependency graph keeps `cs-domain` and `cs-analytics` as parallel pure foundation crates (zero dependency between them, enforced by `scripts/check_dependencies.py`), with `cs-pricing` bridging both:
+
+| Crate | Target responsibility | Concrete design items to settle |
+|---|---|---|
+| **`cs-analytics`** (pure math, no `cs-domain`) | Separate **raw observed vol surface** (immutable `IVPoint` observations + print-time reference metadata, zero embedded interpolation) from **volatility models** (dynamics: sticky strike/moneyness/delta; smile shape: linear/SVI; term-structure rule) and **analytics queries** taking `(model, surface, query_state)`. | 1. Extract interpolation off `IVSurface` into model/interpolator types so `IVSurface` is pure observed data.<br>2. Unify `PricingIVProvider` (`Sticky*`) with `DeltaVolSurface` / `VolSlice` / `SVIFitter` under one model+surface contract.<br>3. Decide whether floating-smile queries (`StickyMoneyness`, `StickyDelta`) take explicit evaluation `(query_spot, pricing_time)` so they float from print-time `IVPoint.underlying_price` to the evaluation snapshot spot, and measure any resulting shift on the `Reference config` and `Matrix` reference runs as a recorded significant result. |
+| **`cs-pricing`** (bridges `cs-domain` + `cs-analytics`) | Coherent validated **`PricingMarketData`** construct pairing `(symbol, pricing_time, validated spot > 0, chain, optional calibrated surface(s))` so spot, chain, time, and surface cannot silently disagree (e.g., symbol mismatch or `NaN`/non-positive spot rejected at construction per `clean-design` R5). | 1. Make `PricingMarketData` validated at construction (private fields or checked constructors) rather than an unvalidated `pub`-field bag.<br>2. Unify `CompositePricer::price` + `price_with_same_day` and `LegPriceRequest` onto `PricingMarketData`.<br>3. Decide how minute-aligned surface construction (`build_iv_surface_minute_aligned` / `build_iv_surface_with_spots`) attaches to `PricingMarketData` without hiding the distinction between latest-print `(as_of_time, spot_price)` and evaluation `(pricing_time, spot)`. |
+
