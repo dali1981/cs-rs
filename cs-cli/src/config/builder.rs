@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use std::path::PathBuf;
 
 use super::validation::validate_run_input;
-use crate::args::{BacktestArgs, CommonRunArgs, GlobalArgs, StrategyArgs};
+use crate::args::{BacktestArgs, CommonRunArgs, DataSourceArg, GlobalArgs, StrategyArgs};
 use crate::cli_args::CliOverrides;
 use crate::config::{load_config_with_base, load_config_with_system_and_base, AppConfig};
 use cs_app::{DataSourceConfig, EarningsProvider, EarningsSourceConfig};
@@ -22,6 +22,8 @@ pub struct BacktestConfigBuilder {
     default_min_exit_dte: Option<i64>,
     /// Read the machine's system.toml (off in tests)
     read_system_config: bool,
+    /// Ambient `EARNINGS_DATA_DIR`, injected by the commands so tests stay hermetic
+    env_earnings_dir: Option<PathBuf>,
 }
 
 impl BacktestConfigBuilder {
@@ -34,7 +36,21 @@ impl BacktestConfigBuilder {
             strategy: None,
             default_min_exit_dte: None,
             read_system_config: true,
+            env_earnings_dir: None,
         }
+    }
+
+    /// The `EARNINGS_DATA_DIR` of this process; empty counts as unset
+    pub fn env_earnings_dir() -> Option<PathBuf> {
+        std::env::var_os("EARNINGS_DATA_DIR")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    }
+
+    /// Use `dir` when `--earnings-dir` is absent, unless demo earnings apply
+    pub fn with_env_earnings_dir(mut self, dir: Option<PathBuf>) -> Self {
+        self.env_earnings_dir = dir;
+        self
     }
 
     /// Create builder from backtest args
@@ -263,9 +279,16 @@ impl BacktestConfigBuilder {
         let mut overrides = CliOverrides::default();
 
         // Paths: --data-dir (clap reads FINQ_DATA_DIR) and --earnings-dir
-        // (EARNINGS_DATA_DIR) layer over [paths] like any other override
+        // (else EARNINGS_DATA_DIR) layer over [paths] like any other override
         let data_dir = self.global.as_ref().and_then(|g| g.data_dir.clone());
-        let earnings_dir = self.args.as_ref().and_then(|a| a.earnings_dir.clone());
+        let earnings_dir = self.args.as_ref().and_then(|a| {
+            let demo_earnings = matches!(a.data_source, DataSourceArg::Demo)
+                && a.earnings_file.is_none()
+                && a.earnings_source.is_none();
+            a.earnings_dir
+                .clone()
+                .or_else(|| self.env_earnings_dir.clone().filter(|_| !demo_earnings))
+        });
         if data_dir.is_some() || earnings_dir.is_some() {
             overrides.paths = Some(CliPaths {
                 data_dir,

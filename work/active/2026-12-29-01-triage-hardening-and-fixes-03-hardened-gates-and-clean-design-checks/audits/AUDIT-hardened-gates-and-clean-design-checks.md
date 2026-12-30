@@ -8,22 +8,26 @@
 
 ## `TRG-04` — CI push range compares only `HEAD~1`
 
+- **Status:** Done in [`S01`](../sessions/S01-plan.md). The lines below describe the code before the change.
 - [`.github/workflows/architecture-fitness.yml:51-63`](../../../../.github/workflows/architecture-fitness.yml#L51-L63): sets `CHECK_BASE="${PR_BASE_SHA}"` on PRs, else falls back to `HEAD~1` on push, missing earlier commits in multi-commit pushes.
 - Live online CI run with `SIBLING_REPOS_TOKEN` remains unrecorded (owner-triggered once pushed).
 
 ## `TRG-05` — `scripts/check.sh guard` blind spots
 
+- **Status:** Done in [`S01`](../sessions/S01-plan.md). The lines below describe the code before the change.
 - [`scripts/check.sh:226`](../../../../scripts/check.sh#L226): `pattern='#\[ignore|#\[allow\(|todo!\(|unimplemented!\('` checks only outer `#[allow(` attributes and misses crate-wide inner `#![allow(`.
 - [`scripts/check.sh:271-278`](../../../../scripts/check.sh#L271-L278): loops over `cur_crates.items()` only, ignoring keys deleted from `scripts/warning_baseline.json`.
 
 ## `TRG-06` — Demo mode `EARNINGS_DATA_DIR` leak & `read_failures_stay_loud` host config leak
 
+- **Status:** Done in [`S01`](../sessions/S01-plan.md). The lines below describe the code before the change.
 - [`cs-cli/src/args/common_run.rs:33`](../../../../cs-cli/src/args/common_run.rs#L33): `#[arg(long, env = "EARNINGS_DATA_DIR", conflicts_with = "earnings_file")]` populates `args.earnings_dir` from the environment.
 - [`cs-cli/src/config/builder.rs:180-185`](../../../../cs-cli/src/config/builder.rs#L180-L185): `matches!(data_source, DataSourceConfig::Demo) && args.earnings_dir.is_none()` falls through to provider mode whenever `EARNINGS_DATA_DIR` is set in env.
 - [`cs-cli/tests/read_failures_stay_loud.rs`](../../../../cs-cli/tests/read_failures_stay_loud.rs#L65-L195): CLI test invocations do not pass `--no-system-config` or isolate `HOME`/`XDG_CONFIG_HOME`, so they read the host user's `system.toml`.
 
 ## `TRG-07` — Unanchored `.gitignore` rules
 
+- **Status:** Done in [`S01`](../sessions/S01-plan.md). The lines below describe the code before the change.
 - [`.gitignore:37-38`](../../../../.gitignore#L37-L38): `results/` and `data/` lack leading `/` anchors and match nested directories anywhere in the tree.
 
 ## `TRG-08` — 27 pre-existing production `.unwrap()` calls (`PROD_MAX=27`)

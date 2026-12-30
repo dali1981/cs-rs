@@ -53,14 +53,19 @@ jobs:
       - name: Run full local-equivalent gate (scripts/check.sh full)
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: |
           if [ -n "${PR_BASE_SHA}" ]; then
             export CHECK_BASE="${PR_BASE_SHA}"
+          elif [ -n "${PUSH_BEFORE_SHA}" ] && [ "${PUSH_BEFORE_SHA}" != "0000000000000000000000000000000000000000" ] \
+              && git rev-parse --verify "${PUSH_BEFORE_SHA}^{commit}" >/dev/null 2>&1; then
+            export CHECK_BASE="${PUSH_BEFORE_SHA}"
           elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
             export CHECK_BASE="HEAD~1"
           else
             export CHECK_BASE="HEAD"
           fi
+          echo "Resolved CHECK_BASE=${CHECK_BASE}"
           bash scripts/check.sh full
 
       - name: Verify zero-vendor demo smoke (--locked --no-default-features)

@@ -34,8 +34,8 @@ Thumbs.db
 # Outputs, datasets, and local archives (global output/ covers notebooks/**/output/)
 output/
 !cs-cli/src/output/
-results/
-data/
+/results/
+/data/
 mlruns/
 _archive/
 custom_earnings/

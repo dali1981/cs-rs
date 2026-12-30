@@ -223,7 +223,7 @@ full() {
 }
 
 guard() {
-  local pattern='#\[ignore|#\[allow\(|todo!\(|unimplemented!\('
+  local pattern='#\[ignore|#!?\[allow\(|todo!\(|unimplemented!\('
   local added bad untracked_bad="" f
 
   added=$({ git diff HEAD -- '*.rs'; git diff "$BASE"...HEAD -- '*.rs'; } | grep -E '^\+[^+]' || true)
@@ -268,8 +268,12 @@ def load_ref(ref: str) -> dict[str, int]:
 
 for ref in (base, "HEAD"):
     old_crates = load_ref(ref)
+    missing = sorted(set(old_crates) - set(cur_crates))
+    if missing:
+        print(f"guard: {rel} deleted baseline key(s) relative to {ref}: {', '.join(missing)}", file=sys.stderr)
+        raise SystemExit(1)
     for k, val in cur_crates.items():
-        if not isinstance(val, int):
+        if not isinstance(val, int) or isinstance(val, bool):
             print(f"guard: {rel} entry '{k}' is not an integer: {val!r}", file=sys.stderr)
             raise SystemExit(1)
         prev = old_crates.get(k, 0)
