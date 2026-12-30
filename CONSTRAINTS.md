@@ -35,6 +35,11 @@ a task is not done while `scripts/check.sh task` fails.
 | Public API purity violations in `cs-domain` | 0 | `bash scripts/check_public_api.sh` | No infrastructure types in domain signatures (ADR-0001, ADR-0004) |
 | Compiler warnings per crate | at most `scripts/warning_baseline.json` (allowed and actual today: 0 in all 15 crates) | `python3 scripts/check_warning_budget.py` | A budget that only goes down. |
 | Vocabulary and `clap` outside `cs-cli` | 0 | `bash scripts/check_arch.sh` | CLI types are DTOs (ADR-0003); retired names stay retired |
+| Production lines with `unwrap_or(0.0)` | at most 6 (measured 2026-12-30, after S02) | `bash scripts/check_arch.sh` | Missing data is never zero (R6). The cap only goes down |
+| Production lines with `Result<_, String>` | at most 72 (measured 2026-12-30, after S02) | `bash scripts/check_arch.sh` | Errors are typed (R6). The cap only goes down |
+| `env::var` / `home_dir` reads in production code outside `cs-app` and `cs-cli` | 0 | `bash scripts/check_arch.sh` | Only the composition roots read the environment (R4) |
+| Inline statistical or financial maths in `cs-cli` and `cs-python` (pattern match: `.sqrt()`, `.powi/f(`, `/ x.len() as f64`, named helpers) | 0 | `bash scripts/check_arch.sh` | Entry points parse, call and print (R3) |
+| Unused dependencies | 0 (`cargo-machete` 0.9.1; one documented ignore, `proc-macro2` in `tools/api-purity`) | `cargo machete` (in `full`, which fails if the tool is missing) | Nothing without a caller (R11) |
 
 ## Measured only (recorded, must not get worse)
 

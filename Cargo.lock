@@ -1235,7 +1235,6 @@ dependencies = [
 name = "cs-studies"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "chrono",
  "cs-analytics",
  "cs-domain",

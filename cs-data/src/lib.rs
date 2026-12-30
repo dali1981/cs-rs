@@ -23,6 +23,4 @@ pub use custom_file_earnings::CustomFileEarningsReader;
 pub use earnings_repo::ParquetEarningsRepository;
 
 // Demo re-exports
-pub use demo_repos::{
-    demo_fixtures_dir, DemoEarningsRepository, DemoEquityRepository, DemoOptionsRepository,
-};
+pub use demo_repos::{DemoEarningsRepository, DemoEquityRepository, DemoOptionsRepository};

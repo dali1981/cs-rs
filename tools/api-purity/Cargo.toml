@@ -9,6 +9,10 @@ description = "Fails when a public cs-domain item exposes a polars type"
 # so the CI check needs neither ../finq-rs nor ../trading_project.
 [workspace]
 
+[package.metadata.cargo-machete]
+# proc-macro2 is here to enable `span-locations` for `span().start().line` in src/main.rs
+ignored = ["proc-macro2"]
+
 [dependencies]
 syn = { version = "2", features = ["full", "visit"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }

@@ -9,7 +9,6 @@ use async_trait::async_trait;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use polars::prelude::*;
 use rust_decimal::Decimal;
-use std::path::PathBuf;
 
 use super::option_bar_conversions::{dataframe_to_equity_bars, dataframe_to_option_bars};
 use crate::mappers::earnings::{matches_symbol_filter, parse_earnings_time};
@@ -22,16 +21,6 @@ use cs_domain::repositories::{
 use cs_domain::timing::TradingCalendar;
 use cs_domain::value_objects::{EquityBar, OptionBar, SpotPrice};
 
-/// Get the demo fixtures directory path (`DEMO_FIXTURES_DIR`, else `./fixtures`).
-pub fn demo_fixtures_dir() -> PathBuf {
-    std::env::var("DEMO_FIXTURES_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            // Default to ./fixtures relative to current working directory
-            PathBuf::from("fixtures")
-        })
-}
-
 /// Demo options repository that loads from fixtures/nvda_options.parquet
 pub struct DemoOptionsRepository {
     options_df: DataFrame,
@@ -39,10 +28,6 @@ pub struct DemoOptionsRepository {
 }
 
 impl DemoOptionsRepository {
-    pub fn new() -> Result<Self, RepositoryError> {
-        Self::from_dir(&demo_fixtures_dir())
-    }
-
     pub fn from_dir(dir: &std::path::Path) -> Result<Self, RepositoryError> {
         let path = dir.join("nvda_options.parquet");
         if !path.exists() {
@@ -198,10 +183,6 @@ pub struct DemoEquityRepository {
 }
 
 impl DemoEquityRepository {
-    pub fn new() -> Result<Self, RepositoryError> {
-        Self::from_dir(&demo_fixtures_dir())
-    }
-
     pub fn from_dir(dir: &std::path::Path) -> Result<Self, RepositoryError> {
         let path = dir.join("nvda_equity.parquet");
         if !path.exists() {
@@ -283,10 +264,6 @@ pub struct DemoEarningsRepository {
 }
 
 impl DemoEarningsRepository {
-    pub fn new() -> Result<Self, RepositoryError> {
-        Self::from_dir(&demo_fixtures_dir())
-    }
-
     pub fn from_dir(dir: &std::path::Path) -> Result<Self, RepositoryError> {
         let path = dir.join("earnings.csv");
         if !path.exists() {
@@ -392,6 +369,10 @@ mod tests {
     use super::*;
     use cs_domain::value_objects::EarningsTime;
 
+    fn fixtures() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures")
+    }
+
     #[tokio::test]
     async fn demo_earnings_symbol_filter_ignores_case() {
         let date = NaiveDate::from_ymd_opt(2024, 11, 14).unwrap();
@@ -412,7 +393,7 @@ mod tests {
     #[tokio::test]
     #[ignore] // Requires fixtures directory
     async fn test_demo_options_repository() {
-        let repo = DemoOptionsRepository::new().unwrap();
+        let repo = DemoOptionsRepository::from_dir(&fixtures()).unwrap();
         let date = NaiveDate::from_ymd_opt(2024, 11, 14).unwrap();
         let result = repo.get_option_bars("NVDA", date).await;
         assert!(result.is_ok());
@@ -421,7 +402,7 @@ mod tests {
     #[tokio::test]
     #[ignore] // Requires fixtures directory
     async fn test_demo_equity_repository() {
-        let repo = DemoEquityRepository::new().unwrap();
+        let repo = DemoEquityRepository::from_dir(&fixtures()).unwrap();
         let date = NaiveDate::from_ymd_opt(2024, 11, 14).unwrap();
         let result = repo.get_bars("NVDA", date).await;
         assert!(result.is_ok());
@@ -430,7 +411,7 @@ mod tests {
     #[tokio::test]
     #[ignore] // Requires fixtures directory
     async fn test_demo_earnings_repository() {
-        let repo = DemoEarningsRepository::new().unwrap();
+        let repo = DemoEarningsRepository::from_dir(&fixtures()).unwrap();
         let start = NaiveDate::from_ymd_opt(2024, 11, 1).unwrap();
         let end = NaiveDate::from_ymd_opt(2024, 11, 30).unwrap();
         let result = repo.load_earnings(start, end, None).await;

@@ -53,6 +53,8 @@ Measured with `prod_code_check` from [`scripts/check_arch.sh:267`](../../../../s
 
 ## `TRG-09` — First four machine-enforced `clean-design` checks
 
+- **Status:** Done in [`S03`](../sessions/S03-plan.md). The lines below describe the code before the change.
+
 Live baselines measured at `e28b438` using `prod_code_check` semantics:
 
 1. **Falling caps (R6):**

@@ -50,6 +50,10 @@ jobs:
         with:
           python-version: "3.13"
 
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-machete@0.9.1
+
       - name: Run full local-equivalent gate (scripts/check.sh full)
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}

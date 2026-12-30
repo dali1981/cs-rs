@@ -2,7 +2,7 @@
 # The checks CONSTRAINTS.md names, by cost. Usage: scripts/check.sh fast|task|full|guard
 #   fast  seconds, in the edit loop: dependency direction, public API, cargo check of changed crates
 #   task  under 2 minutes, before handing work back: fast + check_arch.sh + tests of changed crates + guard
-#   full  CI equivalent: fmt, dep tests, api-purity tests, check_arch.sh, workspace tests + ignored ceiling,
+#   full  CI equivalent: fmt, cargo machete, dep tests, api-purity tests, check_arch.sh, workspace tests + ignored ceiling,
 #         experimental-cli tests, demo_smoke, library examples, cs-domain clippy, guard
 #   guard fail if the diff weakens the bar: new #[ignore]/#[allow], stubs, a raised warning baseline
 set -euo pipefail
@@ -99,6 +99,15 @@ changed_crates() {
 
 fmt_check() {
   cargo fmt --all -- --check
+}
+
+# R11: no unused dependency; a missing tool fails the gate
+machete_check() {
+  if ! command -v cargo-machete >/dev/null 2>&1; then
+    echo "check.sh: cargo-machete is not installed (cargo install --locked cargo-machete@0.9.1)" >&2
+    return 1
+  fi
+  cargo machete
 }
 
 experimental_cli_tests_unconditional() {
@@ -211,6 +220,7 @@ task() {
 
 full() {
   fmt_check
+  machete_check
   python3 scripts/test_check_dependencies.py
   cargo test "${LOCKED_ARGS[@]}" --manifest-path tools/api-purity/Cargo.toml
   bash scripts/check_arch.sh

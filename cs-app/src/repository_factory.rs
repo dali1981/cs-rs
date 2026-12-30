@@ -34,7 +34,7 @@ impl RepositoryFactory {
     ) -> Result<OptionDataPorts> {
         match data_source {
             DataSourceConfig::Demo => {
-                let repo = DemoOptionsRepository::new()
+                let repo = DemoOptionsRepository::from_dir(&crate::demo_fixtures_dir())
                     .map_err(|e| anyhow::anyhow!("Failed to create demo options repository: {e}"))?
                     .with_max_bar_age(max_bar_age);
                 Ok(OptionDataPorts::from_combined(Arc::new(repo)))
@@ -80,7 +80,7 @@ impl RepositoryFactory {
     ) -> Result<Arc<dyn EquityDataRepository>> {
         match data_source {
             DataSourceConfig::Demo => {
-                let repo = DemoEquityRepository::new()
+                let repo = DemoEquityRepository::from_dir(&crate::demo_fixtures_dir())
                     .map_err(|e| anyhow::anyhow!("Failed to create demo equity repository: {e}"))?;
                 Ok(Arc::new(repo))
             }
@@ -114,7 +114,7 @@ impl RepositoryFactory {
     ) -> Result<Box<dyn EarningsRepository>> {
         Ok(match earnings_source {
             EarningsSourceConfig::Demo => {
-                let repo = DemoEarningsRepository::new().map_err(|e| {
+                let repo = DemoEarningsRepository::from_dir(&crate::demo_fixtures_dir()).map_err(|e| {
                     anyhow::anyhow!("Failed to create demo earnings repository: {e}")
                 })?;
                 Box::new(repo)
