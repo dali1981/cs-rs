@@ -69,7 +69,7 @@ cargo run --release -p cs-cli --bin cs -- backtest \
 ```
 cs-rs/
 ├── cs-analytics/        # Black-Scholes, Greeks, IV surface interpolation
-├── cs-investment-math/  # Return distributions, portfolio allocation
+├── cs-portfolio-math/  # Return distributions, portfolio allocation
 ├── cs-domain/           # Domain models, strategy traits, repository interfaces
 ├── cs-data/             # Demo fixture and file-based repositories
 ├── cs-data-finq/        # finq-sdk adapter

@@ -2,7 +2,7 @@
 
 use cs_analytics::stress_loss::{compute_bs_stress_loss, StressLegInput};
 use cs_domain::datetime::EASTERN;
-use cs_domain::investment::{
+use cs_domain::portfolio::{
     RiskEstimateSource, TradeUnitSnapshot, UnitHygieneFlag, UnitRiskMeasure,
 };
 use cs_domain::{

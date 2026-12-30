@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ALL_CRATES=(
-  cs-analytics cs-investment-math cs-domain cs-data cs-data-finq cs-data-ib cs-data-earnings
+  cs-analytics cs-portfolio-math cs-domain cs-data cs-data-finq cs-data-ib cs-data-earnings
   cs-pricing cs-strategy cs-position cs-studies cs-backtest cs-app cs-cli cs-python
 )
 IGNORED_TEST_CEILING=15
@@ -93,7 +93,7 @@ changed_crates() {
   fi
   printf '%s\n' "$changed" |
     cut -d/ -f1 |
-    grep -E '^cs-(analytics|investment-math|domain|data|data-finq|data-ib|data-earnings|pricing|strategy|position|studies|backtest|app|cli|python)$' |
+    grep -E '^cs-(analytics|portfolio-math|domain|data|data-finq|data-ib|data-earnings|pricing|strategy|position|studies|backtest|app|cli|python)$' |
     sort -u || true
 }
 
@@ -276,16 +276,30 @@ def load_ref(ref: str) -> dict[str, int]:
     data = json.loads(res.stdout)
     return {k: v for k, v in data.items() if not k.startswith("_")}
 
+meta = subprocess.run(
+    ["cargo", "metadata", "--no-deps", "--format-version=1"], capture_output=True, text=True
+)
+if meta.returncode != 0:
+    print(f"guard: cargo metadata failed: {meta.stderr.strip()}", file=sys.stderr)
+    raise SystemExit(1)
+members = {p["name"] for p in json.loads(meta.stdout)["packages"]}
+# the api-purity tool is a workspace of its own, so every member here needs a budget
+if set(cur_crates) != members:
+    print(
+        f"guard: {rel} keys differ from the workspace members: "
+        f"missing {sorted(members - set(cur_crates))}, stale {sorted(set(cur_crates) - members)}",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+for k, val in cur_crates.items():
+    if not isinstance(val, int) or isinstance(val, bool):
+        print(f"guard: {rel} entry '{k}' is not an integer: {val!r}", file=sys.stderr)
+        raise SystemExit(1)
+
+# a new or renamed crate has no earlier budget, so it starts at 0
 for ref in (base, "HEAD"):
     old_crates = load_ref(ref)
-    missing = sorted(set(old_crates) - set(cur_crates))
-    if missing:
-        print(f"guard: {rel} deleted baseline key(s) relative to {ref}: {', '.join(missing)}", file=sys.stderr)
-        raise SystemExit(1)
     for k, val in cur_crates.items():
-        if not isinstance(val, int) or isinstance(val, bool):
-            print(f"guard: {rel} entry '{k}' is not an integer: {val!r}", file=sys.stderr)
-            raise SystemExit(1)
         prev = old_crates.get(k, 0)
         if val > prev:
             print(f"guard: {rel} raised '{k}' from {prev} (at {ref}) to {val}", file=sys.stderr)

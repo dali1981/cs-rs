@@ -1,12 +1,12 @@
 # %% [markdown]
 # # 12 — Pure Signal, Target-Risk Sizing & Capital Allocation Explorer
 #
-# Strict acyclic 3-stage institutional investment pipeline consuming Rust CLI Parquet outputs:
+# Strict acyclic 3-stage institutional portfolio pipeline consuming Rust CLI Parquet outputs:
 # - **Stage 1 (`cs evaluate`):** Allocation-free pure unit returns on unavoidable 100× min capital ($C_{\min}$),
 #   overlapping-date cluster-adjusted inference, PSR/DSR, cost-stress frontier, and provenance splits.
 # - **Stage 2 (`cs risk-sweep`):** Strictly causal ex-ante unit risk (`BsStressLoss`), discrete integer
 #   100-multiplier lots ($q_i \in \mathbb{Z}_{\ge 0}$), target-risk response curves, and $E_{\min,90\%}$.
-# - **Stage 3 (`cs allocate`):** Sleeve qualification gates, Ledoit-Wolf shrinkage covariance & downside
+# - **Stage 3 (`cs allocate`):** Strategy qualification gates, Ledoit-Wolf shrinkage covariance & downside
 #   tail correlations, `EW`/`IVP`/`ERC`/`ShrinkageMV`/`CVaR`, and walk-forward OOS execution.
 #
 # Zero pricing, covariance shrinkage, optimization, or lot-sizing math is duplicated in Python.
@@ -44,7 +44,7 @@ pd.set_option("display.width", 280)
 pd.set_option("display.float_format", lambda x: f"{x:,.3f}")
 
 DEFAULT_RESULTS_DIR = EXPLORER_DIR / "output"
-RESULTS_DIR = Path(os.environ.get("INVESTMENT_RESULTS_DIR", str(DEFAULT_RESULTS_DIR))).expanduser()
+RESULTS_DIR = Path(os.environ.get("PORTFOLIO_RESULTS_DIR", str(DEFAULT_RESULTS_DIR))).expanduser()
 SAVE_FIGURES = os.environ.get("SAVE_FIGURES", "1") != "0"
 FIG_DIR = RESULTS_DIR / "figures"
 
@@ -180,7 +180,7 @@ def inspect_stage2(run_dir: Path, run_label: str) -> dict[str, pd.DataFrame]:
         )
         _show_and_close(fig)
 
-        # Pick top sleeve by Sharpe at max equity & snap_target (or first available) for 2x2 curve.
+        # Pick top strategy by Sharpe at max equity & snap_target (or first available) for 2x2 curve.
         sub_snap = df.loc[
             (df["initial_equity"] == max_eq) & ((df["target_risk"] - snap_target).abs() < 1e-6)
         ].sort_values("ann_sharpe", ascending=False, na_position="last")
@@ -254,8 +254,8 @@ def inspect_stage3(
     ref_key = "erc" if "erc" in bundles else next(iter(bundles.keys()))
     ref_bundle = bundles[ref_key]
 
-    print(f"\nSleeve Qualification Gate & Attribution ({plib.POLICY_LABELS.get(ref_key, ref_key)}):")
-    print(plib.format_sleeve_gate_table(ref_bundle).to_string(index=False))
+    print(f"\nStrategy Qualification Gate & Attribution ({plib.POLICY_LABELS.get(ref_key, ref_key)}):")
+    print(plib.format_strategy_gate_table(ref_bundle).to_string(index=False))
 
     rebal_dates = sorted(ref_bundle["weights"]["rebalance_date"].dropna().unique())
     print(f"\nPopulated rebalance dates ({plib.POLICY_LABELS.get(ref_key, ref_key)}, n={len(rebal_dates)}): "
@@ -374,8 +374,8 @@ else:
 
 if not q3_eval and not mq_eval:
     raise FileNotFoundError(
-        f"No investment stage outputs found under {RESULTS_DIR}. "
-        "Run `cs evaluate` / `cs risk-sweep` / `cs allocate` first or set INVESTMENT_RESULTS_DIR."
+        f"No portfolio stage outputs found under {RESULTS_DIR}. "
+        "Run `cs evaluate` / `cs risk-sweep` / `cs allocate` first or set PORTFOLIO_RESULTS_DIR."
     )
 
 print("\nExplorer complete.")

@@ -1,4 +1,4 @@
-//! Parquet/JSON persistence for run artifacts (matrix rows, investment reports, ATM IV).
+//! Parquet/JSON persistence for run artifacts (matrix rows, portfolio reports, ATM IV).
 
 use std::path::Path;
 
@@ -58,16 +58,16 @@ macro_rules! ensure {
 }
 
 mod atm_iv;
-mod investment;
 mod matrix;
+mod portfolio;
 
 pub use atm_iv::{write_atm_iv_parquet, write_minute_aligned_iv_parquet};
-pub use investment::{
-    write_portfolio_allocation_result, write_pure_signal_reports, write_risk_response_curves,
-};
 pub use matrix::{
     read_matrix_drop_counts, read_matrix_snapshots, rows_to_dataframe, write_daily_mark_rows,
     write_matrix_drop_rows, write_matrix_rows,
+};
+pub use portfolio::{
+    write_portfolio_allocation_result, write_pure_signal_reports, write_risk_response_curves,
 };
 
 /// Write `contents` to `path` through a temporary file in the same directory and a rename, so a

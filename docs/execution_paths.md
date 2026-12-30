@@ -57,7 +57,7 @@ The table below classifies all audited executable surfaces (entrypoints, orchest
 | `cs-backtest/src/engine/runner/{mod.rs,entry_pricing.rs,rules.rs}` | `production` | Entry pricing, rule gating and trade simulation. |
 | `cs-strategy/src/rules/evaluator.rs` | `production` | Entry-rule evaluation. |
 | `cs-cli/src/commands/matrix.rs` + `cs-app/src/run.rs::run_matrix` | `production` | `cs matrix`: one signal across several vehicles. |
-| `cs-cli/src/commands/investment.rs` + `cs-backtest/src/investment/*` | `production` | `cs evaluate`, `cs risk-sweep`, `cs allocate`. |
+| `cs-cli/src/commands/portfolio.rs` + `cs-backtest/src/{portfolio,evaluation}/*` | `production` | `cs evaluate`, `cs risk-sweep`, `cs allocate`. |
 | `cs-app/src/run_contract.rs::RecordedRunConfig` | `production` | Serialized run-config metadata payload combining top-level infrastructure fields + flattened `BacktestConfig`. |
 | `cs-cli/src/output/backtest.rs::{display_with_accounting,save}` | `production` | Canonical output path. |
 | `cs-domain/src/repositories.rs` + `cs-data/src/{custom_file_earnings.rs,earnings_repo.rs,demo_repos.rs}` + `cs-data-finq/src/*` + `cs-data-ib/src/*` + `cs-data-earnings/src/*` | `production` | Domain ports and per-vendor adapter crates wired by `cs-app`. |

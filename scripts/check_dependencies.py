@@ -27,7 +27,7 @@ from collections import defaultdict
 ALLOWED_INTERNAL_DEPS: dict[str, frozenset[str]] = {
     "cs-domain": frozenset(),
     "cs-analytics": frozenset(),
-    "cs-investment-math": frozenset(),
+    "cs-portfolio-math": frozenset(),
     "cs-data": frozenset({"cs-domain"}),
     "cs-data-finq": frozenset({"cs-domain", "cs-data"}),
     "cs-data-ib": frozenset({"cs-domain"}),
@@ -40,7 +40,7 @@ ALLOWED_INTERNAL_DEPS: dict[str, frozenset[str]] = {
         {
             "cs-domain",
             "cs-analytics",
-            "cs-investment-math",
+            "cs-portfolio-math",
             "cs-pricing",
             "cs-strategy",
             "cs-position",
@@ -70,7 +70,7 @@ ALLOWED_INTERNAL_DEPS: dict[str, frozenset[str]] = {
         }
     ),
     "cs-python": frozenset(
-        {"cs-analytics", "cs-investment-math", "cs-domain", "cs-backtest", "cs-app"}
+        {"cs-analytics", "cs-portfolio-math", "cs-domain", "cs-backtest", "cs-app"}
     ),
 }
 

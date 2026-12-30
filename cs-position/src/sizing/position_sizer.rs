@@ -1,7 +1,7 @@
 //! Discrete 100-multiplier integer contract sizing and contract-scaled transaction costs.
 
 use cs_domain::decimal_to_f64;
-use cs_domain::investment::{
+use cs_domain::portfolio::{
     CostStressSpec, RiskEstimateSource, RiskTargetPolicy, SizingDecision, SkipReason,
     TradeUnitSnapshot, UnitRiskMeasure,
 };

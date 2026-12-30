@@ -534,8 +534,9 @@ mod tests {
     /// Parquet column and value contract of the Stage 1 and Stage 2 report writers.
     #[test]
     fn evaluate_and_sweep_parquet_reports_keep_their_columns_and_values() {
-        use cs_backtest::investment::{PureSignalEvaluator, RiskTargetConfig, RiskTargetSimulator};
-        use cs_domain::investment::PureSignalConfig;
+        use cs_backtest::evaluation::SignalEvaluator;
+        use cs_backtest::portfolio::{RiskTargetConfig, RiskTargetSimulator};
+        use cs_domain::portfolio::PureSignalConfig;
 
         let temp = |name: &str| {
             std::env::temp_dir().join(format!("cs_app_art_{}_{name}", std::process::id()))
@@ -575,7 +576,7 @@ mod tests {
         write_matrix_rows(&rows, &matrix).unwrap();
         let snaps = read_matrix_snapshots(&matrix, None, None).unwrap();
 
-        let report = PureSignalEvaluator
+        let report = SignalEvaluator
             .evaluate_snapshots(&snaps, &PureSignalConfig::default())
             .unwrap();
         let eval_out = temp("eval.parquet");
@@ -635,7 +636,7 @@ mod tests {
                 s
             })
             .collect();
-        let other_report = PureSignalEvaluator
+        let other_report = SignalEvaluator
             .evaluate_snapshots(&other, &PureSignalConfig::default())
             .unwrap();
         write_pure_signal_reports(&[report, other_report], &eval_out, Some(&drops)).unwrap();

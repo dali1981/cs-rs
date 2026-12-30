@@ -18,8 +18,8 @@ use cli::{Cli, Commands};
 use commands::{atm_iv::AtmIvCommand, pricing_study::PricingStudyCommand};
 use commands::{
     backtest::BacktestCommand,
-    investment::{AllocateCommand, EvaluateCommand, RiskSweepCommand},
     matrix::MatrixCommand,
+    portfolio::{AllocateCommand, EvaluateCommand, RiskSweepCommand},
     CommandHandler,
 };
 

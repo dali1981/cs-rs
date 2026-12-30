@@ -67,6 +67,8 @@
 - `portfolio_allocator.rs` calls `PureSignalEvaluator` only on strictly closed trades (`exit_date < rebalance_date`), so no look-ahead occurs. Owner confirmed (D3) that this separation is intentional and must be explicitly documented and tested.
 
 ### F5 — God Files (`APP-18` Remainder) & Workspace `"investment"` Naming Footprint (Confirmed Live)
+
+**Addressed by S03, done** (see [`S03-plan.md`](../sessions/S03-plan.md)); the lines below describe the code before it.
 - Three god files remain in `cs-backtest/src/investment/`: `portfolio_allocator.rs` (2,325 lines), `risk_target.rs` (2,000 lines), `pure_signal.rs` (1,522 lines).
 - Workspace-wide rename footprint (`cs-investment-math` → `cs-portfolio-math`, `cs-domain::investment` → `cs-domain::portfolio`, `cs-backtest::investment` → `portfolio` + `evaluation`): **26 files** outside `work/` and `Cargo.lock`:
   - Manifests & scripts (8): `Cargo.toml`, `cs-investment-math/Cargo.toml`, `cs-backtest/Cargo.toml`, `cs-python/Cargo.toml`, `scripts/check_dependencies.py`, `scripts/test_check_dependencies.py`, `scripts/check_arch.sh`, `scripts/check.sh`, `scripts/warning_baseline.json` (9 files total).

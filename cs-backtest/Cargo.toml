@@ -7,7 +7,7 @@ authors.workspace = true
 
 [dependencies]
 cs-analytics = { workspace = true }
-cs-investment-math = { workspace = true }
+cs-portfolio-math = { workspace = true }
 cs-domain = { workspace = true }
 cs-pricing = { workspace = true }
 cs-strategy = { workspace = true }

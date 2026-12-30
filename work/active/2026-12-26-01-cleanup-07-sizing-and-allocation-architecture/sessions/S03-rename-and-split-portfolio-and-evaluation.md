@@ -4,7 +4,7 @@
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-sizing-and-allocation-architecture.md`](../audits/AUDIT-sizing-and-allocation-architecture.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings / Follow-ups:** `APP-18` (remaining investment god files), Owner Decision `D2` (retire `"investment"` and `"sleeve"` workspace-wide)
 - **Depends on:** [`S02`](S02-extract-step-driven-portfolio-core.md)
-- **Status:** Not started
+- **Status:** Done
 
 ## Goal
 

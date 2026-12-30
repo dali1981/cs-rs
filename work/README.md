@@ -101,7 +101,7 @@ Grouped by where they came from, in order.
 | [one-definition](archived/2026-12-26-01-cleanup-04-one-definition/README.md) | Same review | Done | Nothing |
 | [layers-hold](archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Same review | Done | Nothing of the initiative; three review points were done in part and stay open |
 | [nothing-stale](archived/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Same review | Done | Nothing of the initiative; some review points it shares stay open |
-| [sizing-and-allocation-architecture](active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) | Same review; split from one-execution-path | Active in `work/active/` (branch `refactor/sizing-and-allocation-architecture`; `S01` done) | Sessions `S01`–`S05` |
+| [sizing-and-allocation-architecture](active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) | Same review; split from one-execution-path | Active in `work/active/` (branch `refactor/sizing-and-allocation-architecture`; `S01`–`S03` done) | Sessions `S04`–`S05` |
 
 Placing vendor-boundary first is inferred: the program only says that the vendor report became it.
 

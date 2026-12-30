@@ -2,7 +2,7 @@
 resolver = "2"
 members = [
     "cs-analytics",
-    "cs-investment-math",
+    "cs-portfolio-math",
     "cs-domain",
     "cs-data",
     "cs-data-finq",
@@ -27,7 +27,7 @@ authors = ["Mohamed Ali"]
 [workspace.dependencies]
 # Internal crates
 cs-analytics = { path = "cs-analytics" }
-cs-investment-math = { path = "cs-investment-math" }
+cs-portfolio-math = { path = "cs-portfolio-math" }
 cs-domain = { path = "cs-domain" }
 cs-data = { path = "cs-data" }
 cs-data-finq = { path = "cs-data-finq" }

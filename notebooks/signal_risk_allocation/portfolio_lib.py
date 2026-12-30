@@ -1,4 +1,4 @@
-"""Loaders, summary tables, and visualizations for Stages 1-3 investment Parquet outputs.
+"""Loaders, summary tables, and visualizations for Stages 1-3 portfolio Parquet outputs.
 
 Strictly consumes Rust CLI Parquet outputs produced by ``cs evaluate``, ``cs risk-sweep``,
 and ``cs allocate`` (plus raw ``cs matrix`` Parquet for trade-level distribution plots only).
@@ -147,9 +147,9 @@ REQUIRED_ALLOC_COLS: frozenset[str] = frozenset(
         "max_drawdown_pct",
     }
 )
-REQUIRED_SLEEVES_COLS: frozenset[str] = frozenset(
+REQUIRED_STRATEGIES_COLS: frozenset[str] = frozenset(
     {
-        "sleeve_id",
+        "strategy_id",
         "vehicle_id",
         "qualified",
         "reasons",
@@ -168,8 +168,8 @@ REQUIRED_SLEEVES_COLS: frozenset[str] = frozenset(
 )
 REQUIRED_CORRELATIONS_COLS: frozenset[str] = frozenset(
     {
-        "sleeve_a",
-        "sleeve_b",
+        "strategy_a",
+        "strategy_b",
         "sample_cov",
         "shrunk_cov",
         "correlation",
@@ -181,7 +181,7 @@ REQUIRED_WEIGHTS_COLS: frozenset[str] = frozenset(
         "rebalance_date",
         "window_end_exclusive",
         "n_observations",
-        "sleeve_id",
+        "strategy_id",
         "weight",
         "allocated_equity",
         "standalone_ann_vol",
@@ -225,7 +225,7 @@ def _is_multi_signal(df: pd.DataFrame) -> bool:
     return "signal_name" in df.columns and df["signal_name"].nunique(dropna=True) > 1
 
 
-def _sleeve_label_series(df: pd.DataFrame) -> pd.Series:
+def _strategy_label_series(df: pd.DataFrame) -> pd.Series:
     """Return ``vehicle_id`` for single-signal frames or ``signal_name:vehicle_id`` for multi-signal."""
     if _is_multi_signal(df):
         sig = df["signal_name"].fillna("<unknown>").astype(str)
@@ -406,13 +406,13 @@ def load_risk_sweep(path: Path | str) -> pd.DataFrame:
 
 
 def load_allocate_bundle(summary_path: Path | str) -> dict[str, pd.DataFrame]:
-    """Load ``cs allocate`` summary Parquet plus ``_sleeves``, ``_correlations``, ``_weights``, ``_equity_curve``."""
+    """Load ``cs allocate`` summary Parquet plus ``_strategies``, ``_correlations``, ``_weights``, ``_equity_curve``."""
     p = Path(summary_path)
     summary = pd.read_parquet(p)
     _validate_columns(summary, REQUIRED_ALLOC_COLS, f"allocate({p.name})")
 
     sidecar_schemas = {
-        "sleeves": REQUIRED_SLEEVES_COLS,
+        "strategies": REQUIRED_STRATEGIES_COLS,
         "correlations": REQUIRED_CORRELATIONS_COLS,
         "weights": REQUIRED_WEIGHTS_COLS,
         "equity_curve": REQUIRED_EQUITY_CURVE_COLS,
@@ -543,7 +543,7 @@ def format_stage2_regime_table(
 
 
 def format_min_viable_equity_table(sweep_df: pd.DataFrame) -> pd.DataFrame:
-    """Pivot minimum viable equity (90% fill rate, <10% min-lot skip) by sleeve × target risk."""
+    """Pivot minimum viable equity (90% fill rate, <10% min-lot skip) by strategy × target risk."""
     if sweep_df.empty:
         return pd.DataFrame()
     multi = _is_multi_signal(sweep_df)
@@ -593,14 +593,14 @@ def format_stage3_summary_table(
     )
 
 
-def format_sleeve_gate_table(alloc_bundle: dict[str, pd.DataFrame]) -> pd.DataFrame:
-    """Display Stage-3 sleeve screening outcomes, weights, and attribution."""
-    sl = alloc_bundle["sleeves"].copy()
+def format_strategy_gate_table(alloc_bundle: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Display Stage-3 strategy screening outcomes, weights, and attribution."""
+    sl = alloc_bundle["strategies"].copy()
     if sl.empty:
         return pd.DataFrame()
     return pd.DataFrame(
         {
-            "sleeve_id": sl["sleeve_id"],
+            "strategy_id": sl["strategy_id"],
             "qualified": sl["qualified"],
             "n_clean": sl["n_clean"].astype("Int64"),
             "net_mean_%": _to_float(sl["net_mean_return"]) * 100.0,
@@ -627,19 +627,19 @@ def plot_unit_return_distributions(
     title: str = "Stage 1: Pure Unit-Return Distributions (on C_min)",
     save_path: Path | None = None,
 ) -> plt.Figure:
-    """Horizontal violin + IQR/quantile markers of clean unit returns per sleeve."""
+    """Horizontal violin + IQR/quantile markers of clean unit returns per strategy."""
     clean = matrix_df.loc[matrix_df["is_clean_plot"] & matrix_df["unit_ret_cap_pct"].notna()].copy()
     if clean.empty:
         return _empty_fig(title, "No clean rows available", save_path)
 
-    clean["_sleeve_key"] = _sleeve_label_series(clean)
+    clean["_strategy_key"] = _strategy_label_series(clean)
     order = (
-        clean.groupby("_sleeve_key")["unit_ret_cap_pct"]
+        clean.groupby("_strategy_key")["unit_ret_cap_pct"]
         .median()
         .sort_values()
         .index.tolist()
     )
-    data = [clean.loc[clean["_sleeve_key"] == k, "unit_ret_cap_pct"].to_numpy(dtype=float) for k in order]
+    data = [clean.loc[clean["_strategy_key"] == k, "unit_ret_cap_pct"].to_numpy(dtype=float) for k in order]
 
     fig, ax = plt.subplots(figsize=(11, max(4.5, 0.55 * len(order) + 1.5)))
     all_vals = np.concatenate(data)
@@ -647,7 +647,7 @@ def plot_unit_return_distributions(
     span = max(hi - lo, 20.0)
     xlim = (lo - 0.1 * span, hi + 0.15 * span)
 
-    # Draw violins ONLY for sleeves with >=2 observations and positive clipped variance.
+    # Draw violins ONLY for strategies with >=2 observations and positive clipped variance.
     for i, arr in enumerate(data, start=1):
         clipped = np.clip(arr, xlim[0], xlim[1])
         finite_clipped = clipped[np.isfinite(clipped)]
@@ -668,7 +668,7 @@ def plot_unit_return_distributions(
 
     shape_lookup: dict[str, tuple[float, float]] = {}
     if summary_df is not None and not summary_df.empty:
-        s_keys = _sleeve_label_series(summary_df)
+        s_keys = _strategy_label_series(summary_df)
         for key, (_, row) in zip(s_keys, summary_df.iterrows()):
             shape_lookup[str(key)] = (
                 float(row["skewness"]) if pd.notna(row["skewness"]) else np.nan,
@@ -711,10 +711,10 @@ def plot_cluster_t_vs_psr_dsr(
         return _empty_fig(title, "No Stage-1 summary rows available", save_path)
 
     df = summary_df.copy()
-    df["_sleeve_key"] = _sleeve_label_series(df)
+    df["_strategy_key"] = _strategy_label_series(df)
     df = df.sort_values("date_clustered_t_stat", ascending=True, na_position="first").reset_index(drop=True)
     y = np.arange(len(df))
-    labels = df["_sleeve_key"].tolist()
+    labels = df["_strategy_key"].tolist()
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.5, max(4.2, 0.45 * len(df) + 1.5)), sharey=True)
 
@@ -775,21 +775,21 @@ def plot_cost_stress_frontier(
     cl = cost_ladder_df.copy()
     sm = summary_df.copy()
     if multi:
-        cl["_sleeve_key"] = cl["signal_name"].fillna("<unknown>").astype(str) + ":" + cl["vehicle_id"].fillna("<unknown>").astype(str)
-        sm["_sleeve_key"] = sm["signal_name"].fillna("<unknown>").astype(str) + ":" + sm["vehicle_id"].fillna("<unknown>").astype(str)
+        cl["_strategy_key"] = cl["signal_name"].fillna("<unknown>").astype(str) + ":" + cl["vehicle_id"].fillna("<unknown>").astype(str)
+        sm["_strategy_key"] = sm["signal_name"].fillna("<unknown>").astype(str) + ":" + sm["vehicle_id"].fillna("<unknown>").astype(str)
     else:
-        cl["_sleeve_key"] = cl["vehicle_id"].fillna("<unknown>").astype(str)
-        sm["_sleeve_key"] = sm["vehicle_id"].fillna("<unknown>").astype(str)
+        cl["_strategy_key"] = cl["vehicle_id"].fillna("<unknown>").astype(str)
+        sm["_strategy_key"] = sm["vehicle_id"].fillna("<unknown>").astype(str)
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 5.4), gridspec_kw={"width_ratios": [1.35, 1.0]})
 
     levels = [c for c in COST_LADDER_ORDER if c in set(cl["label"].unique())]
     x = np.arange(len(levels))
     cmap = plt.get_cmap("tab20")
-    keys = sm.sort_values("mean_ret", ascending=False)["_sleeve_key"].tolist()
+    keys = sm.sort_values("mean_ret", ascending=False)["_strategy_key"].tolist()
 
     for idx, key in enumerate(keys):
-        sub = cl.loc[cl["_sleeve_key"] == key].set_index("label")
+        sub = cl.loc[cl["_strategy_key"] == key].set_index("label")
         ys = [float(sub.loc[lv, "mean_min_capital_return"]) * 100.0 if lv in sub.index else np.nan for lv in levels]
         ax1.plot(x, ys, marker="o", ms=4, lw=1.6, color=cmap(idx % 20), label=key)
     ax1.axhline(0.0, color="#dc2626", lw=1.1, ls="--")
@@ -827,7 +827,7 @@ def plot_cost_stress_frontier(
         else:
             ax2.text(pad, idx, "n/a", va="center", ha="left", fontsize=7.2, color="#64748b")
     ax2.set_yticks(yy)
-    ax2.set_yticklabels(s_ord["_sleeve_key"].tolist())
+    ax2.set_yticklabels(s_ord["_strategy_key"].tolist())
     ax2.set_xlabel("Breakeven Half-Spread (% of gross leg premium)")
     ax2.set_title("Breakeven Half-Spread")
     ax2.legend(loc="lower right")
@@ -847,7 +847,7 @@ def plot_provenance_comparison(
         return _empty_fig(title, "No Stage-1 summary rows available", save_path)
 
     df = summary_df.copy()
-    df["_sleeve_key"] = _sleeve_label_series(df)
+    df["_strategy_key"] = _strategy_label_series(df)
     df = df.sort_values("mean_ret", ascending=True, na_position="first").reset_index(drop=True)
     y = np.arange(len(df))
     h = 0.36
@@ -869,7 +869,7 @@ def plot_provenance_comparison(
             ax.text(0.15, idx - h / 2, f"n={int(n_pp)} (n/a)", va="center", ha="left", fontsize=7, color="#64748b")
 
     ax.set_yticks(y)
-    ax.set_yticklabels(df["_sleeve_key"].tolist())
+    ax.set_yticklabels(df["_strategy_key"].tolist())
     ax.set_xlabel("Mean Unit Return on C_min (%)")
     ax.set_title(title)
     ax.legend(loc="best")
@@ -894,19 +894,19 @@ def plot_vol_tracking(
         return _empty_fig(title, "No risk-sweep rows available", save_path)
 
     df = sweep_df.copy()
-    df["_sleeve_key"] = _sleeve_label_series(df)
+    df["_strategy_key"] = _strategy_label_series(df)
     if equity is None:
         equity = float(np.sort(df["initial_equity"].unique())[-1])
     df = df.loc[np.isclose(_to_float(df["initial_equity"]), equity, rtol=1e-6)].copy()
     if vehicles is not None:
-        df = df.loc[df["vehicle_id"].isin(vehicles) | df["_sleeve_key"].isin(vehicles)].copy()
+        df = df.loc[df["vehicle_id"].isin(vehicles) | df["_strategy_key"].isin(vehicles)].copy()
     if df.empty:
         return _empty_fig(title, f"No risk-sweep rows for E₀=${equity:,.0f}", save_path)
 
     xlabel, _ = _risk_axis_labels(df)
     fig, ax = plt.subplots(figsize=(8.4, 6.4))
     cmap = plt.get_cmap("tab20")
-    skeys = sorted(df["_sleeve_key"].unique())
+    skeys = sorted(df["_strategy_key"].unique())
     t_arr = _to_float(df["target_risk"]) * 100.0
     r_arr = _to_float(df["realized_ann_vol"]) * 100.0
     max_val = float(np.nanmax(t_arr)) if np.any(np.isfinite(t_arr)) else 30.0
@@ -915,7 +915,7 @@ def plot_vol_tracking(
 
     ax.plot([0, lim], [0, lim], color="#0f172a", lw=1.2, ls="--", label="Ideal 45° (ratio = 1.0)")
     for idx, key in enumerate(skeys):
-        sub = df.loc[df["_sleeve_key"] == key].sort_values("target_risk")
+        sub = df.loc[df["_strategy_key"] == key].sort_values("target_risk")
         xs = _to_float(sub["target_risk"]) * 100.0
         ys = _to_float(sub["realized_ann_vol"]) * 100.0
         if np.any(np.isfinite(ys)):
@@ -943,10 +943,10 @@ def plot_risk_dependency_curves(
         return _empty_fig(title or f"Stage 2: Target-Risk Dependency — {vehicle}", "No risk-sweep rows available", save_path)
 
     df = sweep_df.copy()
-    df["_sleeve_key"] = _sleeve_label_series(df)
+    df["_strategy_key"] = _strategy_label_series(df)
     if signal_name is not None and "signal_name" in df.columns:
         df = df.loc[df["signal_name"] == signal_name].copy()
-    df = df.loc[(df["_sleeve_key"] == vehicle) | (df["vehicle_id"] == vehicle)].copy()
+    df = df.loc[(df["_strategy_key"] == vehicle) | (df["vehicle_id"] == vehicle)].copy()
     if df.empty:
         return _empty_fig(title or f"Stage 2: Target-Risk Dependency — {vehicle}", f"No rows for '{vehicle}'", save_path)
 
@@ -993,7 +993,7 @@ def plot_skip_rates_and_mve(
         return _empty_fig(title, "No risk-sweep rows available", save_path)
 
     all_df = sweep_df.copy()
-    all_df["_sleeve_key"] = _sleeve_label_series(all_df)
+    all_df["_strategy_key"] = _strategy_label_series(all_df)
     _, sym = _risk_axis_labels(all_df)
 
     df = all_df.loc[np.isclose(_to_float(all_df["target_risk"]), target_risk, atol=1e-9)].copy()
@@ -1006,10 +1006,10 @@ def plot_skip_rates_and_mve(
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.0, 5.4))
     cmap = plt.get_cmap("tab20")
-    skeys = sorted(df["_sleeve_key"].unique())
+    skeys = sorted(df["_strategy_key"].unique())
 
     for idx, key in enumerate(skeys):
-        sub = df.loc[df["_sleeve_key"] == key].sort_values("initial_equity")
+        sub = df.loc[df["_strategy_key"] == key].sort_values("initial_equity")
         xs = _to_float(sub["initial_equity"])
         ys = _to_float(sub["skip_rate_min_lot_pct"])
         ax1.plot(xs, ys, marker="o", ms=4, lw=1.6, color=cmap(idx % 20), label=key)
@@ -1022,7 +1022,7 @@ def plot_skip_rates_and_mve(
     ax1.set_title(f"Min-Lot Skip Rate vs Equity ({sym}={target_risk * 100:g}%)")
     ax1.legend(loc="best", fontsize=6.8, ncol=2)
 
-    mve_df = df[["_sleeve_key", "min_viable_equity_90pct"]].drop_duplicates(subset=["_sleeve_key"]).copy()
+    mve_df = df[["_strategy_key", "min_viable_equity_90pct"]].drop_duplicates(subset=["_strategy_key"]).copy()
     mve_df["mve_val"] = _to_float(mve_df["min_viable_equity_90pct"])
     mve_df = mve_df.sort_values("mve_val", ascending=True, na_position="last").reset_index(drop=True)
     y = np.arange(len(mve_df))
@@ -1036,11 +1036,11 @@ def plot_skip_rates_and_mve(
         else:
             ax2.text(finite_max * 0.02, idx, "> max grid", va="center", ha="left", fontsize=7, color="#dc2626")
     ax2.set_yticks(y)
-    ax2.set_yticklabels(mve_df["_sleeve_key"].tolist())
+    ax2.set_yticklabels(mve_df["_strategy_key"].tolist())
     ax2.set_xlim(0, finite_max * 1.22)
     ax2.xaxis.set_major_formatter(mtick.StrMethodFormatter("${x:,.0f}"))
     ax2.set_xlabel("Minimum Viable Equity for <10% Skip ($)")
-    ax2.set_title(f"MVE_90% by Sleeve ({sym}={target_risk * 100:g}%)")
+    ax2.set_title(f"MVE_90% by Strategy ({sym}={target_risk * 100:g}%)")
 
     fig.suptitle(f"{title}\n{GROSS_SPREAD_NOTE}", y=1.03, fontsize=11.5)
     fig.tight_layout()
@@ -1054,19 +1054,19 @@ def plot_skip_rates_and_mve(
 
 def plot_correlation_heatmaps(
     corr_df: pd.DataFrame,
-    title: str = "Stage 3: Full-Sample vs Downside Tail Sleeve Correlations",
+    title: str = "Stage 3: Full-Sample vs Downside Tail Strategy Correlations",
     is_in_sample_only: bool = False,
     save_path: Path | None = None,
 ) -> plt.Figure:
     """Side-by-side full-sample and downside tail correlation heatmaps."""
     if corr_df.empty:
-        fig = _empty_fig(title, "No correlation matrix (insufficient qualified sleeves/days)")
+        fig = _empty_fig(title, "No correlation matrix (insufficient qualified strategies/days)")
         if is_in_sample_only:
             _add_in_sample_banner(fig)
         return _finalize_fig(fig, save_path)
 
-    full_piv = corr_df.pivot(index="sleeve_a", columns="sleeve_b", values="correlation")
-    down_piv = corr_df.pivot(index="sleeve_a", columns="sleeve_b", values="downside_correlation")
+    full_piv = corr_df.pivot(index="strategy_a", columns="strategy_b", values="correlation")
+    down_piv = corr_df.pivot(index="strategy_a", columns="strategy_b", values="downside_correlation")
     n = len(full_piv)
     side = max(5.2, 0.52 * n + 2.0)
 
@@ -1101,31 +1101,31 @@ def plot_correlation_heatmaps(
 
 def plot_allocator_weights_comparison(
     alloc_bundles: dict[str, dict[str, pd.DataFrame]],
-    title: str = "Stage 3: Latest Sleeve Weight Allocation Across Policies",
+    title: str = "Stage 3: Latest Strategy Weight Allocation Across Policies",
     save_path: Path | None = None,
 ) -> plt.Figure:
-    """Stacked bar comparison of sleeve weights + cash reserve across EW/IVP/ERC/MV/CVaR."""
+    """Stacked bar comparison of strategy weights + cash reserve across EW/IVP/ERC/MV/CVaR."""
     valid_bundles = {pk: b for pk, b in alloc_bundles.items() if not b["summary"].empty}
     if not valid_bundles:
         return _empty_fig(title, "No valid allocation bundles available", save_path)
 
     any_in_sample = any(bool(b["summary"]["is_in_sample_only"].iloc[0]) for b in valid_bundles.values())
     pol_keys = list(valid_bundles.keys())
-    all_sleeves: list[str] = []
+    all_strategies: list[str] = []
     for b in valid_bundles.values():
-        for sid in b["sleeves"]["sleeve_id"].tolist():
-            if sid not in all_sleeves:
-                all_sleeves.append(sid)
+        for sid in b["strategies"]["strategy_id"].tolist():
+            if sid not in all_strategies:
+                all_strategies.append(sid)
 
     fig, ax = plt.subplots(figsize=(10.5, 5.4))
     cmap = plt.get_cmap("tab20")
     x = np.arange(len(pol_keys))
     bottoms = np.zeros(len(pol_keys), dtype=float)
 
-    for idx, sid in enumerate(all_sleeves):
+    for idx, sid in enumerate(all_strategies):
         vals = []
         for pk in pol_keys:
-            sl = valid_bundles[pk]["sleeves"].set_index("sleeve_id")
+            sl = valid_bundles[pk]["strategies"].set_index("strategy_id")
             vals.append(float(sl.loc[sid, "weight"]) * 100.0 if sid in sl.index else 0.0)
         arr = np.asarray(vals, dtype=float)
         if np.any(arr > 0.01):
@@ -1154,7 +1154,7 @@ def plot_walk_forward_weights(
     is_in_sample_only: bool = False,
     save_path: Path | None = None,
 ) -> plt.Figure:
-    """Stacked bar evolution of sleeve weights across rebalance dates."""
+    """Stacked bar evolution of strategy weights across rebalance dates."""
     if weights_df.empty:
         fig = _empty_fig(title, "No rebalance weight records")
         if is_in_sample_only:
@@ -1163,7 +1163,7 @@ def plot_walk_forward_weights(
 
     fig, ax = plt.subplots(figsize=(10.5, 4.8))
     piv = weights_df.pivot_table(
-        index="rebalance_date", columns="sleeve_id", values="weight", aggfunc="last", fill_value=0.0
+        index="rebalance_date", columns="strategy_id", values="weight", aggfunc="last", fill_value=0.0
     ).sort_index()
     cash = weights_df.groupby("rebalance_date")["cash_weight"].last().reindex(piv.index).fillna(0.0)
     dates = [d.strftime("%Y-%m-%d") for d in piv.index]

@@ -3,7 +3,8 @@
 pub mod artifacts;
 pub mod config;
 pub mod engine;
-pub mod investment;
+pub mod evaluation;
+pub mod portfolio;
 pub mod reporting;
 
 // Preserve flat module paths for internal and external callers
