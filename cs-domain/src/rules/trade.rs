@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 /// These rules are evaluated after trade execution to filter based on
 /// actual pricing. While later in the pipeline, they catch cases where
 /// theoretical filtering would be inaccurate.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TradeRule {
     /// Entry price must be within specified range
     ///
@@ -37,8 +37,8 @@ impl TradeRule {
     pub fn eval_price(&self, entry_price: f64) -> bool {
         match self {
             Self::EntryPriceRange { min, max } => {
-                let min_ok = min.map_or(true, |m| entry_price >= m);
-                let max_ok = max.map_or(true, |m| entry_price <= m);
+                let min_ok = min.is_none_or(|m| entry_price >= m);
+                let max_ok = max.is_none_or(|m| entry_price <= m);
                 min_ok && max_ok
             }
         }

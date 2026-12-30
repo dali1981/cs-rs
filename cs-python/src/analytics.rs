@@ -1,5 +1,5 @@
+use cs_analytics::{bs_greeks, bs_implied_volatility, bs_price, BSConfig, DEFAULT_RISK_FREE_RATE};
 use pyo3::prelude::*;
-use cs_analytics::{bs_price, bs_implied_volatility, bs_greeks, BSConfig};
 
 /// Calculate option price using Black-Scholes formula
 ///
@@ -14,7 +14,8 @@ use cs_analytics::{bs_price, bs_implied_volatility, bs_greeks, BSConfig};
 /// Returns:
 ///     Option price
 #[pyfunction]
-#[pyo3(signature = (spot, strike, time_to_expiry, volatility, is_call, risk_free_rate=0.05))]
+#[pyo3(name = "bs_price")]
+#[pyo3(signature = (spot, strike, time_to_expiry, volatility, is_call, risk_free_rate=DEFAULT_RISK_FREE_RATE))]
 pub fn py_bs_price(
     spot: f64,
     strike: f64,
@@ -22,8 +23,20 @@ pub fn py_bs_price(
     volatility: f64,
     is_call: bool,
     risk_free_rate: f64,
-) -> f64 {
-    bs_price(spot, strike, time_to_expiry, volatility, is_call, risk_free_rate)
+) -> PyResult<f64> {
+    bs_price(
+        spot,
+        strike,
+        time_to_expiry,
+        volatility,
+        is_call,
+        risk_free_rate,
+    )
+    .ok_or_else(|| {
+        pyo3::exceptions::PyValueError::new_err(
+            "Invalid Black-Scholes inputs: spot/strike must be > 0, time_to_expiry/volatility >= 0, all finite",
+        )
+    })
 }
 
 /// Calculate implied volatility from option price
@@ -38,6 +51,7 @@ pub fn py_bs_price(
 /// Returns:
 ///     Implied volatility (as decimal) or None if solver fails
 #[pyfunction]
+#[pyo3(name = "bs_implied_volatility")]
 #[pyo3(signature = (option_price, spot, strike, time_to_expiry, is_call))]
 pub fn py_bs_implied_volatility(
     option_price: f64,
@@ -46,7 +60,14 @@ pub fn py_bs_implied_volatility(
     time_to_expiry: f64,
     is_call: bool,
 ) -> Option<f64> {
-    bs_implied_volatility(option_price, spot, strike, time_to_expiry, is_call, &BSConfig::default())
+    bs_implied_volatility(
+        option_price,
+        spot,
+        strike,
+        time_to_expiry,
+        is_call,
+        &BSConfig::default(),
+    )
 }
 
 /// Calculate option Greeks using Black-Scholes
@@ -60,9 +81,10 @@ pub fn py_bs_implied_volatility(
 ///     risk_free_rate: Risk-free rate (as decimal, default: 0.05)
 ///
 /// Returns:
-///     PyGreeks object with delta, gamma, theta, vega, rho
+///     Greeks object with delta, gamma, theta, vega, rho
 #[pyfunction]
-#[pyo3(signature = (spot, strike, time_to_expiry, volatility, is_call, risk_free_rate=0.05))]
+#[pyo3(name = "bs_greeks")]
+#[pyo3(signature = (spot, strike, time_to_expiry, volatility, is_call, risk_free_rate=DEFAULT_RISK_FREE_RATE))]
 pub fn py_bs_greeks(
     spot: f64,
     strike: f64,
@@ -70,13 +92,25 @@ pub fn py_bs_greeks(
     volatility: f64,
     is_call: bool,
     risk_free_rate: f64,
-) -> PyGreeks {
-    let greeks = bs_greeks(spot, strike, time_to_expiry, volatility, is_call, risk_free_rate);
-    PyGreeks::from(greeks)
+) -> PyResult<PyGreeks> {
+    let greeks = bs_greeks(
+        spot,
+        strike,
+        time_to_expiry,
+        volatility,
+        is_call,
+        risk_free_rate,
+    )
+    .ok_or_else(|| {
+        pyo3::exceptions::PyValueError::new_err(
+            "Invalid Black-Scholes inputs: spot/strike must be > 0, time_to_expiry/volatility >= 0, all finite",
+        )
+    })?;
+    Ok(PyGreeks::from(greeks))
 }
 
 /// Option Greeks container
-#[pyclass]
+#[pyclass(name = "Greeks")]
 #[derive(Clone)]
 pub struct PyGreeks {
     /// Delta: sensitivity to spot price change
@@ -100,7 +134,7 @@ pub struct PyGreeks {
 impl PyGreeks {
     fn __repr__(&self) -> String {
         format!(
-            "PyGreeks(delta={:.4}, gamma={:.4}, theta={:.4}, vega={:.4}, rho={:.4})",
+            "Greeks(delta={:.4}, gamma={:.4}, theta={:.4}, vega={:.4}, rho={:.4})",
             self.delta, self.gamma, self.theta, self.vega, self.rho
         )
     }

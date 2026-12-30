@@ -1,7 +1,7 @@
-//! CLI wrapper for OptionType with ValueEnum support
+//! CLI wrapper for CallPut with ValueEnum support
 
 use clap::ValueEnum;
-use finq_core::OptionType;
+use cs_domain::CallPut;
 
 /// CLI argument type for option type (with clap ValueEnum)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -18,11 +18,11 @@ pub enum OptionTypeArg {
     P,
 }
 
-impl From<OptionTypeArg> for OptionType {
+impl From<OptionTypeArg> for CallPut {
     fn from(arg: OptionTypeArg) -> Self {
         match arg {
-            OptionTypeArg::Call | OptionTypeArg::C => OptionType::Call,
-            OptionTypeArg::Put | OptionTypeArg::P => OptionType::Put,
+            OptionTypeArg::Call | OptionTypeArg::C => CallPut::Call,
+            OptionTypeArg::Put | OptionTypeArg::P => CallPut::Put,
         }
     }
 }

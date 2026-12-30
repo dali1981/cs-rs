@@ -4,7 +4,7 @@
 
 ```bash
 cargo run -p cs-cli --bin cs -- backtest \
-  --conf configs/defaults.toml \
+  --conf configs/reference.toml \
   --start 2025-01-01 \
   --end 2025-03-31 \
   --output out/backtest_2025q1.json
@@ -19,12 +19,11 @@ CLI -> config -> use_case -> services -> domain -> adapters
 ## What runs for canonical `cs backtest`
 
 1. `cs-cli/src/main.rs::main` parses CLI and dispatches `Commands::Backtest`.
-2. `cs-cli/src/commands/backtest.rs::BacktestCommand::build_command` builds `(RunBacktestCommand, DataSourceConfig, EarningsSourceConfig)` via `BacktestConfigBuilder`.
-3. `cs-cli/src/mapping/backtest_command_mapper.rs::map_config_to_command` maps DTO config to typed run command.
-4. `cs-cli/src/factory/use_case_factory.rs::UseCaseFactory::create_backtest` wires repositories (`RepositoryFactory` or `IbRepositoryFactory`) and constructs `BacktestUseCase`.
-5. `cs-backtest/src/backtest_use_case.rs::BacktestUseCase::execute` selects strategy and calls `execute_with_strategy`.
-6. `cs-backtest/src/trade_strategy.rs` + `cs-backtest/src/execution/*` + `cs-backtest/src/rules/evaluator.rs` execute pricing, filtering, and result assembly.
-7. `cs-cli/src/output/backtest.rs::{display_unified,save_unified}` emits terminal summary and optional JSON output.
+2. `cs-cli/src/commands/backtest.rs::BacktestCommand::build_config` builds `(BacktestConfig, DataSourceConfig, EarningsSourceConfig)` via `BacktestConfigBuilder`.
+3. `cs-app/src/use_case_factory.rs::UseCaseFactory::create_backtest` wires repositories via `cs_app::RepositoryFactory` (`cs-data-finq`, `cs-data-ib`, `cs-data-earnings`, or `cs-data` in `demo`) and constructs `BacktestUseCase`.
+4. `cs-backtest/src/engine/backtest_use_case/mod.rs::BacktestUseCase::execute` builds the signal and vehicle from the config and calls `execute_structured_vehicles` (`cs-backtest/src/engine/matrix/mod.rs`).
+5. `cs-backtest/src/engine/matrix/{mod.rs,event_execution.rs}` and `cs-backtest/src/engine/runner/{mod.rs,entry_pricing.rs,rules.rs}` discover events, apply rules (`cs-strategy/src/rules/evaluator.rs`), price (`cs-pricing/src/composite_pricer.rs`), hedge (`cs-position/src/hedging/engine.rs`) and assemble results.
+6. `cs-cli/src/output/backtest.rs::{display_with_accounting,save}` emits terminal summary and optional JSON output.
 
 No other command path is part of canonical production execution for `cs backtest`.
 
@@ -44,66 +43,47 @@ The table below classifies all audited executable surfaces (entrypoints, orchest
 |---|---|---|
 | `cs-cli/src/main.rs::main` | `production` | Canonical CLI entrypoint for `cs` binary. |
 | `cs-cli/src/cli.rs::Commands::Backtest` | `production` | Canonical subcommand selection for runtime path. |
-| `cs-cli/src/commands/backtest.rs::{build_command,execute}` | `production` | Canonical backtest command handler and executor. |
+| `cs-cli/src/commands/backtest.rs::{build_config,execute}` | `production` | Canonical backtest command handler and executor. |
 | `cs-cli/src/config/builder.rs::{build,build_raw_config,parse_date}` | `production` | Canonical config layering/validation before execution. |
 | `cs-cli/src/config/app.rs` | `production` | Source for merged `AppConfig` -> `BacktestConfig` conversion used by builder. |
-| `cs-cli/src/mapping/backtest_command_mapper.rs::map_config_to_command` | `production` | Canonical DTO -> command handoff boundary. |
-| `cs-cli/src/factory/use_case_factory.rs::{create_backtest,create_backtest_with_factory,command_to_config}` | `production` | Repository wiring and use-case construction for canonical run. |
-| `cs-cli/src/factory/repository_factory.rs` | `production` | Default (full/demo) repo factory used by canonical create path. |
-| `cs-cli/src/factory/ib_repository_factory.rs` | `production` | Canonical IB branch when `--data-source ib` is selected. |
-| `cs-backtest/src/commands.rs::{RunBacktestCommand,...}` | `production` | Typed application command consumed by backtest use case path. |
+| `cs-app/src/use_case_factory.rs::{create_backtest,create_matrix_backtest}` | `production` | Repository wiring and use-case construction shared by CLI and Python. |
+| `cs-app/src/repository_factory.rs` | `production` | Uniform (full/demo) trait-object repo factory selecting per-vendor adapter crates (`cs-data-finq`, `cs-data-ib`, `cs-data-earnings`) or `cs-data` demo fixtures. |
+| `cs-app/src/data_source.rs` | `production` | Composition-side `DataSourceConfig` resolution and provenance labeling. |
+| `cs-app/src/earnings_source.rs` | `production` | Composition-side `EarningsProvider` and `EarningsSourceConfig` resolution. |
+| `cs-backtest/src/config/mod.rs::BacktestConfig` | `production` | Single application boundary config (zero infrastructure fields). |
 | `cs-backtest/src/config/mod.rs` | `production` | Runtime spread/selection/timing config used by execute path. |
-| `cs-backtest/src/backtest_use_case.rs::{execute,execute_with_strategy,execute_tradable_batch}` | `production` | Core orchestration path used by canonical command. |
-| `cs-backtest/src/trade_strategy.rs` | `production` | Strategy dispatch + execution adapters used by use case. |
-| `cs-backtest/src/execution/*` | `production` | Trade execution implementations used by strategy dispatch. |
-| `cs-backtest/src/rules/evaluator.rs` | `production` | Entry-rule gating in canonical backtest execution flow. |
-| `cs-backtest/src/trade_executor_factory.rs` | `production` | Production executor/pricer factory used by strategies. |
-| `cs-backtest/src/run_contract.rs::{RunInput,RunOutput,RunSummary}` | `production` | Canonical run summary contract emitted from canonical results. |
-| `cs-cli/src/output/backtest.rs::{display_unified,save_unified}` | `production` | Canonical output path. |
-| `cs-domain/src/repositories.rs` + `cs-domain/src/infrastructure/{finq_*,ib_*,earnings_reader_adapter.rs,custom_file_earnings.rs,earnings_repo.rs}` | `production` | Domain ports and concrete adapters wired by canonical repository factories. |
-| `cs-cli/tests/command_mapper.rs` | `test-support` | Verifies command mapping invariants only in tests. |
+| `cs-backtest/src/engine/backtest_use_case/{mod.rs,results.rs}` | `production` | Core orchestration path and result type of the canonical command. |
+| `cs-backtest/src/engine/matrix/{mod.rs,event_execution.rs}` | `production` | Event discovery and per-event vehicle execution. |
+| `cs-backtest/src/engine/runner/{mod.rs,entry_pricing.rs,rules.rs}` | `production` | Entry pricing, rule gating and trade simulation. |
+| `cs-strategy/src/rules/evaluator.rs` | `production` | Entry-rule evaluation. |
+| `cs-cli/src/commands/matrix.rs` + `cs-app/src/run.rs::run_matrix` | `production` | `cs matrix`: one signal across several vehicles. |
+| `cs-cli/src/commands/investment.rs` + `cs-backtest/src/investment/*` | `production` | `cs evaluate`, `cs risk-sweep`, `cs allocate`. |
+| `cs-app/src/run_contract.rs::RecordedRunConfig` | `production` | Serialized run-config metadata payload combining top-level infrastructure fields + flattened `BacktestConfig`. |
+| `cs-cli/src/output/backtest.rs::{display_with_accounting,save}` | `production` | Canonical output path. |
+| `cs-domain/src/repositories.rs` + `cs-data/src/{custom_file_earnings.rs,earnings_repo.rs,demo_repos.rs}` + `cs-data-finq/src/*` + `cs-data-ib/src/*` + `cs-data-earnings/src/*` | `production` | Domain ports and per-vendor adapter crates wired by `cs-app`. |
+| `cs-cli/src/config/boundary_tests.rs` | `test-support` | Verifies single `BacktestConfig` boundary invariants only in tests. |
 | `cs-cli/tests/demo_smoke.rs` | `test-support` | Demo smoke contract test, not runtime production code. |
 | `cs-backtest/tests/run_contract_spec.rs` | `test-support` | Run-contract and docs guard tests. |
-| `cs-backtest/tests/test_crbg_execution.rs` | `test-support` | Data-dependent integration test guarded by feature flags. |
 | `cs-cli/src/parsing/time_config.rs` test module (`#[cfg(test)]`) | `test-support` | Test-only validation of parsing helpers. |
 | `cs-cli/src/commands/atm_iv.rs` | `experimental` | Runnable command, but outside canonical `cs backtest` production path. |
-| `cs-backtest/src/atm_iv_use_case.rs` | `experimental` | Supports `atm-iv` command, not canonical backtest path. |
-| `cs-backtest/src/minute_aligned_iv_use_case.rs` | `experimental` | Supports `atm-iv` mode, not canonical backtest path. |
-| `cs-cli/src/commands/campaign.rs` | `experimental` | Runnable alternative path, not canonical backtest command. |
-| `cs-cli/src/config/campaign_builder.rs` | `experimental` | Campaign builder includes TODO/hardcoded fields; non-canonical path. |
-| `cs-cli/src/output/campaign.rs` | `experimental` | Output for campaign path only. |
-| `cs-backtest/src/campaign_use_case.rs` | `experimental` | Campaign orchestration path outside canonical command. |
-| `cs-backtest/src/session_executor.rs` | `experimental` | Session/campaign executor for non-canonical strategy set. |
-| `cs-backtest/src/earnings_analysis_use_case.rs` | `experimental` | Use case retained for analysis surfaces, not canonical backtest path. |
-| `cs-cli/src/bin/{debug_idxx.rs,test_load_idxx.rs,test_earnings.rs,test_ib_chain_schema.rs,view_atm_iv.rs,plot_atm_iv.rs}` | `experimental` | Utility/test binaries, not canonical runtime command path. |
-| `cs-cli/src/commands/{analyze.rs,price.rs,earnings.rs}` | `experimental` | Quarantined behind non-default `experimental-cli` feature due DAL-152 dead classification. |
+| `cs-studies/src/{atm_iv_use_case.rs,minute_aligned_iv_use_case.rs}` | `experimental` | Support `atm-iv`, not the canonical backtest path. |
+| `cs-cli/src/commands/pricing_study.rs` + `cs-studies/src/pricing_study.rs` | `experimental` | `cs pricing-study`, behind `experimental-cli`. |
 | `cs-cli/src/parsing/time_config.rs::parse_delta_range` | `test-support` | Currently exercised only by local unit tests; not part of runtime path. |
-| `cs-backtest/src/lib.rs` legacy exports + files `{straddle_pricer.rs,iron_butterfly_pricer.rs,calendar_straddle_pricer.rs}` | `dead` | Deprecated legacy pricer surface superseded by `CompositePricer` family. |
 | `workspace benches` | `benchmark` | No benchmark harnesses currently present in this repository. |
 
 ## Dead/misleading paths and proposed actions
 
+No surface is classified `dead` today. New ones get a `remove` or `quarantine` action here.
+
 | Item | Problem | Proposed action |
 |---|---|---|
-| `analyze`, `price`, `earnings-analysis`, `atm-iv`, `campaign` command surfaces | Non-canonical paths can appear production-like when always exposed. | `quarantine` complete in DAL-153: gated behind non-default `experimental-cli` and labeled experimental. |
-| Legacy backtest wrapper APIs in `BacktestUseCase` | Parallel legacy API surface creates ambiguity vs canonical `execute`. | `remove` complete in DAL-153. |
-| Legacy pricer exports in `cs-backtest/src/lib.rs` | Deprecated surface remains exported and can be imported accidentally. | `quarantine` immediately (feature-gate or stop re-export), then `remove` in follow-up ticket. |
-| Unused earnings/parsing helper modules in `cs-cli` | Maintains misleading alternative paths with no current callers. | `remove` complete in DAL-153. |
+| `atm-iv`, `pricing-study` command surfaces | Non-canonical paths can appear production-like when always exposed. | `quarantine` complete: gated behind the non-default `experimental-cli` feature. |
 
-## DAL-153 removals from prior dead classification
+## Historical: DAL-153 removals
 
-- Removed `cs-cli/src/handlers/mod.rs` and `cs-cli/src/handlers/earnings_output.rs`.
-- Removed `cs-cli/src/parsing/earnings_loader.rs` and `cs-cli/src/parsing/roll_policy.rs`.
-- Removed legacy date-centric internals from `cs-backtest/src/backtest_use_case.rs`:
-  - `execute_batch`
-  - `load_earnings_for_strategy`
-  - `report_progress`
-- Removed legacy strategy wrapper APIs from `cs-backtest/src/backtest_use_case.rs`:
-  - `execute_calendar_spread`
-  - `execute_iron_butterfly`
-  - `execute_straddle`
-  - `execute_post_earnings_straddle`
-  - `execute_calendar_straddle`
+- Removed the CLI `handlers` module and the earnings and roll-policy parsing helpers.
+- Removed the date-centric internals and strategy wrapper methods of `BacktestUseCase`.
+- Later removals: the legacy pricers, the `price`, `analyze` and `earnings-analysis` commands, and the campaign system.
 
 ## Benchmark status
 
@@ -111,4 +91,4 @@ The table below classifies all audited executable surfaces (entrypoints, orchest
 
 ## Canonical command clarity statement
 
-Invoking the canonical command (`cs backtest ...`) executes only the production chain listed above; campaign/ATM-IV/utility-bin/stub command paths are outside canonical execution and should not be used as runtime architecture references.
+Invoking the canonical command (`cs backtest ...`) executes only the production chain listed above; ATM-IV/pricing-study/analysis command paths are outside canonical execution and should not be used as runtime architecture references. (The campaign system was removed in `one-execution-path` S01.)

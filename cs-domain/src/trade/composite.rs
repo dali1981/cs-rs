@@ -1,9 +1,11 @@
 //! Composite trade abstraction for multi-leg option strategies
 
 use crate::entities::OptionLeg;
+use serde::{Deserialize, Serialize};
 
 /// Position direction for a leg
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LegPosition {
     Long,  // +1: bought, profit when price rises
     Short, // -1: sold, profit when price falls
@@ -33,16 +35,13 @@ impl LegPosition {
 /// - Generic pricing (sum leg prices with position signs)
 /// - Generic Greeks (sum leg Greeks with position signs)
 /// - Generic hedging (net delta/gamma from legs)
-pub trait CompositeTrade: Sized + Send + Sync {
+pub trait CompositeTrade: Send + Sync {
     /// Returns all legs with their position (long/short)
     fn legs(&self) -> Vec<(&OptionLeg, LegPosition)>;
 
-    /// Symbol (derived from first leg by default)
-    fn symbol(&self) -> &str {
-        self.legs()
-            .first()
-            .map(|(leg, _)| leg.symbol.as_str())
-            .unwrap_or("")
+    /// Symbol (derived from first leg by default); `None` when the trade has no legs.
+    fn symbol(&self) -> Option<&str> {
+        self.legs().first().map(|(leg, _)| leg.symbol.as_str())
     }
 
     /// Number of legs
@@ -104,4 +103,12 @@ pub struct CompositeIVChange {
     pub primary_change: f64,
     /// IV ratio change as percentage (calendars only)
     pub ratio_change: Option<f64>,
+}
+
+#[cfg(test)]
+mod dyn_compatibility {
+    use super::CompositeTrade;
+
+    /// Compiles only while `CompositeTrade` can be used as a trait object
+    fn _accepts(_: &dyn CompositeTrade) {}
 }

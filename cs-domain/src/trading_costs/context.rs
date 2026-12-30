@@ -3,9 +3,11 @@
 //! TradingContext provides all the market data needed by cost calculators
 //! without coupling to specific pricing implementations.
 
+use crate::value_objects::PerShare;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
-use serde::{Deserialize, Serialize};
+
+use crate::value_objects::StructureKind;
 
 /// Context for cost calculations
 ///
@@ -28,40 +30,21 @@ pub struct TradingContext {
     /// Underlying symbol
     pub symbol: String,
 
-    /// Trade type (for type-specific costs)
-    pub trade_type: TradeType,
+    /// Structure being traded (for structure-specific costs)
+    pub structure_kind: StructureKind,
 }
 
 /// Context for a single leg
 #[derive(Debug, Clone)]
 pub struct LegContext {
     /// Leg price (per share, before multiplier)
-    pub price: Decimal,
+    pub price: PerShare,
 
     /// Implied volatility for this leg
     pub iv: Option<f64>,
 
     /// Whether this is a long or short position
     pub is_long: bool,
-}
-
-/// Type of trade structure
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TradeType {
-    Straddle,
-    Strangle,
-    CalendarSpread,
-    CalendarStraddle,
-    Butterfly,
-    IronButterfly,
-    Condor,
-    IronCondor,
-    VerticalSpread,
-    /// Single option
-    Single,
-    /// Custom/unknown structure
-    Custom,
 }
 
 impl TradingContext {
@@ -71,7 +54,7 @@ impl TradingContext {
         symbol: String,
         spot_price: f64,
         trade_time: DateTime<Utc>,
-        trade_type: TradeType,
+        structure_kind: StructureKind,
     ) -> Self {
         Self {
             legs,
@@ -79,7 +62,7 @@ impl TradingContext {
             spot_price,
             trade_time,
             symbol,
-            trade_type,
+            structure_kind,
         }
     }
 
@@ -107,21 +90,21 @@ impl TradingContext {
 
     /// Total absolute premium across all legs (per share)
     pub fn total_premium(&self) -> Decimal {
-        self.legs.iter().map(|leg| leg.price.abs()).sum()
+        self.legs.iter().map(|leg| leg.price.abs().value()).sum()
     }
 
     /// Net premium (accounting for long/short positions)
     pub fn net_premium(&self) -> Decimal {
         self.legs
             .iter()
-            .map(|leg| if leg.is_long { leg.price } else { -leg.price })
+            .map(|leg| if leg.is_long { leg.price } else { -leg.price }.value())
             .sum()
     }
 }
 
 impl LegContext {
     /// Create a long leg context
-    pub fn long(price: Decimal, iv: Option<f64>) -> Self {
+    pub fn long(price: PerShare, iv: Option<f64>) -> Self {
         Self {
             price,
             iv,
@@ -130,35 +113,11 @@ impl LegContext {
     }
 
     /// Create a short leg context
-    pub fn short(price: Decimal, iv: Option<f64>) -> Self {
+    pub fn short(price: PerShare, iv: Option<f64>) -> Self {
         Self {
             price,
             iv,
             is_long: false,
-        }
-    }
-}
-
-impl Default for TradeType {
-    fn default() -> Self {
-        Self::Custom
-    }
-}
-
-impl std::fmt::Display for TradeType {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            TradeType::Straddle => write!(f, "Straddle"),
-            TradeType::Strangle => write!(f, "Strangle"),
-            TradeType::CalendarSpread => write!(f, "Calendar Spread"),
-            TradeType::CalendarStraddle => write!(f, "Calendar Straddle"),
-            TradeType::Butterfly => write!(f, "Butterfly"),
-            TradeType::IronButterfly => write!(f, "Iron Butterfly"),
-            TradeType::Condor => write!(f, "Condor"),
-            TradeType::IronCondor => write!(f, "Iron Condor"),
-            TradeType::VerticalSpread => write!(f, "Vertical Spread"),
-            TradeType::Single => write!(f, "Single"),
-            TradeType::Custom => write!(f, "Custom"),
         }
     }
 }
@@ -172,13 +131,13 @@ mod tests {
     fn test_context_avg_iv() {
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(2.50), Some(0.40)),
-                LegContext::short(dec!(2.50), Some(0.30)),
+                LegContext::long(PerShare::new(dec!(2.50)), Some(0.40)),
+                LegContext::short(PerShare::new(dec!(2.50)), Some(0.30)),
             ],
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Straddle,
+            StructureKind::Straddle,
         );
 
         assert_eq!(ctx.avg_iv(), Some(0.35));
@@ -189,13 +148,13 @@ mod tests {
         // Straddle: long call + long put
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(2.50), None),
-                LegContext::long(dec!(2.00), None),
+                LegContext::long(PerShare::new(dec!(2.50)), None),
+                LegContext::long(PerShare::new(dec!(2.00)), None),
             ],
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Straddle,
+            StructureKind::Straddle,
         );
 
         // Net premium = pay for both = 2.50 + 2.00 = 4.50
@@ -207,13 +166,13 @@ mod tests {
         // Calendar: long far leg, short near leg
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(3.00), None),  // Long far expiry
-                LegContext::short(dec!(2.00), None), // Short near expiry
+                LegContext::long(PerShare::new(dec!(3.00)), None), // Long far expiry
+                LegContext::short(PerShare::new(dec!(2.00)), None), // Short near expiry
             ],
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::CalendarSpread,
+            StructureKind::Calendar,
         );
 
         // Net premium = pay 3.00 - receive 2.00 = 1.00 debit

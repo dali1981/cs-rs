@@ -27,7 +27,7 @@ pub struct CliOverrides {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metrics: Option<CliMetrics>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub strike_match_mode: Option<String>,
+    pub strike_match_mode: Option<cs_domain::StrikeMatchMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub symbols: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -35,32 +35,9 @@ pub struct CliOverrides {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parallel: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_entry_iv: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub min_notional: Option<f64>,
-    /// Rules are handled separately (not via figment) due to complex structure
-    #[serde(skip)]
-    pub rules: Option<CliRules>,
-}
-
-/// CLI rules configuration (applied post-figment)
-#[derive(Debug, Clone, Default)]
-#[allow(dead_code)]
-pub struct CliRules {
-    /// Enable IV slope rule
-    pub iv_slope_enabled: bool,
-    /// IV slope short-term DTE
-    pub iv_slope_short_dte: Option<u16>,
-    /// IV slope long-term DTE
-    pub iv_slope_long_dte: Option<u16>,
-    /// IV slope threshold in percentage points
-    pub iv_slope_threshold: Option<f64>,
-    /// Enable IV vs HV rule
-    pub iv_vs_hv_enabled: bool,
-    /// HV window for IV vs HV rule
-    pub iv_hv_window: Option<u16>,
-    /// Minimum IV/HV ratio
-    pub iv_hv_ratio: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_option_bar_age_minutes: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -110,9 +87,11 @@ pub struct CliSelection {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_long_dte: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub target_delta: Option<f64>,
+    pub min_exit_dte: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_iv_ratio: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_iv_ratio_basis: Option<cs_domain::IvRatioBasis>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -122,6 +101,8 @@ pub struct CliStrategy {
     pub spread_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selection_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub option_type: Option<cs_domain::CallPut>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target_delta: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -135,8 +116,6 @@ pub struct CliStrategy {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub straddle_exit_days: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub min_straddle_dte: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub min_entry_price: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_entry_price: Option<f64>,
@@ -148,9 +127,17 @@ pub struct CliStrategy {
 #[serde(default)]
 pub struct CliPricing {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
+    pub model: Option<cs_analytics::PricingModel>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub vol_model: Option<String>,
+    pub vol_model: Option<cs_analytics::InterpolationMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fill: Option<cs_domain::FillPolicy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing_quote_policy: Option<cs_domain::MissingQuotePolicy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deep_itm_policy: Option<cs_domain::DeepItmPolicy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calendar_arb_policy: Option<cs_domain::CalendarArbPolicy>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -177,6 +164,9 @@ pub struct CliHedging {
     /// Enable realized volatility tracking
     #[serde(skip_serializing_if = "Option::is_none")]
     pub track_realized_vol: Option<bool>,
+    /// How stock-hedge capital is measured for return metrics (ADR-0008)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capital_basis: Option<cs_domain::HedgeCapitalBasis>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -197,5 +187,5 @@ pub struct CliAttribution {
 #[serde(default)]
 pub struct CliMetrics {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub return_basis: Option<String>,
+    pub return_basis: Option<cs_domain::ReturnBasis>,
 }

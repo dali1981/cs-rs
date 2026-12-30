@@ -89,9 +89,11 @@ pub enum EarningsTime {
 
 ---
 
-## TradingCampaign
+## TradingCampaign *(Retired in `one-execution-path` S01)*
 
-**Canonical name:** `TradingCampaign`
+**Status:** Deleted in `one-execution-path` S01 (`DOM-01`, `DOM-10`, `DOM-15`, `APP-01`). Retained below for historical context only; scheduling concepts for future rolling-in-backtest design are preserved in `work/archived/2026-12-26-01-cleanup-03-one-execution-path/audits/AUDIT-one-execution-path.md`.
+
+**Former canonical name:** `TradingCampaign`
 **Defined in:** `cs-domain/src/campaign/campaign.rs`
 **Owning context:** Campaign / Scheduling
 **Kind:** Domain aggregate
@@ -153,6 +155,33 @@ pub enum TradeDirection {
 - When serializing to TOML/JSON, use `serde(rename_all = "snake_case")` — `"long"` / `"short"`.
 
 **Deprecated synonyms:** None.
+
+---
+
+## CallPut
+
+**Canonical name:** `CallPut`
+**Defined in:** `cs-domain/src/value_objects.rs`
+**Owning context:** Market Data / Strategy Definition
+**Kind:** Value object (enum)
+
+**Canonical shape:**
+
+```rust
+#[serde(rename_all = "lowercase")]
+pub enum CallPut {
+    Call,
+    Put,
+}
+```
+
+**Rules:**
+
+- Two variants only: `Call` and `Put`.
+- Serializes and displays as `"call"` / `"put"`; `Debug` formats as `Call` / `Put` (error messages use `{:?}`).
+- Use `CallPut` in all domain types, ports, and application crates. Do not expose vendor option-right enums (`finq_core::OptionType`, `ib_data_collector::domain::OptionType`) outside adapter crates.
+
+**Deprecated synonyms:** `finq_core::OptionType` (removed from inner crates in vendor-boundary S01).
 
 ---
 
@@ -221,11 +250,12 @@ use `Greeks::spread()` factory method or sum via `Add`.
 - `ExecutedTrade` is the handoff from Execution to Accounting. It carries entry price, legs,
   and execution metadata — but not PnL (that is computed by Accounting).
 - `TradePnlRecord` (in `cs-domain/src/pnl/record.rs`) is the current closest equivalent for
-  the Accounting view. `CalendarSpreadResult` / `StraddleResult` etc. in `entities.rs`
-  combine execution output and PnL fields — they are the current de facto `ExecutedTrade`.
+  the Accounting view. `StructuredTradeResult` (in `cs-domain/src/entities/structured_result.rs`)
+  combines execution output and PnL fields — it is the sole completed-trade result type after
+  `one-execution-path` S02 retired the 8 legacy per-structure `*Result` structs.
 
 **Current closest equivalents:**
-- `CalendarSpreadResult`, `StraddleResult`, `IronButterflyResult` in `cs-domain/src/entities.rs`
+- `StructuredTradeResult` in `cs-domain/src/entities/structured_result.rs`
 - `TradePnlRecord` in `cs-domain/src/pnl/record.rs`
 
 ---
@@ -241,24 +271,30 @@ use `Greeks::spread()` factory method or sum via `Add`.
 
 ```rust
 pub struct TradeAccounting {
-    pub capital_required: CapitalRequirement,
+    pub capital_required: Option<CapitalRequirement>,
     pub entry_cash_flow: Decimal,
     pub exit_cash_flow: Decimal,
-    pub transaction_costs: Decimal,
+    pub option_pnl: Decimal,
     pub hedge_pnl: Option<Decimal>,
+    pub hedge_costs: Decimal,
+    pub transaction_costs: Decimal,
     pub realized_pnl: Decimal,
-    pub return_on_capital: f64,
+    pub return_on_capital: Option<f64>,
     pub max_loss: Option<Decimal>,
+    pub bpr_peak: Option<Decimal>,
+    pub bpr_avg: Option<Decimal>,
 }
 ```
 
 **Rules:**
 - `TradeAccounting` is computed, not mutated. All factory methods return a fully-constructed
-  value: `for_debit_trade()`, `for_credit_trade()`, `from_pnl()`, `from_cashflows()`.
+  value: `for_debit_trade()`, `for_credit_trade()`, `from_cashflows()`.
 - Do not add mutable setters. If a field changes post-construction (e.g., hedge PnL is
   updated), compute a new `TradeAccounting` value.
 - `hedge_pnl: Option<Decimal>` is `None` for unhedged trades. Do not use `Decimal::ZERO`
   as a sentinel — use `None`.
+- `capital_required: Option<CapitalRequirement>` is `None` when capital cannot be computed,
+  so trades are never dropped from `Premium`, `MaxLoss`, or BPR statistics.
 
 **Deprecated synonyms:** None. `TradeStatistics` is a different type (aggregate stats over
 many trades, not accounting for one trade).
@@ -283,30 +319,24 @@ pub struct BacktestCommand {
 
 **Rules:**
 - `BacktestCommand` is a CLI handler, not an application command in the DDD sense. It wraps
-  parsed CLI args and delegates to `BacktestConfigBuilder` and then to the use case.
-- The _application command_ that carries business intent does not yet exist as a distinct type.
-  Per ADR-0003, it will be a struct like:
-  ```rust
-  pub struct RunBacktestCommand {
-      pub period: BacktestPeriod,
-      pub strategy: StrategySpec,
-      pub filters: FilterSet,
-      pub output: OutputOptions,
-  }
-  ```
-  Until that type exists, `BacktestConfig` (in `cs-backtest/src/config/`) is the effective
-  handoff object between Application and Execution.
-- `BacktestConfig.data_dir` is **deprecated**. Use `BacktestConfig.data_source` instead.
-  The field exists only for TOML backward compatibility with old config files.
+  parsed CLI args and delegates to `BacktestConfigBuilder` and then to `cs_app::UseCaseFactory::create_backtest`.
+- `BacktestConfig` (in `cs-backtest/src/config/mod.rs`) is the **sole** application boundary
+  between entrypoints (`cs-cli`, `cs-python`) and the execution layer (`BacktestUseCase`). It
+  carries zero infrastructure fields (`data_dir` removed in `one-execution-path` S04).
+- Infrastructure adapter configurations (`DataSourceConfig`, `EarningsSourceConfig`) live in
+  `cs-app` and are passed separately into `UseCaseFactory`. Serialized run output combines
+  them with the flattened `BacktestConfig` via `cs_app::RecordedRunConfig`.
 
 **Deprecated synonyms:**
-- `BacktestConfig.data_dir` → `BacktestConfig.data_source`
+- `BacktestConfig.data_dir` (removed in `one-execution-path` S04) → `DataSourceConfig` (in `cs-app`)
 
 ---
 
-## CampaignCommand
+## CampaignCommand *(Retired in `one-execution-path` S01)*
 
-**Canonical name:** `CampaignCommand`
+**Status:** Deleted in `one-execution-path` S01 (`APP-01`, `APP-02`). Retained below for historical context only.
+
+**Former canonical name:** `CampaignCommand`
 **Defined in:** `cs-cli/src/commands/campaign.rs`
 **Owning context:** Application / Composition
 **Kind:** CLI dispatch handler (not a domain type)
@@ -327,5 +357,9 @@ pub struct CampaignCommand {
   the debt noted in ADR-0003. It will be split in a follow-up task.
 - When the split happens, the domain part becomes input to the `CampaignUseCase`; the
   infrastructure part (`data_dir`, `earnings_source`) stays in a config DTO.
+- *Current state (2026-12-27):* `earnings_source` has been removed from both
+  `BacktestConfig` and `CampaignConfig` and moved (with `EarningsProvider`) to
+  `cs-app/src/earnings_source.rs`; `CampaignConfig.data_dir` and the full DTO/command split
+  remain open.
 
 **Deprecated synonyms:** None currently.

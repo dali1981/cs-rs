@@ -1,24 +1,23 @@
+use chrono::NaiveDate;
 use pyo3::prelude::*;
 use std::path::PathBuf;
-use chrono::NaiveDate;
 
-use cs_backtest::{BacktestConfig, BacktestUseCase};
-use cs_domain::{
-    infrastructure::{ParquetEarningsRepository, FinqEquityRepository, FinqOptionsRepository},
-    TimingConfig, TradeSelectionCriteria,
-    ReturnBasis,
-};
-use finq_core::OptionType;
+use cs_app::{DataSourceConfig, EarningsProvider, EarningsSourceConfig};
+use cs_backtest::{BacktestConfig, SelectionType, SpreadType};
+use cs_domain::{IvRatioBasis, MarketTime, TimingConfig, TradeSelectionCriteria};
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use rust_decimal::prelude::ToPrimitive;
+use rust_decimal::Decimal;
 
-use crate::domain::PyCalendarSpreadResult;
+use crate::domain::PyTradeResult;
 
 /// Backtest configuration
-#[pyclass]
+#[pyclass(name = "BacktestConfig")]
 #[derive(Clone)]
 pub struct PyBacktestConfig {
-    /// Data directory path
+    /// Market-data directory (None = ~/polygon/data for "finq", `IB_DATA_DIR` for "ib")
     #[pyo3(get, set)]
-    pub data_dir: String,
+    pub data_dir: Option<String>,
     /// Entry hour (0-23)
     #[pyo3(get, set)]
     pub entry_hour: u32,
@@ -43,10 +42,13 @@ pub struct PyBacktestConfig {
     /// Maximum long DTE
     #[pyo3(get, set)]
     pub max_long_dte: i32,
+    /// Minimum remaining calendar days to expiry at exit (0 = expiry >= exit_date)
+    #[pyo3(get, set)]
+    pub min_exit_dte: i64,
     /// Target delta (optional)
     #[pyo3(get, set)]
     pub target_delta: Option<f64>,
-    /// Minimum IV ratio (long/short, optional)
+    /// Minimum IV ratio, ATM IV at 7 DTE / ATM IV at 30 DTE (optional)
     #[pyo3(get, set)]
     pub min_iv_ratio: Option<f64>,
     /// Strategy type ("atm")
@@ -64,17 +66,26 @@ pub struct PyBacktestConfig {
     /// Wing width for iron butterfly (distance from ATM to wings)
     #[pyo3(get, set)]
     pub wing_width: f64,
+    /// Earnings calendar directory (None = the app default; demo fixtures for "demo")
+    #[pyo3(get, set)]
+    pub earnings_dir: Option<String>,
+    /// Earnings calendar source: "nasdaq", "tradingview" or "yahoo"
+    #[pyo3(get, set)]
+    pub earnings_source: String,
+    /// Market-data source: "finq", "ib" or "demo"
+    #[pyo3(get, set)]
+    pub data_source: String,
 }
 
 #[pymethods]
 impl PyBacktestConfig {
     #[new]
     #[pyo3(signature = (
-        data_dir,
-        entry_hour=9,
-        entry_minute=35,
-        exit_hour=15,
-        exit_minute=55,
+        data_dir=None,
+        entry_hour=MarketTime::DEFAULT_ENTRY.hour,
+        entry_minute=MarketTime::DEFAULT_ENTRY.minute,
+        exit_hour=MarketTime::DEFAULT_HEDGE_CHECK.hour,
+        exit_minute=MarketTime::DEFAULT_HEDGE_CHECK.minute,
         min_short_dte=3,
         max_short_dte=45,
         min_long_dte=14,
@@ -85,10 +96,14 @@ impl PyBacktestConfig {
         symbols=None,
         min_market_cap=None,
         parallel=true,
-        wing_width=10.0
+        wing_width=10.0,
+        earnings_dir=None,
+        earnings_source="nasdaq".to_string(),
+        min_exit_dte=0,
+        data_source="finq".to_string()
     ))]
     fn new(
-        data_dir: String,
+        data_dir: Option<String>,
         entry_hour: u32,
         entry_minute: u32,
         exit_hour: u32,
@@ -104,6 +119,10 @@ impl PyBacktestConfig {
         min_market_cap: Option<u64>,
         parallel: bool,
         wing_width: f64,
+        earnings_dir: Option<String>,
+        earnings_source: String,
+        min_exit_dte: i64,
+        data_source: String,
     ) -> Self {
         Self {
             data_dir,
@@ -115,6 +134,7 @@ impl PyBacktestConfig {
             max_short_dte,
             min_long_dte,
             max_long_dte,
+            min_exit_dte,
             target_delta,
             min_iv_ratio,
             strategy,
@@ -122,60 +142,61 @@ impl PyBacktestConfig {
             min_market_cap,
             parallel,
             wing_width,
+            earnings_dir,
+            earnings_source,
+            data_source,
         }
     }
 
     fn __repr__(&self) -> String {
-        format!("PyBacktestConfig(data_dir='{}', strategy='{}')", self.data_dir, self.strategy)
+        format!(
+            "BacktestConfig(data_source='{}', data_dir='{}', strategy='{}')",
+            self.data_source,
+            self.data_dir.as_deref().unwrap_or("None"),
+            self.strategy
+        )
     }
 }
 
 /// Backtest result
-#[pyclass]
+#[pyclass(name = "BacktestResult")]
 #[derive(Clone)]
 pub struct PyBacktestResult {
-    /// All trade results
+    /// All executed trade results
     #[pyo3(get)]
-    pub results: Vec<PyCalendarSpreadResult>,
-    /// Number of sessions processed
-    #[pyo3(get)]
-    pub sessions_processed: usize,
-    /// Total number of entries
-    #[pyo3(get)]
-    pub total_entries: usize,
+    pub results: Vec<PyTradeResult>,
     /// Total opportunities (before filtering)
     #[pyo3(get)]
     pub total_opportunities: usize,
+    /// Share of trades with positive hedge-included P&L, in [0, 1]
+    win_rate: f64,
+    /// Total P&L (hedge included when hedged) summed over trades, USD
+    total_pnl: f64,
+    /// `total_pnl` per trade, USD
+    avg_pnl: f64,
 }
 
 #[pymethods]
 impl PyBacktestResult {
     /// Calculate win rate
     fn win_rate(&self) -> f64 {
-        if self.results.is_empty() {
-            return 0.0;
-        }
-        let winners = self.results.iter().filter(|r| r.is_winner()).count();
-        winners as f64 / self.results.len() as f64
+        self.win_rate
     }
 
     /// Calculate total P&L
     fn total_pnl(&self) -> f64 {
-        self.results.iter().map(|r| r.pnl).sum()
+        self.total_pnl
     }
 
     /// Calculate average P&L per trade
     fn avg_pnl(&self) -> f64 {
-        if self.results.is_empty() {
-            return 0.0;
-        }
-        self.total_pnl() / self.results.len() as f64
+        self.avg_pnl
     }
 
     fn __repr__(&self) -> String {
         format!(
-            "PyBacktestResult(trades={}, win_rate={:.2}%, total_pnl=${:.2})",
-            self.total_entries,
+            "BacktestResult(trades={}, win_rate={:.2}%, total_pnl=${:.2})",
+            self.results.len(),
             self.win_rate() * 100.0,
             self.total_pnl()
         )
@@ -183,7 +204,7 @@ impl PyBacktestResult {
 }
 
 /// Backtest use case - main entry point for running backtests
-#[pyclass]
+#[pyclass(name = "BacktestUseCase")]
 pub struct PyBacktestUseCase {
     config: PyBacktestConfig,
 }
@@ -203,7 +224,7 @@ impl PyBacktestUseCase {
     ///     option_type: "call" or "put"
     ///
     /// Returns:
-    ///     PyBacktestResult
+    ///     BacktestResult
     fn execute(
         &self,
         py: Python,
@@ -213,126 +234,108 @@ impl PyBacktestUseCase {
     ) -> PyResult<PyBacktestResult> {
         // Parse dates
         let start = NaiveDate::parse_from_str(&start_date, "%Y-%m-%d")
-            .map_err(|e| PyErr::new::<pyo3::exceptions::PyValueError, _>(
-                format!("Invalid start date: {}", e)
-            ))?;
+            .map_err(|e| PyValueError::new_err(format!("Invalid start date: {}", e)))?;
         let end = NaiveDate::parse_from_str(&end_date, "%Y-%m-%d")
-            .map_err(|e| PyErr::new::<pyo3::exceptions::PyValueError, _>(
-                format!("Invalid end date: {}", e)
-            ))?;
+            .map_err(|e| PyValueError::new_err(format!("Invalid end date: {}", e)))?;
 
-        // Parse option type
-        let opt_type = match option_type.to_lowercase().as_str() {
-            "call" => OptionType::Call,
-            "put" => OptionType::Put,
-            _ => return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
-                "option_type must be 'call' or 'put'"
-            )),
+        let option_type = match option_type.to_lowercase().as_str() {
+            "call" => cs_domain::CallPut::Call,
+            "put" => cs_domain::CallPut::Put,
+            _ => return Err(PyValueError::new_err("option_type must be 'call' or 'put'")),
         };
 
         if self.config.strategy.to_lowercase() != "atm" {
-            return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
-                "strategy must be 'atm'"
-            ));
+            return Err(PyValueError::new_err("strategy must be 'atm'"));
         }
 
-        // Create Rust config
-        let data_dir = PathBuf::from(&self.config.data_dir);
+        // Python sets these fields; everything else keeps the backtest defaults.
+        let data_dir = self.config.data_dir.as_deref().map(PathBuf::from);
+        let data_source = DataSourceConfig::resolve(
+            &self.config.data_source,
+            data_dir
+                .clone()
+                .unwrap_or_else(cs_app::default_data_dir_path),
+            data_dir,
+        )
+        .map_err(|e| PyValueError::new_err(format!("{e:#}")))?;
+        let earnings_provider: EarningsProvider = self
+            .config
+            .earnings_source
+            .parse()
+            .map_err(PyValueError::new_err)?;
+        let earnings_source = match &self.config.earnings_dir {
+            Some(dir) => EarningsSourceConfig::provider(earnings_provider, PathBuf::from(dir)),
+            None if data_source == DataSourceConfig::Demo => EarningsSourceConfig::Demo,
+            None => EarningsSourceConfig::provider_default_dir(earnings_provider),
+        };
+        let timing = TimingConfig {
+            entry_hour: self.config.entry_hour,
+            entry_minute: self.config.entry_minute,
+            exit_hour: self.config.exit_hour,
+            exit_minute: self.config.exit_minute,
+        };
+        timing.validate().map_err(PyValueError::new_err)?;
         let rust_config = BacktestConfig {
-            data_dir: data_dir.clone(),
-            earnings_dir: data_dir.clone(),  // Use same directory for earnings in Python
-            earnings_file: None,
-            timing: TimingConfig {
-                entry_hour: self.config.entry_hour,
-                entry_minute: self.config.entry_minute,
-                exit_hour: self.config.exit_hour,
-                exit_minute: self.config.exit_minute,
-            },
-            timing_strategy: None,
-            entry_days_before: None,
-            exit_days_before: None,
-            entry_offset: None,
-            holding_days: None,
-            exit_days_after: None,
+            start_date: start,
+            end_date: end,
+            timing,
             selection: TradeSelectionCriteria {
                 min_short_dte: self.config.min_short_dte,
                 max_short_dte: self.config.max_short_dte,
                 min_long_dte: self.config.min_long_dte,
                 max_long_dte: self.config.max_long_dte,
+                min_exit_dte: self.config.min_exit_dte,
                 target_delta: self.config.target_delta,
                 min_iv_ratio: self.config.min_iv_ratio,
+                min_iv_ratio_basis: IvRatioBasis::default(),
                 max_bid_ask_spread_pct: None,
             },
-            spread: cs_backtest::SpreadType::Calendar,
-            selection_strategy: cs_backtest::SelectionType::ATM,
+            spread: SpreadType::Calendar,
+            selection_strategy: SelectionType::ATM,
+            option_type: Some(option_type),
             symbols: self.config.symbols.clone(),
             min_market_cap: self.config.min_market_cap,
             parallel: self.config.parallel,
-            pricing_model: cs_analytics::PricingModel::default(),
             target_delta: self.config.target_delta.unwrap_or(0.50),
-            delta_range: (0.25, 0.75),
-            delta_scan_steps: 5,
-            vol_model: cs_analytics::InterpolationMode::default(),
-            strike_match_mode: cs_domain::StrikeMatchMode::default(),
-            max_entry_iv: None,
             wing_width: self.config.wing_width,
-            straddle_entry_days: 5,
-            straddle_exit_days: 1,
-            min_notional: None,
-            min_straddle_dte: 7,
-            min_entry_price: None,
-            max_entry_price: None,
-            post_earnings_holding_days: 5,
-            hedge_config: cs_domain::HedgeConfig::default(),
-            attribution_config: None,
-            trading_costs: cs_domain::TradingCostConfig::default(),
-            rules: cs_domain::FileRulesConfig::default(),
-            return_basis: ReturnBasis::default(),
-            margin: cs_domain::MarginConfig::default(),
+            ..BacktestConfig::default()
         };
 
-        // Create repositories
-        let earnings_repo = ParquetEarningsRepository::new(data_dir.clone());
-        let options_repo = FinqOptionsRepository::new(data_dir.clone());
-        let equity_repo = FinqEquityRepository::new(data_dir);
+        // Run through cs-app (release GIL during async execution)
+        let runtime = tokio::runtime::Runtime::new()
+            .map_err(|e| PyRuntimeError::new_err(format!("Failed to create Tokio runtime: {e}")))?;
+        let result = py
+            .allow_threads(|| {
+                runtime.block_on(cs_app::run_backtest(
+                    rust_config,
+                    &data_source,
+                    &earnings_source,
+                ))
+            })
+            .map_err(|e| PyRuntimeError::new_err(format!("Backtest failed: {e:#}")))?;
 
-        // Create backtest use case
-        let backtest = BacktestUseCase::new(
-            earnings_repo,
-            options_repo,
-            equity_repo,
-            rust_config,
-        );
+        let usd = |value: Decimal| {
+            value
+                .to_f64()
+                .ok_or_else(|| PyRuntimeError::new_err(format!("P&L {value} is not an f64")))
+        };
+        let results = result
+            .results
+            .iter()
+            .map(PyTradeResult::try_from_structured)
+            .collect::<PyResult<Vec<_>>>()?;
+        let summary = result.summary();
 
-        // Run backtest (release GIL during async execution)
-        let result = py.allow_threads(|| {
-            tokio::runtime::Runtime::new()
-                .unwrap()
-                .block_on(async {
-                    backtest.execute(start, end, opt_type, None).await
-                })
-        });
-
-        let result = result.map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(
-            format!("Backtest failed: {}", e)
-        ))?;
-
-        // Convert to Python result
-        // Filter to only CalendarSpread results (Python bindings don't support IronButterfly yet)
         Ok(PyBacktestResult {
-            results: result.results.into_iter()
-                .filter_map(|r| match r {
-                    cs_backtest::TradeResult::CalendarSpread(cs) => Some(PyCalendarSpreadResult::from(cs)),
-                    cs_backtest::TradeResult::IronButterfly(_) => None,
-                })
-                .collect(),
-            sessions_processed: result.sessions_processed,
-            total_entries: result.total_entries,
+            results,
             total_opportunities: result.total_opportunities,
+            win_rate: summary.win_rate,
+            total_pnl: usd(summary.total_pnl)?,
+            avg_pnl: usd(summary.avg_pnl)?,
         })
     }
 
     fn __repr__(&self) -> String {
-        format!("PyBacktestUseCase(config={})", self.config.__repr__())
+        format!("BacktestUseCase(config={})", self.config.__repr__())
     }
 }

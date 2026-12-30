@@ -7,12 +7,13 @@
 //!
 //! Reference: Derman (1999) "Regimes of Volatility"
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::black_scholes::bs_delta;
 use crate::iv_surface::{IVPoint, IVSurface};
+use crate::{interpolate_term_total_variance, years_to_market_close};
 
 /// Provider for IV interpolation during option pricing
 ///
@@ -101,6 +102,8 @@ fn interpolate_by_moneyness(
     expiration: NaiveDate,
     is_call: bool,
 ) -> Option<f64> {
+    years_to_market_close(surface.as_of_time(), expiration)?;
+
     let matching: Vec<_> = surface
         .points()
         .iter()
@@ -124,7 +127,7 @@ fn interpolate_by_moneyness(
         }
     }
 
-    // Interpolate across expirations using sqrt(T) weighting
+    // Interpolate across expirations in total variance
     interpolate_expiration_by_moneyness(surface, &by_expiry, target_moneyness, expiration)
 }
 
@@ -134,7 +137,10 @@ fn interpolate_moneyness_at_expiry(points: &[&IVPoint], target_moneyness: f64) -
     }
 
     // Convert each point to (moneyness, iv)
-    let mut moneyness_iv: Vec<(f64, f64)> = points.iter().map(|p| (p.moneyness(), p.iv)).collect();
+    let mut moneyness_iv: Vec<(f64, f64)> = points
+        .iter()
+        .filter_map(|p| p.moneyness().map(|m| (m, p.iv)))
+        .collect();
 
     moneyness_iv.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
 
@@ -183,51 +189,7 @@ fn interpolate_expiration_by_moneyness(
         }
     }
 
-    if expiry_ivs.is_empty() {
-        return None;
-    }
-
-    expiry_ivs.sort_by_key(|(exp, _)| *exp);
-
-    // Find bracketing expirations
-    let mut lower: Option<(NaiveDate, f64)> = None;
-    let mut upper: Option<(NaiveDate, f64)> = None;
-
-    for (exp, iv) in &expiry_ivs {
-        if *exp == target_expiration {
-            return Some(*iv);
-        }
-        if *exp < target_expiration {
-            lower = Some((*exp, *iv));
-        } else if upper.is_none() {
-            upper = Some((*exp, *iv));
-            break;
-        }
-    }
-
-    match (lower, upper) {
-        (Some((l_exp, l_iv)), Some((u_exp, u_iv))) => {
-            // sqrt(time) weighted interpolation
-            let as_of = surface.as_of_time().date_naive();
-            let sqrt_time =
-                |exp: NaiveDate| -> f64 { ((exp - as_of).num_days().max(1) as f64 / 365.0).sqrt() };
-
-            let sqrt_lower = sqrt_time(l_exp);
-            let sqrt_upper = sqrt_time(u_exp);
-            let sqrt_target = sqrt_time(target_expiration);
-
-            let range = sqrt_upper - sqrt_lower;
-            if range.abs() < 1e-9 {
-                return Some(l_iv);
-            }
-
-            let weight = (sqrt_target - sqrt_lower) / range;
-            Some(l_iv + weight * (u_iv - l_iv))
-        }
-        (Some((_, iv)), None) => Some(iv),
-        (None, Some((_, iv))) => Some(iv),
-        (None, None) => None,
-    }
+    interpolate_term_total_variance(surface.as_of_time(), &expiry_ivs, target_expiration)
 }
 
 // =============================================================================
@@ -250,7 +212,7 @@ pub struct StickyDeltaPricing {
 impl Default for StickyDeltaPricing {
     fn default() -> Self {
         Self {
-            risk_free_rate: 0.05,
+            risk_free_rate: crate::DEFAULT_RISK_FREE_RATE,
             max_iterations: 50,
             tolerance: 1e-6,
         }
@@ -267,7 +229,15 @@ impl StickyDeltaPricing {
 
     /// Build a delta smile from the IV surface
     fn build_delta_smile(&self, surface: &IVSurface) -> DeltaSmile {
-        let spot: f64 = surface.spot_price().try_into().unwrap_or(0.0);
+        let Some(spot) = f64::try_from(surface.spot_price())
+            .ok()
+            .filter(|s| s.is_finite() && *s > 0.0)
+        else {
+            return DeltaSmile {
+                points: Vec::new(),
+                as_of: surface.as_of_time(),
+            };
+        };
         let as_of = surface.as_of_time();
 
         let points: Vec<DeltaIVPoint> = surface
@@ -275,10 +245,7 @@ impl StickyDeltaPricing {
             .iter()
             .filter_map(|p| {
                 let strike: f64 = p.strike.try_into().ok()?;
-                let ttm = (p.expiration - as_of.date_naive()).num_days() as f64 / 365.0;
-                if ttm <= 0.0 || spot <= 0.0 {
-                    return None;
-                }
+                let ttm = years_to_market_close(as_of, p.expiration)?;
 
                 // Compute delta using the point's own IV
                 let delta = bs_delta(spot, strike, ttm, p.iv, p.is_call, self.risk_free_rate);
@@ -292,7 +259,7 @@ impl StickyDeltaPricing {
             })
             .collect();
 
-        DeltaSmile { points }
+        DeltaSmile { points, as_of }
     }
 }
 
@@ -306,9 +273,16 @@ impl PricingIVProvider for StickyDeltaPricing {
     ) -> Option<f64> {
         let spot: f64 = surface.spot_price().try_into().ok()?;
         let strike_f64: f64 = strike.try_into().ok()?;
-        let ttm = (expiration - surface.as_of_time().date_naive()).num_days() as f64 / 365.0;
+        let ttm = years_to_market_close(surface.as_of_time(), expiration)?;
 
-        if ttm <= 0.0 || spot <= 0.0 {
+        if !(spot.is_finite()
+            && spot > 0.0
+            && strike_f64.is_finite()
+            && strike_f64 > 0.0
+            && self.risk_free_rate.is_finite()
+            && self.tolerance.is_finite()
+            && self.tolerance > 0.0)
+        {
             return None;
         }
 
@@ -317,18 +291,22 @@ impl PricingIVProvider for StickyDeltaPricing {
 
         // Get ATM vol as initial guess - required for iteration
         // Return None if no ATM vol available (insufficient surface data)
-        let mut sigma = delta_smile.get_atm_iv(expiration, is_call)?;
+        let mut sigma = delta_smile
+            .get_atm_iv(expiration, is_call)
+            .filter(|v| v.is_finite() && *v > 0.0)?;
 
         // Iterative solve: find σ such that σ = smile(Δ(K, σ))
         for _ in 0..self.max_iterations {
             // Compute delta at current sigma
             let delta = bs_delta(spot, strike_f64, ttm, sigma, is_call, self.risk_free_rate);
+            if !delta.is_finite() {
+                return None;
+            }
 
-            // Look up IV for this delta
-            let new_sigma = match delta_smile.interpolate_by_delta(delta, expiration, is_call) {
-                Some(s) => s,
-                None => return Some(sigma), // Can't interpolate, return current estimate
-            };
+            // Look up IV for this delta; fail rather than returning a stale guess
+            let new_sigma = delta_smile
+                .interpolate_by_delta(delta, expiration, is_call)
+                .filter(|v| v.is_finite() && *v > 0.0)?;
 
             // Check convergence
             if (new_sigma - sigma).abs() < self.tolerance {
@@ -338,7 +316,7 @@ impl PricingIVProvider for StickyDeltaPricing {
             sigma = new_sigma;
         }
 
-        Some(sigma) // Return best estimate even if not fully converged
+        None // Did not converge within max_iterations
     }
 
     fn name(&self) -> &'static str {
@@ -362,11 +340,32 @@ struct DeltaIVPoint {
 /// Smile parameterized by delta
 struct DeltaSmile {
     points: Vec<DeltaIVPoint>,
+    as_of: DateTime<Utc>,
 }
 
 impl DeltaSmile {
-    /// Interpolate IV for a given delta value
+    /// IV at a delta: on the expiry's own smile when it has one, else across expiries in
+    /// total variance
     fn interpolate_by_delta(
+        &self,
+        target_delta: f64,
+        expiration: NaiveDate,
+        is_call: bool,
+    ) -> Option<f64> {
+        years_to_market_close(self.as_of, expiration)?;
+        if let Some(iv) = self.interpolate_at_expiry(target_delta, expiration, is_call) {
+            return Some(iv);
+        }
+
+        let expiries: BTreeSet<NaiveDate> = self.points.iter().map(|p| p.expiration).collect();
+        let expiry_ivs: Vec<(NaiveDate, f64)> = expiries
+            .into_iter()
+            .filter_map(|exp| Some((exp, self.interpolate_at_expiry(target_delta, exp, is_call)?)))
+            .collect();
+        interpolate_term_total_variance(self.as_of, &expiry_ivs, expiration)
+    }
+
+    fn interpolate_at_expiry(
         &self,
         target_delta: f64,
         expiration: NaiveDate,
@@ -378,11 +377,6 @@ impl DeltaSmile {
             .iter()
             .filter(|p| p.expiration == expiration && p.is_call == is_call)
             .collect();
-
-        if matching.is_empty() {
-            // Fall back to nearest expiration
-            return self.interpolate_nearest_expiry(target_delta, expiration, is_call);
-        }
 
         // Sort by delta
         matching.sort_by(|a, b| {
@@ -422,28 +416,6 @@ impl DeltaSmile {
         }
     }
 
-    /// Fall back to nearest available expiration
-    fn interpolate_nearest_expiry(
-        &self,
-        target_delta: f64,
-        target_expiration: NaiveDate,
-        is_call: bool,
-    ) -> Option<f64> {
-        // Find the closest expiration that has data
-        let available_expiries: Vec<_> = self
-            .points
-            .iter()
-            .filter(|p| p.is_call == is_call)
-            .map(|p| p.expiration)
-            .collect();
-
-        let nearest = available_expiries
-            .iter()
-            .min_by_key(|exp| ((**exp - target_expiration).num_days()).abs())?;
-
-        self.interpolate_by_delta(target_delta, *nearest, is_call)
-    }
-
     /// Get ATM IV (delta ≈ 0.5 for calls, -0.5 for puts)
     fn get_atm_iv(&self, expiration: NaiveDate, is_call: bool) -> Option<f64> {
         let atm_delta = if is_call { 0.5 } else { -0.5 };
@@ -469,15 +441,6 @@ pub enum PricingModel {
 }
 
 impl PricingModel {
-    pub fn from_string(s: &str) -> Self {
-        match s.to_lowercase().replace('-', "_").as_str() {
-            "sticky_strike" | "strike" => PricingModel::StickyStrike,
-            "sticky_moneyness" | "moneyness" => PricingModel::StickyMoneyness,
-            "sticky_delta" | "delta" => PricingModel::StickyDelta,
-            _ => PricingModel::default(), // Use code default for unrecognized strings
-        }
-    }
-
     /// Create the corresponding pricing provider
     pub fn to_provider(&self) -> Box<dyn PricingIVProvider> {
         match self {
@@ -681,47 +644,35 @@ mod tests {
     }
 
     #[test]
-    fn test_pricing_model_from_string() {
+    fn prc07_sticky_delta_returns_none_when_not_converged() {
+        let surface = create_test_surface(100.0);
+        let exp = surface.as_of_time().date_naive() + chrono::Duration::days(30);
+        let one_iter = StickyDeltaPricing {
+            risk_free_rate: 0.05,
+            max_iterations: 1,
+            tolerance: 1e-12,
+        };
         assert_eq!(
-            PricingModel::from_string("sticky_strike"),
-            PricingModel::StickyStrike
+            one_iter.get_iv(&surface, dec(95), exp, false),
+            None,
+            "expected None when max_iterations=1 fails to converge"
         );
-        assert_eq!(
-            PricingModel::from_string("sticky-strike"),
-            PricingModel::StickyStrike
-        );
-        assert_eq!(
-            PricingModel::from_string("sticky_moneyness"),
-            PricingModel::StickyMoneyness
-        );
-        assert_eq!(
-            PricingModel::from_string("moneyness"),
-            PricingModel::StickyMoneyness
-        );
-        assert_eq!(
-            PricingModel::from_string("sticky_delta"),
-            PricingModel::StickyDelta
-        );
-        assert_eq!(
-            PricingModel::from_string("delta"),
-            PricingModel::StickyDelta
-        );
-        // An unrecognised string falls back to the enum's own default rather than to a
-        // hardcoded variant. Asserted against `PricingModel::default()` so that changing
-        // the default cannot silently invalidate this case -- which is what happened: the
-        // default moved to StickyMoneyness and this assertion still read StickyStrike,
-        // and nobody saw it because the workspace test target had not compiled since.
-        assert_eq!(PricingModel::from_string("unknown"), PricingModel::default());
 
-        // And pin the default itself, so a deliberate change to it trips one clear
-        // assertion here instead of a confusing one above.
+        let zero_iter = StickyDeltaPricing {
+            risk_free_rate: 0.05,
+            max_iterations: 0,
+            tolerance: 1e-6,
+        };
+        assert_eq!(
+            zero_iter.get_iv(&surface, dec(100), exp, true),
+            None,
+            "expected None when max_iterations=0"
+        );
+    }
+
+    #[test]
+    fn test_pricing_model_default() {
         assert_eq!(PricingModel::default(), PricingModel::StickyMoneyness);
-
-        // NOTE: the fallback itself is worth revisiting. `from_string` maps any
-        // unrecognised input to the default, so `--pricing-model stikcy_strike` silently
-        // prices the whole backtest with a different model instead of failing. That is the
-        // silent-fallback anti-pattern; the fix is a `FromStr`/`ValueEnum` that errors, and
-        // it changes the CLI surface, so it is flagged rather than done here.
     }
 
     #[test]
@@ -737,5 +688,40 @@ mod tests {
         let model = PricingModel::StickyDelta;
         let provider = model.to_provider();
         assert_eq!(provider.name(), "sticky_delta");
+    }
+
+    fn one_expiry_point(strike: i64, underlying: i64, iv: f64) -> crate::iv_surface::IVPoint {
+        crate::iv_surface::IVPoint {
+            strike: Decimal::new(strike, 0),
+            expiration: NaiveDate::from_ymd_opt(2030, 6, 21).unwrap(),
+            iv,
+            timestamp: Utc::now(),
+            underlying_price: Decimal::new(underlying, 0),
+            is_call: true,
+            contract_ticker: "TEST".to_string(),
+        }
+    }
+
+    #[test]
+    fn point_without_underlying_is_not_treated_as_atm() {
+        let bad = one_expiry_point(100, 0, 0.90);
+        let expiry = bad.expiration;
+        let surface = IVSurface::new(
+            vec![bad, one_expiry_point(110, 100, 0.30)],
+            "TEST".to_string(),
+            Utc::now(),
+            Decimal::new(100, 0),
+        );
+        let iv = StickyMoneynessPricing.get_iv(&surface, Decimal::new(100, 0), expiry, true);
+        assert_eq!(iv, Some(0.30));
+    }
+
+    #[test]
+    fn sticky_delta_without_a_spot_is_none() {
+        let point = one_expiry_point(100, 100, 0.30);
+        let expiry = point.expiration;
+        let surface = IVSurface::new(vec![point], "TEST".to_string(), Utc::now(), Decimal::ZERO);
+        let iv = StickyDeltaPricing::default().get_iv(&surface, Decimal::new(100, 0), expiry, true);
+        assert_eq!(iv, None);
     }
 }

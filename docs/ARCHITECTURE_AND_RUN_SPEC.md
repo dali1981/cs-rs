@@ -8,7 +8,7 @@ Freeze the intended behavior of a canonical backtest run so a new reader can und
 ### Canonical command
 ```bash
 cargo run -p cs-cli --bin cs -- backtest \
-  -c configs/defaults.toml \
+  --conf configs/reference.toml \
   --start 2025-01-01 \
   --end 2025-03-31 \
   --output out/backtest_2025q1.json
@@ -24,9 +24,8 @@ Code path:
 - `cs-cli/src/main.rs`
 - `cs-cli/src/commands/backtest.rs`
 - `cs-cli/src/config/builder.rs`
-- `cs-cli/src/mapping/backtest_command_mapper.rs`
-- `cs-cli/src/factory/use_case_factory.rs`
-- `cs-backtest/src/backtest_use_case.rs`
+- `cs-app/src/use_case_factory.rs`
+- `cs-backtest/src/engine/backtest_use_case/mod.rs`
 - `cs-cli/src/output/backtest.rs`
 
 ### Example output (representative)
@@ -39,7 +38,6 @@ Running backtest...
   Period: 2025-01-01 to 2025-03-31
 
 Results:
-Sessions Processed: ...
 Total Opportunities: ...
 Trades Entered: ...
 Win Rate: ...
@@ -53,47 +51,45 @@ The run lifecycle is intentionally split into four phases.
 ### 1) Init
 - Parse CLI and global args in `cs-cli/src/main.rs` and `cs-cli/src/cli.rs`.
 - Build `BacktestCommand` in `cs-cli/src/commands/backtest.rs`.
-- Build merged config in `BacktestConfigBuilder` (`cs-cli/src/config/builder.rs`), including layering from defaults/system/TOML/CLI.
-- Convert to typed application command `RunBacktestCommand` in `cs-cli/src/mapping/backtest_command_mapper.rs`.
-- Wire repositories via `UseCaseFactory` in `cs-cli/src/factory/use_case_factory.rs`.
+- Build and validate merged `BacktestConfig` alongside separate `DataSourceConfig` and `EarningsSourceConfig` in `BacktestConfigBuilder` (`cs-cli/src/config/builder.rs`), including layering from defaults/system/TOML/CLI.
+- Wire repositories via `UseCaseFactory::create_backtest` in `cs-app/src/use_case_factory.rs`.
 
 ### 2) Validate
 - Dates are parsed as `YYYY-MM-DD` and fail fast in `BacktestConfigBuilder::parse_date`.
-- `--data-source ib` requires `--ib-data-dir` or `IB_DATA_DIR` and fails fast in `BacktestConfigBuilder::build_raw_config`.
-- Earnings provider values are validated by `EarningsProvider::from_str` in `cs-backtest/src/config/earnings_source.rs`.
+- `--data-source ib` requires `--ib-data-dir` or `IB_DATA_DIR` and fails fast in `DataSourceConfig::resolve` (`cs-app/src/data_source.rs`, called from `BacktestConfigBuilder::build_raw_config`).
+- Earnings provider values are validated by `EarningsProvider::from_str` in `cs-app/src/earnings_source.rs`.
 - Timing strategy and times are validated by `BacktestConfig::timing_spec` (`cs-backtest/src/config/mod.rs`), returning `TimingSpecError`.
-- Invalid config is returned as `BacktestError::Config`, repository/data failures as `BacktestError::Repository` (`cs-backtest/src/backtest_use_case.rs`).
+- Invalid config is returned as `BacktestError::Config`, repository/data failures as `BacktestError::Repository` (`cs-backtest/src/engine/backtest_use_case/mod.rs`).
 
 ### 3) Execute
-- `BacktestUseCase::execute` dispatches strategy from config spread type (`cs-backtest/src/backtest_use_case.rs`).
-- `execute_with_strategy` performs:
+- `BacktestUseCase::execute` dispatches strategy from config spread type (`cs-backtest/src/engine/backtest_use_case/mod.rs`).
+- `execute` calls `execute_structured_vehicles` (`cs-backtest/src/engine/matrix/mod.rs`), which performs:
   - event search range derivation from timing spec
   - earnings loading
   - tradable event discovery
   - event-level filtering (symbols, market cap, configured rules)
   - trade execution batch (parallel/sequential)
   - post-execution filter checks and dropped-event accounting
-- Results are collected in `BacktestResult<R>` and unified into `UnifiedBacktestResult`.
+- Results are collected in `BacktestResult<StructuredTradeResult>`.
 
 ### 4) Emit
-- Terminal summary and metrics are emitted via `BacktestOutputHandler::display_unified` (`cs-cli/src/output/backtest.rs`).
-- Optional persisted output is emitted with `BacktestOutputHandler::save_unified` (`--output`).
-- Canonical summary contract is represented by `RunSummary` in `cs-backtest/src/run_contract.rs`.
+- Terminal summary and metrics are emitted via `BacktestOutputHandler::display_with_accounting` (`cs-cli/src/output/backtest.rs`).
+- Optional persisted output is emitted with `BacktestOutputHandler::save` (`--output`), embedding `RecordedRunConfig` (`cs-app/src/run_contract.rs`) as `run_config`.
 
 ## Config Contract
 
 The runtime contract is a layered config that materializes into:
-- `RunBacktestCommand` (business intent)
-- `DataSourceConfig` and `EarningsSourceConfig` (infrastructure)
+- `BacktestConfig` (business intent, zero infrastructure fields, in `cs-backtest/src/config/mod.rs`)
+- `DataSourceConfig` and `EarningsSourceConfig` (infrastructure, in `cs-app`)
 
 Required CLI fields for canonical `backtest` execution:
 - `--start <YYYY-MM-DD>`
 - `--end <YYYY-MM-DD>`
 
 Core source fields:
-- `--data-source`: `finq | ib` (default: `finq`)
+- `--data-source`: `finq | ib | demo` (default: `finq`)
 - `--ib-data-dir`: required when `--data-source ib`
-- `--earnings-source`: `nasdaq | tradingview | yahoo` (default: `tradingview`)
+- `--earnings-source`: `nasdaq | tradingview | yahoo` (default: `nasdaq`)
 - `--earnings-dir` or `--earnings-file` (mutually exclusive)
 
 Strategy fields:
@@ -109,17 +105,20 @@ Risk/metrics fields:
 Reference structs:
 - `cs-cli/src/config/app.rs` (`AppConfig` and nested sections)
 - `cs-backtest/src/config/mod.rs` (`BacktestConfig`)
-- `cs-backtest/src/commands.rs` (`RunBacktestCommand`)
+- `cs-app/src/run_contract.rs` (`RecordedRunConfig`)
 
 ## Input / Output Contract
 
-Canonical explicit run contract types now exist in Rust:
-- `RunInput`
-- `RunOutput`
-- `RunSummary`
+The single application boundary and serialized metadata payload are:
+- `BacktestConfig` (execution input, zero infrastructure fields)
+- `DataSourceConfig` and `EarningsSourceConfig` (infrastructure inputs, passed separately)
+- `RecordedRunConfig` (serialized `run_config` metadata combining top-level infrastructure fields + flattened `BacktestConfig`)
+- `BacktestResult<StructuredTradeResult>` (execution output)
 
 Location:
-- `cs-backtest/src/run_contract.rs`
+- `cs-backtest/src/config/mod.rs` (`BacktestConfig`)
+- `cs-app/src/run_contract.rs` (`RecordedRunConfig`)
+- `cs-backtest/src/engine/backtest_use_case/results.rs` (`BacktestResult`)
 
 Detailed field-level contract:
 - `docs/run_contract.md`
@@ -129,8 +128,8 @@ Detailed field-level contract:
 Each invariant is intentionally testable and tied to concrete code paths.
 
 1. Determinism envelope:
-- Invariant: same dataset + same `RunInput` values produce the same `RunSummary` fields (trade_count/opportunity_count/win_rate/total_pnl), assuming identical underlying data files and deterministic providers.
-- Verification point: use fixed fixtures and compare serialized `RunSummary`.
+- Invariant: same dataset + same `(BacktestConfig, DataSourceConfig, EarningsSourceConfig)` produce the same `BacktestResult<StructuredTradeResult>` metrics (`total_opportunities`, `successful_trades()`, `win_rate()`, `total_pnl()`), assuming identical underlying data files and deterministic providers.
+- Verification point: use fixed fixtures (`fixtures/demo_golden.txt`) and boundary tests (`cs-backtest/tests/run_contract_spec.rs`, `cs-cli/src/config/boundary_tests.rs`).
 
 2. Fast config failure:
 - Invariant: malformed dates, unknown timing strategy, or missing IB dir fail before event loading/execution.
@@ -138,7 +137,7 @@ Each invariant is intentionally testable and tied to concrete code paths.
 
 3. Completed run always emits summary metrics:
 - Invariant: every successful run yields a summary including strategy, date range, trade count, and PnL metrics.
-- Enforcement: `BacktestResult` + `BacktestOutputHandler::display_summary` + `RunSummary` contract.
+- Enforcement: `BacktestResult` + `BacktestOutputHandler::display_with_accounting`.
 
 4. Transaction cost model is explicit:
 - Invariant: costs are only applied through explicit `TradingCostConfig`; there is no implicit cost deduction.
@@ -160,5 +159,5 @@ Each invariant is intentionally testable and tied to concrete code paths.
 - `post-earnings-straddle`
 
 ### Experimental or non-canonical run surfaces
-- Session/campaign-only trade structures in `SessionExecutor` paths (`strangle`, `butterfly`, `condor`, `iron_condor`) are not part of the canonical `cs backtest` contract.
+- The legacy campaign / `SessionExecutor` path (`strangle`, `butterfly`, `condor`, `iron_condor`) was retired in `one-execution-path` S01. Real 4-strike single-right `Condor` and `IronCondor` are implemented on `StructureKind`/`VehicleBuilder` and exposed in `cs matrix` as of `one-execution-path` S03.
 - Legacy direct strategy wrapper methods in `BacktestUseCase` were removed in DAL-153; canonical execution routes through `execute`.

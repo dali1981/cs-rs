@@ -1,10 +1,7 @@
-//! Trade types and factory for creating trades
+//! Trade types for composite option positions and results
 
 pub mod composite;
-pub mod rollable;
+pub mod result;
 
 pub use composite::{CompositeIV, CompositeIVChange, CompositeTrade, LegPosition};
-pub use rollable::{RollableTrade, TradeConstructionError, TradeResult};
-
-// Re-export TradeFactory from root (it's currently defined elsewhere)
-pub use crate::TradeFactory;
+pub use result::TradeResult;

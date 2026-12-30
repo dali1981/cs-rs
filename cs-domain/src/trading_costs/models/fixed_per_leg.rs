@@ -5,10 +5,10 @@
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
-use super::CONTRACT_MULTIPLIER;
 use crate::trading_costs::{
     TradeSide, TradingContext, TradingCost, TradingCostBreakdown, TradingCostCalculator,
 };
+use crate::CONTRACT_MULTIPLIER;
 
 /// Fixed cost per leg
 ///
@@ -34,7 +34,7 @@ impl FixedPerLegSlippage {
     pub fn new(cost_per_leg: Decimal) -> Self {
         Self {
             cost_per_leg,
-            multiplier: CONTRACT_MULTIPLIER,
+            multiplier: CONTRACT_MULTIPLIER as u32,
         }
     }
 
@@ -100,7 +100,9 @@ impl Default for FixedPerLegSlippage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trading_costs::{LegContext, TradeType};
+    use crate::trading_costs::LegContext;
+    use crate::value_objects::StructureKind;
+    use crate::PerShare;
     use chrono::Utc;
 
     #[test]
@@ -109,13 +111,13 @@ mod tests {
 
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(2.50), None), // Call
-                LegContext::long(dec!(2.50), None), // Put
+                LegContext::long(PerShare::new(dec!(2.50)), None), // Call
+                LegContext::long(PerShare::new(dec!(2.50)), None), // Put
             ],
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Straddle,
+            StructureKind::Straddle,
         );
 
         let entry = calc.entry_cost(&ctx);
@@ -129,15 +131,15 @@ mod tests {
 
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(1.00), None),  // Long put wing
-                LegContext::short(dec!(2.50), None), // Short put
-                LegContext::short(dec!(2.50), None), // Short call
-                LegContext::long(dec!(1.00), None),  // Long call wing
+                LegContext::long(PerShare::new(dec!(1.00)), None), // Long put wing
+                LegContext::short(PerShare::new(dec!(2.50)), None), // Short put
+                LegContext::short(PerShare::new(dec!(2.50)), None), // Short call
+                LegContext::long(PerShare::new(dec!(1.00)), None), // Long call wing
             ],
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::IronButterfly,
+            StructureKind::IronButterfly,
         );
 
         let entry = calc.entry_cost(&ctx);
@@ -150,11 +152,11 @@ mod tests {
         let calc = FixedPerLegSlippage::normal();
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(2.50), None)],
+            vec![LegContext::long(PerShare::new(dec!(2.50)), None)],
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Single,
+            StructureKind::Straddle,
         );
 
         let round_trip = calc.round_trip_cost(&ctx, &ctx);

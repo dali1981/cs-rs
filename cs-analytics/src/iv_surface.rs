@@ -2,7 +2,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 
-use crate::iv_model::PricingIVProvider;
+use crate::{interpolate_term_total_variance, years_to_market_close};
 
 /// Single IV observation
 #[derive(Debug, Clone)]
@@ -17,17 +17,18 @@ pub struct IVPoint {
 }
 
 impl IVPoint {
-    pub fn moneyness(&self) -> f64 {
-        if self.underlying_price.is_zero() {
-            return 1.0;
+    /// Strike over underlying, or `None` if the underlying is not positive or the ratio overflows
+    pub fn moneyness(&self) -> Option<f64> {
+        if self.underlying_price <= Decimal::ZERO {
+            return None;
         }
-        (self.strike / self.underlying_price)
-            .try_into()
-            .unwrap_or(1.0)
+        let ratio = self.strike.checked_div(self.underlying_price)?;
+        f64::try_from(ratio).ok().filter(|m| m.is_finite())
     }
 
     pub fn is_atm(&self, tolerance: f64) -> bool {
-        (self.moneyness() - 1.0).abs() <= tolerance
+        self.moneyness()
+            .is_some_and(|m| (m - 1.0).abs() <= tolerance)
     }
 }
 
@@ -86,51 +87,23 @@ impl IVSurface {
         strikes.into_iter().collect()
     }
 
-    /// Interpolate IV for given strike/expiration
+    /// Interpolate IV for given strike/expiration using points of the requested option type only.
     pub fn get_iv(&self, strike: Decimal, expiration: NaiveDate, is_call: bool) -> Option<f64> {
-        // Try to find IV for the requested option type
+        years_to_market_close(self.as_of_time, expiration)?;
+
         let matching: Vec<_> = self
             .points
             .iter()
             .filter(|p| p.is_call == is_call)
             .collect();
 
-        if !matching.is_empty() {
-            // Group by expiration
-            let mut by_expiry: BTreeMap<NaiveDate, Vec<&IVPoint>> = BTreeMap::new();
-            for p in &matching {
-                by_expiry.entry(p.expiration).or_default().push(p);
-            }
-
-            // Try exact expiration first
-            if let Some(points) = by_expiry.get(&expiration) {
-                if let Some(iv) = self.interpolate_strike(points, strike) {
-                    return Some(iv);
-                }
-            }
-
-            // Interpolate across expirations
-            if let Some(iv) = self.interpolate_expiration(&by_expiry, strike, expiration) {
-                return Some(iv);
-            }
-        }
-
-        // Fallback: Use put-call parity approximation
-        // For European options at the same strike, put IV ≈ call IV
-        // Try using the opposite type's IV if the requested type isn't available
-        let opposite_matching: Vec<_> = self
-            .points
-            .iter()
-            .filter(|p| p.is_call != is_call)
-            .collect();
-
-        if opposite_matching.is_empty() {
+        if matching.is_empty() {
             return None;
         }
 
         // Group by expiration
         let mut by_expiry: BTreeMap<NaiveDate, Vec<&IVPoint>> = BTreeMap::new();
-        for p in &opposite_matching {
+        for p in &matching {
             by_expiry.entry(p.expiration).or_default().push(p);
         }
 
@@ -145,20 +118,6 @@ impl IVSurface {
         self.interpolate_expiration(&by_expiry, strike, expiration)
     }
 
-    /// Get IV using a specific interpolation model
-    ///
-    /// This allows switching between sticky strike, sticky moneyness,
-    /// and sticky delta interpolation strategies.
-    pub fn get_iv_with_model(
-        &self,
-        strike: Decimal,
-        expiration: NaiveDate,
-        is_call: bool,
-        model: &dyn PricingIVProvider,
-    ) -> Option<f64> {
-        model.get_iv(self, strike, expiration, is_call)
-    }
-
     /// Get IV at moneyness and TTM
     pub fn get_iv_by_moneyness_ttm(
         &self,
@@ -166,34 +125,12 @@ impl IVSurface {
         ttm_days: i32,
         is_call: bool,
     ) -> Option<f64> {
-        let strike_f64: f64 = self.spot_price.try_into().unwrap_or(0.0);
-        let strike = Decimal::try_from(strike_f64 * moneyness).ok()?;
+        let spot = f64::try_from(self.spot_price)
+            .ok()
+            .filter(|s| s.is_finite() && *s > 0.0)?;
+        let strike = Decimal::try_from(spot * moneyness).ok()?;
         let target_expiry = self.as_of_time.date_naive() + chrono::Duration::days(ttm_days as i64);
         self.get_iv(strike, target_expiry, is_call)
-    }
-
-    /// Get ATM term structure
-    pub fn get_atm_term_structure(&self, is_call: bool) -> BTreeMap<NaiveDate, f64> {
-        let mut result = BTreeMap::new();
-
-        let matching: Vec<_> = self
-            .points
-            .iter()
-            .filter(|p| p.is_call == is_call)
-            .collect();
-
-        let mut by_expiry: BTreeMap<NaiveDate, Vec<&IVPoint>> = BTreeMap::new();
-        for p in &matching {
-            by_expiry.entry(p.expiration).or_default().push(p);
-        }
-
-        for (exp, points) in by_expiry {
-            if let Some(iv) = self.interpolate_strike(&points, self.spot_price) {
-                result.insert(exp, iv);
-            }
-        }
-
-        result
     }
 
     fn interpolate_strike(&self, points: &[&IVPoint], target_strike: Decimal) -> Option<f64> {
@@ -224,13 +161,10 @@ impl IVSurface {
 
         match (lower, upper) {
             (Some(l), Some(u)) => {
-                let range: f64 = (u.strike - l.strike).try_into().unwrap_or(1.0);
-                if range == 0.0 {
-                    return Some(l.iv);
-                }
-                let weight: f64 = ((target_strike - l.strike) / (u.strike - l.strike))
-                    .try_into()
-                    .unwrap_or(0.5);
+                // l.strike < target < u.strike, so the range is never zero
+                let range = u.strike.checked_sub(l.strike)?;
+                let ratio = target_strike.checked_sub(l.strike)?.checked_div(range)?;
+                let weight = f64::try_from(ratio).ok().filter(|w| w.is_finite())?;
                 Some(l.iv + weight * (u.iv - l.iv))
             }
             (Some(l), None) => Some(l.iv),
@@ -253,51 +187,7 @@ impl IVSurface {
             }
         }
 
-        if expiry_ivs.is_empty() {
-            return None;
-        }
-
-        expiry_ivs.sort_by_key(|(exp, _)| *exp);
-
-        // Find bracketing expirations
-        let mut lower: Option<(NaiveDate, f64)> = None;
-        let mut upper: Option<(NaiveDate, f64)> = None;
-
-        for (exp, iv) in &expiry_ivs {
-            if *exp < target_expiration {
-                lower = Some((*exp, *iv));
-            } else if *exp > target_expiration && upper.is_none() {
-                upper = Some((*exp, *iv));
-                break;
-            } else if *exp == target_expiration {
-                return Some(*iv);
-            }
-        }
-
-        match (lower, upper) {
-            (Some((l_exp, l_iv)), Some((u_exp, u_iv))) => {
-                // sqrt(time) weighted interpolation
-                let as_of = self.as_of_time.date_naive();
-                let sqrt_time = |exp: NaiveDate| -> f64 {
-                    ((exp - as_of).num_days().max(1) as f64 / 365.0).sqrt()
-                };
-
-                let sqrt_lower = sqrt_time(l_exp);
-                let sqrt_upper = sqrt_time(u_exp);
-                let sqrt_target = sqrt_time(target_expiration);
-
-                let range = sqrt_upper - sqrt_lower;
-                if range == 0.0 {
-                    return Some(l_iv);
-                }
-
-                let weight = (sqrt_target - sqrt_lower) / range;
-                Some(l_iv + weight * (u_iv - l_iv))
-            }
-            (Some((_, iv)), None) => Some(iv),
-            (None, Some((_, iv))) => Some(iv),
-            (None, None) => None,
-        }
+        interpolate_term_total_variance(self.as_of_time, &expiry_ivs, target_expiration)
     }
 }
 
@@ -364,7 +254,7 @@ mod tests {
             contract_ticker: "TEST250620C105".to_string(),
         };
 
-        assert_eq!(point.moneyness(), 1.05);
+        assert_eq!(point.moneyness(), Some(1.05));
     }
 
     #[test]
@@ -434,15 +324,6 @@ mod tests {
     }
 
     #[test]
-    fn test_iv_surface_atm_term_structure() {
-        let surface = create_test_surface();
-
-        let term_structure = surface.get_atm_term_structure(true);
-
-        assert_eq!(term_structure.len(), 2); // Two expirations
-    }
-
-    #[test]
     fn test_iv_surface_empty_points() {
         let now = Utc::now();
         let surface = IVSurface::new(vec![], "TEST".to_string(), now, Decimal::new(100, 0));
@@ -486,5 +367,78 @@ mod tests {
 
         assert!(iv.is_some());
         assert_eq!(iv.unwrap(), 0.28); // Should use 105 strike value
+    }
+
+    #[test]
+    fn test_iv_surface_get_iv_is_same_type_only() {
+        let surface = create_test_surface(); // calls only
+        let base_date = surface.as_of_time().date_naive();
+        let exp = base_date + chrono::Duration::days(30);
+
+        assert!(surface.get_iv(Decimal::new(100, 0), exp, false).is_none());
+
+        let put_only = IVSurface::new(
+            vec![IVPoint {
+                strike: Decimal::new(100, 0),
+                expiration: exp,
+                iv: 0.30,
+                timestamp: surface.as_of_time(),
+                underlying_price: Decimal::new(100, 0),
+                is_call: false,
+                contract_ticker: "TEST250130P100".to_string(),
+            }],
+            "TEST".to_string(),
+            surface.as_of_time(),
+            Decimal::new(100, 0),
+        );
+        assert!(put_only.get_iv(Decimal::new(100, 0), exp, true).is_none());
+    }
+
+    fn point(strike: Decimal, underlying: Decimal) -> IVPoint {
+        IVPoint {
+            strike,
+            expiration: NaiveDate::from_ymd_opt(2025, 6, 20).unwrap(),
+            iv: 0.30,
+            timestamp: Utc::now(),
+            underlying_price: underlying,
+            is_call: true,
+            contract_ticker: "TEST".to_string(),
+        }
+    }
+
+    #[test]
+    fn non_positive_underlying_is_never_atm() {
+        for underlying in [Decimal::ZERO, Decimal::new(-100, 0)] {
+            let p = point(Decimal::new(100, 0), underlying);
+            assert_eq!(p.moneyness(), None);
+            assert!(!p.is_atm(0.05));
+        }
+    }
+
+    #[test]
+    fn overflowing_moneyness_is_not_atm_and_does_not_panic() {
+        assert!(!point(Decimal::MAX, Decimal::new(1, 28)).is_atm(0.05));
+    }
+
+    #[test]
+    fn moneyness_lookup_without_a_spot_is_none() {
+        let p = point(Decimal::new(100, 0), Decimal::new(100, 0));
+        let surface = IVSurface::new(vec![p], "TEST".to_string(), Utc::now(), Decimal::ZERO);
+        assert_eq!(surface.get_iv_by_moneyness_ttm(1.0, 30, true), None);
+    }
+
+    #[test]
+    fn overflowing_strike_bracket_is_none() {
+        let underlying = Decimal::new(100, 0);
+        let low = point(Decimal::MIN, underlying);
+        let expiry = low.expiration;
+        let surface = IVSurface::new(
+            vec![low, point(Decimal::MAX, underlying)],
+            "TEST".to_string(),
+            // before the expiry, so the strike bracket is what returns None
+            "2025-05-20T15:00:00Z".parse().unwrap(),
+            underlying,
+        );
+        assert_eq!(surface.get_iv(underlying, expiry, true), None);
     }
 }

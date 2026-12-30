@@ -1,5 +1,72 @@
 // Mathematical utility functions for options analytics
 
+use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
+use chrono_tz::America::New_York;
+
+/// Days in the year used to turn calendar days into years (act/365). One value for the
+/// whole workspace; `cs_domain::YEAR_DAYS` must equal it (pinned by a test in cs-pricing).
+pub const YEAR_DAYS: f64 = 365.0;
+
+/// Years from `as_of` to 16:00 ET on `expiration`, on the act/365 clock; `None` at or after
+/// that close. Must equal `cs_domain`'s `years_to_market_close_expiry` (pinned in cs-pricing).
+pub fn years_to_market_close(as_of: DateTime<Utc>, expiration: NaiveDate) -> Option<f64> {
+    let close = expiration.and_hms_opt(16, 0, 0)?;
+    let close = New_York
+        .from_local_datetime(&close)
+        .earliest()
+        // same DST-gap rule as cs_domain::datetime::eastern_to_utc
+        .or_else(|| {
+            New_York
+                .from_local_datetime(&(close + Duration::hours(1)))
+                .earliest()
+        })?;
+    let nanos = (close.with_timezone(&Utc) - as_of).num_nanoseconds()?;
+    let years = (nanos as f64 / 1_000_000_000.0) / (YEAR_DAYS * 86_400.0);
+    (years.is_finite() && years > 0.0).then_some(years)
+}
+
+/// IV at `target_expiration` from per-expiry IVs: linear in total variance between the two
+/// bracketing expiries, flat outside them. Expired expiries are ignored, and an expired
+/// target is `None`.
+pub fn interpolate_term_total_variance(
+    as_of: DateTime<Utc>,
+    expiry_ivs: &[(NaiveDate, f64)],
+    target_expiration: NaiveDate,
+) -> Option<f64> {
+    let t_target = years_to_market_close(as_of, target_expiration)?;
+    let mut live: Vec<(NaiveDate, f64, f64)> = expiry_ivs
+        .iter()
+        .filter(|(_, iv)| iv.is_finite() && *iv >= 0.0)
+        .filter_map(|&(exp, iv)| Some((exp, years_to_market_close(as_of, exp)?, iv)))
+        .collect();
+    live.sort_by_key(|&(exp, _, _)| exp);
+
+    let after = live.partition_point(|&(exp, _, _)| exp < target_expiration);
+    let upper = live.get(after).copied();
+    if let Some((exp, _, iv)) = upper {
+        if exp == target_expiration {
+            return Some(iv);
+        }
+    }
+    let lower = after.checked_sub(1).map(|i| live[i]);
+
+    match (lower, upper) {
+        (Some((_, t1, iv1)), Some((_, t2, iv2))) => {
+            let denom = t2 - t1;
+            if denom <= 1e-12 {
+                return Some(iv1);
+            }
+            let (w1, w2) = (iv1 * iv1 * t1, iv2 * iv2 * t2);
+            let w = w1 + (w2 - w1) * (t_target - t1) / denom;
+            (w >= 0.0)
+                .then(|| (w / t_target).sqrt())
+                .filter(|iv| iv.is_finite())
+        }
+        (Some((_, _, iv)), None) | (None, Some((_, _, iv))) => Some(iv),
+        (None, None) => None,
+    }
+}
+
 /// Inverse of standard normal CDF (quantile function)
 /// Uses Abramowitz & Stegun approximation (rational approximation)
 ///

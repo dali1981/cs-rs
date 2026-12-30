@@ -1,109 +1,47 @@
-# Rust
+# Rust build artifacts
 target/
-Cargo.lock
 *.pdb
 
-# Python
+# Python environments and bytecode
 __pycache__/
 *.py[cod]
 *$py.class
-*.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
 *.egg-info/
-.installed.cfg
-*.egg
-venv/
 .venv/
+venv/
 ENV/
-*.py
-pyproject.toml
-uv.lock
 
-# IDE
+# IDE, editor, and local tooling
 .vscode/
 .idea/
+.ipynb_checkpoints/
 *.swp
 *.swo
 *~
+.claude/
+.cargo/
+/skills/
 
-# OS
+# Local secrets (keep .env.example tracked)
+.env
+!.env.example
+
+# OS artifacts
 .DS_Store
 Thumbs.db
+*-E
 
-# Project specific
-.cargo/
-.claude/
-data/
-results/
-mlruns/
-
-# Output files
-*.parquet
-*.csv
-*.json
-
-# Config files (keep Cargo.toml)
-*.toml
-!Cargo.toml
-!*/Cargo.toml
-
-# Charts and images
-*.png
-*.jpg
-*.jpeg
-*.svg
-
-# Documentation (keep only README.md and versioned docs)
-*.md
-!README.md
-!docs/adr/*.md
-!docs/architecture/*.md
-!docs/ARCHITECTURE_AND_RUN_SPEC.md
-!docs/run_contract.md
-!docs/execution_paths.md
-
-# Analysis and research
-docs/*
-!docs/adr/
-!docs/architecture/
-!docs/ARCHITECTURE_AND_RUN_SPEC.md
-!docs/run_contract.md
-!docs/execution_paths.md
-specs/
-scripts/
-!scripts/check_arch.sh
-simulation/
-tickets/
-
-# local holding area -- the project rule is to move, never delete
-_archive/
+# Outputs, datasets, and local archives (global output/ covers notebooks/**/output/)
 output/
+!cs-cli/src/output/
+results/
+data/
+mlruns/
+_archive/
 custom_earnings/
-
-# Test outputs and results
 campaign_results*/
 *_test/
 *_test_*/
 *_output/
 test_*/
-
-# Temporary files
-*.bak
-*.backup
-*.tmp
-*.txt
-
-# Data files
-straddle_ypf
+logs/

@@ -1,6 +1,8 @@
 //! Strategy-specific arguments
 
 use super::{OptionTypeArg, SelectionTypeArg, SpreadTypeArg};
+use crate::cli_args::CliStrategy;
+use crate::parsing::parse_delta_range;
 use clap::Args;
 
 /// Strategy configuration arguments
@@ -14,7 +16,7 @@ pub struct StrategyArgs {
     #[arg(long)]
     pub selection: Option<SelectionTypeArg>,
 
-    /// Option type (call/put) - required for calendar spreads only
+    /// Calendar spreads: trade calls or puts (default: call); other structures reject it
     #[arg(long)]
     pub option_type: Option<OptionTypeArg>,
 
@@ -38,10 +40,6 @@ pub struct StrategyArgs {
     #[arg(long)]
     pub straddle_exit_days: Option<usize>,
 
-    /// Straddle: Minimum days from entry to expiration
-    #[arg(long)]
-    pub min_straddle_dte: Option<i32>,
-
     /// Straddle: Minimum entry price
     #[arg(long)]
     pub min_entry_price: Option<f64>,
@@ -53,12 +51,23 @@ pub struct StrategyArgs {
     /// Post-earnings straddle: holding period in trading days
     #[arg(long)]
     pub post_earnings_holding_days: Option<usize>,
+}
 
-    /// Rolling strategy (weekly, monthly, or days:N)
-    #[arg(long)]
-    pub roll_strategy: Option<String>,
-
-    /// Day of week for weekly rolls (monday, tuesday, ..., friday)
-    #[arg(long)]
-    pub roll_day: Option<String>,
+impl StrategyArgs {
+    pub fn to_cli_strategy(&self) -> anyhow::Result<CliStrategy> {
+        Ok(CliStrategy {
+            spread_type: self.spread.map(|s| s.to_string()),
+            selection_type: self.selection.map(|s| s.to_string()),
+            option_type: self.option_type.map(Into::into),
+            target_delta: None,
+            delta_range: parse_delta_range(self.delta_range.clone())?,
+            delta_scan_steps: self.delta_scan_steps,
+            wing_width: self.wing_width,
+            straddle_entry_days: self.straddle_entry_days,
+            straddle_exit_days: self.straddle_exit_days,
+            min_entry_price: self.min_entry_price,
+            max_entry_price: self.max_entry_price,
+            post_earnings_holding_days: self.post_earnings_holding_days,
+        })
+    }
 }

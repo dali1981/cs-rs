@@ -5,10 +5,10 @@
 
 use rust_decimal::Decimal;
 
-use super::CONTRACT_MULTIPLIER;
 use crate::trading_costs::{
     TradeSide, TradingContext, TradingCost, TradingCostBreakdown, TradingCostCalculator,
 };
+use crate::CONTRACT_MULTIPLIER;
 
 /// IV-based slippage model
 ///
@@ -52,7 +52,7 @@ impl IVBasedSlippage {
             base_spread_pct,
             iv_multiplier,
             max_spread_pct: 0.20, // 20% max spread
-            multiplier: CONTRACT_MULTIPLIER,
+            multiplier: CONTRACT_MULTIPLIER as u32,
         }
     }
 
@@ -92,8 +92,11 @@ impl IVBasedSlippage {
 
     /// Calculate spread percentage for a given IV
     fn spread_percentage(&self, iv: f64) -> f64 {
+        if !iv.is_finite() || !self.base_spread_pct.is_finite() || !self.iv_multiplier.is_finite() {
+            return 0.0;
+        }
         let spread = self.base_spread_pct + (self.iv_multiplier * iv);
-        spread.min(self.max_spread_pct)
+        spread.max(0.0).min(self.max_spread_pct)
     }
 
     /// Calculate half-spread cost for a leg
@@ -107,15 +110,15 @@ impl IVBasedSlippage {
 
 impl TradingCostCalculator for IVBasedSlippage {
     fn entry_cost(&self, context: &TradingContext) -> TradingCost {
-        let default_iv = context.avg_iv().unwrap_or(0.30); // Default 30% IV
+        let default_iv = context.avg_iv().filter(|v| v.is_finite()).unwrap_or(0.30); // Default 30% IV
 
         // Calculate per-leg costs using leg-specific IV if available
         let leg_cost: Decimal = context
             .legs
             .iter()
             .map(|leg| {
-                let leg_iv = leg.iv.unwrap_or(default_iv);
-                self.half_spread_cost(leg.price, leg_iv)
+                let leg_iv = leg.iv.filter(|v| v.is_finite()).unwrap_or(default_iv);
+                self.half_spread_cost(leg.price.value(), leg_iv)
             })
             .sum();
 
@@ -156,7 +159,9 @@ impl Default for IVBasedSlippage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trading_costs::{LegContext, TradeType};
+    use crate::trading_costs::LegContext;
+    use crate::value_objects::StructureKind;
+    use crate::PerShare;
     use chrono::Utc;
     use rust_decimal_macros::dec;
 
@@ -165,11 +170,11 @@ mod tests {
         let calc = IVBasedSlippage::new(0.02, 0.05); // 2% base + 5% per IV
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(3.00), Some(0.20))], // 20% IV
+            vec![LegContext::long(PerShare::new(dec!(3.00)), Some(0.20))], // 20% IV
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Single,
+            StructureKind::Straddle,
         );
 
         let entry = calc.entry_cost(&ctx);
@@ -184,18 +189,18 @@ mod tests {
         let calc = IVBasedSlippage::new(0.02, 0.05); // 2% base + 5% per IV
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(5.00), Some(0.80))], // 80% IV (earnings!)
+            vec![LegContext::long(PerShare::new(dec!(5.00)), Some(0.80))], // 80% IV (earnings!)
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Single,
+            StructureKind::Straddle,
         );
 
         let entry = calc.entry_cost(&ctx);
         // spread_pct = 2% + 5% * 0.80 = 6%
         // half_spread = 3%
-        // $5.00 * 3% * 100 = $15.00
-        assert_eq!(entry.total, dec!(15.00));
+        // $5.00 * 3% * 100 = $15.00 (the f64 spread leaves noise past the cent)
+        assert_eq!(entry.total.round_dp(2), dec!(15.00));
     }
 
     #[test]
@@ -204,11 +209,11 @@ mod tests {
         calc.max_spread_pct = 0.10; // Cap at 10%
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(4.00), Some(1.50))], // 150% IV
+            vec![LegContext::long(PerShare::new(dec!(4.00)), Some(1.50))], // 150% IV
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Single,
+            StructureKind::Straddle,
         );
 
         let entry = calc.entry_cost(&ctx);
@@ -226,13 +231,13 @@ mod tests {
         // Calendar spread with different IVs
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(3.00), Some(0.40)), // Far leg, lower IV
-                LegContext::short(dec!(2.00), Some(0.80)), // Near leg, higher IV
+                LegContext::long(PerShare::new(dec!(3.00)), Some(0.40)), // Far leg, lower IV
+                LegContext::short(PerShare::new(dec!(2.00)), Some(0.80)), // Near leg, higher IV
             ],
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::CalendarSpread,
+            StructureKind::Calendar,
         );
 
         // Each leg uses its own IV
@@ -240,7 +245,7 @@ mod tests {
         // Leg 1: 2% + 5%*0.40 = 4% -> half = 2% -> $3.00 * 2% = $0.06
         // Leg 2: 2% + 5%*0.80 = 6% -> half = 3% -> $2.00 * 3% = $0.06
         // Total per share = $0.12
-        // * 100 = $12.00
-        assert_eq!(entry.total, dec!(12.00));
+        // * 100 = $12.00 (the f64 spread leaves noise past the cent)
+        assert_eq!(entry.total.round_dp(2), dec!(12.00));
     }
 }

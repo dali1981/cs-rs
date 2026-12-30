@@ -2,6 +2,7 @@
 //!
 //! Implements section 6 of the PnL computation spec.
 
+use crate::value_objects::decimal_to_f64;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -9,6 +10,32 @@ use super::TradePnlRecord;
 
 /// Annualization factor: sqrt(252 trading days)
 const SQRT_252: f64 = 15.874507866387544; // sqrt(252)
+
+/// Sample standard deviation (n - 1). `None` for fewer than two values.
+pub fn sample_std(values: &[f64]) -> Option<f64> {
+    let n = values.len();
+    if n < 2 {
+        return None;
+    }
+    let mean = values.iter().sum::<f64>() / n as f64;
+    let variance = values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1) as f64;
+    Some(variance.sqrt())
+}
+
+/// Per-trade Sharpe: the mean of per-trade values over their sample standard
+/// deviation.
+///
+/// Not annualised: trades overlap and last days, so they are not a daily
+/// series and sqrt(252) does not apply. `PnlStatistics::sharpe_ratio` is the
+/// one annualised Sharpe. `None` for fewer than two values or no dispersion.
+pub fn per_trade_sharpe(values: &[f64]) -> Option<f64> {
+    let std = sample_std(values)?;
+    if std == 0.0 {
+        return None;
+    }
+    let mean = values.iter().sum::<f64>() / values.len() as f64;
+    Some(mean / std)
+}
 
 /// Strategy-level PnL statistics computed from a collection of trades.
 ///
@@ -24,15 +51,22 @@ pub struct PnlStatistics {
     /// Total capital deployed (sum of peak_capital_i)
     pub total_capital: Decimal,
 
+    /// Trades that lost more than their capital: no daily-normalized
+    /// return, so they are left out of the mean, std and Sharpe (RS-4.9)
+    #[serde(default)]
+    pub trades_beyond_total_loss: usize,
+
     /// Mean of daily-normalized returns
     pub mean_daily_return: f64,
 
-    /// Standard deviation of daily-normalized returns
-    pub std_daily_return: f64,
+    /// Standard deviation of daily-normalized returns; `None` for fewer than two trades
+    pub std_daily_return: Option<f64>,
 
-    /// Annualized Sharpe ratio (spec section 6)
+    /// Annualized Sharpe ratio (spec section 6), the only annualised Sharpe;
+    /// every other one is per trade (`per_trade_sharpe`).
     /// `Sharpe = mean(r_i_daily) / std(r_i_daily) × sqrt(252)`
-    pub sharpe_ratio: f64,
+    /// `None` when the standard deviation is undefined or zero: not a Sharpe of 0.
+    pub sharpe_ratio: Option<f64>,
 
     /// Mean hedge cost ratio across trades
     pub mean_hedge_cost_ratio: f64,
@@ -58,34 +92,28 @@ impl PnlStatistics {
 
         let n = records.len();
 
-        // Collect daily returns
-        let daily_returns: Vec<f64> = records.iter().map(|r| r.daily_return()).collect();
+        // Collect daily returns; a loss beyond capital has none
+        let daily_returns: Vec<f64> = records.iter().filter_map(|r| r.daily_return()).collect();
+        let trades_beyond_total_loss = n - daily_returns.len();
 
         // Basic aggregates
         let total_pnl: Decimal = records.iter().map(|r| r.total_pnl()).sum();
         let total_capital: Decimal = records.iter().map(|r| r.peak_capital).sum();
 
         // Mean daily return
-        let mean_daily_return = daily_returns.iter().sum::<f64>() / n as f64;
+        let mean_daily_return = if daily_returns.is_empty() {
+            0.0
+        } else {
+            daily_returns.iter().sum::<f64>() / daily_returns.len() as f64
+        };
 
         // Standard deviation of daily returns (sample std dev, n-1)
-        let std_daily_return = if n > 1 {
-            let variance: f64 = daily_returns
-                .iter()
-                .map(|r| (r - mean_daily_return).powi(2))
-                .sum::<f64>()
-                / (n - 1) as f64;
-            variance.sqrt()
-        } else {
-            0.0
-        };
+        let std_daily_return = sample_std(&daily_returns);
 
-        // Sharpe ratio (annualized)
-        let sharpe_ratio = if std_daily_return > 0.0 {
-            (mean_daily_return / std_daily_return) * SQRT_252
-        } else {
-            0.0
-        };
+        // Sharpe ratio (annualized); undefined without dispersion
+        let sharpe_ratio = std_daily_return
+            .filter(|std| *std > 0.0)
+            .map(|std| (mean_daily_return / std) * SQRT_252);
 
         // Hedge cost metrics
         let hedge_cost_ratios: Vec<f64> = records.iter().map(|r| r.hedge_cost_ratio()).collect();
@@ -110,6 +138,7 @@ impl PnlStatistics {
             trade_count: n,
             total_pnl,
             total_capital,
+            trades_beyond_total_loss,
             mean_daily_return,
             std_daily_return,
             sharpe_ratio,
@@ -128,19 +157,13 @@ impl PnlStatistics {
             return 0.0;
         }
 
-        let weighted_sum: f64 = records
+        // Trades beyond total loss have no daily return and no weight
+        let weighted: Vec<(f64, f64)> = records
             .iter()
-            .map(|r| {
-                let capital: f64 = r.peak_capital.try_into().unwrap_or(0.0);
-                let daily_return = r.daily_return();
-                capital * daily_return
-            })
-            .sum();
-
-        let total_capital: f64 = records
-            .iter()
-            .map(|r| r.peak_capital.try_into().unwrap_or(0.0))
-            .sum();
+            .filter_map(|r| Some((decimal_to_f64(r.peak_capital)?, r.daily_return()?)))
+            .collect();
+        let weighted_sum: f64 = weighted.iter().map(|(c, d)| c * d).sum();
+        let total_capital: f64 = weighted.iter().map(|(c, _)| c).sum();
 
         if total_capital > 0.0 {
             weighted_sum / total_capital
@@ -180,6 +203,39 @@ mod tests {
     }
 
     #[test]
+    fn per_trade_sharpe_is_not_annualized() {
+        // mean 0.0833, sample std 0.1258
+        let sharpe = per_trade_sharpe(&[0.10, -0.05, 0.20]).unwrap();
+        assert!((sharpe - 0.662).abs() < 0.001, "got {sharpe}");
+    }
+
+    #[test]
+    fn per_trade_sharpe_needs_two_values_and_dispersion() {
+        assert_eq!(per_trade_sharpe(&[0.10]), None);
+        assert_eq!(per_trade_sharpe(&[0.10, 0.10]), None);
+        assert_eq!(sample_std(&[0.10]), None);
+    }
+
+    /// 12 of the default calendar week's 115 trades lost more than their
+    /// debit; they are counted, not averaged as one-day returns (RS-4.9)
+    #[test]
+    fn losses_beyond_capital_are_counted_not_averaged() {
+        let records = vec![
+            make_record(dec!(10), dec!(100), 1),
+            make_record(dec!(-417.3), dec!(100), 2), // IBM
+            make_record(dec!(-5), dec!(100), 1),
+        ];
+
+        let stats = PnlStatistics::from_records(&records).unwrap();
+
+        assert_eq!(stats.trade_count, 3);
+        assert_eq!(stats.trades_beyond_total_loss, 1);
+        assert!((stats.mean_daily_return - 0.025).abs() < 1e-12);
+        assert_eq!(stats.total_pnl, dec!(-412.3));
+        assert!((stats.capital_weighted_return(&records) - 0.025).abs() < 1e-12);
+    }
+
+    #[test]
     fn test_statistics_basic() {
         let records = vec![
             make_record(dec!(10), dec!(100), 5),  // +10% over 5 days
@@ -207,7 +263,7 @@ mod tests {
 
         let stats = PnlStatistics::from_records(&records).unwrap();
 
-        assert!(stats.sharpe_ratio > 0.0);
+        assert!(stats.sharpe_ratio.unwrap() > 0.0);
         assert!(stats.mean_daily_return > 0.0);
     }
 
@@ -222,7 +278,7 @@ mod tests {
 
         let stats = PnlStatistics::from_records(&records).unwrap();
 
-        assert!(stats.sharpe_ratio < 0.0);
+        assert!(stats.sharpe_ratio.unwrap() < 0.0);
         assert!(stats.mean_daily_return < 0.0);
     }
 
@@ -266,8 +322,9 @@ mod tests {
         let stats = PnlStatistics::from_records(&records).unwrap();
 
         assert_eq!(stats.trade_count, 1);
-        // With single trade, std dev is 0, so Sharpe is 0
-        assert_eq!(stats.sharpe_ratio, 0.0);
+        // One trade has no dispersion: undefined, not a Sharpe or a std of 0
+        assert_eq!(stats.std_daily_return, None);
+        assert_eq!(stats.sharpe_ratio, None);
         assert!(stats.mean_daily_return > 0.0);
     }
 

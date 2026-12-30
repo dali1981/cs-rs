@@ -23,10 +23,10 @@ maturin build --release
 ### Analytics Functions
 
 ```python
-from cs_rust import py_bs_price, py_bs_greeks, py_bs_implied_volatility
+from cs_rust import bs_price, bs_greeks, bs_implied_volatility
 
 # Price an option
-price = py_bs_price(
+price = bs_price(
     spot=100.0,
     strike=100.0,
     time_to_expiry=0.25,  # 3 months
@@ -37,7 +37,7 @@ price = py_bs_price(
 print(f"Option price: ${price:.2f}")
 
 # Calculate Greeks
-greeks = py_bs_greeks(
+greeks = bs_greeks(
     spot=100.0,
     strike=100.0,
     time_to_expiry=0.25,
@@ -50,7 +50,7 @@ print(f"Theta: {greeks.theta:.4f}")
 print(f"Vega: {greeks.vega:.4f}")
 
 # Calculate implied volatility
-iv = py_bs_implied_volatility(
+iv = bs_implied_volatility(
     option_price=5.50,
     spot=100.0,
     strike=100.0,
@@ -63,23 +63,23 @@ print(f"Implied volatility: {iv:.2%}")
 ### Running Backtests
 
 ```python
-from cs_rust import PyBacktestConfig, PyBacktestUseCase
+from cs_rust import BacktestConfig, BacktestUseCase
 
 # Configure backtest
-config = PyBacktestConfig(
+config = BacktestConfig(
     data_dir="/path/to/your/data",
-    entry_hour=9,
-    entry_minute=35,
+    entry_hour=10,  # the default; override as needed
+    entry_minute=0,
     exit_hour=15,
-    exit_minute=55,
+    exit_minute=45,
     min_short_dte=0,
     min_long_dte=7,
-    min_iv_ratio=1.05,  # Long IV must be >= 5% higher than short
+    min_iv_ratio=1.05,  # ATM IV at 7 DTE must be >= 1.05x ATM IV at 30 DTE
     parallel=True
 )
 
 # Create backtest instance
-backtest = PyBacktestUseCase(config)
+backtest = BacktestUseCase(config)
 
 # Run backtest
 result = backtest.execute(
@@ -89,15 +89,15 @@ result = backtest.execute(
 )
 
 # Analyze results
-print(f"Sessions processed: {result.sessions_processed}")
-print(f"Total trades: {result.total_entries}")
+print(f"Total opportunities: {result.total_opportunities}")
+print(f"Total trades: {len(result.results)}")
 print(f"Win rate: {result.win_rate():.2%}")
 print(f"Total P&L: ${result.total_pnl():.2f}")
 print(f"Average P&L: ${result.avg_pnl():.2f}")
 
-# Access individual trades
+# Access individual trades and raw per-leg records
 for trade in result.results[:5]:
-    print(f"{trade.symbol} @ {trade.strike}: P&L ${trade.pnl:.2f} ({trade.pnl_pct:.2f}%)")
+    print(f"{trade.symbol} ({trade.vehicle_id}): P&L ${trade.pnl:.2f} ({trade.pnl_pct:.2f}%), {len(trade.legs)} legs")
 ```
 
 ### Converting to Pandas
@@ -109,17 +109,28 @@ import pandas as pd
 trades_data = [
     {
         'symbol': t.symbol,
+        'vehicle_id': t.vehicle_id,
         'earnings_date': t.earnings_date,
-        'strike': t.strike,
-        'entry_cost': t.entry_cost,
-        'exit_value': t.exit_value,
+        'center_strike': t.center_strike,
+        'entry_net_cost': t.entry_net_cost,
+        'exit_net_cost': t.exit_net_cost,
         'pnl': t.pnl,
         'pnl_pct': t.pnl_pct,
-        'short_delta': t.short_delta,
-        'long_delta': t.long_delta,
-        'iv_ratio': t.iv_ratio(),
+        'net_delta': t.net_delta,
+        'entry_iv_ratio': t.entry_iv_ratio,
         'spot_at_entry': t.spot_at_entry,
         'spot_at_exit': t.spot_at_exit,
+        'legs': [
+            {
+                'position': leg.position,
+                'option_type': leg.option_type,
+                'strike': leg.strike,
+                'expiration': leg.expiration,
+                'entry_delta': leg.entry_delta,
+                'entry_vega': leg.entry_vega,
+            }
+            for leg in t.legs
+        ],
     }
     for t in result.results
 ]
@@ -132,47 +143,53 @@ print(df.describe())
 
 ### Analytics Module
 
-- **`py_bs_price(spot, strike, time_to_expiry, volatility, is_call, risk_free_rate=0.05)`**
+- **`bs_price(spot, strike, time_to_expiry, volatility, is_call, risk_free_rate=0.05)`**
   Calculate option price using Black-Scholes
 
-- **`py_bs_implied_volatility(option_price, spot, strike, time_to_expiry, is_call)`**
+- **`bs_implied_volatility(option_price, spot, strike, time_to_expiry, is_call)`**
   Calculate implied volatility from market price
 
-- **`py_bs_greeks(spot, strike, time_to_expiry, volatility, is_call, risk_free_rate=0.05)`**
+- **`bs_greeks(spot, strike, time_to_expiry, volatility, is_call, risk_free_rate=0.05)`**
   Calculate option Greeks (delta, gamma, theta, vega, rho)
 
 ### Domain Types
 
-- **`PyGreeks`**: Greeks container with `delta`, `gamma`, `theta`, `vega`, `rho` attributes
+- **`Greeks`**: Greeks container with `delta`, `gamma`, `theta`, `vega`, `rho` attributes
 
-- **`PyCalendarSpreadResult`**: Individual trade result with:
-  - Trade details: `symbol`, `strike`, `option_type`, expirations
-  - Pricing: entry/exit prices, costs, P&L
-  - Greeks: entry Greeks for both legs
-  - IV data: entry/exit IV for both legs
-  - P&L attribution: `delta_pnl`, `gamma_pnl`, `theta_pnl`, `vega_pnl`
-  - Methods: `is_winner()`, `iv_ratio()`
+- **`LegResult`**: Raw per-leg execution record with:
+  - Contract details: `symbol`, `strike`, `expiration`, `option_type`, `position` (`"long"`/`"short"`)
+  - Prices & IVs: `entry_price`, `exit_price`, `entry_iv`, `exit_iv`, `entry_source`, `exit_source`
+  - Raw unsigned per-share entry Greeks (`None` when IV solve failed): `entry_delta`, `entry_gamma`, `entry_theta`, `entry_vega`
+
+- **`TradeResult`**: Strategy-agnostic executed trade result with:
+  - Identity & structure: `signal_name`, `vehicle_id`, `structure_kind`, `direction`, `option_type`, `symbol`, `earnings_date`, `earnings_time`, `center_strike`, `lower_strike`, `upper_strike`, `front_expiry`, `back_expiry`
+  - Pricing & P&L: `entry_net_cost`, `exit_net_cost`, `capital_required`, `pnl`, `pnl_pct`
+  - Net Greeks & IV: `net_delta`, `net_gamma`, `net_theta`, `net_vega`, `iv_entry`, `iv_exit`, `iv_change`, `entry_iv_ratio` (`front / back`)
+  - P&L attribution: `delta_pnl`, `gamma_pnl`, `theta_pnl`, `vega_pnl`, `unexplained_pnl`
+  - Raw legs: `legs` (`list[LegResult]`)
+  - Methods: `is_winner()`
 
 ### Backtest Module
 
-- **`PyBacktestConfig`**: Configuration object with:
-  - `data_dir`: Path to market data
-  - `entry_hour`, `entry_minute`: Entry time
-  - `exit_hour`, `exit_minute`: Exit time
+- **`BacktestConfig`**: Configuration object with:
+  - `data_dir`: Path to market data (default `~/polygon/data`)
+  - `data_source`: `"finq"` (default), `"ib"` or `"demo"`
+  - `entry_hour`, `entry_minute`: Entry time (default `10:00`)
+  - `exit_hour`, `exit_minute`: Exit time (default `15:45`)
   - `min_short_dte`, `min_long_dte`: DTE filters
   - `target_delta`: Target delta for strike selection
-  - `min_iv_ratio`: Minimum long/short IV ratio
+  - `min_iv_ratio`: Minimum ATM IV(7 DTE) / ATM IV(30 DTE)
   - `symbols`: Optional list of symbols to trade
   - `min_market_cap`: Optional market cap filter
   - `parallel`: Enable parallel processing
+  - `earnings_dir`: Earnings calendar directory (default: the app default; demo fixtures when `data_source="demo"`)
+  - `earnings_source`: Earnings calendar source, `"nasdaq"` (default), `"tradingview"` or `"yahoo"`
 
-- **`PyBacktestUseCase`**: Main backtest executor
+- **`BacktestUseCase`**: Main backtest executor
   - `execute(start_date, end_date, option_type)`: Run backtest
 
-- **`PyBacktestResult`**: Backtest results with:
-  - `results`: List of `PyCalendarSpreadResult` objects
-  - `sessions_processed`: Number of trading days processed
-  - `total_entries`: Number of trades entered
+- **`BacktestResult`**: Backtest results with:
+  - `results`: List of `TradeResult` objects
   - `total_opportunities`: Total opportunities before filtering
   - Methods: `win_rate()`, `total_pnl()`, `avg_pnl()`
 
@@ -186,7 +203,7 @@ The Rust implementation provides significant performance improvements over pure 
 
 ## Requirements
 
-- Python 3.8+
+- Python 3.9 to 3.13
 - Data directory with:
   - Earnings data (Parquet format)
   - Options chain data (finq-flatfiles format)
@@ -195,11 +212,11 @@ The Rust implementation provides significant performance improvements over pure 
 ## Development
 
 ```bash
-# Run tests
-cargo test --package cs-python
+# Run library conversion tests (cs-python itself sets test = false for extension-module linking)
+cargo test -p cs-backtest --lib -- trade_view
 
 # Check compilation
-cargo check --package cs-python
+PYO3_PYTHON=/opt/homebrew/bin/python3.13 cargo check --package cs-python
 
 # Format code
 cargo fmt --package cs-python

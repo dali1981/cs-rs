@@ -1,251 +1,262 @@
-//! HasAccounting implementations for trade result types
+//! HasAccounting implementation for `StructuredTradeResult`.
 //!
-//! These implementations allow trade results to provide proper capital
-//! accounting data for capital-weighted return calculations.
+//! Provides capital accounting data for capital-weighted return calculations.
 
 use rust_decimal::Decimal;
 
 use crate::accounting::{CapitalRequirement, HasAccounting};
-use crate::entities::{
-    CalendarSpreadResult, CalendarStraddleResult, IronButterflyDirection, IronButterflyResult,
-    StraddleResult,
-};
+use crate::entities::StructuredTradeResult;
+use crate::hedging::HedgePosition;
+use crate::value_objects::{PerContract, TradeDirection};
+use crate::BprTimeline;
 
-impl HasAccounting for StraddleResult {
-    fn capital_required(&self) -> CapitalRequirement {
-        // Use premium magnitude as the capital basis for now.
-        CapitalRequirement::for_premium_basis(self.entry_debit)
-    }
-
-    fn entry_cash_flow(&self) -> Decimal {
-        // Signed cash flow: pay debit (negative), receive credit (positive).
-        -self.entry_debit
-    }
-
-    fn exit_cash_flow(&self) -> Decimal {
-        self.exit_credit
-    }
-
-    fn realized_pnl(&self) -> Decimal {
-        // pnl is ALREADY per-contract (multiplied by 100 in execution)
-        // Use total P&L with hedge if available, otherwise just option P&L
-        self.total_pnl_with_hedge.unwrap_or(self.pnl)
-    }
-
-    fn hedge_pnl(&self) -> Option<Decimal> {
-        // hedge_pnl is ALREADY per-contract
-        self.hedge_pnl
-    }
-
-    fn hedge_capital(&self) -> Option<Decimal> {
-        // Estimate hedge capital from position if available
-        self.hedge_position.as_ref().map(|pos| {
-            // Use peak shares * average price as rough capital estimate
-            let peak_shares = pos.peak_long_shares.max(pos.peak_short_shares);
-            let avg_price = Decimal::try_from(pos.avg_hedge_price).unwrap_or(Decimal::ZERO);
-            // Assume 50% margin for Reg-T
-            Decimal::from(peak_shares) * avg_price * Decimal::new(50, 2)
-        })
-    }
-}
-
-impl HasAccounting for CalendarSpreadResult {
-    fn capital_required(&self) -> CapitalRequirement {
-        CapitalRequirement::for_premium_basis(self.entry_cost)
-    }
-
-    fn entry_cash_flow(&self) -> Decimal {
-        -self.entry_cost
-    }
-
-    fn exit_cash_flow(&self) -> Decimal {
-        self.exit_value
-    }
-
-    fn realized_pnl(&self) -> Decimal {
-        // pnl is ALREADY per-contract (multiplied by 100 in execution)
-        self.total_pnl_with_hedge.unwrap_or(self.pnl)
-    }
-
-    fn hedge_pnl(&self) -> Option<Decimal> {
-        // hedge_pnl is ALREADY per-contract
-        self.hedge_pnl
-    }
-
-    fn hedge_capital(&self) -> Option<Decimal> {
-        self.hedge_position.as_ref().map(|pos| {
-            let peak_shares = pos.peak_long_shares.max(pos.peak_short_shares);
-            let avg_price = Decimal::try_from(pos.avg_hedge_price).unwrap_or(Decimal::ZERO);
-            Decimal::from(peak_shares) * avg_price * Decimal::new(50, 2)
-        })
-    }
-}
-
-impl HasAccounting for IronButterflyResult {
-    fn capital_required(&self) -> CapitalRequirement {
-        // Use max loss when available (short); otherwise use debit magnitude (long).
-        match self.direction {
-            IronButterflyDirection::Short => {
-                CapitalRequirement::for_credit(self.entry_credit.abs(), self.max_loss.abs())
-            }
-            IronButterflyDirection::Long => CapitalRequirement::for_debit(self.entry_credit.abs()),
+impl HasAccounting for StructuredTradeResult {
+    fn try_capital_required(&self) -> Option<CapitalRequirement> {
+        let capital = self.capital_required_val?.value();
+        let is_short_unbounded = self.direction == TradeDirection::Short
+            && self.theoretical_max_loss.is_none()
+            && self.structure_kind.is_unbounded_when_short();
+        if is_short_unbounded && !(self.spot_at_entry.is_finite() && self.spot_at_entry > 0.0) {
+            return None;
+        }
+        if self.entry_net_cost < PerContract::ZERO {
+            Some(CapitalRequirement::for_credit_margin(
+                self.entry_net_cost.abs().value(),
+                capital.abs(),
+            ))
+        } else {
+            Some(CapitalRequirement::for_debit(capital.abs()))
         }
     }
 
     fn entry_cash_flow(&self) -> Decimal {
-        // entry_credit is signed: positive credit for short, negative debit for long.
-        self.entry_credit
+        // entry_net_cost is signed cost (> 0 debit paid, < 0 credit received).
+        -self.entry_net_cost.value()
     }
 
     fn exit_cash_flow(&self) -> Decimal {
-        let magnitude = self.exit_cost.abs();
-        match self.direction {
-            IronButterflyDirection::Short => -magnitude,
-            IronButterflyDirection::Long => magnitude,
-        }
+        // exit_net_cost is signed close value so exit - entry == gross_pnl.
+        self.exit_net_cost.value()
+    }
+
+    fn option_pnl(&self) -> Decimal {
+        self.pnl.value()
+    }
+
+    fn option_trading_costs(&self) -> Decimal {
+        self.trading_costs.value()
     }
 
     fn realized_pnl(&self) -> Decimal {
-        // pnl is ALREADY per-contract (multiplied by 100 in execution)
-        self.total_pnl_with_hedge.unwrap_or(self.pnl)
+        self.total_pnl_with_hedge.unwrap_or(self.pnl).value()
     }
 
     fn max_loss(&self) -> Option<Decimal> {
-        Some(self.max_loss.abs())
+        self.theoretical_max_loss.map(|v| v.abs().value())
     }
 
     fn hedge_pnl(&self) -> Option<Decimal> {
-        // hedge_pnl is ALREADY per-contract
-        self.hedge_pnl
+        self.hedge_pnl.map(PerContract::value)
     }
 
-    fn hedge_capital(&self) -> Option<Decimal> {
-        self.hedge_position.as_ref().map(|pos| {
-            let peak_shares = pos.peak_long_shares.max(pos.peak_short_shares);
-            let avg_price = Decimal::try_from(pos.avg_hedge_price).unwrap_or(Decimal::ZERO);
-            Decimal::from(peak_shares) * avg_price * Decimal::new(50, 2)
-        })
-    }
-}
-
-impl HasAccounting for CalendarStraddleResult {
-    fn capital_required(&self) -> CapitalRequirement {
-        CapitalRequirement::for_premium_basis(self.entry_cost)
+    fn hedge_position(&self) -> Option<&HedgePosition> {
+        self.hedge_position.as_ref()
     }
 
-    fn entry_cash_flow(&self) -> Decimal {
-        -self.entry_cost
-    }
-
-    fn exit_cash_flow(&self) -> Decimal {
-        self.exit_value
-    }
-
-    fn realized_pnl(&self) -> Decimal {
-        // pnl is ALREADY per-contract (multiplied by 100 in execution)
-        self.total_pnl_with_hedge.unwrap_or(self.pnl)
-    }
-
-    fn hedge_pnl(&self) -> Option<Decimal> {
-        // hedge_pnl is ALREADY per-contract
-        self.hedge_pnl
-    }
-
-    fn hedge_capital(&self) -> Option<Decimal> {
-        self.hedge_position.as_ref().map(|pos| {
-            let peak_shares = pos.peak_long_shares.max(pos.peak_short_shares);
-            let avg_price = Decimal::try_from(pos.avg_hedge_price).unwrap_or(Decimal::ZERO);
-            Decimal::from(peak_shares) * avg_price * Decimal::new(50, 2)
-        })
+    fn bpr_timeline(&self) -> Option<&BprTimeline> {
+        self.bpr_timeline.as_ref()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::accounting::{MarginCalculator, ReturnBasis};
+    use crate::entities::test_fixtures::structured_result;
+    use crate::value_objects::StructureKind;
+    use crate::PerShare;
     use rust_decimal_macros::dec;
-
-    // Helper to create minimal test results
-    fn make_straddle_result(entry_debit: Decimal, pnl: Decimal) -> StraddleResult {
-        use crate::entities::PricingSource;
-        use crate::value_objects::{EarningsTime, Strike};
-        use chrono::{TimeZone, Utc};
-
-        StraddleResult {
-            symbol: "TEST".to_string(),
-            earnings_date: None,
-            earnings_time: None,
-            strike: Strike::new(dec!(100)).unwrap(),
-            expiration: chrono::NaiveDate::from_ymd_opt(2025, 1, 17).unwrap(),
-            entry_time: Utc.with_ymd_and_hms(2025, 1, 10, 14, 30, 0).unwrap(),
-            call_entry_price: entry_debit / dec!(2),
-            put_entry_price: entry_debit / dec!(2),
-            entry_debit,
-            exit_time: Utc.with_ymd_and_hms(2025, 1, 15, 16, 0, 0).unwrap(),
-            call_exit_price: (entry_debit + pnl) / dec!(2),
-            put_exit_price: (entry_debit + pnl) / dec!(2),
-            exit_credit: entry_debit + pnl,
-            entry_surface_time: None,
-            exit_surface_time: None,
-            exit_pricing_method: PricingSource::Market,
-            pnl,
-            pnl_pct: (pnl / entry_debit) * dec!(100),
-            net_delta: None,
-            net_gamma: None,
-            net_theta: None,
-            net_vega: None,
-            iv_entry: None,
-            iv_exit: None,
-            iv_change: None,
-            delta_pnl: None,
-            gamma_pnl: None,
-            theta_pnl: None,
-            vega_pnl: None,
-            unexplained_pnl: None,
-            spot_at_entry: 100.0,
-            spot_at_exit: 100.0,
-            spot_move: 0.0,
-            spot_move_pct: 0.0,
-            expected_move_pct: None,
-            success: true,
-            failure_reason: None,
-            hedge_position: None,
-            hedge_pnl: None,
-            total_pnl_with_hedge: None,
-            position_attribution: None,
-            cost_summary: None,
-            direction: None,
-            bpr_timeline: None,
-        }
-    }
 
     #[test]
     fn test_straddle_capital_required() {
-        // entry_debit is ALREADY per-contract (e.g., $250 for a $2.50 per-share debit)
-        let result = make_straddle_result(dec!(250), dec!(50));
-
-        // Capital is the entry_debit directly (already per-contract)
-        assert_eq!(result.capital_required().initial_requirement, dec!(250));
+        let result = structured_result(
+            StructureKind::Straddle,
+            TradeDirection::Long,
+            dec!(250),
+            dec!(300),
+            Some(dec!(250)),
+            Some(dec!(250)),
+        );
+        assert_eq!(
+            result.try_capital_required().unwrap().initial_requirement,
+            dec!(250)
+        );
     }
 
     #[test]
     fn test_straddle_return_on_capital() {
-        // Values are already per-contract
-        let result = make_straddle_result(dec!(250), dec!(50));
-
-        // Return = $50 / $250 = 20%
-        let roc = result.return_on_capital();
+        let result = structured_result(
+            StructureKind::Straddle,
+            TradeDirection::Long,
+            dec!(250),
+            dec!(300),
+            Some(dec!(250)),
+            Some(dec!(250)),
+        );
+        let roc = result.return_on_capital().unwrap();
         assert!((roc - 0.20).abs() < 0.01);
     }
 
     #[test]
     fn test_straddle_to_accounting() {
-        // Values are already per-contract
-        let result = make_straddle_result(dec!(250), dec!(50));
+        let result = structured_result(
+            StructureKind::Straddle,
+            TradeDirection::Long,
+            dec!(250),
+            dec!(300),
+            Some(dec!(250)),
+            Some(dec!(250)),
+        );
         let accounting = result.to_accounting();
 
-        assert_eq!(accounting.capital_required.initial_requirement, dec!(250));
+        assert_eq!(accounting.capital_deployed(), Some(dec!(250)));
         assert_eq!(accounting.realized_pnl, dec!(50));
-        assert!((accounting.return_on_capital - 0.20).abs() < 0.01);
+        assert!((accounting.return_on_capital.unwrap() - 0.20).abs() < 0.01);
+    }
+
+    #[test]
+    fn short_straddle_missing_spot_returns_none_capital_and_return() {
+        let mut result = structured_result(
+            StructureKind::Straddle,
+            TradeDirection::Short,
+            dec!(-915),
+            dec!(-715),
+            Some(dec!(2904.20)),
+            None,
+        );
+        result.spot_at_entry = f64::NAN;
+
+        assert!(result.try_capital_required().is_none());
+        assert_eq!(result.return_on_capital(), None);
+        let acct = result.to_accounting();
+        assert!(acct.capital_required.is_none());
+        assert_eq!(acct.return_on_capital, None);
+        assert!(
+            (acct.return_on_basis(ReturnBasis::Premium).unwrap() - (200.0 / 915.0)).abs() < 1e-12
+        );
+    }
+
+    #[test]
+    fn short_straddle_defaults_to_cboe_margin_and_keeps_premium_basis() {
+        use crate::hedging::{HedgeCapitalBasis, DEFAULT_HEDGE_MARGIN_RATE};
+        use crate::pnl::ToPnlRecord;
+
+        // ENTG short straddle: spot 99.46, strike 100, call $4.78, put $4.37, credit $915, pnl +$200
+        let margin = MarginCalculator::default()
+            .short_straddle_margin(
+                PerShare::new(dec!(4.78)),
+                PerShare::new(dec!(4.37)),
+                dec!(99.46),
+                dec!(100),
+            )
+            .to_per_contract()
+            .value();
+        let mut result = structured_result(
+            StructureKind::Straddle,
+            TradeDirection::Short,
+            dec!(-915),
+            dec!(-715),
+            Some(margin),
+            None,
+        );
+        result.spot_at_entry = 99.46;
+
+        assert_eq!(
+            result.try_capital_required().unwrap().initial_requirement,
+            dec!(2904.20)
+        );
+        let roc_margin = result
+            .return_on_basis(ReturnBasis::CapitalRequired)
+            .unwrap();
+        let roc_premium = result.return_on_basis(ReturnBasis::Premium).unwrap();
+        assert!((roc_margin - (200.0 / 2904.20)).abs() < 1e-6);
+        assert!((roc_premium - (200.0 / 915.0)).abs() < 1e-6);
+
+        let rec = result
+            .to_pnl_record(HedgeCapitalBasis::PeakMargin, DEFAULT_HEDGE_MARGIN_RATE)
+            .unwrap();
+        assert_eq!(rec.peak_capital, dec!(2904.20));
+        assert_eq!(rec.option_premium, dec!(915));
+    }
+
+    #[test]
+    fn short_iron_butterfly_uses_margin_without_double_subtraction_and_keeps_premium_basis() {
+        // Short IB: $10 wing ($1000/contract), $400 credit -> margin = $600 (not $200, not $400)
+        let short_ib = structured_result(
+            StructureKind::IronButterfly,
+            TradeDirection::Short,
+            dec!(-400),
+            dec!(-250),
+            Some(dec!(600)),
+            Some(dec!(600)),
+        );
+        assert_eq!(
+            short_ib.try_capital_required().unwrap().initial_requirement,
+            dec!(600)
+        );
+        assert!(
+            (short_ib
+                .return_on_basis(ReturnBasis::CapitalRequired)
+                .unwrap()
+                - 0.25)
+                .abs()
+                < 1e-9
+        );
+        assert!((short_ib.return_on_basis(ReturnBasis::Premium).unwrap() - 0.375).abs() < 1e-9);
+
+        // Long IB: debit $400 -> capital = $400
+        let long_ib = structured_result(
+            StructureKind::IronButterfly,
+            TradeDirection::Long,
+            dec!(400),
+            dec!(550),
+            Some(dec!(400)),
+            Some(dec!(400)),
+        );
+        assert_eq!(
+            long_ib.try_capital_required().unwrap().initial_requirement,
+            dec!(400)
+        );
+    }
+
+    #[test]
+    fn short_condor_and_iron_condor_are_bounded_risk_even_with_zero_spot() {
+        for kind in [StructureKind::Condor, StructureKind::IronCondor] {
+            let mut short_res = structured_result(
+                kind,
+                TradeDirection::Short,
+                dec!(-300),
+                dec!(-150),
+                Some(dec!(700)),
+                Some(dec!(700)),
+            );
+            short_res.spot_at_entry = 0.0;
+            assert_eq!(
+                short_res
+                    .try_capital_required()
+                    .unwrap()
+                    .initial_requirement,
+                dec!(700)
+            );
+            assert!(
+                (short_res
+                    .return_on_basis(ReturnBasis::CapitalRequired)
+                    .unwrap()
+                    - (150.0 / 700.0))
+                    .abs()
+                    < 1e-9
+            );
+            assert!((short_res.return_on_basis(ReturnBasis::Premium).unwrap() - 0.5).abs() < 1e-9);
+        }
     }
 }

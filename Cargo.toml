@@ -2,53 +2,66 @@
 resolver = "2"
 members = [
     "cs-analytics",
+    "cs-investment-math",
     "cs-domain",
+    "cs-data",
+    "cs-data-finq",
+    "cs-data-ib",
+    "cs-data-earnings",
+    "cs-pricing",
+    "cs-strategy",
+    "cs-position",
+    "cs-studies",
     "cs-backtest",
+    "cs-app",
     "cs-cli",
+    "cs-python",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.75"
 license = "MIT"
 authors = ["Mohamed Ali"]
 
 [workspace.dependencies]
 # Internal crates
 cs-analytics = { path = "cs-analytics" }
-cs-domain = { path = "cs-domain", default-features = false }
-cs-backtest = { path = "cs-backtest", default-features = false }
+cs-investment-math = { path = "cs-investment-math" }
+cs-domain = { path = "cs-domain" }
+cs-data = { path = "cs-data" }
+cs-data-finq = { path = "cs-data-finq" }
+cs-data-ib = { path = "cs-data-ib" }
+cs-data-earnings = { path = "cs-data-earnings" }
+cs-pricing = { path = "cs-pricing" }
+cs-strategy = { path = "cs-strategy" }
+cs-position = { path = "cs-position" }
+cs-studies = { path = "cs-studies" }
+cs-backtest = { path = "cs-backtest" }
+cs-app = { path = "cs-app", default-features = false }
 
-# External: finq-rs (path for dev, version for release)
-finq-core = { path = "../finq-rs/crates/finq-core" }
-finq-flatfiles = { path = "../finq-rs/crates/finq-flatfiles" }
-finq-rest = { path = "../finq-rs/crates/finq-rest" }
-finq-websocket = { path = "../finq-rs/crates/finq-websocket" }
-finq-sdk = { path = "../finq-rs/crates/finq-sdk" }
+# External: finq-rs (pinned HTTPS git dep; override locally via .cargo/config.toml [patch])
+finq-sdk = { git = "https://github.com/dali1981/finq-rs.git", rev = "1c126aa816ec661b0e8f93527dfede81653ce890" }
 
 # External: earnings-rs
-earnings-rs = { path = "../trading_project/earnings-rs" }
+earnings-rs = { git = "https://github.com/dali1981/earnings-rs.git", rev = "9b48c9f7e0799f6d2fcd92a5380a7185fd673488" }
+
+# External: ib-data-collector (pins ib-data @ 225911188e2c504134da8fc00d638c8c7ed658c0)
+ib-data-collector = { git = "https://github.com/dali1981/ib-data-collector.git", rev = "cb7acfcf479abd95e6e25c9e944ce977af733923" }
 
 # Async runtime
 tokio = { version = "1.35", features = ["rt-multi-thread", "macros", "sync", "time"] }
-tokio-stream = "0.1"
 futures = "0.3"
 async-trait = "0.1"
 
 # Data processing (match finq-rs versions)
 polars = { version = "0.41", features = ["parquet", "lazy", "temporal"] }
-arrow = "53"
-parquet = { version = "53", features = ["async"] }
 
 # Math & numerics
 rust_decimal = { version = "1.33", features = ["serde", "serde-with-str"] }
 rust_decimal_macros = "1.33"
 statrs = "0.16"
 roots = "0.0.8"
-nalgebra = "0.33"
-argmin = "0.10"
-argmin-math = { version = "0.5", features = ["nalgebra_v0_33"] }
 
 # Time handling
 chrono = { version = "0.4", features = ["serde"] }
@@ -63,13 +76,9 @@ toml = "0.8"
 thiserror = "1.0"
 anyhow = "1.0"
 
-# Parallelism
-rayon = "1.8"
-
 # CLI
 clap = { version = "4.4", features = ["derive", "env"] }
 tabled = "0.15"
-indicatif = "0.17"
 console = "0.15"
 dirs = "5.0"
 
@@ -82,7 +91,6 @@ pyo3 = { version = "0.22", features = ["extension-module"] }
 
 # Testing
 tokio-test = "0.4"
-criterion = "0.5"
 approx = "0.5"
 
 [profile.release]

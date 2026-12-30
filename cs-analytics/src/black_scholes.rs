@@ -2,6 +2,7 @@ use statrs::distribution::{ContinuousCDF, Normal};
 use thiserror::Error;
 
 use crate::greeks::Greeks;
+use crate::YEAR_DAYS;
 
 #[derive(Error, Debug)]
 pub enum BSError {
@@ -10,6 +11,9 @@ pub enum BSError {
     #[error("IV solver failed to converge")]
     ConvergenceFailure,
 }
+
+/// Risk-free rate used wherever a run does not supply one
+pub const DEFAULT_RISK_FREE_RATE: f64 = 0.05;
 
 /// Configuration for Black-Scholes calculations
 #[derive(Debug, Clone, Copy)]
@@ -21,19 +25,48 @@ pub struct BSConfig {
     pub max_iterations: usize,
 }
 
+impl BSConfig {
+    /// Bounds of the implied-volatility solver
+    pub const DEFAULT_MIN_IV: f64 = 0.0001;
+    pub const DEFAULT_MAX_IV: f64 = 5.0;
+}
+
 impl Default for BSConfig {
     fn default() -> Self {
         Self {
-            risk_free_rate: 0.05,
-            min_iv: 0.0001,
-            max_iv: 5.0,
+            risk_free_rate: DEFAULT_RISK_FREE_RATE,
+            min_iv: Self::DEFAULT_MIN_IV,
+            max_iv: Self::DEFAULT_MAX_IV,
             tolerance: 1e-6,
             max_iterations: 100,
         }
     }
 }
 
-/// Calculate option price using Black-Scholes formula
+#[inline]
+fn valid_bs_inputs(
+    spot: f64,
+    strike: f64,
+    time_to_expiry: f64,
+    volatility: f64,
+    risk_free_rate: f64,
+) -> bool {
+    spot.is_finite()
+        && spot > 0.0
+        && strike.is_finite()
+        && strike > 0.0
+        && time_to_expiry.is_finite()
+        && time_to_expiry >= 0.0
+        && volatility.is_finite()
+        && volatility >= 0.0
+        && risk_free_rate.is_finite()
+}
+
+/// Calculate option price using Black-Scholes formula.
+///
+/// Returns `None` when inputs are outside the valid domain (`spot <= 0`,
+/// `strike <= 0`, `time_to_expiry < 0`, `volatility < 0`, or any non-finite
+/// input/output).
 #[inline]
 pub fn bs_price(
     spot: f64,
@@ -42,13 +75,17 @@ pub fn bs_price(
     volatility: f64,
     is_call: bool,
     risk_free_rate: f64,
-) -> f64 {
-    if time_to_expiry <= 0.0 || volatility <= 0.0 {
-        return if is_call {
+) -> Option<f64> {
+    if !valid_bs_inputs(spot, strike, time_to_expiry, volatility, risk_free_rate) {
+        return None;
+    }
+    if time_to_expiry == 0.0 || volatility == 0.0 {
+        let intrinsic = if is_call {
             (spot - strike).max(0.0)
         } else {
             (strike - spot).max(0.0)
         };
+        return intrinsic.is_finite().then_some(intrinsic);
     }
 
     let sqrt_t = time_to_expiry.sqrt();
@@ -59,11 +96,12 @@ pub fn bs_price(
     let norm = Normal::new(0.0, 1.0).unwrap();
     let discount = (-risk_free_rate * time_to_expiry).exp();
 
-    if is_call {
+    let price = if is_call {
         spot * norm.cdf(d1) - strike * discount * norm.cdf(d2)
     } else {
         strike * discount * norm.cdf(-d2) - spot * norm.cdf(-d1)
-    }
+    };
+    price.is_finite().then_some(price)
 }
 
 /// Calculate implied volatility using Brent's method
@@ -75,7 +113,22 @@ pub fn bs_implied_volatility(
     is_call: bool,
     config: &BSConfig,
 ) -> Option<f64> {
-    if option_price <= 0.0 || spot <= 0.0 || strike <= 0.0 || time_to_expiry <= 0.0 {
+    if !(option_price.is_finite()
+        && option_price > 0.0
+        && spot.is_finite()
+        && spot > 0.0
+        && strike.is_finite()
+        && strike > 0.0
+        && time_to_expiry.is_finite()
+        && time_to_expiry > 0.0
+        && config.risk_free_rate.is_finite()
+        && config.min_iv.is_finite()
+        && config.min_iv > 0.0
+        && config.max_iv.is_finite()
+        && config.max_iv > config.min_iv
+        && config.tolerance.is_finite()
+        && config.tolerance > 0.0)
+    {
         return None;
     }
 
@@ -100,14 +153,20 @@ pub fn bs_implied_volatility(
             sigma,
             is_call,
             config.risk_free_rate,
-        ) - option_price
+        )
+        .unwrap_or(f64::NAN)
+            - option_price
     };
 
-    // Brent's method
-    let mut tolerance = config.tolerance;
-    match roots::find_root_brent(config.min_iv, config.max_iv, objective, &mut tolerance) {
-        Ok(iv) => Some(iv),
-        Err(_) => None,
+    // Brent's method. A bare f64 tolerance stops at roots' fixed 30
+    // iterations; SimpleConvergency applies max_iterations (RS-5.5)
+    let mut convergency = roots::SimpleConvergency {
+        eps: config.tolerance,
+        max_iter: config.max_iterations,
+    };
+    match roots::find_root_brent(config.min_iv, config.max_iv, objective, &mut convergency) {
+        Ok(iv) if iv.is_finite() => Some(iv),
+        _ => None,
     }
 }
 
@@ -155,7 +214,11 @@ pub fn bs_delta(
     }
 }
 
-/// Calculate all Greeks efficiently in one pass
+/// Calculate all Greeks efficiently in one pass.
+///
+/// Returns `None` when inputs are outside the valid domain (`spot <= 0`,
+/// `strike <= 0`, `time_to_expiry < 0`, `volatility < 0`, or any non-finite
+/// input/output).
 pub fn bs_greeks(
     spot: f64,
     strike: f64,
@@ -163,9 +226,12 @@ pub fn bs_greeks(
     volatility: f64,
     is_call: bool,
     risk_free_rate: f64,
-) -> Greeks {
-    if time_to_expiry <= 0.0 || volatility <= 0.0 {
-        return Greeks::at_expiry(spot, strike, is_call);
+) -> Option<Greeks> {
+    if !valid_bs_inputs(spot, strike, time_to_expiry, volatility, risk_free_rate) {
+        return None;
+    }
+    if time_to_expiry == 0.0 || volatility == 0.0 {
+        return Some(Greeks::at_expiry(spot, strike, is_call));
     }
 
     let sqrt_t = time_to_expiry.sqrt();
@@ -186,11 +252,11 @@ pub fn bs_greeks(
     let theta = if is_call {
         (-spot * n_prime_d1 * volatility / (2.0 * sqrt_t)
             - risk_free_rate * strike * discount * n_d2)
-            / 365.0
+            / YEAR_DAYS
     } else {
         (-spot * n_prime_d1 * volatility / (2.0 * sqrt_t)
             + risk_free_rate * strike * discount * norm.cdf(-d2))
-            / 365.0
+            / YEAR_DAYS
     };
 
     let rho = if is_call {
@@ -199,13 +265,19 @@ pub fn bs_greeks(
         -strike * time_to_expiry * discount * norm.cdf(-d2) * 0.01
     };
 
-    Greeks {
+    let greeks = Greeks {
         delta,
         gamma,
         theta,
         vega,
         rho,
-    }
+    };
+    (greeks.delta.is_finite()
+        && greeks.gamma.is_finite()
+        && greeks.theta.is_finite()
+        && greeks.vega.is_finite()
+        && greeks.rho.is_finite())
+    .then_some(greeks)
 }
 
 #[cfg(test)]
@@ -214,17 +286,43 @@ mod tests {
     use approx::assert_relative_eq;
 
     #[test]
+    fn iv_solver_uses_configured_cap() {
+        // ATM call priced at 45% vol, 30 days
+        let config = BSConfig::default();
+        let price = bs_price(
+            100.0,
+            100.0,
+            30.0 / 365.0,
+            0.45,
+            true,
+            config.risk_free_rate,
+        )
+        .expect("valid bs_price inputs");
+        let solve = |max_iterations| {
+            let config = BSConfig {
+                max_iterations,
+                ..BSConfig::default()
+            };
+            bs_implied_volatility(price, 100.0, 100.0, 30.0 / 365.0, true, &config)
+        };
+
+        assert_eq!(solve(1), None);
+        assert!((solve(100).unwrap() - 0.45).abs() < 1e-6);
+    }
+
+    #[test]
     fn test_bs_price_call_atm() {
-        let price = bs_price(100.0, 100.0, 1.0, 0.2, true, 0.05);
+        let price = bs_price(100.0, 100.0, 1.0, 0.2, true, 0.05).expect("valid bs_price inputs");
         // Known value from BS formula
         assert_relative_eq!(price, 10.45, epsilon = 0.01);
     }
 
     #[test]
     fn test_bs_price_put_atm() {
-        let price = bs_price(100.0, 100.0, 1.0, 0.2, false, 0.05);
+        let price = bs_price(100.0, 100.0, 1.0, 0.2, false, 0.05).expect("valid bs_price inputs");
         // Put-call parity check
-        let call_price = bs_price(100.0, 100.0, 1.0, 0.2, true, 0.05);
+        let call_price =
+            bs_price(100.0, 100.0, 1.0, 0.2, true, 0.05).expect("valid bs_price inputs");
         let discount = (-0.05 * 1.0_f64).exp();
         assert_relative_eq!(call_price - price, 100.0 - 100.0 * discount, epsilon = 0.01);
     }
@@ -232,15 +330,15 @@ mod tests {
     #[test]
     fn test_bs_price_at_expiry() {
         // Call ITM
-        let price = bs_price(110.0, 100.0, 0.0, 0.2, true, 0.05);
+        let price = bs_price(110.0, 100.0, 0.0, 0.2, true, 0.05).expect("valid bs_price inputs");
         assert_relative_eq!(price, 10.0, epsilon = 1e-10);
 
         // Call OTM
-        let price = bs_price(90.0, 100.0, 0.0, 0.2, true, 0.05);
+        let price = bs_price(90.0, 100.0, 0.0, 0.2, true, 0.05).expect("valid bs_price inputs");
         assert_relative_eq!(price, 0.0, epsilon = 1e-10);
 
         // Put ITM
-        let price = bs_price(90.0, 100.0, 0.0, 0.2, false, 0.05);
+        let price = bs_price(90.0, 100.0, 0.0, 0.2, false, 0.05).expect("valid bs_price inputs");
         assert_relative_eq!(price, 10.0, epsilon = 1e-10);
     }
 
@@ -253,7 +351,8 @@ mod tests {
         let is_call = true;
         let config = BSConfig::default();
 
-        let price = bs_price(spot, strike, ttm, vol, is_call, config.risk_free_rate);
+        let price = bs_price(spot, strike, ttm, vol, is_call, config.risk_free_rate)
+            .expect("valid bs_price inputs");
         let iv = bs_implied_volatility(price, spot, strike, ttm, is_call, &config);
 
         assert!(iv.is_some());
@@ -275,7 +374,7 @@ mod tests {
 
     #[test]
     fn test_bs_greeks_call_atm() {
-        let greeks = bs_greeks(100.0, 100.0, 1.0, 0.2, true, 0.05);
+        let greeks = bs_greeks(100.0, 100.0, 1.0, 0.2, true, 0.05).expect("valid bs_greeks inputs");
 
         // ATM call delta should be around 0.5-0.6 (slightly above 0.5 due to drift)
         assert!(greeks.delta > 0.5 && greeks.delta < 0.65);
@@ -292,7 +391,8 @@ mod tests {
 
     #[test]
     fn test_bs_greeks_put_atm() {
-        let greeks = bs_greeks(100.0, 100.0, 1.0, 0.2, false, 0.05);
+        let greeks =
+            bs_greeks(100.0, 100.0, 1.0, 0.2, false, 0.05).expect("valid bs_greeks inputs");
 
         // ATM put delta should be around -0.4 to -0.5
         assert!(greeks.delta < 0.0 && greeks.delta > -0.6);
@@ -304,12 +404,12 @@ mod tests {
     #[test]
     fn test_bs_greeks_at_expiry() {
         // ITM call at expiry
-        let greeks = bs_greeks(110.0, 100.0, 0.0, 0.2, true, 0.05);
+        let greeks = bs_greeks(110.0, 100.0, 0.0, 0.2, true, 0.05).expect("valid bs_greeks inputs");
         assert_relative_eq!(greeks.delta, 1.0, epsilon = 1e-10);
         assert_relative_eq!(greeks.gamma, 0.0, epsilon = 1e-10);
 
         // OTM call at expiry
-        let greeks = bs_greeks(90.0, 100.0, 0.0, 0.2, true, 0.05);
+        let greeks = bs_greeks(90.0, 100.0, 0.0, 0.2, true, 0.05).expect("valid bs_greeks inputs");
         assert_relative_eq!(greeks.delta, 0.0, epsilon = 1e-10);
     }
 
@@ -358,8 +458,10 @@ mod tests {
         let vol = 0.2;
         let r = 0.05;
 
-        let call_greeks = bs_greeks(spot, strike, ttm, vol, true, r);
-        let put_greeks = bs_greeks(spot, strike, ttm, vol, false, r);
+        let call_greeks =
+            bs_greeks(spot, strike, ttm, vol, true, r).expect("valid bs_greeks inputs");
+        let put_greeks =
+            bs_greeks(spot, strike, ttm, vol, false, r).expect("valid bs_greeks inputs");
 
         // Delta: call_delta - put_delta = 1
         assert_relative_eq!(call_greeks.delta - put_greeks.delta, 1.0, epsilon = 1e-6);
@@ -369,5 +471,27 @@ mod tests {
 
         // Vega should be the same
         assert_relative_eq!(call_greeks.vega, put_greeks.vega, epsilon = 1e-6);
+    }
+
+    #[test]
+    fn prc07_bs_price_and_greeks_reject_invalid_domain() {
+        for (spot, strike, tte, vol, r) in [
+            (-10.0, 100.0, 0.25, 0.20, 0.05),
+            (0.0, 100.0, 0.25, 0.20, 0.05),
+            (100.0, 0.0, 0.25, 0.20, 0.05),
+            (-10.0, -20.0, 0.0, 0.20, 0.05),
+            (100.0, 100.0, -0.1, 0.20, 0.05),
+            (100.0, 100.0, 0.25, -0.20, 0.05),
+            (f64::NAN, 100.0, 0.25, 0.20, 0.05),
+            (100.0, 100.0, 0.25, f64::INFINITY, 0.05),
+        ] {
+            assert_eq!(bs_price(spot, strike, tte, vol, true, r), None);
+            assert_eq!(bs_greeks(spot, strike, tte, vol, true, r), None);
+        }
+        let cfg = BSConfig::default();
+        assert_eq!(
+            bs_implied_volatility(f64::NAN, 100.0, 100.0, 0.25, true, &cfg),
+            None
+        );
     }
 }

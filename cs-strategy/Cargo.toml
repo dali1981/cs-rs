@@ -1,0 +1,17 @@
+[package]
+name = "cs-strategy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+cs-analytics = { workspace = true }
+cs-domain = { workspace = true }
+rust_decimal = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+cs-domain = { workspace = true, features = ["test-support"] }

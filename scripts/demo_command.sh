@@ -5,7 +5,7 @@
 # It is used by:
 #   - README.md  (quoted verbatim)
 #   - cs-cli/tests/demo_smoke.rs (reads DEMO_* variables below)
-#   - .github/workflows/architecture-fitness.yml (demo-smoke job)
+#   - .github/workflows/architecture-fitness.yml (single-entrypoint CI)
 #
 # DO NOT change dates or args here without updating README.md and the smoke test.
 
@@ -19,8 +19,10 @@ export DEMO_END="2024-08-28"
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
   set -euo pipefail
   cd "$(dirname "${BASH_SOURCE[0]}")/.."
-  cargo run --release --no-default-features --features demo -p cs-cli --bin cs -- \
+  cargo run --release --no-default-features -p cs-cli --bin cs -- \
     backtest \
+    --data-source demo \
+    --no-system-config \
     --conf  "$DEMO_CONF" \
     --start "$DEMO_START" \
     --end   "$DEMO_END"

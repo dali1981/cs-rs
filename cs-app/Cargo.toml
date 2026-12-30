@@ -1,0 +1,33 @@
+[package]
+name = "cs-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[features]
+default = ["full"]
+# Full mode: wires all per-vendor adapter crates
+full = ["finq", "ib", "earnings"]
+finq = ["dep:cs-data-finq"]
+ib = ["dep:cs-data-ib"]
+earnings = ["dep:cs-data-earnings"]
+
+[dependencies]
+cs-domain = { workspace = true }
+cs-backtest = { workspace = true }
+cs-strategy = { workspace = true }
+cs-studies = { workspace = true }
+cs-data = { workspace = true }
+cs-data-finq = { workspace = true, optional = true }
+cs-data-ib = { workspace = true, optional = true }
+cs-data-earnings = { workspace = true, optional = true }
+anyhow = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
+polars = { workspace = true }
+serde_json = { workspace = true }
+rust_decimal = { workspace = true }

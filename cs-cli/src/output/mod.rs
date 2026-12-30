@@ -1,7 +1,87 @@
 //! Output handling for displaying and saving results
 
 pub mod backtest;
-pub mod campaign;
 
 pub use backtest::BacktestOutputHandler;
-pub use campaign::CampaignOutputHandler;
+pub use cs_app::artifacts::write_atomic;
+
+use std::path::Path;
+
+use anyhow::Result;
+
+/// A statistic with `decimals` places and a `suffix`, or `n/a` when it is undefined (one trade
+/// has no standard deviation; a Sharpe needs dispersion). Never a made-up 0.00.
+pub fn or_na(value: Option<f64>, decimals: usize, suffix: &str) -> String {
+    value.map_or_else(|| "n/a".to_string(), |v| format!("{v:.decimals$}{suffix}"))
+}
+
+/// The directory that will hold `path` must exist: a run that fails only when it tries to save
+/// has lost its results. `flag` names the option in the error.
+pub fn check_parent_dir(path: &Path, flag: &str) -> Result<()> {
+    let parent = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    anyhow::ensure!(
+        parent.is_dir(),
+        "{flag} {}: the directory {} does not exist",
+        path.display(),
+        parent.display()
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("cs_output_{name}_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn an_undefined_statistic_prints_n_a_not_zero() {
+        assert_eq!(or_na(None, 2, "%"), "n/a");
+        assert_eq!(or_na(Some(0.0), 2, "%"), "0.00%");
+        assert_eq!(or_na(Some(12.3456), 2, ""), "12.35");
+    }
+
+    #[test]
+    fn write_atomic_replaces_the_file_and_leaves_no_temporary() {
+        let dir = temp_dir("atomic");
+        let file = dir.join("results.json");
+        write_atomic(&file, "first").unwrap();
+        write_atomic(&file, "second").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "second");
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["results.json"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_failed_write_keeps_the_previous_results_and_cleans_up() {
+        let dir = temp_dir("atomic_fail");
+        let file = dir.join("results.json");
+        write_atomic(&file, "kept").unwrap();
+        // a directory where the temporary file must go makes the write fail
+        std::fs::create_dir(dir.join(".results.json.tmp")).unwrap();
+        assert!(write_atomic(&file, "lost").is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "kept");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn check_parent_dir_needs_an_existing_directory() {
+        let dir = temp_dir("parent");
+        assert!(check_parent_dir(&dir.join("r.json"), "--output").is_ok());
+        assert!(check_parent_dir(Path::new("r.json"), "--output").is_ok());
+        let err = check_parent_dir(&dir.join("missing/r.json"), "--output").unwrap_err();
+        assert!(err.to_string().contains("--output"), "{err}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

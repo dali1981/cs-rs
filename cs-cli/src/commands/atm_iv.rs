@@ -5,18 +5,13 @@ use async_trait::async_trait;
 use chrono::NaiveDate;
 use console::style;
 
-use cs_backtest::{GenerateIvTimeSeriesUseCase, MinuteAlignedIvUseCase};
 use cs_domain::value_objects::{AtmIvConfig, HvConfig, IvInterpolationMethod};
-
-#[cfg(feature = "full")]
-use cs_domain::infrastructure::{FinqEquityRepository, FinqOptionsRepository};
-
-#[cfg(feature = "demo")]
-use cs_domain::infrastructure::{DemoEquityRepository, DemoOptionsRepository};
 
 use super::CommandHandler;
 use crate::args::{AtmIvArgs, GlobalArgs};
-use crate::factory::UseCaseFactory;
+use crate::config::load_app_config;
+use cs_app::artifacts::{write_atm_iv_parquet, write_minute_aligned_iv_parquet};
+use cs_app::UseCaseFactory;
 
 /// ATM IV command handler
 pub struct AtmIvCommand {
@@ -66,17 +61,11 @@ impl CommandHandler for AtmIvCommand {
             None
         };
 
-        // Determine data directory
-        let data_dir = self
-            .global
-            .data_dir
-            .clone()
-            .or_else(|| {
-                std::env::var("FINQ_DATA_DIR")
-                    .ok()
-                    .map(std::path::PathBuf::from)
-            })
-            .context("Data directory not specified. Use --data-dir or set FINQ_DATA_DIR")?;
+        let app_config = load_app_config(&self.global, &self.args.conf, Default::default())?;
+        let data_source = self
+            .args
+            .data_source
+            .into_data_source_config(app_config.paths.data_dir, self.args.ib_data_dir.clone())?;
 
         println!("{}", style("ATM IV Time Series Generation").bold().cyan());
         println!(
@@ -95,6 +84,7 @@ impl CommandHandler for AtmIvCommand {
                     "Constant-Maturity (variance interpolation)",
             }
         );
+        println!("Data source: {:?}", data_source);
         println!("Symbols: {}", self.args.symbols.join(", "));
         println!("Date range: {} to {}", start_date, end_date);
         println!("Maturities: {:?}", config.maturity_targets);
@@ -109,7 +99,7 @@ impl CommandHandler for AtmIvCommand {
         // Process each symbol based on mode (minute-aligned is default)
         if !self.args.eod_pricing {
             // Use minute-aligned IV computation (default)
-            let use_case = UseCaseFactory::create_minute_aligned_iv(&data_dir)?;
+            let use_case = UseCaseFactory::create_minute_aligned_iv(&data_source)?;
 
             for symbol in &self.args.symbols {
                 println!("{}", style(format!("Processing {}...", symbol)).bold());
@@ -122,6 +112,26 @@ impl CommandHandler for AtmIvCommand {
                     "  {} trading days processed, {} successful observations",
                     result.total_days, result.successful_days
                 );
+                let sc = &result.skip_counts;
+                if sc.days_missing_options > 0
+                    || sc.days_no_valid_options > 0
+                    || sc.days_missing_spot > 0
+                    || sc.contracts_missing_spot > 0
+                    || sc.contracts_expired > 0
+                    || sc.contracts_iv_solve_failed > 0
+                    || sc.contracts_iv_out_of_bounds > 0
+                {
+                    println!(
+                        "  Skips: days(missing_options={}, no_valid_options={}, missing_spot={}), contracts(missing_spot={}, expired={}, iv_solve_failed={}, iv_out_of_bounds={})",
+                        sc.days_missing_options,
+                        sc.days_no_valid_options,
+                        sc.days_missing_spot,
+                        sc.contracts_missing_spot,
+                        sc.contracts_expired,
+                        sc.contracts_iv_solve_failed,
+                        sc.contracts_iv_out_of_bounds
+                    );
+                }
 
                 if result.observations.is_empty() {
                     println!("{}", style("  Warning: No observations generated").yellow());
@@ -130,16 +140,7 @@ impl CommandHandler for AtmIvCommand {
 
                 // Save to parquet
                 let output_path = self.args.output.join(format!("atm_iv_{}.parquet", symbol));
-                #[cfg(feature = "full")]
-                MinuteAlignedIvUseCase::<FinqEquityRepository, FinqOptionsRepository>::save_to_parquet(
-                    &result,
-                    &output_path,
-                )?;
-                #[cfg(feature = "demo")]
-                MinuteAlignedIvUseCase::<DemoEquityRepository, DemoOptionsRepository>::save_to_parquet(
-                    &result,
-                    &output_path,
-                )?;
+                write_minute_aligned_iv_parquet(&result.observations, &output_path)?;
 
                 println!(
                     "  {}",
@@ -150,18 +151,10 @@ impl CommandHandler for AtmIvCommand {
                     ))
                     .green()
                 );
-
-                // Generate plots if requested
-                if self.args.plot {
-                    println!(
-                        "  {}",
-                        style("Plot generation not yet implemented").yellow()
-                    );
-                }
             }
         } else {
             // Use EOD IV computation (--eod-pricing flag specified)
-            let use_case = UseCaseFactory::create_atm_iv(&data_dir)?;
+            let use_case = UseCaseFactory::create_atm_iv(&data_source)?;
 
             for symbol in &self.args.symbols {
                 println!("{}", style(format!("Processing {}...", symbol)).bold());
@@ -174,6 +167,16 @@ impl CommandHandler for AtmIvCommand {
                     "  {} trading days processed, {} successful observations",
                     result.total_days, result.successful_days
                 );
+                let sc = &result.skip_counts;
+                if sc.days_missing_spot > 0
+                    || sc.days_missing_options > 0
+                    || sc.days_no_valid_options > 0
+                {
+                    println!(
+                        "  Skips: days(missing_spot={}, missing_options={}, no_valid_options={})",
+                        sc.days_missing_spot, sc.days_missing_options, sc.days_no_valid_options
+                    );
+                }
 
                 if result.observations.is_empty() {
                     println!("{}", style("  Warning: No observations generated").yellow());
@@ -182,16 +185,7 @@ impl CommandHandler for AtmIvCommand {
 
                 // Save to parquet
                 let output_path = self.args.output.join(format!("atm_iv_{}.parquet", symbol));
-                #[cfg(feature = "full")]
-                GenerateIvTimeSeriesUseCase::<FinqEquityRepository, FinqOptionsRepository>::save_to_parquet(
-                    &result,
-                    &output_path,
-                )?;
-                #[cfg(feature = "demo")]
-                GenerateIvTimeSeriesUseCase::<DemoEquityRepository, DemoOptionsRepository>::save_to_parquet(
-                    &result,
-                    &output_path,
-                )?;
+                write_atm_iv_parquet(&result.observations, &output_path)?;
 
                 println!(
                     "  {}",
@@ -202,14 +196,6 @@ impl CommandHandler for AtmIvCommand {
                     ))
                     .green()
                 );
-
-                // Generate plots if requested
-                if self.args.plot {
-                    println!(
-                        "  {}",
-                        style("Plot generation not yet implemented").yellow()
-                    );
-                }
             }
         }
 

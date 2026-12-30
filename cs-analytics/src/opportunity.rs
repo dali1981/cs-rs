@@ -5,14 +5,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::delta_surface::DeltaVolSurface;
 use crate::math_utils::linspace;
-use crate::selection_model::{SelectionIVProvider, SelectionModel, StrikeSpaceSelection};
+use crate::selection_model::StrikeSpaceSelection;
+use crate::vol_slice::OptionDelta;
 
 /// Calendar spread opportunity identified in delta-space
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CalendarOpportunity {
     /// Target delta for the spread
     pub target_delta: f64,
-    /// Strike where IVs were compared (from selection model)
+    /// Strike where IVs were compared
     pub strike: f64,
     /// Short leg expiration
     pub short_expiry: NaiveDate,
@@ -66,20 +67,11 @@ impl OpportunityAnalyzerConfig {
 /// Scans delta-space for calendar spread opportunities based on IV ratio.
 pub struct OpportunityAnalyzer {
     config: OpportunityAnalyzerConfig,
-    selection_provider: Box<dyn SelectionIVProvider>,
 }
 
 impl OpportunityAnalyzer {
     pub fn new(config: OpportunityAnalyzerConfig) -> Self {
-        Self {
-            config,
-            selection_provider: Box::new(StrikeSpaceSelection),
-        }
-    }
-
-    pub fn with_selection_model(mut self, model: SelectionModel) -> Self {
-        self.selection_provider = model.to_provider();
-        self
+        Self { config }
     }
 
     /// Find calendar opportunities across delta targets
@@ -90,24 +82,37 @@ impl OpportunityAnalyzer {
         surface: &DeltaVolSurface,
         short_expiry: NaiveDate,
         long_expiry: NaiveDate,
+        is_call: bool,
     ) -> Vec<CalendarOpportunity> {
         let mut opportunities = Vec::new();
 
         for &delta in &self.config.delta_targets {
-            // Delegate to selection provider - this maps delta to strike once,
+            let Some(opt_delta) = OptionDelta::from_magnitude(delta, is_call) else {
+                continue;
+            };
+            // Maps delta to strike once,
             // then compares IVs at that same strike for both expirations
-            let iv_pair = match self.selection_provider.get_iv_pair(
+            let iv_pair = match StrikeSpaceSelection.get_iv_pair(
                 surface,
-                delta,
+                opt_delta,
                 short_expiry,
                 long_expiry,
-                true, // Assume calls for now
             ) {
                 Some(pair) => pair,
                 None => continue,
             };
 
+            if !(iv_pair.short_iv.is_finite()
+                && iv_pair.short_iv > 0.0
+                && iv_pair.long_iv.is_finite()
+                && iv_pair.long_iv > 0.0)
+            {
+                continue;
+            }
             let ratio = iv_pair.short_iv / iv_pair.long_iv;
+            if !ratio.is_finite() {
+                continue;
+            }
 
             if ratio >= self.config.min_iv_ratio {
                 let score = self.score_opportunity(delta, ratio, iv_pair.short_iv);
@@ -132,28 +137,6 @@ impl OpportunityAnalyzer {
         });
 
         opportunities
-    }
-
-    /// Find the best opportunity across all combinations of expiries
-    pub fn find_best_opportunity(
-        &self,
-        surface: &DeltaVolSurface,
-        expirations: &[NaiveDate],
-    ) -> Option<CalendarOpportunity> {
-        let mut best: Option<CalendarOpportunity> = None;
-
-        for (i, &short_exp) in expirations.iter().enumerate() {
-            for &long_exp in expirations.iter().skip(i + 1) {
-                let opportunities = self.find_opportunities(surface, short_exp, long_exp);
-                if let Some(opp) = opportunities.into_iter().next() {
-                    if best.as_ref().map(|b| opp.score > b.score).unwrap_or(true) {
-                        best = Some(opp);
-                    }
-                }
-            }
-        }
-
-        best
     }
 
     /// Score an opportunity
@@ -237,6 +220,7 @@ mod tests {
             &surface,
             expirations[0], // 7-day
             expirations[1], // 30-day
+            true,
         );
 
         // Should find opportunities since IV ratio > 1.05
@@ -254,7 +238,8 @@ mod tests {
         let expirations = surface.expirations();
         let analyzer = OpportunityAnalyzer::default();
 
-        let opportunities = analyzer.find_opportunities(&surface, expirations[0], expirations[1]);
+        let opportunities =
+            analyzer.find_opportunities(&surface, expirations[0], expirations[1], true);
 
         // Should be sorted by score descending
         for i in 1..opportunities.len() {
@@ -271,7 +256,8 @@ mod tests {
         let expirations = surface.expirations();
         let analyzer = OpportunityAnalyzer::default();
 
-        let opportunities = analyzer.find_opportunities(&surface, expirations[0], expirations[1]);
+        let opportunities =
+            analyzer.find_opportunities(&surface, expirations[0], expirations[1], true);
 
         // Check IV ratio calculation
         for opp in &opportunities {
@@ -292,7 +278,8 @@ mod tests {
         };
         let analyzer = OpportunityAnalyzer::new(config);
 
-        let opportunities = analyzer.find_opportunities(&surface, expirations[0], expirations[1]);
+        let opportunities =
+            analyzer.find_opportunities(&surface, expirations[0], expirations[1], true);
 
         // Should find no opportunities with such high min ratio
         assert!(opportunities.is_empty());
@@ -308,22 +295,20 @@ mod tests {
     }
 
     #[test]
-    fn test_opportunity_analyzer_find_best() {
+    fn opportunity_analyzer_scans_put_strikes_when_is_call_false() {
         let surface = create_test_surface();
-        let expirations = surface.expirations();
-        let analyzer = OpportunityAnalyzer::default();
+        let exps = surface.expirations();
+        let analyzer = OpportunityAnalyzer::new(OpportunityAnalyzerConfig {
+            min_iv_ratio: 1.0,
+            delta_targets: vec![0.25],
+        });
 
-        let best = analyzer.find_best_opportunity(&surface, &expirations);
-        assert!(best.is_some());
-
-        let best = best.unwrap();
-        // Best should have the highest score among all opportunities
-        let all_opportunities =
-            analyzer.find_opportunities(&surface, expirations[0], expirations[1]);
-
-        if let Some(top) = all_opportunities.first() {
-            assert!((best.score - top.score).abs() < 1e-10);
-        }
+        let call_opps = analyzer.find_opportunities(&surface, exps[0], exps[1], true);
+        let put_opps = analyzer.find_opportunities(&surface, exps[0], exps[1], false);
+        assert_eq!(call_opps.len(), 1);
+        assert_eq!(put_opps.len(), 1);
+        assert!(call_opps[0].strike > surface.spot());
+        assert!(put_opps[0].strike < surface.spot());
     }
 
     #[test]

@@ -5,10 +5,10 @@
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
-use super::CONTRACT_MULTIPLIER;
 use crate::trading_costs::{
     TradeSide, TradingContext, TradingCost, TradingCostBreakdown, TradingCostCalculator,
 };
+use crate::CONTRACT_MULTIPLIER;
 
 /// Slippage as percentage of premium
 ///
@@ -42,7 +42,7 @@ impl PercentageOfPremiumSlippage {
             slippage_bps,
             min_cost_per_leg: dec!(0.01), // $0.01 minimum
             max_cost_per_leg: None,
-            multiplier: CONTRACT_MULTIPLIER,
+            multiplier: CONTRACT_MULTIPLIER as u32,
         }
     }
 
@@ -52,7 +52,7 @@ impl PercentageOfPremiumSlippage {
             slippage_bps,
             min_cost_per_leg: min,
             max_cost_per_leg: Some(max),
-            multiplier: CONTRACT_MULTIPLIER,
+            multiplier: CONTRACT_MULTIPLIER as u32,
         }
     }
 
@@ -94,7 +94,7 @@ impl TradingCostCalculator for PercentageOfPremiumSlippage {
         let leg_cost: Decimal = context
             .legs
             .iter()
-            .map(|leg| self.calculate_leg_cost(leg.price))
+            .map(|leg| self.calculate_leg_cost(leg.price.value()))
             .sum();
 
         let total =
@@ -134,7 +134,9 @@ impl Default for PercentageOfPremiumSlippage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trading_costs::{LegContext, TradeType};
+    use crate::trading_costs::LegContext;
+    use crate::value_objects::StructureKind;
+    use crate::PerShare;
     use chrono::Utc;
 
     #[test]
@@ -143,13 +145,13 @@ mod tests {
 
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(2.00), None), // $2.00 call
-                LegContext::long(dec!(2.00), None), // $2.00 put
+                LegContext::long(PerShare::new(dec!(2.00)), None), // $2.00 call
+                LegContext::long(PerShare::new(dec!(2.00)), None), // $2.00 put
             ],
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Straddle,
+            StructureKind::Straddle,
         );
 
         let entry = calc.entry_cost(&ctx);
@@ -163,12 +165,12 @@ mod tests {
 
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(0.05), None), // Very cheap option
+                LegContext::long(PerShare::new(dec!(0.05)), None), // Very cheap option
             ],
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Single,
+            StructureKind::Straddle,
         );
 
         let entry = calc.entry_cost(&ctx);
@@ -183,12 +185,12 @@ mod tests {
 
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(20.00), None), // Expensive option
+                LegContext::long(PerShare::new(dec!(20.00)), None), // Expensive option
             ],
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Single,
+            StructureKind::Straddle,
         );
 
         let entry = calc.entry_cost(&ctx);

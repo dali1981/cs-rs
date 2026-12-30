@@ -2,20 +2,34 @@
 name = "cs-python"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[features]
+default = ["full"]
+full = ["finq", "ib", "earnings"]
+finq = ["cs-app/finq"]
+ib = ["cs-app/ib"]
+earnings = ["cs-app/earnings"]
 
 [lib]
 name = "cs_rust"
 crate-type = ["cdylib"]
+# No Rust tests here, and pyo3's extension-module leaves libpython symbols
+# unresolved in a test harness; CI compiles the bindings with `cargo check -p cs-python`.
+test = false
+doctest = false
 
 [dependencies]
 cs-analytics = { workspace = true }
+cs-investment-math = { workspace = true }
 cs-domain = { workspace = true }
 cs-backtest = { workspace = true }
+cs-app = { workspace = true, default-features = false }
 pyo3 = { workspace = true }
 tokio = { workspace = true }
-rust_decimal = { workspace = true }
 chrono = { workspace = true }
-finq-core = { workspace = true }
+rust_decimal = { workspace = true }
 
 [build-dependencies]
 pyo3-build-config = "0.22"

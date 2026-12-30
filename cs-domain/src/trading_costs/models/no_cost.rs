@@ -40,7 +40,9 @@ impl TradingCostCalculator for NoCost {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trading_costs::{LegContext, TradeType};
+    use crate::trading_costs::LegContext;
+    use crate::value_objects::StructureKind;
+    use crate::PerShare;
     use chrono::Utc;
     use rust_decimal_macros::dec;
 
@@ -49,11 +51,11 @@ mod tests {
         let calc = NoCost;
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(5.00), Some(0.40))],
+            vec![LegContext::long(PerShare::new(dec!(5.00)), Some(0.40))],
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Single,
+            StructureKind::Straddle,
         );
 
         assert!(calc.entry_cost(&ctx).is_zero());

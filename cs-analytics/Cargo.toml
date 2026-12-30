@@ -2,24 +2,17 @@
 name = "cs-analytics"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+authors.workspace = true
 
 [dependencies]
 rust_decimal = { workspace = true }
 chrono = { workspace = true }
-polars = { workspace = true }
+chrono-tz = { workspace = true }
 statrs = { workspace = true }
 roots = { workspace = true }
 thiserror = { workspace = true }
 serde = { workspace = true }
-nalgebra = { workspace = true }
-argmin = { workspace = true }
-argmin-math = { workspace = true }
 
 [dev-dependencies]
-criterion = { workspace = true }
 approx = { workspace = true }
-
-# Benchmarks will be added in Phase 1
-# [[bench]]
-# name = "black_scholes"
-# harness = false

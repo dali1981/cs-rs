@@ -25,6 +25,6 @@ pub mod models;
 
 pub use calculator::TradingCostCalculator;
 pub use config::{CostPreset, TradingCostConfig};
-pub use context::{LegContext, TradeType, TradingContext};
+pub use context::{LegContext, TradingContext};
 pub use cost::{TradeSide, TradingCost, TradingCostBreakdown};
 pub use has_cost::{ApplyCosts, HasTradingCost};

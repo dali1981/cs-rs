@@ -1,0 +1,683 @@
+use chrono::{DateTime, Duration, NaiveDate, Utc};
+use cs_domain::PerShare;
+use rust_decimal::Decimal;
+use tracing::{debug, warn};
+
+use cs_analytics::{
+    bs_greeks, bs_implied_volatility, bs_price, BSConfig, Greeks, IVSurface, PricingIVProvider,
+    PricingModel,
+};
+use cs_domain::{
+    CallPut, ConditionPricingConfig, DensityFill, FillPolicy, MarketTime, MissingQuotePolicy,
+    OptionBar, PriceSource, PricingConditionTag, Strike, TradingDate, TradingTimestamp,
+};
+
+use crate::condition_pricer::{try_opposite_type_iv_fallback, try_price_deep_itm, DeepItmContract};
+
+/// Error type for pricing operations
+#[derive(Debug, thiserror::Error)]
+pub enum PricingError {
+    #[error("{0}")]
+    Repository(#[from] cs_domain::ReadFailure),
+    #[error("No price found for contract {0}")]
+    NoPriceFound(String),
+    #[error("Invalid IV: {0}")]
+    InvalidIV(String),
+    #[error("Invalid price: {0}")]
+    InvalidPrice(String),
+    #[error("Option expired: expiration {expiration} is before pricing time {pricing_time}. TTM = {ttm:.6} years")]
+    OptionExpired {
+        expiration: NaiveDate,
+        pricing_time: DateTime<Utc>,
+        ttm: f64,
+    },
+    #[error("Calendar static arbitrage on {symbol} K={strike} ({short_expiry} vs {long_expiry}): short_price={short_price}, long_price={long_price}, short_iv={short_iv:?}, long_iv={long_iv:?}")]
+    CalendarStaticArbitrage {
+        symbol: String,
+        strike: f64,
+        short_expiry: NaiveDate,
+        long_expiry: NaiveDate,
+        short_iv: Option<f64>,
+        long_iv: Option<f64>,
+        short_price: Decimal,
+        long_price: Decimal,
+    },
+}
+
+/// A price as a `Decimal`; NaN or infinity is an error, not a price of 0.00 (RS-0.16)
+fn price_to_decimal(price: f64, what: &str) -> Result<Decimal, PricingError> {
+    Decimal::try_from(price).map_err(|_| PricingError::InvalidPrice(format!("{what}: {price}")))
+}
+
+const NANOS_PER_MINUTE: i64 = 60 * 1_000_000_000;
+
+fn closed_ns(bar: &OptionBar) -> Option<i64> {
+    bar.timestamp
+        .map(|t| TradingTimestamp::from_datetime_utc(t + Duration::minutes(1)).to_nanos())
+}
+
+fn latest_valid_print(
+    chain: &[OptionBar],
+    strike: f64,
+    expiration: NaiveDate,
+    option_type: CallPut,
+    now_ns: i64,
+) -> Option<(f64, i64)> {
+    chain
+        .iter()
+        .filter(|b| {
+            b.strike == strike && b.expiration == expiration && b.option_type == option_type
+        })
+        .filter_map(|b| {
+            let close = b.close.filter(|c| c.is_finite() && *c > 0.0)?;
+            let closed = closed_ns(b)?;
+            (closed <= now_ns).then_some((closed, close))
+        })
+        .max_by_key(|(t, _)| *t)
+        .map(|(t, c)| (c, now_ns - t))
+}
+
+/// The contract and moment a leg is priced at
+struct PricingPoint<'a> {
+    symbol: &'a str,
+    strike: f64,
+    expiration: NaiveDate,
+    option_type: CallPut,
+    spot: f64,
+    ttm: f64,
+    time: DateTime<Utc>,
+}
+
+/// The one input of [`SpreadPricer::price_leg`]
+#[derive(Clone, Copy)]
+pub struct LegPriceRequest<'a> {
+    pub symbol: &'a str,
+    pub strike: &'a Strike,
+    pub expiration: NaiveDate,
+    pub option_type: CallPut,
+    pub chain: &'a [OptionBar],
+    pub spot_price: f64,
+    pub pricing_time: DateTime<Utc>,
+    pub iv_surface: Option<&'a IVSurface>,
+    /// Earlier same-day surface for [`MissingQuotePolicy::SameDaySameTypePrint`]
+    pub same_day_surface: Option<&'a IVSurface>,
+}
+
+/// Pricing result for a single option leg
+#[derive(Debug, Clone)]
+pub struct LegPricing {
+    pub price: PerShare,
+    pub iv: Option<f64>,
+    pub greeks: Option<Greeks>,
+    pub expiration: NaiveDate, // Needed for calendar detection in composite pricing
+    pub source: PriceSource,
+    pub conditions: Vec<PricingConditionTag>,
+}
+
+/// Service for pricing options using Black-Scholes
+pub struct SpreadPricer {
+    bs_config: BSConfig,
+    market_close: MarketTime,
+    pricing_model: PricingModel,
+    fill_policy: FillPolicy,
+    condition_pricing: ConditionPricingConfig,
+    max_bar_age_minutes: u32,
+}
+
+impl SpreadPricer {
+    pub fn new() -> Self {
+        Self {
+            bs_config: BSConfig::default(),
+            market_close: MarketTime::MARKET_CLOSE,
+            pricing_model: PricingModel::default(), // Sticky moneyness
+            fill_policy: FillPolicy::default(),
+            condition_pricing: ConditionPricingConfig::default(),
+            max_bar_age_minutes: cs_domain::DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
+        }
+    }
+
+    pub fn with_market_close(mut self, market_close: MarketTime) -> Self {
+        self.market_close = market_close;
+        self
+    }
+
+    /// Set the pricing IV interpolation model
+    ///
+    /// - `StickyStrike`: IV indexed by absolute strike K (default)
+    /// - `StickyMoneyness`: IV indexed by K/S (floats with spot)
+    /// - `StickyDelta`: IV indexed by delta (iterative, most accurate floating smile)
+    pub fn with_pricing_model(mut self, pricing_model: PricingModel) -> Self {
+        self.pricing_model = pricing_model;
+        self
+    }
+
+    /// How a leg takes its price from the chain (default: `FixedWindow`)
+    pub fn with_fill_policy(mut self, fill_policy: FillPolicy) -> Self {
+        self.fill_policy = fill_policy;
+        self
+    }
+
+    pub fn fill_policy(&self) -> FillPolicy {
+        self.fill_policy
+    }
+
+    /// Opt-in condition pricing policies (default: Error / Off / Allow).
+    pub fn with_condition_pricing(mut self, condition_pricing: ConditionPricingConfig) -> Self {
+        self.condition_pricing = condition_pricing;
+        self
+    }
+
+    pub fn condition_pricing(&self) -> ConditionPricingConfig {
+        self.condition_pricing
+    }
+
+    /// Maximum bar age (in minutes) accepted for `FixedWindow` put-call parity pricing.
+    pub fn with_max_bar_age_minutes(mut self, max_bar_age_minutes: u32) -> Self {
+        self.max_bar_age_minutes = max_bar_age_minutes;
+        self
+    }
+
+    pub fn max_bar_age_minutes(&self) -> u32 {
+        self.max_bar_age_minutes
+    }
+
+    /// Get the current pricing model
+    pub fn pricing_model(&self) -> PricingModel {
+        self.pricing_model
+    }
+
+    /// Get the configured risk-free rate
+    pub fn risk_free_rate(&self) -> f64 {
+        self.bs_config.risk_free_rate
+    }
+
+    /// Price a single option leg (public for use by composite pricer)
+    pub fn price_leg(&self, request: &LegPriceRequest<'_>) -> Result<LegPricing, PricingError> {
+        let LegPriceRequest {
+            symbol,
+            strike,
+            expiration,
+            option_type,
+            chain,
+            spot_price,
+            pricing_time,
+            iv_surface,
+            same_day_surface,
+        } = *request;
+        let pricing_provider = self
+            .pricing_model
+            .to_provider_with_rate(self.bs_config.risk_free_rate);
+        let pricing_provider = pricing_provider.as_ref();
+
+        // CRITICAL: Validate option has not expired BEFORE any pricing
+        let ttm = self.validate_not_expired(expiration, pricing_time)?;
+
+        let strike_f64 = strike.to_f64().ok_or_else(|| {
+            PricingError::InvalidPrice(format!("unrepresentable strike: {}", strike.value()))
+        })?;
+        let opt_type_str = option_type.as_str();
+        let point = PricingPoint {
+            symbol,
+            strike: strike_f64,
+            expiration,
+            option_type,
+            spot: spot_price,
+            ttm,
+            time: pricing_time,
+        };
+
+        if let FillPolicy::Density(fill) = self.fill_policy {
+            return self.price_leg_by_density(
+                &fill,
+                strike,
+                &point,
+                chain,
+                iv_surface,
+                same_day_surface,
+                pricing_provider,
+            );
+        }
+
+        let first_match = chain.iter().find(|b| {
+            b.strike == strike_f64 && b.expiration == expiration && b.option_type == option_type
+        });
+
+        let Some(matched_bar) = first_match else {
+            // No market data for this option type
+            // First try put-call parity if the opposite type has a fresh valid print
+            let max_age_ns = i64::from(self.max_bar_age_minutes) * NANOS_PER_MINUTE;
+            if let Some(parity_result) = self.try_put_call_parity(&point, chain, max_age_ns) {
+                return Ok(parity_result);
+            }
+
+            // Opt-in deep-ITM delta-1 pricing outside iv_surface_builder (default: Off)
+            let deep_itm_contract = DeepItmContract {
+                strike: strike_f64,
+                expiration,
+                option_type,
+                spot: spot_price,
+                ttm,
+                risk_free_rate: self.bs_config.risk_free_rate,
+            };
+            if let Some(deep_itm_result) = try_price_deep_itm(
+                self.condition_pricing.deep_itm_policy,
+                &deep_itm_contract,
+                iv_surface,
+            ) {
+                return deep_itm_result;
+            }
+
+            // Fall back to standard same-type IV surface interpolation
+            let is_call = option_type == CallPut::Call;
+            if let Some(estimated_iv) = iv_surface.and_then(|surface| {
+                let result = pricing_provider.get_iv(surface, strike.value(), expiration, is_call);
+
+                if result.is_none() {
+                    // Log surface diagnostics for debugging
+                    let opt_type_str = if is_call { "call" } else { "put" };
+                    let matching_type: Vec<_> = surface
+                        .points()
+                        .iter()
+                        .filter(|p| p.is_call == is_call)
+                        .collect();
+
+                    let all_points: Vec<String> = surface
+                        .points()
+                        .iter()
+                        .map(|p| {
+                            format!(
+                                "{} K={} exp={} iv={:.2}",
+                                if p.is_call { "C" } else { "P" },
+                                p.strike,
+                                p.expiration,
+                                p.iv
+                            )
+                        })
+                        .collect();
+
+                    warn!(
+                        symbol = symbol,
+                        surface_points = surface.points().len(),
+                        matching_type_points = matching_type.len(),
+                        option_type = opt_type_str,
+                        target_strike = strike_f64,
+                        target_expiration = %expiration,
+                        pricing_time = %pricing_time,
+                        all_points = ?all_points,
+                        "IV surface interpolation failed"
+                    );
+
+                    if !matching_type.is_empty() {
+                        let strikes: Vec<Decimal> =
+                            matching_type.iter().map(|p| p.strike).collect();
+                        let exps: Vec<String> = matching_type
+                            .iter()
+                            .map(|p| p.expiration.to_string())
+                            .collect();
+                        warn!(
+                            available_strikes = ?strikes,
+                            available_expirations = ?exps,
+                            "Available surface data for option type"
+                        );
+                    }
+                }
+
+                result
+            }) {
+                return self.leg_from_surface_iv(&point, estimated_iv, Vec::new());
+            }
+
+            // Opt-in missing-quote condition policies (default: MissingQuotePolicy::Error)
+            if let Some(leg) = self.try_missing_quote_fallback(
+                strike,
+                &point,
+                iv_surface,
+                same_day_surface,
+                pricing_provider,
+            )? {
+                return Ok(leg);
+            }
+
+            return Err(PricingError::InvalidIV(format!(
+                "Cannot determine IV for {} strike {}, expiration {} - no market data, put-call parity failed, and interpolation failed",
+                if is_call { "call" } else { "put" },
+                strike_f64,
+                expiration
+            )));
+        };
+
+        // Use mid price from market data
+        let market_price = matched_bar.close.ok_or_else(|| {
+            PricingError::NoPriceFound(format!("{} {} {}", strike_f64, expiration, opt_type_str))
+        })?;
+
+        self.leg_from_print(&point, market_price, PriceSource::Print)
+    }
+
+    /// Opt-in missing-quote fallback when primary same-type surface interpolation returned `None`.
+    fn try_missing_quote_fallback(
+        &self,
+        strike: &Strike,
+        point: &PricingPoint,
+        iv_surface: Option<&IVSurface>,
+        same_day_surface: Option<&IVSurface>,
+        pricing_provider: &dyn PricingIVProvider,
+    ) -> Result<Option<LegPricing>, PricingError> {
+        let is_call = point.option_type == CallPut::Call;
+        match self.condition_pricing.missing_quote_policy {
+            MissingQuotePolicy::Error => Ok(None),
+            MissingQuotePolicy::OppositeTypeParity => {
+                if let Some(iv) = try_opposite_type_iv_fallback(
+                    self.condition_pricing.missing_quote_policy,
+                    iv_surface,
+                    pricing_provider,
+                    strike,
+                    point.expiration,
+                    is_call,
+                ) {
+                    return self
+                        .leg_from_surface_iv(
+                            point,
+                            iv,
+                            vec![PricingConditionTag::OppositeTypeIvFallback],
+                        )
+                        .map(Some);
+                }
+                Ok(None)
+            }
+            MissingQuotePolicy::SameDaySameTypePrint => {
+                if let Some(iv) = same_day_surface.and_then(|surface| {
+                    pricing_provider.get_iv(surface, strike.value(), point.expiration, is_call)
+                }) {
+                    return self
+                        .leg_from_surface_iv(
+                            point,
+                            iv,
+                            vec![PricingConditionTag::SameDaySameTypeFallback],
+                        )
+                        .map(Some);
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    /// The density policy: a print that is fresh for the chain's density is the price; else
+    /// the surface; else the stale print; else parity; else an error (RS-0.12, pricing study).
+    fn price_leg_by_density(
+        &self,
+        fill: &DensityFill,
+        strike: &Strike,
+        p: &PricingPoint,
+        chain: &[OptionBar],
+        iv_surface: Option<&IVSurface>,
+        same_day_surface: Option<&IVSurface>,
+        provider: &dyn PricingIVProvider,
+    ) -> Result<LegPricing, PricingError> {
+        let now = TradingTimestamp::from_datetime_utc(p.time).to_nanos();
+
+        // Chain density: contracts with a valid positive finite print in the last `density_window` minutes
+        // (`chain` holds one row per contract from `last_prints_within`).
+        let density_window = i64::from(fill.density_window_minutes) * NANOS_PER_MINUTE;
+        let density = chain
+            .iter()
+            .filter(|b| {
+                let valid_close = b.close.is_some_and(|v| v.is_finite() && v > 0.0);
+                let fresh = closed_ns(b).is_some_and(|t| t <= now && now - t <= density_window);
+                valid_close && fresh
+            })
+            .count();
+
+        // The contract's latest print and its age
+        let is_call = p.option_type == CallPut::Call;
+        let print = latest_valid_print(chain, p.strike, p.expiration, p.option_type, now);
+
+        let max_age = i64::from(fill.max_print_age_minutes(density)) * NANOS_PER_MINUTE;
+        if let Some((price, age)) = print {
+            if age <= max_age {
+                return self.leg_from_print(p, price, PriceSource::Print);
+            }
+        }
+
+        let deep_itm_contract = DeepItmContract {
+            strike: p.strike,
+            expiration: p.expiration,
+            option_type: p.option_type,
+            spot: p.spot,
+            ttm: p.ttm,
+            risk_free_rate: self.bs_config.risk_free_rate,
+        };
+        if let Some(deep_itm_result) = try_price_deep_itm(
+            self.condition_pricing.deep_itm_policy,
+            &deep_itm_contract,
+            iv_surface,
+        ) {
+            return deep_itm_result;
+        }
+
+        if let Some(iv) =
+            iv_surface.and_then(|s| provider.get_iv(s, strike.value(), p.expiration, is_call))
+        {
+            return self.leg_from_surface_iv(p, iv, Vec::new());
+        }
+        if let Some((price, _)) = print {
+            return self.leg_from_print(p, price, PriceSource::StalePrint);
+        }
+        if let Some(parity) = self.try_put_call_parity(p, chain, max_age) {
+            return Ok(parity);
+        }
+        if let Some(leg) =
+            self.try_missing_quote_fallback(strike, p, iv_surface, same_day_surface, provider)?
+        {
+            return Ok(leg);
+        }
+        Err(PricingError::InvalidIV(format!(
+            "Cannot price {} strike {} expiration {}: no print, no surface point, no parity",
+            if is_call { "call" } else { "put" },
+            p.strike,
+            p.expiration
+        )))
+    }
+
+    /// The leg priced by Black-Scholes at `iv` read off the surface
+    fn leg_from_surface_iv(
+        &self,
+        p: &PricingPoint,
+        iv: f64,
+        conditions: Vec<PricingConditionTag>,
+    ) -> Result<LegPricing, PricingError> {
+        let is_call = p.option_type == CallPut::Call;
+        let r = self.bs_config.risk_free_rate;
+        let price = bs_price(p.spot, p.strike, p.ttm, iv, is_call, r).ok_or_else(|| {
+            PricingError::InvalidPrice(format!(
+                "estimated price inputs invalid (spot={}, strike={}, ttm={}, iv={iv})",
+                p.spot, p.strike, p.ttm
+            ))
+        })?;
+        let greeks = bs_greeks(p.spot, p.strike, p.ttm, iv, is_call, r);
+        Ok(LegPricing {
+            price: PerShare::new(price_to_decimal(price, "estimated price")?),
+            iv: Some(iv),
+            greeks,
+            expiration: p.expiration,
+            source: PriceSource::Surface,
+            conditions,
+        })
+    }
+
+    /// The leg priced at a traded `market_price`, with the IV and Greeks it implies
+    fn leg_from_print(
+        &self,
+        p: &PricingPoint,
+        market_price: f64,
+        source: PriceSource,
+    ) -> Result<LegPricing, PricingError> {
+        if !market_price.is_finite() || market_price <= 0.0 {
+            return Err(PricingError::InvalidPrice(format!(
+                "market price: {market_price}"
+            )));
+        }
+        let (spot_price, strike_f64, ttm, expiration) = (p.spot, p.strike, p.ttm, p.expiration);
+        let is_call = p.option_type == CallPut::Call;
+        let iv = bs_implied_volatility(
+            market_price,
+            spot_price,
+            strike_f64,
+            ttm,
+            is_call,
+            &self.bs_config,
+        );
+
+        if iv.is_none() {
+            debug!(
+                symbol = p.symbol,
+                strike = strike_f64,
+                expiration = %expiration,
+                option_type = if is_call { "call" } else { "put" },
+                market_price = market_price,
+                spot = spot_price,
+                pricing_time = %p.time,
+                ttm = ttm,
+                "Market IV computation failed; leaving Greeks as None"
+            );
+        }
+
+        let greeks = iv.and_then(|vol| {
+            bs_greeks(
+                spot_price,
+                strike_f64,
+                ttm,
+                vol,
+                is_call,
+                self.bs_config.risk_free_rate,
+            )
+        });
+
+        Ok(LegPricing {
+            price: PerShare::new(price_to_decimal(market_price, "market price")?),
+            iv,
+            greeks,
+            expiration,
+            source,
+            conditions: Vec::new(),
+        })
+    }
+
+    /// Try to derive option price using put-call parity when market data is missing.
+    ///
+    /// Put-call parity: C - P = S - K × e^(-rT)
+    /// - If we need call price but have put: C = P + S - K × e^(-rT)
+    /// - If we need put price but have call: P = C - S + K × e^(-rT)
+    fn try_put_call_parity(
+        &self,
+        p: &PricingPoint,
+        chain: &[OptionBar],
+        max_age_ns: i64,
+    ) -> Option<LegPricing> {
+        let opposite_type = match p.option_type {
+            CallPut::Call => CallPut::Put,
+            CallPut::Put => CallPut::Call,
+        };
+
+        let now_ns = TradingTimestamp::from_datetime_utc(p.time).to_nanos();
+        let (opposite_price, age_ns) =
+            latest_valid_print(chain, p.strike, p.expiration, opposite_type, now_ns)?;
+        if age_ns > max_age_ns {
+            return None;
+        }
+
+        // Calculate discount factor
+        let discount = (-self.bs_config.risk_free_rate * p.ttm).exp();
+        let pv_strike = p.strike * discount;
+
+        // Apply put-call parity
+        let derived_price = match p.option_type {
+            CallPut::Call => {
+                // C = P + S - K × e^(-rT)
+                opposite_price + p.spot - pv_strike
+            }
+            CallPut::Put => {
+                // P = C - S + K × e^(-rT)
+                opposite_price - p.spot + pv_strike
+            }
+        };
+
+        if !derived_price.is_finite() || derived_price <= 0.0 {
+            return None;
+        }
+
+        let is_call = p.option_type == CallPut::Call;
+        let iv = bs_implied_volatility(
+            derived_price,
+            p.spot,
+            p.strike,
+            p.ttm,
+            is_call,
+            &self.bs_config,
+        );
+
+        let greeks = iv.and_then(|vol| {
+            bs_greeks(
+                p.spot,
+                p.strike,
+                p.ttm,
+                vol,
+                is_call,
+                self.bs_config.risk_free_rate,
+            )
+        });
+
+        Some(LegPricing {
+            price: PerShare::new(price_to_decimal(derived_price, "parity price").ok()?),
+            iv,
+            greeks,
+            expiration: p.expiration,
+            source: PriceSource::Parity,
+            conditions: vec![PricingConditionTag::PutCallParityPrice],
+        })
+    }
+
+    /// Validate that an option has not expired
+    ///
+    /// # Errors
+    /// Returns `PricingError::OptionExpired` if the option has expired
+    /// (time to expiry is negative or zero)
+    fn validate_not_expired(
+        &self,
+        expiration: NaiveDate,
+        pricing_time: DateTime<Utc>,
+    ) -> Result<f64, PricingError> {
+        let ttm = self.calculate_ttm(pricing_time, expiration);
+
+        if ttm <= 0.0 {
+            tracing::error!(
+                expiration = %expiration,
+                pricing_time = %pricing_time,
+                ttm = ttm,
+                "FATAL: Attempted to price expired option. This indicates a bug in expiration selection."
+            );
+            return Err(PricingError::OptionExpired {
+                expiration,
+                pricing_time,
+                ttm,
+            });
+        }
+
+        Ok(ttm)
+    }
+
+    pub(crate) fn calculate_ttm(&self, from: DateTime<Utc>, to_date: NaiveDate) -> f64 {
+        let from_ts = TradingTimestamp::from_datetime_utc(from);
+        let to_date_trading = TradingDate::from_naive_date(to_date);
+        from_ts.time_to_expiry(&to_date_trading, &self.market_close)
+    }
+}
+
+impl Default for SpreadPricer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests;

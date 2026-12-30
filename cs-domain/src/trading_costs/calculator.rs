@@ -68,26 +68,12 @@ pub trait TradingCostCalculator: Send + Sync {
     }
 }
 
-/// Marker trait for cost calculators that can be cloned
-///
-/// This allows creating boxed cost calculators that can be cloned
-/// for use across multiple threads or contexts.
-#[allow(dead_code)]
-pub trait ClonableCostCalculator: TradingCostCalculator {
-    /// Clone into a boxed trait object
-    fn clone_box(&self) -> Box<dyn TradingCostCalculator>;
-}
-
-impl<T: TradingCostCalculator + Clone + 'static> ClonableCostCalculator for T {
-    fn clone_box(&self) -> Box<dyn TradingCostCalculator> {
-        Box::new(self.clone())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trading_costs::{LegContext, TradeSide, TradeType, TradingCostBreakdown};
+    use crate::trading_costs::{LegContext, TradeSide, TradingCostBreakdown};
+    use crate::value_objects::StructureKind;
+    use crate::PerShare;
     use chrono::Utc;
     use rust_decimal_macros::dec;
 
@@ -128,13 +114,13 @@ mod tests {
 
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(2.50), None),
-                LegContext::long(dec!(2.50), None),
+                LegContext::long(PerShare::new(dec!(2.50)), None),
+                LegContext::long(PerShare::new(dec!(2.50)), None),
             ],
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Straddle,
+            StructureKind::Straddle,
         );
 
         let entry = calc.entry_cost(&ctx);

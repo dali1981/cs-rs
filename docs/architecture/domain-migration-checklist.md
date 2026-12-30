@@ -16,14 +16,14 @@ See the vocabulary doc for what "canonical" means per concept.
 |---------|-----------|-------------------|-----------------|-----------------|----------|-------|
 | `EarningsEvent` | ✅ Yes | ⚠️ Yes — `date`, `time` in stale test mocks | ❌ No | N/A | **High** | Test mocks in `cs-domain/src/rules/event.rs` and `cs-backtest/src/rules/evaluator.rs` use old field names |
 | `EarningsTime` | ✅ Yes | ❌ No | N/A | N/A | Low | Stable — 3 clean variants |
-| `TradingCampaign` | ✅ Yes | ❌ No | ❌ No | N/A | Medium | Older tests construct directly without `multi_leg_strategy_config` — works today but fragile |
+| `TradingCampaign` | 🗑️ Retired | ❌ No | — | — | — | Deleted in `one-execution-path` S01 (`DOM-01`, `DOM-10`, `DOM-15`) |
 | `TradeDirection` | ✅ Yes | ❌ No | N/A | N/A | Low | Stable — 2 clean variants |
 | `Greeks` | ✅ Yes | ❌ No | N/A | N/A | Low | Clean; `PositionGreeks` wrapper is correct |
-| `TradeIntent` | ❌ Does not exist | N/A | N/A | N/A | Deferred | Closest current equivalent: `TradeOpportunity` |
-| `ExecutedTrade` | ❌ Does not exist | N/A | N/A | N/A | Deferred | Closest: `CalendarSpreadResult` etc. in `entities.rs` |
+| `TradeIntent` | ❌ Does not exist | N/A | N/A | N/A | Deferred | Legacy `TradeOpportunity` deleted in `one-execution-path` S02 |
+| `ExecutedTrade` | ❌ Does not exist | N/A | N/A | N/A | Deferred | Sole completed-trade record: `StructuredTradeResult` (legacy `*Result` types deleted in `one-execution-path` S02) |
 | `TradeAccounting` | ✅ Yes | ❌ No | ✅ Factory methods | N/A | Low | Well-designed — factory pattern already in place |
-| `BacktestCommand` | ⚠️ Partial | `data_dir` deprecated in `BacktestConfig` | ✅ `BacktestConfigBuilder` | ❌ No — `BacktestConfig` is DTO/domain hybrid | **High** | ADR-0003 target |
-| `CampaignCommand` | ⚠️ Partial | ❌ No | ✅ `CampaignConfigBuilder` | ❌ No — `CampaignConfig` is DTO/domain hybrid | **High** | ADR-0003 target |
+| `BacktestCommand` | ✅ Yes | ❌ No | ✅ `BacktestConfigBuilder` | ✅ Single boundary (`one-execution-path` S04) | Low | `BacktestConfig` (zero infra fields) + `cs_app::{DataSourceConfig, EarningsSourceConfig, RecordedRunConfig}` |
+| `CampaignCommand` | 🗑️ Retired | ❌ No | — | — | — | Deleted in `one-execution-path` S01 (`APP-01`, `APP-02`) |
 
 ---
 
@@ -48,57 +48,29 @@ and the infrastructure adapter mapping function.
 
 ---
 
-#### 2. Split `BacktestConfig` into DTO + application command
+#### 2. ~~Split `BacktestConfig` into DTO + application command~~ *(Collapsed in `one-execution-path` S04)*
 
-**Scope:** Separate the parsing/IO concerns from the domain intent.
-
-**Files to touch:**
-- `cs-backtest/src/config/mod.rs` — extract domain fields into `RunBacktestCommand`
-- `cs-cli/src/config/builder.rs` — produce `RunBacktestCommand` from CLI args
-- `cs-backtest/src/backtest_use_case.rs` — consume `RunBacktestCommand` instead of `BacktestConfig`
-
-**Acceptance:** `BacktestConfig` contains only serialization fields (TOML-parseable).
-`RunBacktestCommand` contains no `PathBuf`, no `Option<String>` timing fields.
-
-**Linked ADR:** ADR-0003
+Per `SPEC-one-execution-path.md` R5, the separate command shim was removed instead of duplicating `BacktestConfig`. `BacktestConfig` (zero infrastructure fields) is the sole application boundary; `DataSourceConfig`, `EarningsSourceConfig`, and `RecordedRunConfig` live in `cs-app`.
 
 ---
 
-#### 3. Split `CampaignConfig` into DTO + application command
+#### 3. ~~Split `CampaignConfig` into DTO + application command~~ *(Retired in `one-execution-path` S01)*
 
-**Scope:** Same pattern as `BacktestConfig`.
-
-**Files to touch:**
-- `cs-backtest/src/campaign_config.rs` — extract domain fields
-- `cs-cli/src/config/campaign_builder.rs` — produce campaign command from CLI args
-- `cs-backtest/src/campaign_use_case.rs` — consume command instead of config
-
-**Acceptance:** `CampaignConfig.data_dir` and `CampaignConfig.earnings_source` are in the
-DTO only. `OptionStrategy`, `PeriodPolicy`, `ExpirationPolicy` flow through a typed command.
-
-**Linked ADR:** ADR-0003
+`cs campaign`, `CampaignConfig`, `CampaignConfigBuilder`, and `CampaignUseCase` were deleted in `one-execution-path` S01 (`APP-01`, `APP-02`).
 
 ---
 
 ### Medium — after High items
 
-#### 4. Introduce `TradingCampaignBuilder`
+#### 4. ~~Introduce `TradingCampaignBuilder`~~ *(Retired in `one-execution-path` S01)*
 
-**Scope:** Add builder in `cs-domain/src/campaign/`. Update tests that construct directly.
-
-**Files to touch:**
-- `cs-domain/src/campaign/campaign.rs` — add builder or separate `builders` module
-- `cs-domain/src/campaign/campaign.rs` test section — migrate test construction
-
-**Linked ADR:** ADR-0005
+`TradingCampaign` and `TradingCampaignBuilder` were deleted in `one-execution-path` S01 (`DOM-01`, `DOM-10`, `DOM-15`).
 
 ---
 
-#### 5. Remove `BacktestConfig.data_dir` deprecated field
+#### 5. ~~Remove `BacktestConfig.data_dir` deprecated field~~ *(Completed in `one-execution-path` S04)*
 
-**Scope:** Remove after confirming no config files in production use the old key.
-
-**Prerequisite:** Step 2 above completed. Verify with `rg "data_dir" configs/`.
+Removed from `cs-backtest/src/config/mod.rs` and `cs-cli/src/config/app.rs` in `one-execution-path` S04 (`APP-04`, R5). Legacy JSON payloads containing `"data_dir"` still deserialize cleanly.
 
 **Acceptance:** `#[serde(skip_serializing_if = "Option::is_none")] pub data_dir` removed.
 
@@ -108,29 +80,17 @@ DTO only. `OptionStrategy`, `PeriodPolicy`, `ExpirationPolicy` flow through a ty
 
 #### 6. Define `TradeIntent`
 
-**Decision needed:** Does `TradeOpportunity` become `TradeIntent`, or is `TradeIntent` a
-new type that wraps or replaces it?
-
-**Current state:** `TradeOpportunity` in `cs-domain/src/entities.rs` carries market data
-fields used for strike selection. It is not yet a clean "intent to trade" object.
-
-**Approach when ready:** Create `TradeIntent` in Execution context, deprecate `TradeOpportunity`
-if it fully replaces it, or keep `TradeOpportunity` as the Market Data input and `TradeIntent`
-as the Execution decision.
+**Current state:** Legacy `TradeOpportunity` was deleted alongside the legacy trade structs in
+`one-execution-path` S02. Any future `TradeIntent` design starts from `StructuredTrade` /
+`VehicleSpec`.
 
 ---
 
 #### 7. Define `ExecutedTrade`
 
-**Decision needed:** Should the `*Result` types (`CalendarSpreadResult`, etc.) be split into
-an execution record and an accounting record, or does `ExecutedTrade` simply wrap them?
-
-**Current state:** `CalendarSpreadResult` in `entities.rs` contains both execution fields
-(entry/exit prices, leg details) and PnL fields. It crosses the Execution/Accounting boundary.
-
-**Approach when ready:** Introduce `ExecutedTrade` as an Execution output. Pass it to
-Accounting, which computes `TradePnlRecord` from it. The `*Result` types become aliases or
-are renamed.
+**Current state:** The 8 legacy `*Result` structs were deleted in `one-execution-path` S02;
+flat `StructuredTradeResult` (Model A) is now the sole completed-trade result type. Decomposition
+into an execution envelope + accounting record (Models B/C) remains deferred.
 
 ---
 

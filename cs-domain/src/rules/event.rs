@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 ///
 /// These rules are evaluated first, before any market data is loaded,
 /// making them very cheap to evaluate.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EventRule {
     /// Minimum market capitalization
     MinMarketCap {
@@ -35,7 +35,7 @@ impl EventRule {
     pub fn eval(&self, event: &EarningsEvent) -> bool {
         match self {
             Self::MinMarketCap { threshold } => {
-                event.market_cap.map_or(false, |cap| cap >= *threshold)
+                event.market_cap.is_some_and(|cap| cap >= *threshold)
             }
             Self::Symbols { include } => include
                 .iter()

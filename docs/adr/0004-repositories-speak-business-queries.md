@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-04-07
+Amended 2026-12-28: `OptionsDataRepository` is now `OptionChainRepository` + `OptionBarRepository`; expiration and strike listing are the pure helpers `available_expirations` / `available_strikes`. The text below describes the older trait.
 
 ## Context
 

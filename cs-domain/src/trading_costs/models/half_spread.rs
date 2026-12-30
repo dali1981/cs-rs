@@ -6,10 +6,10 @@
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
-use super::CONTRACT_MULTIPLIER;
 use crate::trading_costs::{
     TradeSide, TradingContext, TradingCost, TradingCostBreakdown, TradingCostCalculator,
 };
+use crate::CONTRACT_MULTIPLIER;
 
 /// Half-spread model (most realistic)
 ///
@@ -49,7 +49,7 @@ impl HalfSpreadSlippage {
         Self {
             spread_pct,
             min_spread: dec!(0.01), // $0.01 minimum spread
-            multiplier: CONTRACT_MULTIPLIER,
+            multiplier: CONTRACT_MULTIPLIER as u32,
         }
     }
 
@@ -80,6 +80,9 @@ impl HalfSpreadSlippage {
 
     /// Calculate half spread for a given price
     fn half_spread(&self, price: Decimal) -> Decimal {
+        if !self.spread_pct.is_finite() || self.spread_pct < 0.0 {
+            return Decimal::ZERO;
+        }
         let spread_pct_decimal = Decimal::try_from(self.spread_pct).unwrap_or(Decimal::ZERO);
         let full_spread = price.abs() * spread_pct_decimal;
         let spread = full_spread.max(self.min_spread);
@@ -93,7 +96,7 @@ impl TradingCostCalculator for HalfSpreadSlippage {
         let leg_cost: Decimal = context
             .legs
             .iter()
-            .map(|leg| self.half_spread(leg.price))
+            .map(|leg| self.half_spread(leg.price.value()))
             .sum();
 
         let total =
@@ -134,7 +137,9 @@ impl Default for HalfSpreadSlippage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trading_costs::{LegContext, TradeType};
+    use crate::trading_costs::LegContext;
+    use crate::value_objects::StructureKind;
+    use crate::PerShare;
     use chrono::Utc;
 
     #[test]
@@ -142,11 +147,11 @@ mod tests {
         let calc = HalfSpreadSlippage::new(0.04); // 4% spread
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(3.00), None)],
+            vec![LegContext::long(PerShare::new(dec!(3.00)), None)],
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Single,
+            StructureKind::Straddle,
         );
 
         let entry = calc.entry_cost(&ctx);
@@ -161,13 +166,13 @@ mod tests {
 
         let ctx = TradingContext::new(
             vec![
-                LegContext::long(dec!(2.50), None), // Call
-                LegContext::long(dec!(2.50), None), // Put
+                LegContext::long(PerShare::new(dec!(2.50)), None), // Call
+                LegContext::long(PerShare::new(dec!(2.50)), None), // Put
             ],
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Straddle,
+            StructureKind::Straddle,
         );
 
         let entry = calc.entry_cost(&ctx);
@@ -181,11 +186,11 @@ mod tests {
         let calc = HalfSpreadSlippage::new(0.04);
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(3.00), None)],
+            vec![LegContext::long(PerShare::new(dec!(3.00)), None)],
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Single,
+            StructureKind::Straddle,
         );
 
         let round_trip = calc.round_trip_cost(&ctx, &ctx);
@@ -199,11 +204,11 @@ mod tests {
         let calc = HalfSpreadSlippage::new(0.04);
 
         let ctx = TradingContext::new(
-            vec![LegContext::long(dec!(0.05), None)], // Very cheap option
+            vec![LegContext::long(PerShare::new(dec!(0.05)), None)], // Very cheap option
             "TEST".to_string(),
             100.0,
             Utc::now(),
-            TradeType::Single,
+            StructureKind::Straddle,
         );
 
         let entry = calc.entry_cost(&ctx);

@@ -47,9 +47,11 @@ use super::TradingCostCalculator;
 /// per_contract = "0.65"
 /// ```
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(tag = "model", rename_all = "snake_case")]
+#[serde(tag = "model", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Default)]
 pub enum TradingCostConfig {
     /// No costs
+    #[default]
     None,
 
     /// Fixed cost per leg
@@ -118,10 +120,12 @@ fn default_max_spread() -> f64 {
 /// Preset cost configurations
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum CostPreset {
     /// Tight markets, low costs
     Tight,
     /// Normal market conditions
+    #[default]
     Normal,
     /// Wide spreads, illiquid
     Wide,
@@ -136,6 +140,43 @@ pub enum CostPreset {
 }
 
 impl TradingCostConfig {
+    /// Validate that all floating-point cost parameters are finite and non-negative.
+    pub fn validate(&self) -> Result<(), String> {
+        let check = |name: &str, v: f64| -> Result<(), String> {
+            if !v.is_finite() || v < 0.0 {
+                return Err(format!(
+                    "[trading_costs] {name} must be a finite number, 0 or more (got {v})"
+                ));
+            }
+            Ok(())
+        };
+        match self {
+            Self::IvBased {
+                base_spread_pct,
+                iv_multiplier,
+                max_spread_pct,
+            } => {
+                check("base_spread_pct", *base_spread_pct)?;
+                check("iv_multiplier", *iv_multiplier)?;
+                check("max_spread_pct", *max_spread_pct)?;
+            }
+            Self::HalfSpread { spread_pct } => check("spread_pct", *spread_pct)?,
+            Self::Composite {
+                slippage,
+                commission,
+            } => {
+                slippage.validate()?;
+                commission.validate()?;
+            }
+            Self::None
+            | Self::FixedPerLeg { .. }
+            | Self::Percentage { .. }
+            | Self::Commission { .. }
+            | Self::Preset { .. } => {}
+        }
+        Ok(())
+    }
+
     /// Build the calculator from config
     pub fn build(&self) -> Box<dyn TradingCostCalculator> {
         match self {
@@ -228,18 +269,6 @@ impl CostPreset {
             Self::Tastytrade => Box::new(CompositeCostCalculator::tastytrade()),
             Self::IvSensitive => Box::new(IVBasedSlippage::moderate()),
         }
-    }
-}
-
-impl Default for TradingCostConfig {
-    fn default() -> Self {
-        Self::None // Explicit opt-in for costs
-    }
-}
-
-impl Default for CostPreset {
-    fn default() -> Self {
-        Self::Normal
     }
 }
 

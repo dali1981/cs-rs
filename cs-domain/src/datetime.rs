@@ -1,4 +1,4 @@
-use chrono::{DateTime, Duration, NaiveDate, NaiveTime, TimeZone, Timelike, Utc};
+use chrono::{DateTime, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::America::New_York;
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
@@ -9,17 +9,21 @@ pub const EASTERN: Tz = New_York;
 /// Convert Eastern time to UTC
 ///
 /// Takes a date and time in US Eastern timezone and returns the equivalent UTC datetime.
-/// Automatically handles EST/EDT transitions.
-///
-/// # Panics
-/// Panics if the time is ambiguous (during DST transition). This should not happen
-/// for typical market hours (9:30 AM - 4:00 PM ET).
+/// Automatically handles EST/EDT transitions. A local time that happens twice (the autumn
+/// overlap) is read as its first occurrence; one that does not exist (the spring gap) is read
+/// as the instant the clock jumps to. Neither panics.
 pub fn eastern_to_utc(date: NaiveDate, time: NaiveTime) -> DateTime<Utc> {
     let naive_dt = date.and_time(time);
     EASTERN
         .from_local_datetime(&naive_dt)
-        .single()
-        .expect("Unambiguous Eastern time")
+        .earliest()
+        // in a gap: one hour later is a real local time
+        .or_else(|| {
+            EASTERN
+                .from_local_datetime(&(naive_dt + Duration::hours(1)))
+                .earliest()
+        })
+        .expect("a local time one hour later than a DST gap exists")
         .with_timezone(&Utc)
 }
 
@@ -46,6 +50,9 @@ pub struct MarketTime {
 }
 
 // Constants
+/// Days in the year used to turn calendar time into years (act/365). One value for
+/// the whole workspace; `cs_analytics::YEAR_DAYS` must equal it (pinned in cs-pricing).
+pub const YEAR_DAYS: f64 = 365.0;
 const NANOS_PER_SECOND: i64 = 1_000_000_000;
 const NANOS_PER_DAY: i64 = 86_400 * NANOS_PER_SECOND;
 
@@ -105,11 +112,10 @@ impl TradingDate {
         TradingTimestamp::from_datetime_utc(utc_datetime)
     }
 
-    /// Combine with NaiveTime to create timestamp
+    /// Combine with an Eastern time of day to create a timestamp, as
+    /// `with_time` does. It used to add the time to UTC midnight (RS-3.7).
     pub fn with_naive_time(&self, time: NaiveTime) -> TradingTimestamp {
-        let day_nanos = (self.0 as i64) * NANOS_PER_DAY;
-        let time_nanos = time.num_seconds_from_midnight() as i64 * NANOS_PER_SECOND;
-        TradingTimestamp(day_nanos + time_nanos)
+        TradingTimestamp::from_datetime_utc(eastern_to_utc(self.to_naive_date(), time))
     }
 }
 
@@ -144,7 +150,16 @@ impl TradingTimestamp {
         let expiry_ts = expiry.with_time(market_close);
         let diff_nanos = expiry_ts.0 - self.0;
         let diff_seconds = diff_nanos as f64 / NANOS_PER_SECOND as f64;
-        diff_seconds / (365.25 * 86400.0)
+        diff_seconds / (YEAR_DAYS * 86400.0)
+    }
+
+    /// Years from `at` to 16:00 ET on `expiration`, on the pricer's act/365 clock;
+    /// zero or less once the option has expired.
+    pub fn years_to_market_close_expiry(at: DateTime<Utc>, expiration: NaiveDate) -> f64 {
+        Self::from_datetime_utc(at).time_to_expiry(
+            &TradingDate::from_naive_date(expiration),
+            &MarketTime::MARKET_CLOSE,
+        )
     }
 
     /// Time between two timestamps in hours
@@ -203,6 +218,13 @@ impl MarketTime {
         minute: 0,
     };
 
+    /// Early close: 1:00 PM ET, the NYSE close on the day after Thanksgiving
+    /// and on July 3 and December 24 when they trade
+    pub const EARLY_CLOSE: MarketTime = MarketTime {
+        hour: 13,
+        minute: 0,
+    };
+
     pub fn new(hour: u32, minute: u32) -> Self {
         Self { hour, minute }
     }
@@ -238,6 +260,29 @@ impl std::fmt::Display for MarketTime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::Timelike;
+
+    /// 02:30 ET on 2025-03-09 does not exist (the clock jumps 02:00 -> 03:00); 01:30 ET on
+    /// 2025-11-02 happens twice. Both used to panic.
+    #[test]
+    fn eastern_to_utc_resolves_dst_gaps_and_overlaps() {
+        let at = |m, d, h, min| {
+            eastern_to_utc(
+                NaiveDate::from_ymd_opt(2025, m, d).unwrap(),
+                NaiveTime::from_hms_opt(h, min, 0).unwrap(),
+            )
+        };
+        // the gap reads as the instant the clock jumps to: 03:30 EDT = 07:30Z
+        assert_eq!(
+            at(3, 9, 2, 30),
+            Utc.with_ymd_and_hms(2025, 3, 9, 7, 30, 0).unwrap()
+        );
+        // the overlap reads as its first occurrence: 01:30 EDT = 05:30Z
+        assert_eq!(
+            at(11, 2, 1, 30),
+            Utc.with_ymd_and_hms(2025, 11, 2, 5, 30, 0).unwrap()
+        );
+    }
 
     #[test]
     fn test_eastern_to_utc_est() {
@@ -308,6 +353,16 @@ mod tests {
         assert_eq!(dt.minute(), 35);
     }
 
+    /// 10:00 ET on 2025-06-20 (EDT) is 14:00 UTC, not 10:00 UTC (RS-3.7)
+    #[test]
+    fn with_naive_time_reads_eastern() {
+        let date = TradingDate::from_ymd(2025, 6, 20).unwrap();
+        let dt = date
+            .with_naive_time(NaiveTime::from_hms_opt(10, 0, 0).unwrap())
+            .to_datetime_utc();
+        assert_eq!((dt.hour(), dt.minute()), (14, 0));
+    }
+
     #[test]
     fn test_unix_epoch() {
         let epoch = TradingDate::from_ymd(1970, 1, 1).unwrap();
@@ -333,7 +388,7 @@ mod tests {
         let entry_ts = nov_3.with_time(&entry_time);
         let ttm = entry_ts.time_to_expiry(&nov_21, &exit_time);
 
-        // Should be approximately 18.27 days / 365.25 = ~0.05 years
+        // Should be approximately 18.27 days / 365 = ~0.05 years
         // (18 days + 6h25m from 09:35 to 16:00)
         assert!(ttm > 0.04 && ttm < 0.06);
     }

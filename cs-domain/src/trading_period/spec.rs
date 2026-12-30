@@ -23,7 +23,7 @@ pub enum TimingError {
 ///
 /// This is the "template" that gets resolved into a concrete `TradingPeriod`
 /// when provided with the necessary context (e.g., earnings event).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TradingPeriodSpec {
     /// Enter N days before earnings, exit M days before
     ///
@@ -445,6 +445,31 @@ mod tests {
             NaiveDate::from_ymd_opt(2025, 10, 30).unwrap(), // Thursday
             EarningsTime::AfterMarketClose,
         )
+    }
+
+    /// FRO reported 2024-11-27 after the close: the exit skips Thanksgiving
+    /// and trades at the 13:00 ET early close on the 29th, not 15:55 (RS-3.1)
+    #[test]
+    fn cross_earnings_exit_skips_thanksgiving_and_stops_at_early_close() {
+        let spec = TradingPeriodSpec::CrossEarnings {
+            entry_days_before: 1,
+            exit_days_after: 1,
+            entry_time: NaiveTime::from_hms_opt(15, 55, 0).unwrap(),
+            exit_time: NaiveTime::from_hms_opt(15, 55, 0).unwrap(),
+        };
+        let event = EarningsEvent::new(
+            "FRO".to_string(),
+            NaiveDate::from_ymd_opt(2024, 11, 27).unwrap(),
+            EarningsTime::AfterMarketClose,
+        );
+        let period = spec.build(Some(&event)).unwrap();
+
+        let exit_date = NaiveDate::from_ymd_opt(2024, 11, 29).unwrap();
+        assert_eq!(period.exit_date, exit_date);
+        assert_eq!(
+            period.exit_datetime(),
+            crate::datetime::eastern_to_utc(exit_date, NaiveTime::from_hms_opt(13, 0, 0).unwrap())
+        );
     }
 
     #[test]

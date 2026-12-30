@@ -1,7 +1,9 @@
-use crate::entities::*;
+pub mod expiry_schedule;
+
+pub use expiry_schedule::{ExpiryRule, ExpirySchedule};
+
 use crate::value_objects::*;
-use chrono::NaiveDate;
-use rust_decimal::Decimal;
+use chrono::{DateTime, NaiveDate, Utc};
 use thiserror::Error;
 
 /// Error type for strike selection
@@ -15,6 +17,8 @@ pub enum SelectionError {
     InsufficientExpirations { needed: usize, available: usize },
     #[error("No IV surface for delta-based selection")]
     NoIVSurface,
+    #[error("Volatility fit failed: {0}")]
+    VolFit(String),
     #[error("Spread creation failed: {0}")]
     SpreadCreation(#[from] ValidationError),
     #[error("Unsupported strategy: {0}")]
@@ -58,6 +62,23 @@ pub enum StrategyError {
     UnsupportedStrategy(String),
 }
 
+/// What `min_iv_ratio` compares: a short-dated IV over a long-dated IV (RS-1.7)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IvRatioBasis {
+    /// ATM IV at 7 DTE over ATM IV at 30 DTE, read off the entry surface
+    /// before selection. The same maturities for every event, so one
+    /// threshold means the same thing across events and structures.
+    #[default]
+    #[serde(rename = "atm-7-30")]
+    Atm7Over30,
+    /// The traded calendar's short-leg IV over its long-leg IV at entry
+    /// (`iv_ratio_entry`), checked once the trade is priced. Calendar spreads
+    /// only. The legs' maturities vary by event, from (3, 17) to (25, 80) DTE
+    /// in the 2025-01-27 week.
+    TradedLegs,
+}
+
 /// Trade selection criteria
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct TradeSelectionCriteria {
@@ -65,8 +86,20 @@ pub struct TradeSelectionCriteria {
     pub max_short_dte: i32,
     pub min_long_dte: i32,
     pub max_long_dte: i32,
+    /// Minimum calendar days of remaining maturity required at the planned exit date
+    /// (`expiry - exit_date >= min_exit_dte`).
+    ///
+    /// - `0` (default): contract must at least remain unexpired at `exit_time`
+    ///   (`expiry >= exit_date` when exiting before market close).
+    /// - `>= 1`: skips expiration-day (`0-DTE`) contracts so remaining maturity
+    ///   and tradable volatility remain at exit.
+    #[serde(default)]
+    pub min_exit_dte: i64,
     pub target_delta: Option<f64>,
     pub min_iv_ratio: Option<f64>,
+    /// What `min_iv_ratio` is tested against
+    #[serde(default)]
+    pub min_iv_ratio_basis: IvRatioBasis,
     pub max_bid_ask_spread_pct: Option<f64>,
 }
 
@@ -77,8 +110,10 @@ impl Default for TradeSelectionCriteria {
             max_short_dte: 45,
             min_long_dte: 14,
             max_long_dte: 90,
+            min_exit_dte: 0,
             target_delta: None,
             min_iv_ratio: None,
+            min_iv_ratio_basis: IvRatioBasis::default(),
             max_bid_ask_spread_pct: None,
         }
     }
@@ -87,21 +122,17 @@ impl Default for TradeSelectionCriteria {
 /// Strike matching mode for calendar/diagonal spreads
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum StrikeMatchMode {
     /// Same strike for both legs (true calendar spread)
+    #[default]
     SameStrike,
     /// Same delta for both legs (diagonal spread)
     SameDelta,
 }
 
-impl Default for StrikeMatchMode {
-    fn default() -> Self {
-        Self::SameStrike
-    }
-}
-
 impl StrikeMatchMode {
-    pub fn from_str(s: &str) -> Option<Self> {
+    pub fn parse(s: &str) -> Option<Self> {
         match s.to_lowercase().replace('-', "_").as_str() {
             "same_strike" | "samestrike" | "calendar" => Some(Self::SameStrike),
             "same_delta" | "samedelta" | "diagonal" => Some(Self::SameDelta),
@@ -111,12 +142,18 @@ impl StrikeMatchMode {
 }
 
 /// Criteria for selecting expirations
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExpirationCriteria {
     pub min_short_dte: i32,
     pub max_short_dte: i32,
     pub min_long_dte: i32,
     pub max_long_dte: i32,
+    /// Minimum calendar days of remaining maturity required at the planned exit date
+    /// (`expiry - exit_date >= min_exit_dte`).
+    ///
+    /// Default `0` permits `expiry == exit_date` when exiting before market close;
+    /// values `>= 1` skip `0-DTE` expiration-day contracts.
+    pub min_exit_dte: i64,
 }
 
 impl ExpirationCriteria {
@@ -131,6 +168,32 @@ impl ExpirationCriteria {
             max_short_dte,
             min_long_dte,
             max_long_dte,
+            min_exit_dte: 0,
+        }
+    }
+
+    /// Set the minimum calendar days of remaining maturity required at exit.
+    pub fn with_min_exit_dte(mut self, min_exit_dte: i64) -> Self {
+        self.min_exit_dte = min_exit_dte;
+        self
+    }
+
+    /// Earliest expiration date that is strictly unexpired at `exit_time`
+    /// (`ttm > 0` before 16:00 ET close) and satisfies
+    /// `expiry - exit_date >= min_exit_dte`.
+    pub fn min_expiration_for_exit(&self, exit_time: DateTime<Utc>) -> NaiveDate {
+        expiry_schedule::min_expiration_for_exit_dte(exit_time, self.min_exit_dte)
+    }
+
+    /// Return criteria tightened against `exit_time` (relative to `reference_date`)
+    /// so every selected leg satisfies `expiry >= min_expiration_for_exit(exit_time)`.
+    pub fn tightened_for_exit(&self, reference_date: NaiveDate, exit_time: DateTime<Utc>) -> Self {
+        let min_expiry = self.min_expiration_for_exit(exit_time);
+        let required_dte = (min_expiry - reference_date).num_days() as i32;
+        Self {
+            min_short_dte: self.min_short_dte.max(required_dte),
+            min_long_dte: self.min_long_dte.max(required_dte),
+            ..*self
         }
     }
 }
@@ -142,36 +205,8 @@ impl From<&TradeSelectionCriteria> for ExpirationCriteria {
             max_short_dte: criteria.max_short_dte,
             min_long_dte: criteria.min_long_dte,
             max_long_dte: criteria.max_long_dte,
+            min_exit_dte: criteria.min_exit_dte,
         }
-    }
-}
-
-/// Strike selection result for multi-leg strategies
-#[derive(Debug, Clone)]
-pub struct MultiLegStrikeSelection {
-    pub center_strikes: Vec<Strike>,
-    pub near_strikes: Option<Vec<Strike>>,
-    pub far_strikes: Option<Vec<Strike>>,
-    pub expiration: NaiveDate,
-}
-
-/// Option strategy type (the trade structure)
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OptionStrategy {
-    CalendarSpread,
-    IronButterfly,
-    Straddle,
-    CalendarStraddle,
-    Strangle,
-    Butterfly,
-    Condor,
-    IronCondor,
-}
-
-impl Default for OptionStrategy {
-    fn default() -> Self {
-        Self::CalendarSpread
     }
 }
 
@@ -223,13 +258,128 @@ pub fn select_expirations(
 pub fn find_closest_strike(strikes: &[Strike], target: f64) -> Result<Strike, StrategyError> {
     strikes
         .iter()
-        .min_by(|a, b| {
-            let a_diff = (f64::from(**a) - target).abs();
-            let b_diff = (f64::from(**b) - target).abs();
-            a_diff
-                .partial_cmp(&b_diff)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .copied()
+        .filter_map(|s| Some((*s, (s.to_f64()? - target).abs())))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(strike, _)| strike)
         .ok_or(StrategyError::NoStrikes)
+}
+
+#[cfg(test)]
+mod iv_ratio_basis_tests {
+    use super::*;
+
+    #[test]
+    fn min_iv_ratio_basis_reads_from_toml() {
+        let selection: TradeSelectionCriteria = toml::from_str(
+            r#"
+min_short_dte = 3
+max_short_dte = 45
+min_long_dte = 14
+max_long_dte = 90
+min_iv_ratio = 1.3
+min_iv_ratio_basis = "traded-legs"
+"#,
+        )
+        .unwrap();
+        assert_eq!(selection.min_iv_ratio_basis, IvRatioBasis::TradedLegs);
+
+        let selection: TradeSelectionCriteria = toml::from_str(
+            r#"
+min_short_dte = 3
+max_short_dte = 45
+min_long_dte = 14
+max_long_dte = 90
+min_iv_ratio_basis = "atm-7-30"
+"#,
+        )
+        .unwrap();
+        assert_eq!(selection.min_iv_ratio_basis, IvRatioBasis::Atm7Over30);
+        assert_eq!(selection.min_exit_dte, 0);
+    }
+
+    #[test]
+    fn min_exit_dte_reads_from_toml_and_defaults_to_zero() {
+        let default_sel: TradeSelectionCriteria = toml::from_str(
+            r#"
+min_short_dte = 3
+max_short_dte = 45
+min_long_dte = 14
+max_long_dte = 90
+"#,
+        )
+        .unwrap();
+        assert_eq!(default_sel.min_exit_dte, 0);
+        assert_eq!(ExpirationCriteria::from(&default_sel).min_exit_dte, 0);
+
+        let configured: TradeSelectionCriteria = toml::from_str(
+            r#"
+min_short_dte = 3
+max_short_dte = 45
+min_long_dte = 14
+max_long_dte = 90
+min_exit_dte = 2
+"#,
+        )
+        .unwrap();
+        assert_eq!(configured.min_exit_dte, 2);
+        assert_eq!(ExpirationCriteria::from(&configured).min_exit_dte, 2);
+    }
+
+    #[test]
+    fn expiration_criteria_tightens_for_exit_horizon() {
+        let ymd = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        let ref_date = ymd(2025, 7, 7);
+        // 15:55 EDT (19:55 UTC) on Mon Jul 14 — 5 min before 16:00 EDT close
+        let exit_before_close = ymd(2025, 7, 14).and_hms_opt(19, 55, 0).unwrap().and_utc();
+        // 16:00 EDT (20:00 UTC) on Mon Jul 14 — at market close (0-DTE already expired)
+        let exit_at_close = ymd(2025, 7, 14).and_hms_opt(20, 0, 0).unwrap().and_utc();
+
+        let base = ExpirationCriteria::new(3, 45, 14, 90);
+
+        // min_exit_dte = 0 before close -> permits expiry == exit_date (7 DTE from Jul 7)
+        assert_eq!(
+            base.min_expiration_for_exit(exit_before_close),
+            ymd(2025, 7, 14)
+        );
+        assert_eq!(
+            base.tightened_for_exit(ref_date, exit_before_close)
+                .min_short_dte,
+            7
+        );
+
+        // min_exit_dte = 0 at close -> skips expired Jul 14, requires Jul 15 (8 DTE)
+        assert_eq!(
+            base.min_expiration_for_exit(exit_at_close),
+            ymd(2025, 7, 15)
+        );
+        assert_eq!(
+            base.tightened_for_exit(ref_date, exit_at_close)
+                .min_short_dte,
+            8
+        );
+
+        // min_exit_dte = 1 before close -> skips 0-DTE Jul 14, requires Jul 15 (8 DTE)
+        let dte1 = base.with_min_exit_dte(1);
+        assert_eq!(
+            dte1.min_expiration_for_exit(exit_before_close),
+            ymd(2025, 7, 15)
+        );
+        assert_eq!(
+            dte1.tightened_for_exit(ref_date, exit_before_close)
+                .min_short_dte,
+            8
+        );
+
+        // min_exit_dte = 2 before close -> requires Jul 16 (9 DTE)
+        let dte2 = base.with_min_exit_dte(2);
+        assert_eq!(
+            dte2.min_expiration_for_exit(exit_before_close),
+            ymd(2025, 7, 16)
+        );
+        assert_eq!(
+            dte2.tightened_for_exit(ref_date, exit_before_close)
+                .min_short_dte,
+            9
+        );
+    }
 }

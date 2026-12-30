@@ -2,13 +2,16 @@
 name = "cs-cli"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+authors.workspace = true
 
 [features]
 default = ["full"]
 # Full mode: all data providers available
-full = ["cs-domain/full", "cs-backtest/full"]
-# Demo mode: uses fixture data, no external data dependencies
-demo = ["cs-domain/demo", "cs-backtest/demo"]
+full = ["finq", "ib", "earnings"]
+finq = ["cs-app/finq"]
+ib = ["cs-app/ib"]
+earnings = ["cs-app/earnings"]
 # Non-canonical command and utility surfaces (DAL-153 quarantine)
 experimental-cli = []
 
@@ -16,54 +19,29 @@ experimental-cli = []
 name = "cs"
 path = "src/main.rs"
 
-# Test binaries require full mode (use real data providers)
-[[bin]]
-name = "test_earnings"
-path = "src/bin/test_earnings.rs"
-required-features = ["full", "experimental-cli"]
-
-[[bin]]
-name = "debug_idxx"
-path = "src/bin/debug_idxx.rs"
-required-features = ["full", "experimental-cli"]
-
-[[bin]]
-name = "test_load_idxx"
-path = "src/bin/test_load_idxx.rs"
-required-features = ["full", "experimental-cli"]
-
-[[bin]]
-name = "test_ib_chain_schema"
-path = "src/bin/test_ib_chain_schema.rs"
-required-features = ["full", "experimental-cli"]
-
-[[bin]]
-name = "view_atm_iv"
-path = "src/bin/view_atm_iv.rs"
-required-features = ["full", "experimental-cli"]
-
-[[bin]]
-name = "plot_atm_iv"
-path = "src/bin/plot_atm_iv.rs"
-required-features = ["full", "experimental-cli"]
-
 [dev-dependencies]
 assert_cmd = "2"
 predicates = "3"
 
 [[test]]
 name = "demo_smoke"
-required-features = ["demo"]
+
+[[test]]
+name = "read_failures_stay_loud"
+required-features = ["full"]
 
 [dependencies]
 cs-analytics = { workspace = true }
-cs-domain = { workspace = true, default-features = false }
-cs-backtest = { workspace = true, default-features = false }
+cs-domain = { workspace = true }
+cs-strategy = { workspace = true }
+cs-position = { workspace = true }
+cs-studies = { workspace = true }
+cs-backtest = { workspace = true }
+cs-app = { workspace = true, default-features = false }
 tokio = { workspace = true }
 clap = { workspace = true }
 async-trait = { workspace = true }
 tabled = { workspace = true }
-indicatif = { workspace = true }
 console = { workspace = true }
 dirs = { workspace = true }
 tracing = { workspace = true }
@@ -72,9 +50,6 @@ anyhow = { workspace = true }
 thiserror = { workspace = true }
 serde_json = { workspace = true }
 chrono = { workspace = true }
-finq-core = { workspace = true }
 rust_decimal = { workspace = true }
-polars = { workspace = true }
 figment = { version = "0.10", features = ["toml", "env"] }
 serde = { workspace = true }
-plotters = { version = "0.3", default-features = false, features = ["bitmap_backend", "bitmap_encoder", "line_series", "chrono", "ttf"] }

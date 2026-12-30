@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SPEC — Backtest Pricing Provenance, Selection Horizon, Condition-Tagged Pricing &amp; Attribution</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --ink: #0f172a;
+    --muted: #475569;
+    --border: #e2e8f0;
+    --accent: #1d4ed8;
+    --accent-soft: #eff6ff;
+    --green: #15803d;
+    --green-soft: #f0fdf4;
+    --amber: #b45309;
+    --amber-soft: #fffbeb;
+    --red: #b91c1c;
+    --red-soft: #fef2f2;
+    --purple: #6d28d9;
+    --purple-soft: #f5f3ff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.62;
+    font-size: 15px;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 275px 1fr;
+    min-height: 100vh;
+  }
+  nav.sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 24px 18px;
+    border-right: 1px solid #1e293b;
+  }
+  nav.sidebar h2 {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #94a3b8;
+    margin: 20px 0 8px;
+  }
+  nav.sidebar h2:first-child { margin-top: 0; }
+  nav.sidebar a {
+    display: block;
+    color: #cbd5e1;
+    text-decoration: none;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 13.5px;
+    margin-bottom: 2px;
+  }
+  nav.sidebar a:hover { background: #1e293b; color: #ffffff; }
+  .sidebar-brand {
+    font-weight: 700;
+    font-size: 15.5px;
+    color: #fff;
+    padding-bottom: 14px;
+    border-bottom: 1px solid #1e293b;
+    margin-bottom: 16px;
+  }
+  .sidebar-brand span {
+    display: block;
+    font-weight: 400;
+    font-size: 12px;
+    color: #94a3b8;
+    margin-top: 4px;
+  }
+  main {
+    max-width: 1040px;
+    padding: 36px 44px 80px;
+  }
+  header.hero {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 28px 32px;
+    margin-bottom: 28px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+  header.hero h1 { margin: 0 0 10px; font-size: 25px; line-height: 1.25; }
+  .meta-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .meta-pill {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    padding: 3px 10px;
+    border-radius: 999px;
+  }
+  .lead { color: var(--muted); font-size: 15.5px; margin: 0 0 18px; }
+  .principle-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 10px;
+  }
+  .principle-item {
+    background: var(--amber-soft);
+    border-left: 4px solid var(--amber);
+    padding: 11px 14px;
+    border-radius: 7px;
+    font-size: 13.5px;
+  }
+  .principle-item strong { display: block; color: #78350f; margin-bottom: 2px; }
+
+  section.chapter { margin-top: 40px; }
+  section.chapter > h2 {
+    font-size: 21px;
+    border-bottom: 2px solid var(--border);
+    padding-bottom: 8px;
+    margin-bottom: 18px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 22px 26px;
+    margin-bottom: 20px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  }
+  .card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+  .card-header h3 { margin: 0; font-size: 18px; }
+  .badges { display: flex; gap: 6px; flex-wrap: wrap; }
+  .badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .b-bug { background: var(--green-soft); color: var(--green); border: 1px solid #bbf7d0; }
+  .b-arch { background: var(--purple-soft); color: var(--purple); border: 1px solid #ddd6fe; }
+  .b-policy { background: var(--red-soft); color: var(--red); border: 1px solid #fecaca; }
+  .b-decision { background: var(--accent-soft); color: var(--accent); border: 1px solid #bfdbfe; }
+  .b-warn { background: var(--amber-soft); color: var(--amber); border: 1px solid #fde68a; }
+
+  .glossary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 14px;
+  }
+  .term-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+  }
+  .term-card h4 { margin: 0 0 6px; font-size: 15px; color: var(--accent); }
+  .term-card p { margin: 0; font-size: 14px; color: #334155; }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin: 14px 0;
+  }
+  .subpanel {
+    background: var(--surface-2);
+    border-radius: 8px;
+    padding: 14px 16px;
+    font-size: 14px;
+  }
+  .subpanel h4 {
+    margin: 0 0 8px;
+    font-size: 12.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+  .subpanel.critique { background: var(--red-soft); border: 1px solid #fecaca; }
+  .subpanel.critique h4 { color: var(--red); }
+  .subpanel.proposal { background: var(--green-soft); border: 1px solid #bbf7d0; }
+  .subpanel.proposal h4 { color: var(--green); }
+  .subpanel.example { background: var(--accent-soft); border: 1px solid #bfdbfe; }
+  .subpanel.example h4 { color: var(--accent); }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0;
+    font-size: 13.5px;
+  }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--surface-2); font-weight: 600; color: #334155; }
+  tr:hover td { background: #f8fafc; }
+  code {
+    font-family: var(--mono);
+    font-size: 12.6px;
+    background: #f1f5f9;
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: #0f172a;
+  }
+  .diagram-wrap {
+    margin: 16px 0;
+    padding: 16px;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow-x: auto;
+  }
+  .diagram-caption { font-size: 12.5px; color: var(--muted); margin-top: 8px; text-align: center; }
+  .options-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .opt-box {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 13px 15px;
+    background: #fff;
+    font-size: 13.5px;
+  }
+  .opt-box strong { display: block; margin-bottom: 5px; color: var(--ink); }
+  .opt-box .tag {
+    font-size: 11px;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: var(--accent);
+    letter-spacing: 0.05em;
+  }
+  ul, ol { padding-left: 20px; margin: 6px 0; }
+  li { margin-bottom: 4px; }
+
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    nav.sidebar { position: static; height: auto; }
+    main { padding: 20px; }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="sidebar">
+    <div class="sidebar-brand">
+      work/specs/ SPEC
+      <span>Pricing Provenance, Selection Horizon &amp; P&amp;L Attribution</span>
+    </div>
+    <h2>0. Shared Model</h2>
+    <a href="#sec-0">Glossary &amp; Provenance vs. P&amp;L</a>
+
+    <h2>1–6. Problem Areas &amp; Target Design</h2>
+    <a href="#sec-1">1. Selection Horizon &amp; Exit Maturity</a>
+    <a href="#sec-2">2. Missing-Quote Condition Pricing</a>
+    <a href="#sec-3">3. Deep-ITM Outside Core IV Surface</a>
+    <a href="#sec-4">4. Mechanical Daily P&amp;L Attribution</a>
+    <a href="#sec-5">5. 09:30 ET Snapshot (IT Bug)</a>
+    <a href="#sec-6">6. Iron Butterfly max_loss Track</a>
+
+    <h2>7. Policy Decisions</h2>
+    <a href="#dec-1">D1. Calendar Hedging Trigger</a>
+    <a href="#dec-2">D2. Entry Source &amp; 4-Leg Bounds</a>
+    <a href="#dec-3">D3. Remaining Maturity (min_exit_dte)</a>
+    <a href="#dec-4">D4. Iron Butterfly Wing Scaling</a>
+
+    <h2>8. Staged Work Plan</h2>
+    <a href="#sec-8">Task Groups A–E → work/input/</a>
+  </nav>
+
+  <main>
+    <header class="hero">
+      <div class="meta-row">
+        <span class="meta-pill"><strong>Location:</strong> <code>work/specs/</code></span>
+        <span class="meta-pill"><strong>Status:</strong> Groups A–D Staged in <code>work/active/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/</code> (Group E &amp; §7 Deferred)</span>
+        <span class="meta-pill"><strong>Markdown Twin:</strong> <code>SPEC-backtest-pricing-selection-and-attribution.md</code></span>
+      </div>
+      <h1>Backtest Pricing Provenance, Contract Selection Horizon, Condition-Tagged Pricing &amp; Mechanical P&amp;L Attribution</h1>
+      <p class="lead">
+        Normative design brief incorporating your feedback across all 7 areas. No further Rust changes will be made until we review this spec, agree on the plan, and stage approved task groups into <code>work/input/</code>.
+      </p>
+      <div class="principle-grid">
+        <div class="principle-item">
+          <strong>1. Fail Loud, Never Silent Fallback</strong>
+          Every fallback or alternative pricing rule must be explicitly named, opt-in/configurable (default OFF), and tagged on affected trades.
+        </div>
+        <div class="principle-item">
+          <strong>2. Decouple Provenance from P&amp;L</strong>
+          P&amp;L stays pure and uncoupled. Price/IV <code>source</code> is first-class metadata usable for filtering, slicing, and signal design.
+        </div>
+        <div class="principle-item">
+          <strong>3. Single Factored Invariant</strong>
+          Shared contract-selection rules (remaining maturity at exit) live in <em>one</em> place — never duplicated across strategy files.
+        </div>
+        <div class="principle-item">
+          <strong>4. Isolate Edge Cases &amp; IT Bugs</strong>
+          Deep-ITM options are priced outside the core IV surface; <code>09:30 ET</code> bar-close mismatch is an IT/clock bug, not a trading fallback.
+        </div>
+      </div>
+    </header>
+
+    <!-- =================================================================== -->
+    <!-- SECTION 0: GLOSSARY & PROVENANCE                                    -->
+    <!-- =================================================================== -->
+    <section class="chapter" id="sec-0">
+      <h2>0. Common Glossary &amp; Price Provenance vs. P&amp;L</h2>
+      <p><strong>Core distinction agreed:</strong> Every price or implied volatility has a <em>value</em> and a <em>source</em> (<code>Print</code>, <code>Parity</code>, <code>Surface</code>, or a named condition-pricing tag). <strong>P&amp;L remains a single, pure, uncoupled calculation</strong> — we do not invent artificial engine concepts like "Pure-Print P&amp;L" vs. "Total P&amp;L". Instead, because <code>source</code> is a property on every leg and trade, analysis (or even a trading signal!) can filter or group trades cleanly by whether they entered/exited on a traded print vs. a model valuation.</p>
+
+      <div class="diagram-wrap">
+        <svg viewBox="0 0 880 155" width="100%" height="155" xmlns="http://www.w3.org/2000/svg">
+          <rect x="0" y="0" width="880" height="155" fill="#ffffff"/>
+          <rect x="20" y="25" width="245" height="105" rx="9" fill="#eff6ff" stroke="#bfdbfe"/>
+          <text x="142" y="49" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1d4ed8">Price / IV Observation</text>
+          <text x="36" y="73" font-size="12.5" fill="#1e293b">• value: Decimal / f64</text>
+          <text x="36" y="93" font-size="12.5" fill="#1e293b">• source: Print | Parity | Surface</text>
+          <text x="36" y="113" font-size="12.5" fill="#1e293b">• condition_tag: Option&lt;Tag&gt;</text>
+
+          <path d="M270 77 L325 77" stroke="#64748b" stroke-width="2" marker-end="url(#arr)"/>
+          <defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#64748b"/></marker></defs>
+
+          <rect x="330" y="25" width="235" height="105" rx="9" fill="#f0fdf4" stroke="#bbf7d0"/>
+          <text x="447" y="49" text-anchor="middle" font-size="13.5" font-weight="700" fill="#15803d">Pure Uncoupled P&amp;L</text>
+          <text x="346" y="74" font-size="12.5" fill="#1e293b">• exit_value − entry_cost</text>
+          <text x="346" y="94" font-size="12.5" fill="#1e293b">• Mechanical, uniform math</text>
+          <text x="346" y="114" font-size="12.5" fill="#1e293b">• Zero provenance coupling</text>
+
+          <path d="M570 77 L625 77" stroke="#64748b" stroke-width="2" marker-end="url(#arr)"/>
+
+          <rect x="630" y="25" width="230" height="105" rx="9" fill="#f5f3ff" stroke="#ddd6fe"/>
+          <text x="745" y="49" text-anchor="middle" font-size="13.5" font-weight="700" fill="#6d28d9">Signals &amp; Analysis Filters</text>
+          <text x="646" y="73" font-size="12.5" fill="#1e293b">• Filter by entry/exit source</text>
+          <text x="646" y="93" font-size="12.5" fill="#1e293b">• Signal: traded vs. modeled</text>
+          <text x="646" y="113" font-size="12.5" fill="#1e293b">• Slice by condition_tag</text>
+        </svg>
+        <div class="diagram-caption">Provenance is a first-class attribute of each observation — usable in signals and post-trade slicing — while P&amp;L stays completely uncoupled.</div>
+      </div>
+
+      <div class="glossary-grid">
+        <div class="term-card">
+          <h4><code>Print</code></h4>
+          <p>Observed option trade bar recorded in Polygon within the pricing window for that exact contract (strike, expiry, call/put).</p>
+        </div>
+        <div class="term-card">
+          <h4><code>Parity</code></h4>
+          <p>Derived from an observed trade on the opposite option type (same strike &amp; expiry) via put–call parity <code>C − P = S − K·e<sup>−rT</sup></code>.</p>
+        </div>
+        <div class="term-card">
+          <h4><code>Surface</code></h4>
+          <p>Black–Scholes price using implied volatility interpolated from the stock's volatility surface built across other strikes/expiries.</p>
+        </div>
+        <div class="term-card">
+          <h4><code>condition_tag</code> (Proposed)</h4>
+          <p>Explicit searchable tag attached whenever a non-standard condition-specific pricing strategy triggers (e.g., zero same-type volume or deep-ITM intrinsic pricing), so affected trades can be isolated and audited.</p>
+        </div>
+        <div class="term-card">
+          <h4>Remaining Maturity at Exit (<code>min_exit_dte</code>)</h4>
+          <p>Calendar days left on the contract at the planned exit date: <code>expiry − exit_date</code>. Enforces both contract survival (<code>≥ 0</code>) and optional remaining volatility to trade on at exit (<code>≥ 1</code> or <code>2</code>).</p>
+        </div>
+        <div class="term-card">
+          <h4>Daily P&amp;L Attribution (<code>PositionAttribution</code>)</h4>
+          <p>Day-by-day Greek P&amp;L decomposition (Delta, Hedge Delta, Gamma, Theta, Vega, Unexplained) over the holding period, run mechanically for hedged and unhedged positions alike.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- SECTIONS 1-6: DETAILED SPECS                                        -->
+    <!-- =================================================================== -->
+    <section class="chapter" id="specs">
+      <h2>1–6. Detailed Problem Formulations &amp; Target Specifications</h2>
+
+      <!-- 1 -->
+      <div class="card" id="sec-1">
+        <div class="card-header">
+          <h3>1. Contract Selection Horizon &amp; Remaining Maturity at Exit</h3>
+          <div class="badges">
+            <span class="badge b-bug">Contract-Selection Logic Bug</span>
+            <span class="badge b-arch">Factor Into One Place</span>
+          </div>
+        </div>
+        <p><strong>What happened:</strong> On Q3 2025 <code>pre-calendar</code> (<code>7 → 2</code> days before earnings), 191 trades selected contracts expiring <em>before</em> the scheduled exit date (e.g., entering Tue Jul 8 with scheduled exit Mon Jul 14, picking Fri Jul 11 weekly because <code>3 DTE ≥ min_short_dte(1)</code>). At exit on Jul 14, pricing correctly threw <code>FATAL: Attempted to price expired option</code> because you cannot exit an expired option.</p>
+        <div class="grid-2">
+          <div class="subpanel critique">
+            <h4>Flaw in Current Uncommitted Prototype</h4>
+            <p>Duplicated <code>ctx.effective_criteria()</code> / <code>.max(ctx.min_expiration_for_exit())</code> across 4 separate strategy files (<code>calendar_spread.rs</code>, <code>calendar_straddle.rs</code>, <code>straddle.rs</code>, <code>iron_butterfly.rs</code>). Strategies shouldn't each re-implement a shared horizon invariant.</p>
+          </div>
+          <div class="subpanel proposal">
+            <h4>Target Spec</h4>
+            <ul>
+              <li>Keep expired-option pricing as a hard error.</li>
+              <li>Define an explicit, documented selection parameter: <code>min_exit_dte</code> (minimum remaining maturity at planned exit: <code>expiry − exit_date ≥ min_exit_dte</code>), so strategies can explicitly state whether they need remaining maturity/vol at exit.</li>
+              <li>Enforce it <strong>once</strong> at the shared selection boundary (when tightening <code>ExpirationCriteria</code> / building eligible expirations before dispatching to any strategy).</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2 -->
+      <div class="card" id="sec-2">
+        <div class="card-header">
+          <h3>2. Missing-Quote / Moved-Market Pricing: Condition-Driven Policy + Mandatory Tagging</h3>
+          <div class="badges">
+            <span class="badge b-policy">No Silent Default</span>
+            <span class="badge b-decision">Condition Policy + Tag + Study</span>
+          </div>
+        </div>
+        <div class="subpanel example">
+          <h4>Q3 2025 Evidence (6 Trades)</h4>
+          <p>On <code>HCA</code> at exit (<code>2025-07-23 19:55 UTC</code>), we needed a <code>K=360 Call</code> (`2025-08-15`), and the 30-minute window contained <code>matching_type_points = 0</code> (only 1 traded option in that window: <code>K=335 Put, iv=0.40</code>). Same pattern on <code>JLL</code>, <code>SRE</code>, <code>UNP</code>, <code>CVE</code>.</p>
+        </div>
+        <div class="grid-2">
+          <div class="subpanel critique">
+            <h4>Why Prototype Was Wrong</h4>
+            <p>Silently applied opposite-type surface IV fallback as the default inside <code>spread_pricer.rs</code>, with zero opt-in flag and zero trade-level tag — hiding how often it triggered and preventing an honest impact study.</p>
+          </div>
+          <div class="subpanel proposal">
+            <h4>Target Spec</h4>
+            <ol>
+              <li>First inspect the raw Polygon day files for those 6 trades to verify why zero calls appeared in the exit window (truly zero call volume all day vs. traded earlier that day).</li>
+              <li>Revert the silent default — missing required quotes must fail/drop by default.</li>
+              <li>Define explicit, opt-in <strong>condition-specific pricing strategies</strong> (e.g., same-day traded same-type option adjusted by strike difference, or opposite-type surface parity) that <strong>tag every affected leg &amp; trade</strong> so we can search, count, and study whether those trades show spurious positive or negative P&amp;L.</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3 -->
+      <div class="card" id="sec-3">
+        <div class="card-header">
+          <h3>3. Deep-ITM Pricing Outside the Core Volatility Surface</h3>
+          <div class="badges">
+            <span class="badge b-arch">Decouple From IV Surface Builder</span>
+            <span class="badge b-policy">Revert Silent Global Filter &amp; Clamp</span>
+          </div>
+        </div>
+        <div class="subpanel example">
+          <h4>Q3 2025 Evidence: Barrick Gold (<code>B</code>)</h4>
+          <p>At exit (<code>S = $23.17</code>, <code>K = $21.50</code> Call, 1 DTE), neither leg traded. A noisy deep-ITM print produced <code>131.5%</code> IV on the 1-DTE expiry vs. <code>39.6%</code> on the 8-DTE expiry, inverting the modeled calendar spread (<code>short $177.70 &gt; long $174.90</code>, <code>exit_value = -$2.80</code>).</p>
+        </div>
+        <div class="grid-2">
+          <div class="subpanel critique">
+            <h4>Why Prototype Was Wrong</h4>
+            <ul>
+              <li>Modified the entire core <code>iv_surface_builder.rs</code> (<code>points → candidates</code>) globally just for deep-ITM edge cases — letting a delta-1 edge case reshape how the volatility surface is constructed for everything else.</li>
+              <li>Silently applied a Gatheral calendar variance clamp in <code>spread_pricer.rs</code> without documentation, configurability, or tagging.</li>
+            </ul>
+          </div>
+          <div class="subpanel proposal">
+            <h4>Target Spec</h4>
+            <ul>
+              <li>Revert the global deep-ITM filter in <code>iv_surface_builder.rs</code> and the silent Gatheral clamp in <code>spread_pricer.rs</code>.</li>
+              <li>Treat deep-ITM options (nearly delta-1, intrinsic-dominated where IV barely affects price) as a <strong>distinct pricing condition handled outside the core IV surface</strong> — explicit, opt-in, and tagged on every affected trade.</li>
+              <li>Make calendar static no-arbitrage handling an explicit selectable policy (<code>Allow</code> [default, diagnostic flag] | <code>Reject</code> | <code>Clamp</code>), tagged whenever triggered, for controlled A/B study.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 -->
+      <div class="card" id="sec-4">
+        <div class="card-header">
+          <h3>4. Mechanical Daily P&amp;L Attribution for All Trades</h3>
+          <div class="badges"><span class="badge b-bug">Approved Direction — Keep Mechanical</span></div>
+        </div>
+        <p><strong>Problem:</strong> <code>runner.rs</code> and <code>trade_executor.rs</code> gated daily P&amp;L attribution (<code>PositionAttribution</code>) behind <code>&amp;&amp; !pos.hedges.is_empty()</code>, skipping attribution on all 144 pre-earnings calendars whenever 0 hedges fired.</p>
+        <p><strong>Target Spec:</strong> Run daily P&amp;L attribution <strong>mechanically for every trade</strong> when enabled — hedged positions attribute both option Greeks and hedge delta; unhedged positions attribute option Greeks with `hedge_shares = 0`. Running uniformly for everybody keeps accounting mechanical and continuously tests the attribution engine itself.</p>
+      </div>
+
+      <!-- 5 -->
+      <div class="card" id="sec-5">
+        <div class="card-header">
+          <h3>5. <code>09:30:00 ET</code> P&amp;L Attribution Snapshot Failure (IT / Data-Clock Bug)</h3>
+          <div class="badges">
+            <span class="badge b-warn">IT / Data Issue — Not a Trading Fallback</span>
+            <span class="badge b-policy">Revert Silent Clock Fallbacks</span>
+          </div>
+        </div>
+        <p><strong>Root Cause:</strong> <code>SnapshotCollector</code> hardcoded <code>SnapshotTimes::OpenClose = 09:30:00 ET / 16:00:00 ET</code>, while Polygon's first 1-minute bar covers <code>[09:30:00, 09:31:00)</code> and has not closed at <code>09:30:00 ET</code> — causing every day's open snapshot to fail on all 312 trades.</p>
+        <div class="grid-2">
+          <div class="subpanel critique">
+            <h4>Why Prototype Was Wrong</h4>
+            <p>Added silent <code>09:30 → 09:35 → 09:45</code> and <code>16:00 → 15:55</code> fallback loops in <code>snapshot_collector.rs</code> (plus silent opposite-type IV fallback in <code>greeks_computer.rs</code>), masking an IT timestamp convention bug.</p>
+          </div>
+          <div class="subpanel proposal">
+            <h4>Target Spec</h4>
+            <ul>
+              <li>Revert all silent timestamp &amp; IV fallbacks in <code>cs-position/src/attribution/</code>.</li>
+              <li>Fix the IT/clock definition cleanly: configure explicit open/close snapshot timestamps in <code>AttributionConfig</code> matching the bar-close convention (e.g., <code>09:35 / 15:55 ET</code>) and fail/report explicitly when data is missing.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6 -->
+      <div class="card" id="sec-6">
+        <div class="card-header">
+          <h3>6. Iron Butterfly <code>max_loss</code> &amp; Wing Selection (Dedicated Separate Track)</h3>
+          <div class="badges">
+            <span class="badge b-warn">Isolated in Dedicated Notebook</span>
+            <span class="badge b-bug">Deeper Wing-Selection Clue Found</span>
+          </div>
+        </div>
+        <p>Per your request, this is separated into its own standalone diagnostic notebook: <strong><code>notebooks/05_iron_butterfly_max_loss_study.ipynb</code></strong> (executed cleanly with raw unclamped numbers and full Polygon traces).</p>
+        <div class="subpanel example">
+          <h4>Immediate Payoff From Isolating It in a Notebook</h4>
+          <p>Checking Polygon's actual entry-time option bars just revealed a <strong>real wing-selection bug</strong> we would have missed if we had only patched the <code>max_loss</code> formula:</p>
+          <ul>
+            <li><strong><code>RBRK</code></strong> (<code>center = 90</code>, requested <code>w = 10</code>): <code>80.0 Put</code> <strong>had already traded by 09:35 ET</strong> (<code>[65.0, 70.0, 80.0, 82.5]</code>), yet the selector still picked <code>lo = 65</code> (<code>-$25</code> wing)!</li>
+            <li><strong><code>NOW</code></strong> (<code>center = 940</code>, requested <code>w = 10</code>): <code>910 Put</code> <strong>never traded at all on that day</strong>, yet the selector picked <code>lo = 910</code> (<code>-$30</code> wing)!</li>
+            <li><strong><code>COIN</code>, <code>COST</code>, <code>MSTR</code></strong>: Even on <code>4/4</code> real Polygon prints, asynchronous leg timestamps inside the 30-minute window produced <code>entry_credit &gt; wing_width</code> (<code>COIN: $1,208</code> on a <code>$1,000</code> wing) or <code>exit_cost &gt; wing_width</code>.</li>
+          </ul>
+          <p>We will attend to iron butterfly wing selection and <code>max_loss</code> cleanly in its own dedicated task after you review Notebook 05.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- SECTION 7: 4 OPEN DESIGN DECISIONS                                  -->
+    <!-- =================================================================== -->
+    <section class="chapter" id="decisions">
+      <h2>7. Open Strategy &amp; Risk Policy Decisions (Deferred — Out of Current Initiative Scope)</h2>
+
+      <div class="card" id="dec-1">
+        <div class="card-header">
+          <h3>D1 — Calendar Hedging Trigger (<code>ADR-0006</code>)</h3>
+          <div class="badges"><span class="badge b-decision">Hedging Policy</span></div>
+        </div>
+        <p><code>configs/reference.toml</code> enables <code>strategy = "gamma"</code> with <code>delta_drift = 0.10</code>. Because calendar short/long gammas partially cancel, max <code>|net_gamma|·S·1%</code> across 312 pre-calendars was <code>0.09356 &lt; 0.10</code> (<strong>0/312 hedges fired</strong>). On cross-calendars it fired on <strong>1/322</strong> (<code>URI</code>, <code>0.1072</code>, 19 rehedges, <code>+$4,024</code> hedge P&amp;L).</p>
+        <div class="options-grid">
+          <div class="opt-box"><span class="tag">Option A</span><strong>Keep &amp; Document</strong>Leave <code>reference.toml</code> unchanged and document that gamma-drift hedging is inactive on low-gamma calendars.</div>
+          <div class="opt-box"><span class="tag">Option B</span><strong>Switch to Delta Band</strong>Use <code>strategy = "delta"</code> (e.g. ±0.10 or ±0.15 net delta) for calendar configs.</div>
+          <div class="opt-box"><span class="tag">Option C</span><strong>3-Way Impact Study</strong>Compare Unhedged vs. <code>gamma = 0.05</code> vs. <code>delta = 0.15</code> on Q3 2025 calendars.</div>
+        </div>
+      </div>
+
+      <div class="card" id="dec-2">
+        <div class="card-header">
+          <h3>D2 — Entry Provenance Filtering &amp; Multi-Leg Package Bounds</h3>
+          <div class="badges"><span class="badge b-decision">Signals &amp; Execution Realism</span></div>
+        </div>
+        <p>Two capabilities enabled by keeping <code>source</code> as first-class metadata (Section 0): (1) filtering or signaling on whether legs actually traded (<code>Print</code>) vs. were valued by model (<code>Surface</code>), and (2) optional package-level bound checks on multi-leg spreads (e.g., rejecting asynchronous 4-leg butterfly prints where <code>entry_credit ≥ wing_width</code>).</p>
+        <div class="options-grid">
+          <div class="opt-box"><span class="tag">Option A</span><strong>Signal / Filter on Leg Source</strong>Expose opt-in entry provenance criteria (e.g. require prints, or deliberately target modeled mispricings) for controlled studies.</div>
+          <div class="opt-box"><span class="tag">Option B</span><strong>Package Static Bound Validation</strong>Opt-in validation rejecting impossible multi-leg prices rather than clamping <code>max_loss</code> to <code>0</code>.</div>
+          <div class="opt-box"><span class="tag">Option C</span><strong>Tag &amp; Study First</strong>Keep engine permissive, tag bound violations, and evaluate impact in notebooks first.</div>
+        </div>
+      </div>
+
+      <div class="card" id="dec-3">
+        <div class="card-header">
+          <h3>D3 — Remaining Maturity at Exit (<code>min_exit_dte</code> / 0-DTE Exits)</h3>
+          <div class="badges"><span class="badge b-decision">Selection Horizon</span></div>
+        </div>
+        <p>With <code>min_exit_dte = 0</code>, contracts survive exit but still exit 5 minutes before expiration on Friday (<code>65/312</code> pre-calendars, <code>73/461</code> pre-straddles, <code>49/203</code> pre-iron-butterflies). Setting <code>min_exit_dte ≥ 1</code> ensures remaining maturity and tradable volatility at exit.</p>
+        <div class="options-grid">
+          <div class="opt-box"><span class="tag">Option A</span><strong>Configurable <code>min_exit_dte</code> (default <code>0</code>)</strong>Factored into shared selection layer; run impact study comparing <code>0</code> vs. <code>1</code> vs. <code>2</code> DTE.</div>
+          <div class="opt-box"><span class="tag">Option B</span><strong>Default <code>min_exit_dte = 1</code></strong>Never hold into expiration day by default when trading vol strategies.</div>
+          <div class="opt-box"><span class="tag">Option C</span><strong>Morning Exit on 0-DTE</strong>Exit at 10:00 ET rather than 15:55 ET when <code>exit_date == expiry</code>.</div>
+        </div>
+      </div>
+
+      <div class="card" id="dec-4">
+        <div class="card-header">
+          <h3>D4 — Iron Butterfly Wing Width Scaling</h3>
+          <div class="badges"><span class="badge b-decision">Strategy Construction</span></div>
+        </div>
+        <p>Fixed dollar <code>--wing-width 10</code> equals <strong>25%</strong> of spot on a $40 stock vs. <strong>0.42%</strong> of spot on <code>MELI</code> ($2,395, where a single trade lost <code>-1,438%</code> of credit).</p>
+        <div class="options-grid">
+          <div class="opt-box"><span class="tag">Option A</span><strong>Percentage Wing Width</strong>Add <code>--wing-width-pct</code> (e.g., 5% of spot) to scale uniformly across stock prices.</div>
+          <div class="opt-box"><span class="tag">Option B</span><strong>Delta-Based Wings</strong>Select ~20Δ–25Δ wings, scaling with both spot price and implied volatility.</div>
+          <div class="opt-box"><span class="tag">Option C</span><strong>Fix Strike Selection First</strong>Investigate Notebook 05's wing-selection bug before changing CLI wing-width semantics.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- SECTION 8: STAGED WORK PLAN                                         -->
+    <!-- =================================================================== -->
+    <section class="chapter" id="sec-8">
+      <h2>8. Proposed Task Groups (To Be Staged Into <code>work/input/</code> After Your Review)</h2>
+      <table>
+        <thead>
+          <tr><th>Task Group</th><th>Scope</th><th>Key Principle Enforced</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Group A — Cleanup &amp; Revert Silent Policies</strong></td>
+            <td>Revert hardcoded opposite-type IV fallback (<code>spread_pricer.rs</code>, <code>greeks_computer.rs</code>), global deep-ITM filter (<code>iv_surface_builder.rs</code>), silent calendar clamp (<code>spread_pricer.rs</code>, <code>composite_pricer.rs</code>), and silent clock fallback (<code>snapshot_collector.rs</code>).</td>
+            <td>Zero silent fallbacks or unapproved defaults in working tree.</td>
+          </tr>
+          <tr>
+            <td><strong>Group B — Single-Place Selection Horizon</strong></td>
+            <td>Factor <code>min_exit_dte</code> out of the 4 strategy files into one shared selection boundary; add explicit config &amp; unit tests.</td>
+            <td>Single owner for shared contract-selection invariants.</td>
+          </tr>
+          <tr>
+            <td><strong>Group C — Mechanical P&amp;L Attribution &amp; Clock IT Fix</strong></td>
+            <td>Keep mechanical attribution for hedged &amp; unhedged trades; make <code>AttributionConfig</code> open/close clock explicit (matching Polygon bar close) and fail loudly on missing snapshots.</td>
+            <td>Mechanical accounting + IT clock bug fixed cleanly without fallbacks.</td>
+          </tr>
+          <tr>
+            <td><strong>Group D — Condition-Tagged Pricing &amp; Impact Studies</strong></td>
+            <td>Investigate zero-call-volume exits (<code>HCA</code> et al.); design opt-in condition pricing (missing same-type quotes &amp; deep-ITM outside core IV surface) with mandatory leg/trade tags; run A/B impact studies.</td>
+            <td>Condition-driven, configurable, tagged, and empirically studied.</td>
+          </tr>
+          <tr>
+            <td><strong>Group E — Deferred (Own Spec &amp; Session)</strong></td>
+            <td>Separate task starting from <code>notebooks/05_iron_butterfly_max_loss_study.ipynb</code> to fix wing-selection bug (<code>RBRK</code>, <code>NOW</code>) and <code>max_loss</code> logic cleanly.</td>
+            <td>Isolated root-cause investigation before code changes.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+</div>
+</body>
+</html>

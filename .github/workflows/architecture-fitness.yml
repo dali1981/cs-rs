@@ -4,126 +4,67 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
-  # ─────────────────────────────────────────────────────────────────────────────
-  # 1. Dependency direction — cargo metadata structural check.
-  #    Fails if any workspace crate depends on a crate above it in the stack.
-  # ─────────────────────────────────────────────────────────────────────────────
-  dep-direction:
-    name: dependency direction (cargo metadata)
+  check:
+    name: check.sh full + feature matrix
     runs-on: ubuntu-latest
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_LOCKED: "1"
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-      - name: check dependency direction
-        run: python3 scripts/check_dependencies.py
+          fetch-depth: 0
 
-  # ─────────────────────────────────────────────────────────────────────────────
-  # 2. Public API purity — no infrastructure types in domain public signatures.
-  # ─────────────────────────────────────────────────────────────────────────────
-  api-purity:
-    name: public API purity
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: check public API purity
-        run: bash scripts/check_public_api.sh
-
-  # ─────────────────────────────────────────────────────────────────────────────
-  # 3. Demo path — canonical command from scripts/demo_command.sh.
-  #    Runs the smoke test, which also verifies parameter sync with the script.
-  # ─────────────────────────────────────────────────────────────────────────────
-  demo-smoke:
-    name: demo path smoke test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: run demo smoke test (includes param-sync check)
-        run: cargo test --no-default-features --features demo -p cs-cli --test demo_smoke
-
-  # ─────────────────────────────────────────────────────────────────────────────
-  # 4. Warning budget — fails if any crate exceeds its baseline in
-  #    scripts/warning_baseline.json.
-  # ─────────────────────────────────────────────────────────────────────────────
-  warning-budget:
-    name: warning budget gate
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: check warning counts vs baseline
+      - name: Configure read-only auth for private sibling repositories
+        env:
+          SIBLING_REPOS_TOKEN: ${{ secrets.SIBLING_REPOS_TOKEN }}
         run: |
-          python3 - scripts/warning_baseline.json <<'EOF'
-          import json, subprocess, sys
-
-          baseline_file = sys.argv[1]
-          with open(baseline_file) as f:
-              baseline = json.load(f)
-
-          crates = {k: v for k, v in baseline.items() if not k.startswith("_")}
-          fail = 0
-
-          for crate, limit in crates.items():
-              result = subprocess.run(
-                  ["cargo", "check", f"-p{crate}"],
-                  capture_output=True, text=True
-              )
-              output = result.stdout + result.stderr
-              count = sum(1 for line in output.splitlines() if line.strip().startswith("warning:"))
-              status = "OK  " if count <= limit else "FAIL"
-              print(f"  {status} {crate}: {count} warning(s) (baseline {limit})")
-              if count > limit:
-                  fail = 1
-
-          sys.exit(fail)
-          EOF
-
-  # ─────────────────────────────────────────────────────────────────────────────
-  # 5. Vocabulary protection + clap leakage (grep guards).
-  # ─────────────────────────────────────────────────────────────────────────────
-  arch-guards:
-    name: vocabulary and boundary guards
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: "guard: no clap in non-CLI crates"
-        run: |
-          hits=$(grep -rn "clap::\|use clap" cs-domain/src/ cs-backtest/src/ \
-                   --include="*.rs" | wc -l)
-          [ "$hits" -eq 0 ] || {
-            grep -rn "clap::\|use clap" cs-domain/src/ cs-backtest/src/ --include="*.rs"
+          if [ -z "${SIBLING_REPOS_TOKEN}" ]; then
+            echo "::error::Missing repository Actions secret SIBLING_REPOS_TOKEN."
+            echo "Create a fine-grained GitHub PAT with 'Contents: Read-only' on:"
+            echo "  - dali1981/finq-rs"
+            echo "  - dali1981/earnings-rs"
+            echo "  - dali1981/ib-data"
+            echo "  - dali1981/ib-data-collector"
+            echo "Save it as Actions secret SIBLING_REPOS_TOKEN in dali1981/cs-rs."
             exit 1
-          }
-          echo "OK: no clap in cs-domain or cs-backtest"
+          fi
+          git config --global \
+            "url.https://x-access-token:${SIBLING_REPOS_TOKEN}@github.com/dali1981/.insteadOf" \
+            "https://github.com/dali1981/"
 
-      - name: "guard: deprecated vocabulary has not reappeared"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            tools/api-purity
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Run full local-equivalent gate (scripts/check.sh full)
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          fail=0
-          check() {
-            local label=$1 pattern=$2 path=$3
-            hits=$(grep -rn "$pattern" "$path" --include="*.rs" | wc -l)
-            if [ "$hits" -gt 0 ]; then
-              echo "FAIL [$label]:"
-              grep -rn "$pattern" "$path" --include="*.rs"
-              fail=1
-            else
-              echo "OK   [$label]"
-            fi
-          }
-          check "Straddle alias"           "pub type Straddle"           cs-domain/src/
-          check "ShortIronButterfly alias" "pub type ShortIronButterfly" cs-domain/src/
-          check "TradingStrategy trait"    "pub trait TradingStrategy"   cs-domain/src/
-          check "StraddleStrategy alias"   "pub type StraddleStrategy"   cs-backtest/src/
-          [ "$fail" -eq 0 ] || exit 1
+          if [ -n "${PR_BASE_SHA}" ]; then
+            export CHECK_BASE="${PR_BASE_SHA}"
+          elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            export CHECK_BASE="HEAD~1"
+          else
+            export CHECK_BASE="HEAD"
+          fi
+          bash scripts/check.sh full
+
+      - name: Verify zero-vendor demo smoke (--locked --no-default-features)
+        run: cargo test --locked --no-default-features -p cs-cli --test demo_smoke
+
+      - name: Verify all-features workspace build (--locked --all-features)
+        run: cargo check --locked --workspace --all-features

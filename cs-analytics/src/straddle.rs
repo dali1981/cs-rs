@@ -220,48 +220,6 @@ impl StraddlePriceComputer {
         }
     }
 
-    /// Calculate expected 1-day move from annualized IV
-    ///
-    /// Expected 1-Day Move (%) = IV / sqrt(252) × 100
-    ///                         ≈ IV × 6.30%
-    #[inline]
-    pub fn expected_1day_move_from_iv(annualized_iv: f64) -> f64 {
-        annualized_iv / (252.0_f64).sqrt() * 100.0
-    }
-
-    /// Calculate expected move to expiration from IV
-    ///
-    /// Expected Move (%) = IV × sqrt(DTE / 365) × 100
-    #[inline]
-    pub fn expected_move_from_iv(annualized_iv: f64, dte: i64) -> f64 {
-        if dte > 0 {
-            annualized_iv * (dte as f64 / 365.0).sqrt() * 100.0
-        } else {
-            0.0
-        }
-    }
-
-    /// Derive implied volatility from straddle price
-    ///
-    /// σ ≈ Straddle / (0.8 × Spot × sqrt(T))
-    ///
-    /// This is an approximation based on Black-Scholes straddle pricing.
-    #[inline]
-    pub fn iv_from_straddle(straddle_price: f64, spot: f64, dte: i64) -> Option<f64> {
-        if spot <= 0.0 || dte <= 0 {
-            return None;
-        }
-
-        let t = dte as f64 / 365.0;
-        let denom = 0.8 * spot * t.sqrt();
-
-        if denom > 0.0 {
-            Some(straddle_price / denom)
-        } else {
-            None
-        }
-    }
-
     /// Select ATM strike based on method
     fn select_atm_strike(
         options: &[(f64, f64, bool)], // (strike, price, is_call)
@@ -274,7 +232,7 @@ impl StraddlePriceComputer {
 
         // Get unique strikes
         let mut strikes: Vec<f64> = options.iter().map(|(s, _, _)| *s).collect();
-        strikes.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        strikes.sort_by(|a, b| a.total_cmp(b));
         strikes.dedup();
 
         match method {
@@ -283,18 +241,18 @@ impl StraddlePriceComputer {
                 .min_by(|a, b| {
                     let diff_a = (spot - **a).abs();
                     let diff_b = (spot - **b).abs();
-                    diff_a.partial_cmp(&diff_b).unwrap()
+                    diff_a.total_cmp(&diff_b)
                 })
                 .copied(),
             AtmMethod::BelowSpot => strikes
                 .iter()
                 .filter(|&&s| s <= spot)
-                .max_by(|a, b| a.partial_cmp(b).unwrap())
+                .max_by(|a, b| a.total_cmp(b))
                 .copied(),
             AtmMethod::AboveSpot => strikes
                 .iter()
                 .filter(|&&s| s >= spot)
-                .min_by(|a, b| a.partial_cmp(b).unwrap())
+                .min_by(|a, b| a.total_cmp(b))
                 .copied(),
         }
     }
@@ -313,30 +271,6 @@ mod tests {
         // With 85% rule -> 8.5%
         let em85 = StraddlePriceComputer::expected_move_85(10.0, 100.0);
         assert!((em85 - 8.5).abs() < 0.01);
-    }
-
-    #[test]
-    fn test_expected_move_from_iv() {
-        // 45% IV, 1-day move = 45% / sqrt(252) = ~2.84%
-        let move_1d = StraddlePriceComputer::expected_1day_move_from_iv(0.45);
-        assert!((move_1d - 2.835).abs() < 0.01);
-
-        // 45% IV, 7-day move = 45% * sqrt(7/365) = ~6.23%
-        let move_7d = StraddlePriceComputer::expected_move_from_iv(0.45, 7);
-        assert!((move_7d - 6.23).abs() < 0.1);
-
-        // 45% IV, 30-day move = 45% * sqrt(30/365) = ~12.9%
-        let move_30d = StraddlePriceComputer::expected_move_from_iv(0.45, 30);
-        assert!((move_30d - 12.9).abs() < 0.1);
-    }
-
-    #[test]
-    fn test_iv_from_straddle() {
-        // Straddle = $10, Spot = $100, 30 DTE
-        // σ = 10 / (0.8 × 100 × sqrt(30/365)) = 10 / (0.8 × 100 × 0.287) = ~43.7%
-        let iv = StraddlePriceComputer::iv_from_straddle(10.0, 100.0, 30);
-        assert!(iv.is_some());
-        assert!((iv.unwrap() - 0.436).abs() < 0.01);
     }
 
     #[test]

@@ -1,9 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use chrono::{NaiveDate, Utc};
-use cs_backtest::{
-    DataSourceConfig, EarningsSourceConfig, RunBacktestCommand, SelectionType, SpreadType,
-};
+use cs_app::{DataSourceConfig, EarningsSourceConfig};
+use cs_backtest::{BacktestConfig, SelectionType, SpreadType};
 use cs_domain::TradingCostConfig;
 use rust_decimal::Decimal;
 
@@ -39,12 +38,12 @@ pub enum ValidationError {
 
 /// Validate run input before expensive repository wiring and execution.
 pub fn validate_run_input(
-    command: &RunBacktestCommand,
+    config: &BacktestConfig,
     data_source: &DataSourceConfig,
     earnings_source: &EarningsSourceConfig,
 ) -> Result<(), ValidationError> {
     validate_run_input_with_today(
-        command,
+        config,
         data_source,
         earnings_source,
         Utc::now().date_naive(),
@@ -52,21 +51,21 @@ pub fn validate_run_input(
 }
 
 fn validate_run_input_with_today(
-    command: &RunBacktestCommand,
+    config: &BacktestConfig,
     data_source: &DataSourceConfig,
     earnings_source: &EarningsSourceConfig,
     today: NaiveDate,
 ) -> Result<(), ValidationError> {
-    validate_dates(command, today)?;
-    validate_strategy(command)?;
-    validate_cost_model(&command.risk.trading_costs)?;
+    validate_dates(config, today)?;
+    validate_strategy(config)?;
+    validate_cost_model(&config.trading_costs)?;
     validate_data_presence(data_source, earnings_source)?;
     Ok(())
 }
 
-fn validate_dates(command: &RunBacktestCommand, today: NaiveDate) -> Result<(), ValidationError> {
-    let start_date = command.period.start_date;
-    let end_date = command.period.end_date;
+fn validate_dates(config: &BacktestConfig, today: NaiveDate) -> Result<(), ValidationError> {
+    let start_date = config.start_date;
+    let end_date = config.end_date;
 
     if start_date >= end_date {
         return Err(ValidationError::InvalidDateRange {
@@ -94,8 +93,16 @@ fn validate_dates(command: &RunBacktestCommand, today: NaiveDate) -> Result<(), 
     Ok(())
 }
 
-fn validate_strategy(command: &RunBacktestCommand) -> Result<(), ValidationError> {
-    let target_delta = command.execution.target_delta;
+fn validate_strategy(config: &BacktestConfig) -> Result<(), ValidationError> {
+    if let cs_domain::FillPolicy::Density(fill) = &config.fill_policy {
+        fill.validate()
+            .map_err(|reason| ValidationError::InvalidStrategyParameter {
+                field: "pricing.fill",
+                reason,
+            })?;
+    }
+
+    let target_delta = config.target_delta;
     if !target_delta.is_finite() || !(0.0..=1.0).contains(&target_delta) {
         return Err(ValidationError::InvalidStrategyParameter {
             field: "target_delta",
@@ -103,8 +110,8 @@ fn validate_strategy(command: &RunBacktestCommand) -> Result<(), ValidationError
         });
     }
 
-    if command.strategy.selection_strategy == SelectionType::DeltaScan {
-        let (delta_min, delta_max) = command.execution.delta_range;
+    if config.selection_strategy == SelectionType::DeltaScan {
+        let (delta_min, delta_max) = config.delta_range;
         if !delta_min.is_finite()
             || !delta_max.is_finite()
             || !(0.0..=1.0).contains(&delta_min)
@@ -117,7 +124,7 @@ fn validate_strategy(command: &RunBacktestCommand) -> Result<(), ValidationError
             });
         }
 
-        if command.execution.delta_scan_steps == 0 {
+        if config.delta_scan_steps == 0 {
             return Err(ValidationError::InvalidStrategyParameter {
                 field: "delta_scan_steps",
                 reason: "must be greater than 0".to_string(),
@@ -126,9 +133,9 @@ fn validate_strategy(command: &RunBacktestCommand) -> Result<(), ValidationError
     }
 
     if matches!(
-        command.strategy.spread,
+        config.spread,
         SpreadType::IronButterfly | SpreadType::LongIronButterfly
-    ) && (!command.strategy.wing_width.is_finite() || command.strategy.wing_width <= 0.0)
+    ) && (!config.wing_width.is_finite() || config.wing_width <= 0.0)
     {
         return Err(ValidationError::InvalidStrategyParameter {
             field: "wing_width",
@@ -137,39 +144,31 @@ fn validate_strategy(command: &RunBacktestCommand) -> Result<(), ValidationError
     }
 
     if matches!(
-        command.strategy.spread,
+        config.spread,
         SpreadType::Straddle | SpreadType::ShortStraddle
     ) {
-        if command.strategy.straddle_entry_days == 0 {
+        if config.straddle_entry_days == 0 {
             return Err(ValidationError::InvalidStrategyParameter {
                 field: "straddle_entry_days",
                 reason: "must be greater than 0".to_string(),
             });
         }
-        if command.strategy.straddle_exit_days == 0 {
+        if config.straddle_exit_days == 0 {
             return Err(ValidationError::InvalidStrategyParameter {
                 field: "straddle_exit_days",
                 reason: "must be greater than 0".to_string(),
             });
         }
-        if command.strategy.min_straddle_dte <= 0 {
-            return Err(ValidationError::InvalidStrategyParameter {
-                field: "min_straddle_dte",
-                reason: "must be greater than 0".to_string(),
-            });
-        }
     }
 
-    if command.strategy.spread == SpreadType::PostEarningsStraddle
-        && command.strategy.post_earnings_holding_days == 0
-    {
+    if config.spread == SpreadType::PostEarningsStraddle && config.post_earnings_holding_days == 0 {
         return Err(ValidationError::InvalidStrategyParameter {
             field: "post_earnings_holding_days",
             reason: "must be greater than 0".to_string(),
         });
     }
 
-    if let Some(min_entry) = command.filters.min_entry_price {
+    if let Some(min_entry) = config.min_entry_price {
         if min_entry < 0.0 {
             return Err(ValidationError::InvalidStrategyParameter {
                 field: "min_entry_price",
@@ -177,7 +176,7 @@ fn validate_strategy(command: &RunBacktestCommand) -> Result<(), ValidationError
             });
         }
     }
-    if let Some(max_entry) = command.filters.max_entry_price {
+    if let Some(max_entry) = config.max_entry_price {
         if max_entry < 0.0 {
             return Err(ValidationError::InvalidStrategyParameter {
                 field: "max_entry_price",
@@ -185,10 +184,7 @@ fn validate_strategy(command: &RunBacktestCommand) -> Result<(), ValidationError
             });
         }
     }
-    if let (Some(min_entry), Some(max_entry)) = (
-        command.filters.min_entry_price,
-        command.filters.max_entry_price,
-    ) {
+    if let (Some(min_entry), Some(max_entry)) = (config.min_entry_price, config.max_entry_price) {
         if min_entry > max_entry {
             return Err(ValidationError::InvalidStrategyParameter {
                 field: "entry_price_range",
@@ -310,11 +306,24 @@ fn validate_data_presence(
     data_source: &DataSourceConfig,
     earnings_source: &EarningsSourceConfig,
 ) -> Result<(), ValidationError> {
-    let data_dir = data_source.data_dir();
-    validate_required_path("data_source.data_dir", data_dir)?;
-    validate_existing_and_non_empty("data_source.data_dir", data_dir)?;
+    match data_source {
+        DataSourceConfig::Demo => {
+            let fixtures = cs_app::demo_fixtures_dir();
+            validate_required_path("data_source.demo_fixtures_dir", &fixtures)?;
+            validate_existing_and_non_empty("data_source.demo_fixtures_dir", &fixtures)?;
+        }
+        DataSourceConfig::Finq { data_dir } | DataSourceConfig::Ib { data_dir } => {
+            validate_required_path("data_source.data_dir", data_dir)?;
+            validate_existing_and_non_empty("data_source.data_dir", data_dir)?;
+        }
+    }
 
     match earnings_source {
+        EarningsSourceConfig::Demo => {
+            let fixtures = cs_app::demo_fixtures_dir();
+            validate_required_path("earnings_source.demo_fixtures_dir", &fixtures)?;
+            validate_existing_and_non_empty("earnings_source.demo_fixtures_dir", &fixtures)?;
+        }
         EarningsSourceConfig::File { path } => {
             validate_required_path("earnings_source.file.path", path)?;
             validate_existing_and_non_empty("earnings_source.file.path", path)?;
@@ -389,21 +398,18 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use chrono::NaiveDate;
-    use cs_backtest::{
-        BacktestConfig, DataSourceConfig, EarningsSourceConfig, SelectionType, SpreadType,
-    };
+    use cs_app::{DataSourceConfig, EarningsSourceConfig};
+    use cs_backtest::{BacktestConfig, SelectionType, SpreadType};
     use cs_domain::TradingCostConfig;
     use rust_decimal::Decimal;
 
-    use crate::mapping::map_config_to_command;
-
     use super::{validate_run_input_with_today, ValidationError};
 
-    fn sample_command() -> cs_backtest::RunBacktestCommand {
+    fn sample_config() -> BacktestConfig {
         let mut cfg = BacktestConfig::default();
         cfg.start_date = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
         cfg.end_date = NaiveDate::from_ymd_opt(2024, 2, 1).unwrap();
-        map_config_to_command(&cfg)
+        cfg
     }
 
     fn unique_test_dir(suffix: &str) -> PathBuf {
@@ -425,17 +431,15 @@ mod tests {
 
     #[test]
     fn fails_on_missing_required_field() {
-        let command = sample_command();
-        let data_source = DataSourceConfig::Finq {
-            data_dir: PathBuf::new(),
-        };
+        let config = sample_config();
+        let data_source = DataSourceConfig::for_data_dir(PathBuf::new());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: PathBuf::new(),
             source: Default::default(),
         };
 
         let err = validate_run_input_with_today(
-            &command,
+            &config,
             &data_source,
             &earnings_source,
             NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
@@ -446,25 +450,55 @@ mod tests {
     }
 
     #[test]
+    fn fails_on_an_unusable_density_fill() {
+        let data_dir = unique_test_dir("fill_data");
+        let earnings_dir = unique_test_dir("fill_earnings");
+        make_non_empty_dir(&data_dir);
+        make_non_empty_dir(&earnings_dir);
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
+        let earnings_source = EarningsSourceConfig::Provider {
+            dir: earnings_dir.clone(),
+            source: Default::default(),
+        };
+        let today = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+
+        let mut config = sample_config();
+        config.fill_policy = cs_domain::FillPolicy::Density(cs_domain::DensityFill {
+            dense_max_age_minutes: 0,
+            ..Default::default()
+        });
+        let err = validate_run_input_with_today(&config, &data_source, &earnings_source, today)
+            .unwrap_err();
+        assert!(
+            matches!(&err, ValidationError::InvalidStrategyParameter { field: "pricing.fill", reason }
+                if reason.contains("dense_max_age_minutes")),
+            "{err}"
+        );
+
+        config.fill_policy = cs_domain::FillPolicy::Density(Default::default());
+        validate_run_input_with_today(&config, &data_source, &earnings_source, today).unwrap();
+        let _ = fs::remove_dir_all(data_dir);
+        let _ = fs::remove_dir_all(earnings_dir);
+    }
+
+    #[test]
     fn fails_on_invalid_date_range() {
         let data_dir = unique_test_dir("date_range_data");
         let earnings_dir = unique_test_dir("date_range_earnings");
         make_non_empty_dir(&data_dir);
         make_non_empty_dir(&earnings_dir);
 
-        let mut command = sample_command();
-        command.period.start_date = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
-        command.period.end_date = NaiveDate::from_ymd_opt(2024, 2, 1).unwrap();
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let mut config = sample_config();
+        config.start_date = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
+        config.end_date = NaiveDate::from_ymd_opt(2024, 2, 1).unwrap();
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),
         };
 
         let err = validate_run_input_with_today(
-            &command,
+            &config,
             &data_source,
             &earnings_source,
             NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
@@ -484,18 +518,16 @@ mod tests {
         make_non_empty_dir(&data_dir);
         make_non_empty_dir(&earnings_dir);
 
-        let mut command = sample_command();
-        command.period.end_date = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let mut config = sample_config();
+        config.end_date = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),
         };
 
         let err = validate_run_input_with_today(
-            &command,
+            &config,
             &data_source,
             &earnings_source,
             NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
@@ -514,16 +546,14 @@ mod tests {
         make_non_empty_dir(&data_dir);
         let missing_file = unique_test_dir("missing_earnings_file").join("earnings.parquet");
 
-        let command = sample_command();
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let config = sample_config();
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::File {
             path: missing_file.clone(),
         };
 
         let err = validate_run_input_with_today(
-            &command,
+            &config,
             &data_source,
             &earnings_source,
             NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
@@ -542,17 +572,15 @@ mod tests {
         make_empty_dir(&data_dir);
         make_non_empty_dir(&earnings_dir);
 
-        let command = sample_command();
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let config = sample_config();
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),
         };
 
         let err = validate_run_input_with_today(
-            &command,
+            &config,
             &data_source,
             &earnings_source,
             NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
@@ -572,17 +600,15 @@ mod tests {
         make_non_empty_dir(&data_dir);
         make_non_empty_dir(&earnings_dir);
 
-        let command = sample_command();
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let config = sample_config();
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),
         };
 
         let result = validate_run_input_with_today(
-            &command,
+            &config,
             &data_source,
             &earnings_source,
             NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
@@ -600,25 +626,22 @@ mod tests {
         make_non_empty_dir(&data_dir);
         make_non_empty_dir(&earnings_dir);
 
-        let mut command = sample_command();
-        command.strategy.spread = SpreadType::Calendar;
-        command.strategy.wing_width = 0.0;
-        command.strategy.straddle_entry_days = 0;
-        command.strategy.straddle_exit_days = 0;
-        command.strategy.min_straddle_dte = 0;
-        command.execution.delta_range = (0.9, 0.1);
-        command.strategy.selection_strategy = SelectionType::ATM;
+        let mut config = sample_config();
+        config.spread = SpreadType::Calendar;
+        config.wing_width = 0.0;
+        config.straddle_entry_days = 0;
+        config.straddle_exit_days = 0;
+        config.delta_range = (0.9, 0.1);
+        config.selection_strategy = SelectionType::ATM;
 
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),
         };
 
         let result = validate_run_input_with_today(
-            &command,
+            &config,
             &data_source,
             &earnings_source,
             NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
@@ -636,19 +659,17 @@ mod tests {
         make_non_empty_dir(&data_dir);
         make_non_empty_dir(&earnings_dir);
 
-        let mut command = sample_command();
-        command.strategy.spread = SpreadType::IronButterfly;
-        command.strategy.wing_width = 0.0;
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let mut config = sample_config();
+        config.spread = SpreadType::IronButterfly;
+        config.wing_width = 0.0;
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),
         };
 
         let err = validate_run_input_with_today(
-            &command,
+            &config,
             &data_source,
             &earnings_source,
             NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
@@ -674,19 +695,17 @@ mod tests {
         make_non_empty_dir(&data_dir);
         make_non_empty_dir(&earnings_dir);
 
-        let mut command = sample_command();
-        command.strategy.selection_strategy = SelectionType::DeltaScan;
-        command.execution.delta_range = (0.8, 0.2);
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let mut config = sample_config();
+        config.selection_strategy = SelectionType::DeltaScan;
+        config.delta_range = (0.8, 0.2);
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),
         };
 
         let err = validate_run_input_with_today(
-            &command,
+            &config,
             &data_source,
             &earnings_source,
             NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
@@ -712,22 +731,20 @@ mod tests {
         make_non_empty_dir(&data_dir);
         make_non_empty_dir(&earnings_dir);
 
-        let mut command = sample_command();
-        command.risk.trading_costs = TradingCostConfig::Percentage {
+        let mut config = sample_config();
+        config.trading_costs = TradingCostConfig::Percentage {
             slippage_bps: 10,
             min_cost_per_leg: Some(Decimal::new(5, 0)),
             max_cost_per_leg: Some(Decimal::new(1, 0)),
         };
-        let data_source = DataSourceConfig::Finq {
-            data_dir: data_dir.clone(),
-        };
+        let data_source = DataSourceConfig::for_data_dir(data_dir.clone());
         let earnings_source = EarningsSourceConfig::Provider {
             dir: earnings_dir.clone(),
             source: Default::default(),
         };
 
         let err = validate_run_input_with_today(
-            &command,
+            &config,
             &data_source,
             &earnings_source,
             NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
@@ -738,5 +755,29 @@ mod tests {
 
         let _ = fs::remove_dir_all(data_dir);
         let _ = fs::remove_dir_all(earnings_dir);
+    }
+
+    #[test]
+    fn demo_sources_validate_demo_fixtures_dir() {
+        let fixtures = unique_test_dir("demo_fixtures");
+        make_non_empty_dir(&fixtures);
+        let prev = std::env::var_os("DEMO_FIXTURES_DIR");
+        std::env::set_var("DEMO_FIXTURES_DIR", &fixtures);
+
+        let config = sample_config();
+        let result = validate_run_input_with_today(
+            &config,
+            &DataSourceConfig::Demo,
+            &EarningsSourceConfig::Demo,
+            NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+        );
+
+        match prev {
+            Some(val) => std::env::set_var("DEMO_FIXTURES_DIR", val),
+            None => std::env::remove_var("DEMO_FIXTURES_DIR"),
+        }
+        let _ = fs::remove_dir_all(fixtures);
+
+        assert!(result.is_ok(), "{result:?}");
     }
 }

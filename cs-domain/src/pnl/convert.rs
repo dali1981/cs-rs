@@ -1,177 +1,184 @@
-//! Conversion traits for creating TradePnlRecord from trade results
+//! Conversion trait for creating `TradePnlRecord` from `StructuredTradeResult`.
 
 use rust_decimal::Decimal;
 
 use super::TradePnlRecord;
-use crate::entities::{
-    CalendarSpreadResult, CalendarStraddleResult, IronButterflyResult, StraddleResult,
-};
-use crate::trading_costs::HasTradingCost;
+use crate::accounting::HasAccounting;
+use crate::entities::StructuredTradeResult;
+use crate::hedging::{HedgeCapitalBasis, HedgePosition};
 
 /// Trait for converting trade results to TradePnlRecord
 pub trait ToPnlRecord {
     /// Convert this result to a TradePnlRecord for normalized return computation.
-    fn to_pnl_record(&self) -> TradePnlRecord;
+    fn to_pnl_record(
+        &self,
+        hedge_capital_basis: HedgeCapitalBasis,
+        margin_rate: f64,
+    ) -> Result<TradePnlRecord, String>;
 }
 
-impl ToPnlRecord for StraddleResult {
-    fn to_pnl_record(&self) -> TradePnlRecord {
+/// Transaction costs of the stock hedge: its rebalances and its unwind.
+///
+/// The option leg's trading costs are not among them: `ApplyCosts` has
+/// already taken those out of the result's `pnl`, the record's `option_pnl`.
+fn hedge_costs(hedge_position: Option<&HedgePosition>) -> Decimal {
+    hedge_position
+        .map(|pos| pos.total_cost)
+        .unwrap_or(Decimal::ZERO)
+}
+
+fn hedge_capital_for(
+    symbol: &str,
+    hedge_position: Option<&HedgePosition>,
+    basis: HedgeCapitalBasis,
+    margin_rate: f64,
+) -> Result<Decimal, String> {
+    let Some(pos) = hedge_position else {
+        return Ok(Decimal::ZERO);
+    };
+    pos.capital_required(basis, margin_rate)
+        .ok_or_else(|| format!("{symbol}: non-finite hedge capital inputs"))
+}
+
+fn option_capital_for<T: HasAccounting>(symbol: &str, result: &T) -> Result<Decimal, String> {
+    result
+        .try_capital_required()
+        .map(|req| req.initial_requirement)
+        .ok_or_else(|| format!("{symbol}: non-finite capital inputs"))
+}
+
+impl ToPnlRecord for StructuredTradeResult {
+    fn to_pnl_record(
+        &self,
+        hedge_capital_basis: HedgeCapitalBasis,
+        margin_rate: f64,
+    ) -> Result<TradePnlRecord, String> {
         let duration_days = (self.exit_time - self.entry_time).num_days();
+        let option_premium = self.entry_net_cost.abs().value();
+        let option_capital = option_capital_for(&self.symbol, self)?;
+        let option_pnl = self.pnl.value();
+        let hedge_pnl = self.hedge_pnl.map_or(Decimal::ZERO, |h| h.value());
+        let hedge_costs = hedge_costs(self.hedge_position.as_ref());
+        let hedge_capital = hedge_capital_for(
+            &self.symbol,
+            self.hedge_position.as_ref(),
+            hedge_capital_basis,
+            margin_rate,
+        )?;
 
-        // Option premium is the entry debit magnitude
-        let option_premium = self.entry_debit.abs();
-
-        // Option P&L (before hedge)
-        let option_pnl = self.pnl;
-
-        // Hedge P&L
-        let hedge_pnl = self.hedge_pnl.unwrap_or(Decimal::ZERO);
-
-        // Hedge costs from trading costs if available
-        let hedge_costs = self.total_costs().unwrap_or(Decimal::ZERO);
-
-        // Peak capital: option premium + hedge capital (if hedging)
-        let hedge_capital = self
-            .hedge_position
-            .as_ref()
-            .map(|pos| {
-                let peak_shares = pos.peak_long_shares.max(pos.peak_short_shares);
-                let avg_price = Decimal::try_from(pos.avg_hedge_price).unwrap_or(Decimal::ZERO);
-                // 50% margin for Reg-T
-                Decimal::from(peak_shares) * avg_price * Decimal::new(50, 2)
-            })
-            .unwrap_or(Decimal::ZERO);
-
-        let peak_capital = option_premium + hedge_capital;
-
-        TradePnlRecord::new(
+        Ok(TradePnlRecord::new(
             option_premium,
             option_pnl,
             hedge_pnl,
             hedge_costs,
-            peak_capital,
+            option_capital + hedge_capital,
             duration_days,
-        )
+        ))
     }
 }
 
-impl ToPnlRecord for CalendarSpreadResult {
-    fn to_pnl_record(&self) -> TradePnlRecord {
-        let duration_days = (self.exit_time - self.entry_time).num_days();
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accounting::{HasAccounting, ReturnBasis};
+    use crate::entities::test_fixtures::calendar_result;
+    use crate::hedging::DEFAULT_HEDGE_MARGIN_RATE;
+    use crate::trading_costs::{ApplyCosts, TradeSide, TradingCost};
+    use crate::PerContract;
+    use rust_decimal_macros::dec;
 
-        // Option premium is the absolute entry cost
-        let option_premium = self.entry_cost.abs();
+    #[test]
+    fn to_pnl_record_counts_costs_once() {
+        // AMZN, 2025-01-28, unhedged: +$13.00 gross less $89.14 of costs
+        let mut result = calendar_result(dec!(85.00), dec!(13.00));
+        result.apply_costs(TradingCost::slippage(dec!(89.14), TradeSide::RoundTrip));
+        let record = result
+            .to_pnl_record(HedgeCapitalBasis::PeakMargin, DEFAULT_HEDGE_MARGIN_RATE)
+            .unwrap();
 
-        // Option P&L (before hedge)
-        let option_pnl = self.pnl;
-
-        // Hedge P&L
-        let hedge_pnl = self.hedge_pnl.unwrap_or(Decimal::ZERO);
-
-        // Hedge costs from trading costs if available
-        let hedge_costs = self.total_costs().unwrap_or(Decimal::ZERO);
-
-        // Peak capital: option premium + hedge capital (if hedging)
-        let hedge_capital = self
-            .hedge_position
-            .as_ref()
-            .map(|pos| {
-                let peak_shares = pos.peak_long_shares.max(pos.peak_short_shares);
-                let avg_price = Decimal::try_from(pos.avg_hedge_price).unwrap_or(Decimal::ZERO);
-                Decimal::from(peak_shares) * avg_price * Decimal::new(50, 2)
-            })
-            .unwrap_or(Decimal::ZERO);
-
-        let peak_capital = option_premium + hedge_capital;
-
-        TradePnlRecord::new(
-            option_premium,
-            option_pnl,
-            hedge_pnl,
-            hedge_costs,
-            peak_capital,
-            duration_days,
-        )
+        assert_eq!(record.option_pnl, dec!(-76.14));
+        assert_eq!(record.hedge_costs, Decimal::ZERO);
+        assert_eq!(record.total_pnl(), dec!(-76.14));
+        assert_eq!(record.hedge_cost_ratio(), 0.0);
+        assert!(!record.has_excessive_hedge_costs());
     }
-}
 
-impl ToPnlRecord for IronButterflyResult {
-    fn to_pnl_record(&self) -> TradePnlRecord {
-        let duration_days = (self.exit_time - self.entry_time).num_days();
+    #[test]
+    fn to_pnl_record_takes_hedge_costs_from_the_hedge() {
+        let mut result = calendar_result(dec!(85.00), dec!(13.00));
+        result.apply_costs(TradingCost::slippage(dec!(89.14), TradeSide::RoundTrip));
+        let position = HedgePosition {
+            total_cost: dec!(12.50),
+            ..HedgePosition::default()
+        };
+        result.hedge_position = Some(position);
+        result.hedge_pnl = Some(PerContract::new(dec!(40.00)));
+        // As the executors set it: option pnl + hedge pnl - hedge costs
+        result.total_pnl_with_hedge =
+            Some(PerContract::new(dec!(-76.14) + dec!(40.00) - dec!(12.50)));
+        let record = result
+            .to_pnl_record(HedgeCapitalBasis::PeakMargin, DEFAULT_HEDGE_MARGIN_RATE)
+            .unwrap();
 
-        // For credit spreads, use credit received as "premium" basis
-        // This is conservative - actual capital at risk depends on wing width
-        let option_premium = self.entry_credit.abs();
-
-        // Option P&L (before hedge)
-        let option_pnl = self.pnl;
-
-        // Hedge P&L
-        let hedge_pnl = self.hedge_pnl.unwrap_or(Decimal::ZERO);
-
-        // Hedge costs
-        let hedge_costs = self.total_costs().unwrap_or(Decimal::ZERO);
-
-        // Peak capital
-        let hedge_capital = self
-            .hedge_position
-            .as_ref()
-            .map(|pos| {
-                let peak_shares = pos.peak_long_shares.max(pos.peak_short_shares);
-                let avg_price = Decimal::try_from(pos.avg_hedge_price).unwrap_or(Decimal::ZERO);
-                Decimal::from(peak_shares) * avg_price * Decimal::new(50, 2)
-            })
-            .unwrap_or(Decimal::ZERO);
-
-        let peak_capital = option_premium + hedge_capital;
-
-        TradePnlRecord::new(
-            option_premium,
-            option_pnl,
-            hedge_pnl,
-            hedge_costs,
-            peak_capital,
-            duration_days,
-        )
+        assert_eq!(record.hedge_costs, dec!(12.50));
+        assert_eq!(
+            record.total_pnl(),
+            result.total_pnl_with_hedge.unwrap().value()
+        );
     }
-}
 
-impl ToPnlRecord for CalendarStraddleResult {
-    fn to_pnl_record(&self) -> TradePnlRecord {
-        let duration_days = (self.exit_time - self.entry_time).num_days();
+    #[test]
+    fn hedge_capital_matches_has_accounting_under_both_bases() {
+        let mut result = calendar_result(dec!(100.00), dec!(25.00));
+        let pos = HedgePosition {
+            peak_long_shares: 100,
+            peak_long_spot: 120.0,
+            avg_hedge_price: 110.0,
+            ..HedgePosition::default()
+        };
+        result.hedge_position = Some(pos);
 
-        // Option premium is the absolute entry cost
-        let option_premium = self.entry_cost.abs();
+        // PeakMargin: 100 + 100 * 120 = 12_100
+        let rec_peak = result
+            .to_pnl_record(HedgeCapitalBasis::PeakMargin, DEFAULT_HEDGE_MARGIN_RATE)
+            .unwrap();
+        let acct_peak = result
+            .return_basis_value_with(
+                ReturnBasis::CapitalRequired,
+                HedgeCapitalBasis::PeakMargin,
+                DEFAULT_HEDGE_MARGIN_RATE,
+            )
+            .unwrap();
+        assert_eq!(rec_peak.peak_capital, dec!(12100));
+        assert_eq!(acct_peak, dec!(12100));
 
-        // Option P&L (before hedge)
-        let option_pnl = self.pnl;
+        // AveragePrice: 100 + 100 * 110 * 0.5 = 5_600
+        let rec_avg = result
+            .to_pnl_record(HedgeCapitalBasis::AveragePrice, DEFAULT_HEDGE_MARGIN_RATE)
+            .unwrap();
+        let acct_avg = result
+            .return_basis_value_with(
+                ReturnBasis::CapitalRequired,
+                HedgeCapitalBasis::AveragePrice,
+                DEFAULT_HEDGE_MARGIN_RATE,
+            )
+            .unwrap();
+        assert_eq!(rec_avg.peak_capital, dec!(5600));
+        assert_eq!(acct_avg, dec!(5600));
+    }
 
-        // Hedge P&L
-        let hedge_pnl = self.hedge_pnl.unwrap_or(Decimal::ZERO);
-
-        // Hedge costs
-        let hedge_costs = self.total_costs().unwrap_or(Decimal::ZERO);
-
-        // Peak capital
-        let hedge_capital = self
-            .hedge_position
-            .as_ref()
-            .map(|pos| {
-                let peak_shares = pos.peak_long_shares.max(pos.peak_short_shares);
-                let avg_price = Decimal::try_from(pos.avg_hedge_price).unwrap_or(Decimal::ZERO);
-                Decimal::from(peak_shares) * avg_price * Decimal::new(50, 2)
-            })
-            .unwrap_or(Decimal::ZERO);
-
-        let peak_capital = option_premium + hedge_capital;
-
-        TradePnlRecord::new(
-            option_premium,
-            option_pnl,
-            hedge_pnl,
-            hedge_costs,
-            peak_capital,
-            duration_days,
-        )
+    #[test]
+    fn to_pnl_record_rejects_non_finite_hedge_capital_naming_symbol() {
+        let mut result = calendar_result(dec!(100.00), dec!(25.00));
+        result.symbol = "NVDA".into();
+        result.hedge_position = Some(HedgePosition {
+            peak_long_shares: 100,
+            peak_long_spot: f64::NAN,
+            ..HedgePosition::default()
+        });
+        let err = result
+            .to_pnl_record(HedgeCapitalBasis::PeakMargin, DEFAULT_HEDGE_MARGIN_RATE)
+            .unwrap_err();
+        assert!(err.contains("NVDA"), "{err}");
     }
 }
