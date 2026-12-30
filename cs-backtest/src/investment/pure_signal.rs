@@ -1,13 +1,16 @@
 //! Stage 1: allocation-free pure signal evaluation on 1-contract minimum-capital unit economics.
 
 use super::error::InvestmentError;
+use super::pnl::{
+    can_use_marks, classify_series_mode, unit_daily_mtm, unit_gross_pnl, unit_net_pnl,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
 use cs_domain::investment::{
-    CalendarBookSummary, CalendarReturnPoint, CalendarSeriesMode, CostStressOutcome,
-    CostStressSpec, HygieneAudit, InferenceSummary, PureSignalConfig, PureSignalReport,
-    QuantileSummary, ReturnDistribution, TradeUnitSnapshot, UnitEconomics, UnitHygieneFlag,
+    CalendarBookSummary, CalendarReturnPoint, CostStressOutcome, CostStressSpec, HygieneAudit,
+    InferenceSummary, PureSignalConfig, PureSignalReport, QuantileSummary, ReturnDistribution,
+    TradeUnitSnapshot, UnitEconomics, UnitHygieneFlag,
 };
 use cs_domain::{HedgeCapitalBasis, StructuredTradeResult, TradingCalendar, CONTRACT_MULTIPLIER};
 use cs_investment_math::{
@@ -175,7 +178,7 @@ impl PureSignalEvaluator {
         let cost_inputs: Vec<UnitCostInput> = clean_pairs
             .iter()
             .map(|(snap, cap_dec, _)| UnitCostInput {
-                base_pnl: unit_base_pnl_for_cost_ladder(snap, config.include_hedge_pnl),
+                base_pnl: unit_gross_pnl(snap, config.include_hedge_pnl),
                 min_capital: *cap_dec,
                 n_legs: snap.n_legs,
                 gross_leg_premium_entry: snap.gross_leg_premium_entry,
@@ -351,25 +354,6 @@ fn record_hygiene_flags(audit: &mut HygieneAudit, flags: &[UnitHygieneFlag]) {
     }
 }
 
-fn unit_net_pnl(snap: &TradeUnitSnapshot, include_hedge_pnl: bool) -> Decimal {
-    if include_hedge_pnl {
-        snap.total_pnl_with_hedge.unwrap_or(snap.net_pnl)
-    } else {
-        snap.net_pnl
-    }
-}
-
-/// Unit P&L BEFORE option transaction costs (for parametric `CostStressSpec` ladder evaluation).
-///
-/// Preserves realized hedge P&L/cost when `include_hedge_pnl == true`.
-fn unit_base_pnl_for_cost_ladder(snap: &TradeUnitSnapshot, include_hedge_pnl: bool) -> Decimal {
-    if include_hedge_pnl {
-        snap.total_pnl_with_hedge.unwrap_or(snap.net_pnl) + snap.trading_costs
-    } else {
-        snap.gross_pnl
-    }
-}
-
 fn finite_ratio(v: f64) -> Option<f64> {
     v.is_finite().then_some(v)
 }
@@ -467,56 +451,28 @@ fn build_calendar_book(
         return None;
     }
 
-    let can_use_marks = |snap: &TradeUnitSnapshot| -> bool {
-        let Some(marks) = snap.daily_marks.as_ref().filter(|m| !m.is_empty()) else {
-            return false;
-        };
-        if include_hedge_pnl {
-            return true;
-        }
-        // Option-only mode requires option_daily_mtm_pnl whenever hedge P&L is non-zero.
-        let has_opt_breakdown = marks.iter().all(|m| m.option_daily_mtm_pnl.is_some());
-        let has_nonzero_hedge = marks.iter().any(|m| m.hedge_cum_pnl != Decimal::ZERO)
-            || snap.hedge_pnl.is_some_and(|h| h != Decimal::ZERO)
-            || snap.total_pnl_with_hedge.is_some_and(|t| t != snap.net_pnl);
-        has_opt_breakdown || !has_nonzero_hedge
-    };
-
-    let mut with_marks = 0usize;
-    let mut without_marks = 0usize;
     let mut min_date = clean_pairs[0].0.entry_date;
     let mut max_date = clean_pairs[0].0.exit_date;
 
     for (snap, _, _) in clean_pairs {
         min_date = min_date.min(snap.entry_date);
         max_date = max_date.max(snap.exit_date);
-        if can_use_marks(snap) {
-            with_marks += 1;
-        } else {
-            without_marks += 1;
-        }
     }
 
-    let series_mode = match (with_marks > 0, without_marks > 0) {
-        (true, false) => CalendarSeriesMode::DailyMtm,
-        (false, true) => CalendarSeriesMode::CohortRealized,
-        (true, true) => CalendarSeriesMode::Mixed,
-        (false, false) => return None,
-    };
+    let series_mode = classify_series_mode(
+        clean_pairs.iter().map(|(snap, _, _)| *snap),
+        include_hedge_pnl,
+    );
 
     let mut day_sums: BTreeMap<NaiveDate, (usize, f64)> = BTreeMap::new();
     for (snap, cap_dec, unit_ret) in clean_pairs {
         let Some(cap_f64) = cap_dec.to_f64().filter(|v| v.is_finite() && *v > 0.0) else {
             continue;
         };
-        if can_use_marks(snap) {
+        if can_use_marks(snap, include_hedge_pnl) {
             if let Some(marks) = snap.daily_marks.as_ref() {
                 for mark in marks {
-                    let mtm_dec = if include_hedge_pnl {
-                        mark.daily_mtm_pnl
-                    } else {
-                        mark.option_daily_mtm_pnl.unwrap_or(mark.daily_mtm_pnl)
-                    };
+                    let mtm_dec = unit_daily_mtm(mark, include_hedge_pnl);
                     // Skip synthetic zero-hour entry baseline on multi-day trades so active-day
                     // equal-weight Sharpe is not diluted by an unelapsed day-0 mark.
                     if snap.entry_date < snap.exit_date
@@ -879,6 +835,7 @@ fn compute_breakeven_half_spread(
 mod tests {
     use super::*;
     use chrono::TimeZone;
+    use cs_domain::investment::CalendarSeriesMode;
     use cs_domain::investment::CostStressSpec;
     use cs_domain::position::DailyMarkSnapshot;
     use cs_domain::{StructureKind, TradeDirection};

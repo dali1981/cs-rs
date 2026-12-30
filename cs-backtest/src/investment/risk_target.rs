@@ -1,29 +1,27 @@
 //! Stage 2: strictly causal event-time target-risk simulator and 2D risk-response sweep.
 
+use super::batch_sizing::policy_limits;
+use super::error::money_f64;
 use super::error::InvestmentError;
-use super::error::{decimal_from_f64, money_f64};
+use super::pnl::{classify_series_mode, TradeCostOverride};
+use super::state::{
+    EntryBudgetPolicy, Portfolio, PortfolioConfig, PortfolioRunOutput, SnapshotSchedule,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use chrono::{DateTime, NaiveDate, Utc};
-use cs_domain::datetime::EASTERN;
 use cs_domain::investment::{
     BindingRegime, CalendarSeriesMode, CostStressSpec, EntryOrdering, EquityCurvePoint,
     ReturnBasisKind, RiskResponseCurve, RiskResponsePoint, RiskTargetPolicy, SizedTradeRecord,
     SizingDecision, SkipReason, TradeUnitSnapshot, UnitRiskMeasure,
 };
-use cs_domain::{HedgeCapitalBasis, TradingCalendar, TradingContext, TradingCostCalculator};
+use cs_domain::{HedgeCapitalBasis, TradingContext, TradingCostCalculator};
 use cs_investment_math::{downside_deviation, mean, sample_std};
-use cs_position::sizing::{
-    compute_entry_min_capital_floor, entry_hygiene_flags_for_snapshot,
-    scale_trading_costs_with_calculator, stress_round_trip_cost_for_contracts,
-    validate_policy_and_risk_measure, ClosedUnitReturn, PositionSizer, SizingBudgetContext,
-    UnitRiskEstimate, UnitRiskEstimator,
-};
-use rust_decimal::prelude::ToPrimitive;
+use cs_position::sizing::validate_policy_and_risk_measure;
 use rust_decimal::Decimal;
 
 const TRADING_DAYS_PER_YEAR: f64 = 252.0;
+const SINGLE_STRATEGY_ID: &str = "strategy";
 const MIN_VIABLE_SKIP_LIMIT_PCT: f64 = 10.0;
 const MAX_BISECTION_EQUITY: Decimal = Decimal::from_parts(100_000_000, 0, 0, false, 0);
 
@@ -108,18 +106,6 @@ pub struct RiskSimulationOutput {
     pub summary: RiskResponsePoint,
 }
 
-#[derive(Debug, Clone)]
-struct OpenPosition<'a> {
-    snapshot: &'a TradeUnitSnapshot,
-    contracts: u32,
-    capital_committed: Decimal,
-    risk_committed: f64,
-    scaled_net_pnl: Decimal,
-    cum_mtm_booked: Decimal,
-    has_marks: bool,
-    mark_cursor: usize,
-}
-
 /// Strictly causal single-sleeve event-time target-risk simulator.
 #[derive(Default)]
 pub struct RiskTargetSimulator {
@@ -174,316 +160,42 @@ impl RiskTargetSimulator {
             }
         }
 
-        let risk_estimator = UnitRiskEstimator::new(config.risk_free_rate)
-            .map_err(InvestmentError::InvalidConfig)?;
-        let sizer = PositionSizer;
-
-        let can_use_marks = |snap: &TradeUnitSnapshot| -> bool {
-            let Some(marks) = snap.daily_marks.as_ref().filter(|m| !m.is_empty()) else {
-                return false;
-            };
-            if config.include_hedge_pnl {
-                return true;
-            }
-            let has_opt_breakdown = marks.iter().all(|m| m.option_daily_mtm_pnl.is_some());
-            let has_nonzero_hedge = marks.iter().any(|m| m.hedge_cum_pnl != Decimal::ZERO)
-                || snap.hedge_pnl.is_some_and(|h| h != Decimal::ZERO)
-                || snap.total_pnl_with_hedge.is_some_and(|t| t != snap.net_pnl);
-            has_opt_breakdown || !has_nonzero_hedge
+        let series_mode = classify_series_mode(snapshots, config.include_hedge_pnl);
+        let mut portfolio = Portfolio::new(
+            initial_equity,
+            &[SINGLE_STRATEGY_ID],
+            PortfolioConfig {
+                unit_risk_measure: config.unit_risk_measure,
+                entry_ordering: config.entry_ordering,
+                min_capital_floor: config.min_capital_floor,
+                include_hedge_pnl: config.include_hedge_pnl,
+                risk_free_rate: config.risk_free_rate,
+            },
+        )?;
+        let schedule = SnapshotSchedule::from_single_strategy(SINGLE_STRATEGY_ID, snapshots);
+        let budget = EntryBudgetPolicy::SingleStrategy {
+            policy: &config.policy,
         };
-
-        let mut with_marks = 0usize;
-        let mut without_marks = 0usize;
-        for snap in snapshots {
-            if can_use_marks(snap) {
-                with_marks += 1;
-            } else {
-                without_marks += 1;
-            }
-        }
-        let series_mode = match (with_marks > 0, without_marks > 0) {
-            (true, false) => CalendarSeriesMode::DailyMtm,
-            (false, true) => CalendarSeriesMode::CohortRealized,
-            (true, true) => CalendarSeriesMode::Mixed,
-            (false, false) => CalendarSeriesMode::CohortRealized,
+        let cost_override = TradeCostOverride {
+            cost_stress: config.cost_stress.as_ref(),
+            cost_calculator: self.cost_calculator.as_deref(),
+            cost_contexts: self.cost_contexts.as_ref(),
         };
-
-        // Group snapshots by timestamp: exits before entries at identical timestamps.
-        let mut exits_by_ts: BTreeMap<DateTime<Utc>, Vec<String>> = BTreeMap::new();
-        let mut entries_by_ts: BTreeMap<DateTime<Utc>, Vec<&TradeUnitSnapshot>> = BTreeMap::new();
-        let mut all_timestamps: BTreeSet<DateTime<Utc>> = BTreeSet::new();
-        let mut min_date: Option<NaiveDate> = None;
-        let mut max_date: Option<NaiveDate> = None;
-
-        for snap in snapshots {
-            entries_by_ts.entry(snap.entry_time).or_default().push(snap);
-            exits_by_ts
-                .entry(snap.exit_time)
-                .or_default()
-                .push(snap.trade_id.clone());
-            all_timestamps.insert(snap.entry_time);
-            all_timestamps.insert(snap.exit_time);
-            min_date = Some(min_date.map_or(snap.entry_date, |d| d.min(snap.entry_date)));
-            max_date = Some(max_date.map_or(snap.exit_date, |d| d.max(snap.exit_date)));
+        for &date in schedule.dates() {
+            portfolio.step_day(&schedule, date, &budget, &cost_override)?;
         }
-
-        let mut mark_dates_by_day: BTreeMap<NaiveDate, Vec<DateTime<Utc>>> = BTreeMap::new();
-        let trading_days: Vec<NaiveDate> = match (min_date, max_date) {
-            (Some(lo), Some(hi)) => TradingCalendar::trading_days_between(lo, hi).collect(),
-            _ => Vec::new(),
-        };
-        for ts in &all_timestamps {
-            mark_dates_by_day
-                .entry(ts.with_timezone(&EASTERN).date_naive())
-                .or_default()
-                .push(*ts);
-        }
-
-        let mut equity = initial_equity;
-        let mut open_positions: BTreeMap<String, OpenPosition<'_>> = BTreeMap::new();
-        // Causal closed history tracks ALL entry-eligible trades regardless of execution status
-        // so small-equity skips do not starve rolling-vol warm-up or make vol path-dependent.
-        let mut pending_history: BTreeMap<String, ClosedUnitReturn> = BTreeMap::new();
-        let mut closed_unit_returns: Vec<ClosedUnitReturn> = Vec::new();
-        let mut decisions: Vec<SizingDecision> = Vec::new();
-        let mut sized_trades: Vec<SizedTradeRecord> = Vec::new();
-        let mut equity_curve: Vec<EquityCurvePoint> = Vec::with_capacity(trading_days.len());
-
-        let (max_bpr_util, max_open_risk_pct, assumed_rho) = policy_limits(&config.policy);
-
-        // Process day by day on trading calendar so daily MTM marks and EOD equity align cleanly.
-        let mut all_dates: BTreeSet<NaiveDate> = trading_days.iter().copied().collect();
-        for d in mark_dates_by_day.keys() {
-            all_dates.insert(*d);
-        }
-
-        let mut peak_equity = initial_equity;
-        let mut prev_eod_equity = initial_equity;
-        let mut ts_iter = all_timestamps.into_iter().peekable();
-
-        for &date in &all_dates {
-            // Process all timestamped events (exits before entries) falling on `date`.
-            while let Some(&ts) = ts_iter.peek() {
-                if ts.with_timezone(&EASTERN).date_naive() > date {
-                    break;
-                }
-                ts_iter.next();
-
-                // 1. Process EXITS at `ts` FIRST so freed BPR and realized equity are immediately available.
-                if let Some(exiting_ids) = exits_by_ts.get(&ts) {
-                    let mut sorted_exits = exiting_ids.clone();
-                    sorted_exits.sort();
-                    for id in sorted_exits {
-                        if let Some(pos) = open_positions.remove(&id) {
-                            let delta = pos.scaled_net_pnl - pos.cum_mtm_booked;
-                            equity += delta;
-                        }
-                        if let Some(hist) = pending_history.remove(&id) {
-                            closed_unit_returns.push(hist);
-                        }
-                    }
-                }
-
-                // 2. Process ENTRIES at `ts`.
-                if let Some(batch) = entries_by_ts.get(&ts) {
-                    let mut sorted_batch = batch.clone();
-                    sorted_batch.sort_by(|a, b| {
-                        a.symbol
-                            .cmp(&b.symbol)
-                            .then_with(|| a.trade_id.cmp(&b.trade_id))
-                    });
-
-                    let bpr_used: Decimal =
-                        open_positions.values().map(|p| p.capital_committed).sum();
-                    let open_risk_used: f64 =
-                        open_positions.values().map(|p| p.risk_committed).sum();
-                    let equity_f64 = money_f64(equity, "equity")?.max(0.0);
-                    let total_avail_bpr =
-                        ((equity_f64 * max_bpr_util) - money_f64(bpr_used, "bpr_used")?).max(0.0);
-                    let total_avail_risk = max_open_risk_pct
-                        .map(|r_max| (equity_f64 * r_max - open_risk_used).max(0.0));
-
-                    let batch_decisions = size_simultaneous_batch(
-                        &sorted_batch,
-                        BatchSizingContext {
-                            equity,
-                            total_avail_bpr: decimal_from_f64(total_avail_bpr, "total_avail_bpr")?,
-                            total_avail_risk,
-                            open_count: open_positions.len(),
-                            assumed_rho,
-                            config,
-                            risk_estimator: &risk_estimator,
-                            sizer: &sizer,
-                            closed_unit_returns: &closed_unit_returns,
-                        },
-                    )?;
-
-                    for (snap, decision, unit_est, unit_min_cap, is_entry_clean) in batch_decisions
-                    {
-                        let q = decision.final_contracts;
-                        // Compute causal unit return for ALL entry-eligible trades (q > 0 and q == 0).
-                        let unit_history = if is_entry_clean {
-                            if let Some(c_min) = unit_min_cap {
-                                let unit_net = scale_unit_pnl_for_history(snap, config)?;
-                                unit_net
-                                    .to_f64()
-                                    .zip(c_min.to_f64())
-                                    .and_then(|(pnl_f, cap_f)| {
-                                        (pnl_f.is_finite() && cap_f.is_finite() && cap_f > 0.0)
-                                            .then_some(ClosedUnitReturn {
-                                                unit_return: pnl_f / cap_f,
-                                                hold_trading_days: snap.hold_trading_days,
-                                            })
-                                    })
-                            } else {
-                                None
-                            }
-                        } else {
-                            None
-                        };
-
-                        if q > 0 {
-                            let c_min = unit_min_cap.ok_or_else(|| {
-                                InvestmentError::MissingRequiredField {
-                                    field: "unit_min_capital",
-                                    trade_id: snap.trade_id.clone(),
-                                }
-                            })?;
-                            let (scaled_gross, scaled_costs, scaled_net) = scale_trade_pnl(
-                                snap,
-                                q,
-                                config,
-                                self.cost_calculator.as_deref(),
-                                self.cost_contexts.as_ref(),
-                            )?;
-                            let capital_committed = c_min * Decimal::from(q);
-                            let risk_committed =
-                                unit_est.map(|e| e.amount * f64::from(q)).unwrap_or(0.0);
-
-                            sized_trades.push(SizedTradeRecord {
-                                trade_id: snap.trade_id.clone(),
-                                symbol: snap.symbol.clone(),
-                                vehicle_id: snap.vehicle_id.clone(),
-                                entry_time: snap.entry_time,
-                                exit_time: snap.exit_time,
-                                decision: decision.clone(),
-                                scaled_gross_pnl: scaled_gross,
-                                scaled_trading_costs: scaled_costs,
-                                scaled_net_pnl: scaled_net,
-                                capital_committed,
-                            });
-
-                            if snap.exit_time == ts {
-                                // Zero-duration trade: settle immediately at `ts` so it never leaks.
-                                equity += scaled_net;
-                                if let Some(hist) = unit_history {
-                                    closed_unit_returns.push(hist);
-                                }
-                            } else {
-                                let has_marks = can_use_marks(snap);
-                                open_positions.insert(
-                                    snap.trade_id.clone(),
-                                    OpenPosition {
-                                        snapshot: snap,
-                                        contracts: q,
-                                        capital_committed,
-                                        risk_committed,
-                                        scaled_net_pnl: scaled_net,
-                                        cum_mtm_booked: Decimal::ZERO,
-                                        has_marks,
-                                        mark_cursor: 0,
-                                    },
-                                );
-                                if let Some(hist) = unit_history {
-                                    pending_history.insert(snap.trade_id.clone(), hist);
-                                }
-                            }
-                        } else if let Some(hist) = unit_history {
-                            if snap.exit_time == ts {
-                                closed_unit_returns.push(hist);
-                            } else {
-                                pending_history.insert(snap.trade_id.clone(), hist);
-                            }
-                        }
-                        decisions.push(decision);
-                    }
-                }
-            }
-
-            // Book daily MTM marks for open positions on `date`.
-            for pos in open_positions.values_mut() {
-                if !pos.has_marks {
-                    continue;
-                }
-                if let Some(marks) = pos.snapshot.daily_marks.as_ref() {
-                    while pos.mark_cursor < marks.len() && marks[pos.mark_cursor].date <= date {
-                        let mark = &marks[pos.mark_cursor];
-                        let unit_mtm = if config.include_hedge_pnl {
-                            mark.daily_mtm_pnl
-                        } else {
-                            mark.option_daily_mtm_pnl.unwrap_or(mark.daily_mtm_pnl)
-                        };
-                        let mtm = unit_mtm * Decimal::from(pos.contracts);
-                        equity += mtm;
-                        pos.cum_mtm_booked += mtm;
-                        pos.mark_cursor += 1;
-                    }
-                }
-            }
-
-            // Record EOD equity curve point on trading days (keep single-day weekend fixture visible).
-            if TradingCalendar::is_trading_day(date) || all_dates.len() == 1 {
-                if equity > peak_equity {
-                    peak_equity = equity;
-                }
-                let prev_f = money_f64(prev_eod_equity, "prev_eod_equity")?;
-                let eq_f = money_f64(equity, "equity")?;
-                let daily_return = if prev_f > 0.0 {
-                    Some((eq_f - prev_f) / prev_f)
-                } else {
-                    None
-                };
-                let peak_f = money_f64(peak_equity, "peak_equity")?;
-                let drawdown_pct = if peak_f > 0.0 {
-                    ((peak_f - eq_f) / peak_f * 100.0).max(0.0)
-                } else {
-                    0.0
-                };
-                let bpr_used: Decimal = open_positions.values().map(|p| p.capital_committed).sum();
-                let bpr_util_pct = if eq_f > 0.0 {
-                    money_f64(bpr_used, "bpr_used")? / eq_f * 100.0
-                } else {
-                    0.0
-                };
-                equity_curve.push(EquityCurvePoint {
-                    date,
-                    equity,
-                    daily_return,
-                    drawdown_pct,
-                    open_positions: open_positions.len(),
-                    bpr_used,
-                    bpr_utilization_pct: bpr_util_pct,
-                });
-                prev_eod_equity = equity;
-            }
-        }
-
-        // Canonical deterministic ordering independent of input row order.
-        decisions.sort_by(|a, b| {
-            a.entry_time
-                .cmp(&b.entry_time)
-                .then_with(|| a.trade_id.cmp(&b.trade_id))
-        });
-        sized_trades.sort_by(|a, b| {
-            a.entry_time
-                .cmp(&b.entry_time)
-                .then_with(|| a.trade_id.cmp(&b.trade_id))
-        });
+        let PortfolioRunOutput {
+            final_equity,
+            equity_curve,
+            sized_trades,
+            decisions,
+            strategy_stats: _,
+        } = portfolio.into_output();
 
         let summary = summarize_response_point(
             &config.policy,
             initial_equity,
-            equity,
+            final_equity,
             &equity_curve,
             &decisions,
             series_mode,
@@ -682,324 +394,6 @@ where
     Ok(None)
 }
 
-struct BatchSizingContext<'a> {
-    equity: Decimal,
-    total_avail_bpr: Decimal,
-    total_avail_risk: Option<f64>,
-    open_count: usize,
-    assumed_rho: f64,
-    config: &'a RiskTargetConfig,
-    risk_estimator: &'a UnitRiskEstimator,
-    sizer: &'a PositionSizer,
-    closed_unit_returns: &'a [ClosedUnitReturn],
-}
-
-fn size_simultaneous_batch<'a>(
-    sorted_batch: &[&'a TradeUnitSnapshot],
-    ctx: BatchSizingContext<'_>,
-) -> Result<
-    Vec<(
-        &'a TradeUnitSnapshot,
-        SizingDecision,
-        Option<UnitRiskEstimate>,
-        Option<Decimal>,
-        bool,
-    )>,
-    InvestmentError,
-> {
-    let BatchSizingContext {
-        equity,
-        total_avail_bpr,
-        total_avail_risk,
-        open_count,
-        assumed_rho,
-        config,
-        risk_estimator,
-        sizer,
-        closed_unit_returns,
-    } = ctx;
-    struct Prepared<'a> {
-        snap: &'a TradeUnitSnapshot,
-        is_clean: bool,
-        min_capital: Option<Decimal>,
-        risk_est: Option<UnitRiskEstimate>,
-    }
-
-    let mut prepared: Vec<Prepared<'a>> = sorted_batch
-        .iter()
-        .map(|&snap| {
-            // Strictly entry-observable hygiene and margin fields (ZERO exit/peak look-ahead).
-            let flags = entry_hygiene_flags_for_snapshot(snap, config.min_capital_floor);
-            let is_clean = flags.is_empty();
-            let min_capital = compute_entry_min_capital_floor(snap);
-            let risk_est = if is_clean {
-                risk_estimator.estimate_from_snapshot(
-                    snap,
-                    config.unit_risk_measure,
-                    min_capital,
-                    closed_unit_returns,
-                )
-            } else {
-                None
-            };
-            Prepared {
-                snap,
-                is_clean,
-                min_capital,
-                risk_est,
-            }
-        })
-        .collect();
-
-    let k_hat = (open_count + prepared.iter().filter(|p| p.is_clean).count()).max(1) as f64;
-    let k_eff = k_hat * (1.0 + (k_hat - 1.0) * assumed_rho);
-
-    match config.entry_ordering {
-        EntryOrdering::EqualSharePreAllocate => {
-            let n_elig = prepared
-                .iter()
-                .filter(|p| p.is_clean && p.min_capital.is_some())
-                .count();
-            let share_bpr = if n_elig > 0 {
-                total_avail_bpr / Decimal::from(n_elig as u64)
-            } else {
-                Decimal::ZERO
-            };
-            let share_risk =
-                total_avail_risk.map(|r| if n_elig > 0 { r / n_elig as f64 } else { 0.0 });
-
-            // Pass 1: symmetric equal-share pre-allocation across both BPR and risk pools.
-            let mut results: Vec<(
-                &'a TradeUnitSnapshot,
-                SizingDecision,
-                Option<UnitRiskEstimate>,
-                Option<Decimal>,
-                bool,
-            )> = Vec::with_capacity(prepared.len());
-            let mut used_bpr = Decimal::ZERO;
-            let mut used_risk = 0.0;
-
-            for p in &prepared {
-                let budget = SizingBudgetContext {
-                    equity,
-                    available_bpr: share_bpr,
-                    available_risk_budget: share_risk,
-                    effective_concurrent_slots: k_eff,
-                };
-                let decision = sizer.decide(
-                    &config.policy,
-                    p.snap,
-                    p.is_clean,
-                    p.min_capital,
-                    p.risk_est,
-                    budget,
-                );
-                if decision.final_contracts > 0 {
-                    if let Some(c_min) = p.min_capital {
-                        used_bpr += c_min * Decimal::from(decision.final_contracts);
-                    }
-                    if let Some(r) = p.risk_est {
-                        used_risk += r.amount * f64::from(decision.final_contracts);
-                    }
-                }
-                results.push((p.snap, decision, p.risk_est, p.min_capital, p.is_clean));
-            }
-
-            // Pass 2: single deterministic water-filling pass over unused BPR AND risk remainder.
-            // Tie-breaking order: cheapest `entry_min_capital` first, then `trade_id` ascending.
-            // This avoids alphabetical starvation and high-margin crowding while remaining 100%
-            // permutation-symmetric with respect to input row order.
-            let mut rem_bpr = (total_avail_bpr - used_bpr).max(Decimal::ZERO);
-            let mut rem_risk = total_avail_risk.map(|r| (r - used_risk).max(0.0));
-            let has_rem_risk = rem_risk.is_some_and(|r| r > 0.0);
-            if rem_bpr > Decimal::ZERO || has_rem_risk {
-                let mut retry_indices: Vec<usize> = results
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, (_, dec, _, _, clean))| {
-                        *clean
-                            && matches!(
-                                dec.skip_reason,
-                                Some(SkipReason::InsufficientBpr)
-                                    | Some(SkipReason::MinLotExceedsRiskBudget)
-                            )
-                    })
-                    .map(|(idx, _)| idx)
-                    .collect();
-                retry_indices.sort_by(|&ia, &ib| {
-                    let ca = results[ia].3.unwrap_or(Decimal::MAX);
-                    let cb = results[ib].3.unwrap_or(Decimal::MAX);
-                    ca.cmp(&cb)
-                        .then_with(|| results[ia].0.trade_id.cmp(&results[ib].0.trade_id))
-                });
-
-                for idx in retry_indices {
-                    let (snap, decision, est, c_min_opt, _) = &mut results[idx];
-                    let budget = SizingBudgetContext {
-                        equity,
-                        available_bpr: rem_bpr,
-                        available_risk_budget: rem_risk,
-                        effective_concurrent_slots: k_eff,
-                    };
-                    let retry = sizer.decide(&config.policy, snap, true, *c_min_opt, *est, budget);
-                    if retry.final_contracts > 0 {
-                        if let Some(c_min) = *c_min_opt {
-                            rem_bpr = (rem_bpr - c_min * Decimal::from(retry.final_contracts))
-                                .max(Decimal::ZERO);
-                        }
-                        if let (Some(rem_r), Some(r)) = (&mut rem_risk, *est) {
-                            *rem_r =
-                                (*rem_r - r.amount * f64::from(retry.final_contracts)).max(0.0);
-                        }
-                        *decision = retry;
-                    }
-                }
-            }
-            Ok(results)
-        }
-        EntryOrdering::Alphabetical | EntryOrdering::EntryScoreDesc => {
-            if config.entry_ordering == EntryOrdering::EntryScoreDesc {
-                prepared.sort_by(|a, b| {
-                    let sa = a.snap.entry_score.unwrap_or(f64::NEG_INFINITY);
-                    let sb = b.snap.entry_score.unwrap_or(f64::NEG_INFINITY);
-                    sb.total_cmp(&sa)
-                        .then_with(|| a.snap.symbol.cmp(&b.snap.symbol))
-                        .then_with(|| a.snap.trade_id.cmp(&b.snap.trade_id))
-                });
-            }
-            let mut rem_bpr = total_avail_bpr.max(Decimal::ZERO);
-            let mut rem_risk = total_avail_risk.map(|r| r.max(0.0));
-            let mut results = Vec::with_capacity(prepared.len());
-
-            for p in prepared {
-                let budget = SizingBudgetContext {
-                    equity,
-                    available_bpr: rem_bpr,
-                    available_risk_budget: rem_risk,
-                    effective_concurrent_slots: k_eff,
-                };
-                let decision = sizer.decide(
-                    &config.policy,
-                    p.snap,
-                    p.is_clean,
-                    p.min_capital,
-                    p.risk_est,
-                    budget,
-                );
-                if decision.final_contracts > 0 {
-                    if let Some(c_min) = p.min_capital {
-                        rem_bpr = (rem_bpr - c_min * Decimal::from(decision.final_contracts))
-                            .max(Decimal::ZERO);
-                    }
-                    if let (Some(rem_r), Some(r)) = (&mut rem_risk, p.risk_est) {
-                        *rem_r = (*rem_r - r.amount * f64::from(decision.final_contracts)).max(0.0);
-                    }
-                }
-                results.push((p.snap, decision, p.risk_est, p.min_capital, p.is_clean));
-            }
-            Ok(results)
-        }
-    }
-}
-
-fn scale_unit_pnl_for_history(
-    snap: &TradeUnitSnapshot,
-    config: &RiskTargetConfig,
-) -> Result<Decimal, InvestmentError> {
-    let unit_net_realized = if config.include_hedge_pnl {
-        snap.total_pnl_with_hedge.unwrap_or(snap.net_pnl)
-    } else {
-        snap.net_pnl
-    };
-    let unit_gross = if config.include_hedge_pnl {
-        unit_net_realized + snap.trading_costs
-    } else {
-        snap.gross_pnl
-    };
-    match &config.cost_stress {
-        Some(spec) => stress_round_trip_cost_for_contracts(
-            spec,
-            snap.n_legs,
-            snap.gross_leg_premium_entry,
-            snap.gross_leg_premium_exit,
-            1,
-        )
-        .map(|unit_cost| unit_gross - unit_cost)
-        .map_err(InvestmentError::CostModel),
-        None => Ok(unit_net_realized),
-    }
-}
-
-fn scale_trade_pnl(
-    snap: &TradeUnitSnapshot,
-    contracts: u32,
-    config: &RiskTargetConfig,
-    cost_calculator: Option<&dyn TradingCostCalculator>,
-    cost_contexts: Option<&BTreeMap<String, (TradingContext, TradingContext)>>,
-) -> Result<(Decimal, Decimal, Decimal), InvestmentError> {
-    let q = Decimal::from(contracts);
-    let unit_net_realized = if config.include_hedge_pnl {
-        snap.total_pnl_with_hedge.unwrap_or(snap.net_pnl)
-    } else {
-        snap.net_pnl
-    };
-    let unit_gross = if config.include_hedge_pnl {
-        unit_net_realized + snap.trading_costs
-    } else {
-        snap.gross_pnl
-    };
-    match &config.cost_stress {
-        Some(spec) => {
-            let scaled_costs = stress_round_trip_cost_for_contracts(
-                spec,
-                snap.n_legs,
-                snap.gross_leg_premium_entry,
-                snap.gross_leg_premium_exit,
-                contracts,
-            )
-            .map_err(InvestmentError::CostModel)?;
-            let scaled_gross = unit_gross * q;
-            let scaled_net = scaled_gross - scaled_costs;
-            Ok((scaled_gross, scaled_costs, scaled_net))
-        }
-        None => {
-            if let (Some(calc), Some(ctxs)) = (
-                cost_calculator,
-                cost_contexts.and_then(|m| m.get(&snap.trade_id)),
-            ) {
-                let scaled_gross = unit_gross * q;
-                let scaled_opt_costs =
-                    scale_trading_costs_with_calculator(calc, &ctxs.0, &ctxs.1, contracts);
-                let scaled_net = scaled_gross - scaled_opt_costs;
-                return Ok((scaled_gross, scaled_opt_costs, scaled_net));
-            }
-            let scaled_gross = unit_gross * q;
-            let scaled_costs = (unit_gross - unit_net_realized) * q;
-            let scaled_net = unit_net_realized * q;
-            Ok((scaled_gross, scaled_costs, scaled_net))
-        }
-    }
-}
-
-fn policy_limits(policy: &RiskTargetPolicy) -> (f64, Option<f64>, f64) {
-    match *policy {
-        RiskTargetPolicy::TargetAnnualizedVol {
-            assumed_pairwise_corr,
-            max_bpr_utilization,
-            ..
-        } => (max_bpr_utilization, None, assumed_pairwise_corr),
-        RiskTargetPolicy::FixedFractionalRisk {
-            max_open_risk_pct,
-            max_bpr_utilization,
-            ..
-        } => (max_bpr_utilization, Some(max_open_risk_pct), 0.35),
-        RiskTargetPolicy::BprCapped {
-            max_bpr_utilization,
-            ..
-        } => (max_bpr_utilization, None, 0.35),
-    }
-}
-
 fn target_risk_scalar(policy: &RiskTargetPolicy) -> f64 {
     match *policy {
         RiskTargetPolicy::TargetAnnualizedVol { target_ann_vol, .. } => target_ann_vol,
@@ -1132,7 +526,7 @@ fn summarize_response_point(
     let binding_regime = if skip_rate_min_lot_pct >= 25.0 {
         BindingRegime::MinLotQuantized
     } else if skip_rate_bpr_pct >= 15.0
-        || peak_bpr_util_pct >= policy_limits(policy).0 * 100.0 - 1.0
+        || peak_bpr_util_pct >= policy_limits(policy).max_bpr_utilization * 100.0 - 1.0
     {
         BindingRegime::BprSaturated
     } else if total_return_pct < 0.0 && realized_ann_vol.is_some_and(|rv| rv > 0.35) {
@@ -1169,7 +563,7 @@ fn summarize_response_point(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+    use chrono::{NaiveDate, TimeZone};
     use cs_domain::PerShare;
     use cs_domain::{StructureKind, TradeDirection};
 

@@ -4,7 +4,7 @@
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-sizing-and-allocation-architecture.md`](../audits/AUDIT-sizing-and-allocation-architecture.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings / Follow-ups:** `APP-17` (two parallel capital ledgers, duplicate batch sizing, duplicate `scale_trade_pnl`, triple `can_use_marks`)
 - **Depends on:** [`S01`](S01-adr-parity-pin-and-checked-conversions.md)
-- **Status:** Not started
+- **Status:** Done
 
 ## Goal
 
@@ -37,4 +37,4 @@ Replace the two parallel capital ledgers (`RiskTargetSimulator::simulate` and `s
 - All existing `RiskTargetSimulator` and `PortfolioAllocator` test suites pass unchanged.
 - `rg` confirms exactly one definition of `can_use_marks`, `scale_trade_pnl`, and simultaneous batch sizing in `cs-backtest`.
 - Full gate: `CARGO_LOCKED=1 CHECK_BASE=<base> bash scripts/check.sh full`.
-- Reference runs: all 4 reference runs in [`CONSTRAINTS.md`](../../../../CONSTRAINTS.md); zero number movement expected.
+- Reference runs: all 4 reference runs in [`CONSTRAINTS.md`](../../../../CONSTRAINTS.md); zero number movement expected. The 4 reference runs did not move. `risk-sweep --policy bpr-capped` did move, by an owner decision: see the [significant result](../../../significant-results/2026-12-30-bpr-capped-leftover-buying-power-unused.md).

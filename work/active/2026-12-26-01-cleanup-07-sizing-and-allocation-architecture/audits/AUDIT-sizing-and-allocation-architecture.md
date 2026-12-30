@@ -28,6 +28,8 @@
 ## 2. Live Findings Inventory
 
 ### F1 — Two Parallel Capital Ledgers (`APP-17`, Confirmed Live)
+**Resolved by S02** (see [`S02-plan.md`](../sessions/S02-plan.md)); the lines below describe the code before it.
+
 - **Ledger #1:** `cs-backtest/src/investment/risk_target.rs:154-475` (`RiskTargetSimulator::simulate`).
 - **Ledger #2:** `cs-backtest/src/investment/portfolio_allocator.rs:1138-1618` (`simulate_unified_ledger`).
 - **Duplicated mechanics:** Event calendar assembly (`exits_by_ts`, `entries_by_ts`, `all_timestamps`, `all_dates`), exits-before-entries at identical timestamps, zero-duration settlement (`snap.exit_time == ts`), causal history tracking (`pending_history` → `closed_unit_returns` / `closed_by_sleeve`), daily MTM mark cursor & `cum_mtm_booked`, EOD `EquityCurvePoint` calculation (`peak_equity`, `drawdown_pct`, `daily_return`, `bpr_utilization_pct`), and canonical output sorting.
@@ -36,6 +38,8 @@
   - `risk_target.rs:112` (`OpenPosition`) tracks `risk_committed: f64` (for `FixedFractionalRisk::max_open_risk_pct`), whereas `portfolio_allocator.rs:216` (`OpenPortfolioPosition`) tracks `sleeve_id: String` and `SleeveLedgerStats` (and always uses `TargetAnnualizedVol` where `max_open_risk_pct = None`). One `OpenPosition` holding both `sleeve_id` and `risk_committed` serves both cleanly.
 
 ### F2 — Duplicate Batch Sizing, P&L Scaling & Mark Eligibility (`APP-17`, Confirmed Live)
+**Resolved by S02** (see [`S02-plan.md`](../sessions/S02-plan.md)); the lines below describe the code before it.
+
 - **Batch sizing (2 copies):**
   - `cs-backtest/src/investment/risk_target.rs:695-901` (`size_simultaneous_batch`, supports `total_avail_risk: Option<f64>`).
   - `cs-backtest/src/investment/portfolio_allocator.rs:1620-1730` (`size_sleeve_batch`, identical 2-pass `EqualSharePreAllocate` + cheapest-`min_capital` water-filling and sequential `Alphabetical`/`EntryScoreDesc`, without `total_avail_risk`).

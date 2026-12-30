@@ -1,9 +1,12 @@
 //! Isolated investment-process simulation stages (`pure_signal`, `risk_target`, `portfolio_allocator`).
 
+pub(crate) mod batch_sizing;
 pub mod error;
+pub(crate) mod pnl;
 pub mod portfolio_allocator;
 pub mod pure_signal;
 pub mod risk_target;
+pub(crate) mod state;
 
 pub use cs_domain::investment::{
     PortfolioAllocationResult, PortfolioRealizedMetrics, RebalanceWeightRecord,
