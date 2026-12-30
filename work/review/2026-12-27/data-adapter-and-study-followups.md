@@ -1,6 +1,6 @@
 # Provisional follow-ups: data adapters and IV studies
 
-**State:** Done. Items 1, 3, and 4 in [read-failures-stay-loud](../../archived/2026-12-26-01-cleanup-01b-read-failures-stay-loud/README.md) and [layers-hold](../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md); item 2 (duplicate `compute_atm_ivs`) in [session S02](../../active/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/sessions/S02-plan.md).
+**State:** Done. Items 1, 3, and 4 in [read-failures-stay-loud](../../archived/2026-12-26-01-cleanup-01b-read-failures-stay-loud/README.md) and [layers-hold](../../archived/2026-12-26-01-cleanup-05-layers-hold/README.md); item 2 (duplicate `compute_atm_ivs`) in [session S02](../../archived/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/sessions/S02-plan.md).
 
 - **Date:** 2026-12-27
 - **Status:** Provisional (out of scope for S05; not a normative spec)
