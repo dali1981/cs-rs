@@ -255,6 +255,10 @@ PY
 }
 
 prod_code_check "no BacktestResult::total_pnl_with_hedge alias" 'pub fn total_pnl_with_hedge\b' cs-backtest/src/engine/backtest_use_case/
+prod_code_check "no simulate_with_hedging wrapper" '\bsimulate_with_hedging\b' cs-position/src cs-backtest/src
+prod_code_check "no execute_priced_trade wrapper" '\bexecute_priced_trade\b' cs-backtest/src
+prod_code_check "no BacktestResult accounting helper duplicates" 'pub fn (capital_weighted_return|total_capital_deployed|return_on_capital|return_basis_coverage)\b' cs-backtest/src/engine/backtest_use_case/
+PROD_MAX=2 prod_code_check "no duplicate compute_atm_ivs call in GenerateIvTimeSeriesUseCase" 'compute_atm_ivs\(' cs-studies/src/atm_iv_use_case.rs
 prod_code_check "no inline Avg P&L division in cs-cli" 'Decimal::from\(result\.successful_trades\(\)\)' cs-cli/src/output/
 prod_code_check "one DEFAULT_RISK_FREE_RATE"   'const\s+DEFAULT_RISK_FREE_RATE\b' '!cs-analytics/src/black_scholes.rs'
 prod_code_check "no literal risk-free rate"    'risk_free_rate\s*[:=]\s*0\.05\b'
@@ -271,7 +275,7 @@ prod_code_check "no substituted values in the ATM IV writers" 'unwrap_or\(\s*0\.
 # layers-hold S04: one run facade, thin CLI
 prod_code_check "no Default impl on Demo repositories" 'impl\s+Default\s+for\s+Demo(Options|Equity|Earnings)Repository' cs-data/src/demo_repos.rs
 prod_code_check "no literal 15-minute bar age in cs-cli" 'Duration::minutes\(\s*15\s*\)' cs-cli/src
-prod_code_check "no Calendar Spread Backtest banner in cs-cli" 'Calendar Spread Backtest - Rust Edition' cs-cli/src
+prod_code_check "no Calendar Spread Backtest branding in cs-cli" 'Calendar Spread Backtest' cs-cli/src
 prod_code_check "no MatrixArgs::to_backtest_args" '\bfn\s+to_backtest_args\b' cs-cli/src
 prod_code_check "no infer_signal_name in cs-cli" '\bfn\s+infer_signal_name\b' cs-cli/src
 prod_code_check "no pub mod in cs-cli lib.rs" '^\s*pub\s+mod\b' cs-cli/src/lib.rs

@@ -113,7 +113,7 @@ Placing vendor-boundary first is inferred: the program only says that the vendor
 | Initiative | Where it came from | State | What is left |
 |---|---|---|---|
 | [margin-and-pnl-correctness](active/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/README.md) | The [triage review of 2026-12-29](review/2026-12-29/01-triage-hardening-and-fixes/01-findings.md) | Done, not archived | Merge of its branch |
-| [dead-code-and-cli-cleanup](input/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/README.md) | Same review | Staged in `work/input/` (ready for `to-sessions`) | Everything |
+| [dead-code-and-cli-cleanup](active/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/README.md) | Same review | Done, not archived | Merge of its branch |
 | [hardened-gates-and-clean-design-checks](input/2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/README.md) | Same review | Staged in `work/input/` (ready for `to-sessions`) | Everything |
 
 ### Signals, feature work started on 2026-12-23

@@ -285,88 +285,6 @@ fn average_pnl_pct<R: TradeResultMethods>(results: &[&R]) -> f64 {
 
 // Additional methods for types that implement HasAccounting
 impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
-    /// Capital-weighted return using the configured return basis.
-    ///
-    /// This weights each trade's return by the capital deployed, ensuring that
-    /// trades with larger positions contribute proportionally more to the
-    /// overall return calculation.
-    ///
-    /// Formula: sum(basis_i * return_i) / sum(basis_i)
-    ///
-    /// This fixes the issue where simple mean return can show positive returns
-    /// while total P&L is negative (when larger positions have losses).
-    pub fn capital_weighted_return(&self) -> f64 {
-        let mut weighted_sum = 0.0;
-        let mut total_basis = 0.0;
-
-        for r in &self.results {
-            let Some(basis) = r.return_basis_value_with(
-                self.return_basis,
-                self.hedge_capital_basis,
-                self.hedge_margin_rate,
-            ) else {
-                continue;
-            };
-            let Some(ret) = r.return_on_basis_with(
-                self.return_basis,
-                self.hedge_capital_basis,
-                self.hedge_margin_rate,
-            ) else {
-                continue;
-            };
-
-            let Some(basis_f) = decimal_to_f64(basis) else {
-                continue;
-            };
-            if basis_f > 0.0 {
-                weighted_sum += basis_f * ret;
-                total_basis += basis_f;
-            }
-        }
-
-        if total_basis > 0.0 {
-            weighted_sum / total_basis
-        } else {
-            0.0
-        }
-    }
-
-    /// Total basis deployed across all trades
-    pub fn total_capital_deployed(&self) -> Decimal {
-        self.results
-            .iter()
-            .filter_map(|r| {
-                r.return_basis_value_with(
-                    self.return_basis,
-                    self.hedge_capital_basis,
-                    self.hedge_margin_rate,
-                )
-            })
-            .sum()
-    }
-
-    /// Return on total basis (total P&L / total basis)
-    pub fn return_on_capital(&self) -> f64 {
-        let mut total_basis = Decimal::ZERO;
-        let mut total_pnl = Decimal::ZERO;
-
-        for r in &self.results {
-            if let Some(basis) = r.return_basis_value_with(
-                self.return_basis,
-                self.hedge_capital_basis,
-                self.hedge_margin_rate,
-            ) {
-                total_basis += basis;
-                total_pnl += r.realized_pnl();
-            }
-        }
-
-        if total_basis.is_zero() {
-            return 0.0;
-        }
-        decimal_to_f64(total_pnl / total_basis).unwrap_or(f64::NAN)
-    }
-
     /// Profit factor (gross profit / gross loss, hedge included)
     pub fn profit_factor(&self) -> f64 {
         let gross_profit: Decimal = self
@@ -421,24 +339,6 @@ impl<R: TradeResultMethods + cs_domain::HasAccounting> BacktestResult<R> {
     /// Get comprehensive statistics using the accounting module on the configured return basis.
     pub fn accounting_statistics(&self) -> cs_domain::TradeStatistics {
         self.accounting_statistics_for_basis(self.return_basis)
-    }
-
-    /// Number of trades that provide the configured return basis.
-    pub fn return_basis_coverage(&self) -> (usize, usize) {
-        let total = self.results.len();
-        let supported = self
-            .results
-            .iter()
-            .filter(|r| {
-                r.return_basis_value_with(
-                    self.return_basis,
-                    self.hedge_capital_basis,
-                    self.hedge_margin_rate,
-                )
-                .is_some()
-            })
-            .count();
-        (supported, total)
     }
 }
 

@@ -15,9 +15,9 @@ pub use attribution::{
     GreeksComputer, LegAttributionCalculator, SnapshotCollector, SnapshotGreeks, SnapshotValuator,
 };
 pub use hedging::{
-    simulate_with_hedging, simulate_with_hedging_prepriced, EntryPricingContext, HasDelta,
-    HasGamma, HasIV, HedgePathInput, HedgedSimulationOutput, HedgingComparison, HedgingEngine,
-    HedgingStats, RehedgeSchedule,
+    simulate_with_hedging_prepriced, EntryPricingContext, HasDelta, HasGamma, HasIV,
+    HedgePathInput, HedgedSimulationOutput, HedgingComparison, HedgingEngine, HedgingStats,
+    RehedgeSchedule,
 };
 pub use margin::{build_bpr_timeline, BprPricingContext, BprTimelineOutput};
 pub use settlement::{

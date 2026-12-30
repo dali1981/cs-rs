@@ -1,6 +1,6 @@
 # S06 accounting and result-model follow-ups (provisional)
 
-**State:** Open. Item 1 (legacy result structs) and item 5 (`TradeSimulator::prepare` / `campaign`) are done; item 3 (unused `BacktestResult` helpers) is planned in [01-triage-hardening-and-fixes](../2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md); item 4 (`PyBacktestConfig` widening) is planned in [python-research-backtest-api.md](../2026-12-29/python-research-backtest-api.md) (`full`/`demo` feature split done). Left: item 1 remainder (`StructuredTradeResult::success` & leg/combo rolling), item 2 (`TradeStatistics` relocation), and item 6 (`Avg Winner`/`Avg Loser` `$0.00` formatting).
+**State:** Open. Item 1 (legacy result structs) and item 5 (`TradeSimulator::prepare` / `campaign`) are done; item 3 (unused `BacktestResult` helpers) is done in [session S01](../../active/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/sessions/S01-plan.md); item 4 (`PyBacktestConfig` widening) is planned in [python-research-backtest-api.md](../2026-12-29/python-research-backtest-api.md) (`full`/`demo` feature split done). Left: item 1 remainder (`StructuredTradeResult::success` & leg/combo rolling), item 2 (`TradeStatistics` relocation), and item 6 (`Avg Winner`/`Avg Loser` `$0.00` formatting).
 
 - **Date:** 2026-12-27
 - **Context:** Provisional notes captured during Session S06 (`work/archived/2026-12-26-01-cleanup-01-trustworthy-results/sessions/S06-accounting-and-reported-fields.md`) under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R2, R7).

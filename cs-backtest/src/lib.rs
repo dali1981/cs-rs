@@ -26,9 +26,9 @@ pub use trade_view::{LegExecutionView, TradeResultView};
 // Execution framework
 pub use batch::BatchRunner;
 pub use cs_position::{
-    simulate_with_hedging, simulate_with_hedging_prepriced, EntryPricingContext, ExecutableTrade,
-    ExecutionConfig, ExecutionError, HasDelta, HasGamma, HasIV, HedgedSimulationOutput,
-    HedgingComparison, HedgingStats, SimulationOutput,
+    simulate_with_hedging_prepriced, EntryPricingContext, ExecutableTrade, ExecutionConfig,
+    ExecutionError, HasDelta, HasGamma, HasIV, HedgedSimulationOutput, HedgingComparison,
+    HedgingStats, SimulationOutput,
 };
-pub use runner::{execute_priced_trade, TradeExecutionOutcome};
+pub use runner::TradeExecutionOutcome;
 pub use trade_simulator::{PrepareError, TradeSimulator};

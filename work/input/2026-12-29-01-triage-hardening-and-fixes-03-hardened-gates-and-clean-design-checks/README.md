@@ -4,7 +4,7 @@
 
 - **State:** `staged` (`work/input/2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/`) — ready for `to-sessions`
 - **Program:** [`PROGRAM-triage-hardening-and-fixes.md`](../../specs/PROGRAM-triage-hardening-and-fixes.md) — **Initiative 3 of 3**
-- **Depends on:** [dead-code-and-cli-cleanup](../2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/README.md) (so the new falling caps and `cargo machete` gate measure only live code)
+- **Depends on:** [dead-code-and-cli-cleanup](../../active/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/README.md) (so the new falling caps and `cargo machete` gate measure only live code)
 
 ## Goal
 

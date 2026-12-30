@@ -21,7 +21,7 @@
 //!
 //! ```ignore
 //! // In any strategy's execute_trade:
-//! let sim = simulate_with_hedging(
+//! let sim = simulate_with_hedging_prepriced(
 //!     &trade,
 //!     &pricer,
 //!     options_repo,
@@ -257,85 +257,6 @@ impl<P> HedgedSimulationOutput<P> {
             .map(|pos| pos.rehedge_count())
             .unwrap_or(0)
     }
-}
-
-/// Simulate a trade with integrated hedging
-///
-/// This is THE simulation function - hedging happens during execution,
-/// not as post-processing. The flow is:
-///
-/// 1. ENTRY: Get spot, build surface, price entry, initialize hedge
-/// 2. HEDGING LOOP: For each rehedge time, get spot, update hedge state
-/// 3. EXIT: Get spot, build surface, price exit, finalize hedge
-///
-/// # Type Parameters
-/// * `T` - Trade type implementing CompositeTrade
-///
-/// # Arguments
-/// * `trade` - The trade to simulate
-/// * `pricer` - Composite pricer for the trade
-/// * `options_repo` - Options data repository
-/// * `equity_repo` - Equity data repository
-/// * `entry_time` - Entry timestamp
-/// * `exit_time` - Exit timestamp
-/// * `hedge_config` - Hedging configuration (None = no hedging)
-///
-/// # Returns
-/// `HedgedSimulationOutput` with pricing and hedge position
-pub async fn simulate_with_hedging<T>(
-    trade: &T,
-    pricer: &CompositePricer,
-    options: OptionDataPorts,
-    equity: Arc<dyn EquityDataRepository>,
-    entry_time: DateTime<Utc>,
-    exit_time: DateTime<Utc>,
-    hedge_config: Option<&HedgeConfig>,
-) -> Result<HedgedSimulationOutput<CompositePricing>, ExecutionError>
-where
-    T: CompositeTrade + Clone + Send + Sync,
-{
-    let symbol = trade.symbol().ok_or_else(|| {
-        ExecutionError::InvalidSpread("trade has no legs (missing symbol)".into())
-    })?;
-    let options_repo = options.chain.as_ref();
-    let equity_repo = equity.as_ref();
-
-    let entry_spot = equity_repo
-        .get_spot_price(symbol, entry_time)
-        .await
-        .map_err(|e| ExecutionError::from_spot_error(symbol, entry_time, e))?;
-    let entry_spot_f64 = entry_spot.try_to_f64().ok_or(ExecutionError::NoSpotPrice)?;
-    let entry_chain = options_repo
-        .get_option_bars_at_time(symbol, entry_time)
-        .await
-        .map_err(|e| ExecutionError::from_options_error(symbol, entry_time, e))?;
-    let entry_surface = build_iv_surface_minute_aligned(&entry_chain, equity_repo, symbol).await?;
-    let entry_surface_time = entry_surface.as_ref().map(|s| s.as_of_time());
-
-    let entry_pricing = pricer.price(
-        trade,
-        &entry_chain,
-        entry_spot_f64,
-        entry_time,
-        entry_surface.as_ref(),
-    )?;
-    let entry_context = EntryPricingContext {
-        pricing: entry_pricing,
-        spot: entry_spot_f64,
-        surface_time: entry_surface_time,
-    };
-
-    simulate_with_hedging_prepriced(
-        trade,
-        pricer,
-        options.clone(),
-        Arc::clone(&equity),
-        entry_time,
-        exit_time,
-        hedge_config,
-        entry_context,
-    )
-    .await
 }
 
 /// Simulate with precomputed entry pricing (skips entry pricing pass).

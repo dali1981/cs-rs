@@ -7,7 +7,7 @@ pub mod schedule;
 
 pub use analytics::{HedgingComparison, HedgingStats};
 pub use engine::{
-    simulate_with_hedging, simulate_with_hedging_prepriced, EntryPricingContext, HasDelta,
-    HasGamma, HasIV, HedgePathInput, HedgedSimulationOutput, HedgingEngine,
+    simulate_with_hedging_prepriced, EntryPricingContext, HasDelta, HasGamma, HasIV,
+    HedgePathInput, HedgedSimulationOutput, HedgingEngine,
 };
 pub use schedule::RehedgeSchedule;
