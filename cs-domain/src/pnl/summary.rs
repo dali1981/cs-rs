@@ -68,9 +68,45 @@ pub struct LegSummaryKey {
 /// Gross option P&L per leg, with how many trades carried leg fills.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LegSummaries {
+    #[serde(with = "by_leg_serde")]
     pub by_leg: BTreeMap<LegSummaryKey, PnlSummary>,
     pub trades_with_legs: usize,
     pub total_trades: usize,
+}
+
+mod by_leg_serde {
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::{LegSummaryKey, PnlSummary};
+
+    pub fn serialize<S>(
+        map: &BTreeMap<LegSummaryKey, PnlSummary>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let entries: Vec<(&LegSummaryKey, &PnlSummary)> = map.iter().collect();
+        entries.serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D>(
+        deserializer: D,
+    ) -> Result<BTreeMap<LegSummaryKey, PnlSummary>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let entries: Vec<(LegSummaryKey, PnlSummary)> = Vec::deserialize(deserializer)?;
+        let mut map = BTreeMap::new();
+        for (key, summary) in entries {
+            if map.insert(key, summary).is_some() {
+                return Err(serde::de::Error::custom("duplicate leg summary key"));
+            }
+        }
+        Ok(map)
+    }
 }
 
 #[cfg(test)]
@@ -109,5 +145,33 @@ mod tests {
         assert_eq!((s.total_pnl, s.avg_pnl), (dec!(18), dec!(4.5)));
         assert_eq!(s.win_rate, 0.25);
         assert_eq!((s.avg_winner, s.avg_loser), (dec!(30), dec!(-6)));
+    }
+
+    #[test]
+    fn leg_summaries_round_trip_as_json() {
+        let key = LegSummaryKey {
+            leg_index: 0,
+            position: LegPosition::Long,
+            option_type: CallPut::Call,
+        };
+        let mut by_leg = BTreeMap::new();
+        by_leg.insert(key, PnlSummary::from_pnls([dec!(50), dec!(-20)]));
+        let original = LegSummaries {
+            by_leg,
+            trades_with_legs: 2,
+            total_trades: 3,
+        };
+
+        let json = serde_json::to_string(&original).expect("LegSummaries must serialize to JSON");
+        let decoded: LegSummaries =
+            serde_json::from_str(&json).expect("LegSummaries must deserialize from JSON");
+        assert_eq!(decoded, original);
+
+        let dup = serde_json::json!({
+            "by_leg": [[key, PnlSummary::from_pnls([dec!(10)])], [key, PnlSummary::from_pnls([dec!(20)])]],
+            "trades_with_legs": 2,
+            "total_trades": 2,
+        });
+        assert!(serde_json::from_value::<LegSummaries>(dup).is_err());
     }
 }
