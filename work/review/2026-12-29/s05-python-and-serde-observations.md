@@ -1,6 +1,6 @@
 # Provisional Review Notes: S05 Python Alignment & Domain Serde Observations
 
-**State:** Planned. Item 1 (`FINQ_DATA_DIR`) is planned in [python-research-backtest-api.md](python-research-backtest-api.md) (Initiative 8); item 2 (`total_pnl` vs `win_rate`) is done in [session S02](../../active/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/sessions/S02-plan.md); item 3 (`DeltaComputation` serde tags) is dropped (pinned by tests; renaming breaks existing JSON).
+**State:** Planned. Item 1 (`FINQ_DATA_DIR`) is planned in [python-research-backtest-api.md](python-research-backtest-api.md) (Initiative 8); item 2 (`total_pnl` vs `win_rate`) is done in [session S02](../../archived/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/sessions/S02-plan.md); item 3 (`DeltaComputation` serde tags) is dropped (pinned by tests; renaming breaks existing JSON).
 
 - **Date:** 2026-12-29
 - **Status:** Provisional (out-of-scope observations from `refactor/layers-hold` S05)

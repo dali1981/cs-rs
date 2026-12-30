@@ -2,7 +2,7 @@
 
 **Where it came from:** The [codebase review of 2026-12-26](../../review/2026-12-26/01-cleanup/00-INDEX.md). It was split on 2026-12-27 from the initiative on [one execution path](../../archived/2026-12-26-01-cleanup-03-one-execution-path/README.md). See [what the review found and who handles it](../../review/2026-12-26/01-cleanup/REVIEW-POINTS.md).
 
-- **State:** `staged` (`work/input/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/`) — **ready to be approved (Initiative 06, `06-nothing-stale`, is done)**
+- **State:** `active` (`work/active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/`, branch `refactor/sizing-and-allocation-architecture`) — awaiting `to-sessions` (owner decision, live audit, spec, plan, and session cards)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md) — **Initiative 7 of 7** (2026-12-26 codebase review remediation; split from Initiative 3 on 2026-12-27)
 - **Starts after:** [`06-nothing-stale`](../../archived/2026-12-26-01-cleanup-06-nothing-stale/README.md) *(can also be pulled ahead of #6 if you want to settle the investment god-file split before tidying)*
 - **Spec:** _To be written after owner decision on the backtest-vs-report boundary._

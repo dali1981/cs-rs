@@ -3,7 +3,7 @@
 - **Initiative:** [`README.md`](README.md)
 - **Plan:** [`PLAN.md`](PLAN.md)
 - **Audit:** [`audits/AUDIT-hardened-gates-and-clean-design-checks.md`](audits/AUDIT-hardened-gates-and-clean-design-checks.md)
-- **State:** Active in `work/active/` (branch `chore/hardened-gates-and-clean-design-checks`; S01–S03 done; awaiting push and live CI run)
+- **State:** Archived in `work/archived/` (merged to `main` via PR #26, `3a73a95`; `S01`–`S03` done; live CI run [52830769628](https://github.com/dali1981/cs-rs/actions/runs/52830769628) passed)
 
 ## Sessions
 

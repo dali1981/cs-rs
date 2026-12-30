@@ -3,7 +3,7 @@
 - **Initiative:** [`README.md`](README.md)
 - **Plan:** [`PLAN.md`](PLAN.md)
 - **Audit:** [`audits/AUDIT-margin-and-pnl-correctness.md`](audits/AUDIT-margin-and-pnl-correctness.md)
-- **State:** Active in `work/active/` (branch `fix/margin-and-pnl-correctness`; `S01` and `S02` done; not yet merged, so not archived)
+- **State:** Archived in `work/archived/` (merged to `main` via PR #24, `e4596d0`; `S01` and `S02` done)
 
 ## Sessions
 

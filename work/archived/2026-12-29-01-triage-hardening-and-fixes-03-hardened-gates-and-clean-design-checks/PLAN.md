@@ -1,6 +1,6 @@
 # PLAN: hardened gates and clean-design checks
 
-- **Initiative:** [`README.md`](README.md) (`work/active/2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/`)
+- **Initiative:** [`README.md`](README.md) (`work/archived/2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/`)
 - **Program:** [`PROGRAM-triage-hardening-and-fixes.md`](../../specs/PROGRAM-triage-hardening-and-fixes.md) (Initiative 3 of 3)
 - **Audit:** [`audits/AUDIT-hardened-gates-and-clean-design-checks.md`](audits/AUDIT-hardened-gates-and-clean-design-checks.md)
 - **Status:** [`STATUS.md`](STATUS.md)

@@ -1,17 +1,17 @@
 # PROGRAM: triage hardening, surgical bug fixes, and dead-code cleanup
 
-- **Status:** In progress (Initiatives 1 and 2 merged to `main`; Initiative 3 active in `work/active/`)
+- **Status:** Done (all 3 initiatives merged to `main` via PRs #24, #25, #26 and archived in `work/archived/`)
 - **Source:** [`work/review/2026-12-29/01-triage-hardening-and-fixes/`](../review/2026-12-29/01-triage-hardening-and-fixes/01-findings.md) ([`REVIEW-POINTS.md`](../review/2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md))
 - **Date:** 2026-12-29
-- **Sequencing:** Runs as a focused pass **before** Initiative 7 ([sizing-and-allocation-architecture](../input/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md)) and Initiative 8 ([python-research-backtest-api.md](../review/2026-12-29/python-research-backtest-api.md)).
+- **Sequencing:** Runs as a focused pass **before** Initiative 7 ([sizing-and-allocation-architecture](../active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md)) and Initiative 8 ([python-research-backtest-api.md](../review/2026-12-29/python-research-backtest-api.md)).
 
 One initiative per property that must hold afterwards. Every finding in the triage review (`TRG-01`–`TRG-13`) is assigned to one initiative.
 
 | # | Initiative | True afterwards | Findings | Depends on | State |
 |---|---|---|---|---|---|
-| 1 | [margin-and-pnl-correctness](../active/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/README.md) | Multi-contract iron-butterfly margin, BPR exit-spot conversion, and summary P&L metrics cannot silently miscalculate or mix option-only and hedge-included semantics | `TRG-01`, `TRG-02`, `TRG-03` | None | Sessions done, not yet merged (`work/active/`) |
+| 1 | [margin-and-pnl-correctness](../archived/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/README.md) | Multi-contract iron-butterfly margin, BPR exit-spot conversion, and summary P&L metrics cannot silently miscalculate or mix option-only and hedge-included semantics | `TRG-01`, `TRG-02`, `TRG-03` | None | Done & archived (`work/archived/`, merged via PR #24) |
 | 2 | [dead-code-and-cli-cleanup](../archived/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/README.md) | No unused hedging/runner/result helpers, duplicate discarded IV computation, or stale CLI help copy remain | `TRG-10`, `TRG-11`, `TRG-12`, `TRG-13` | #1 | Done & archived (`work/archived/`, merged via PR #25) |
-| 3 | [hardened-gates-and-clean-design-checks](../active/2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/README.md) | Local and CI quality gates fail closed, isolate demo/test environments, anchor `.gitignore`, lower `PROD_MAX`, and machine-enforce the first four `clean-design` checks | `TRG-04`, `TRG-05`, `TRG-06`, `TRG-07`, `TRG-08`, `TRG-09` | #2 | Active (`work/active/`, `S01`–`S03` not started) |
+| 3 | [hardened-gates-and-clean-design-checks](../archived/2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/README.md) | Local and CI quality gates fail closed, isolate demo/test environments, anchor `.gitignore`, lower `PROD_MAX`, and machine-enforce the first four `clean-design` checks | `TRG-04`, `TRG-05`, `TRG-06`, `TRG-07`, `TRG-08`, `TRG-09` | #2 | Done & archived (`work/archived/`, merged via PR #26) |
 
 ## Why in this order
 

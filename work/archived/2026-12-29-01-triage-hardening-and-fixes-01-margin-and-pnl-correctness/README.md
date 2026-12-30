@@ -2,7 +2,7 @@
 
 **Where it came from:** The [triage review of 2026-12-29](../../review/2026-12-29/01-triage-hardening-and-fixes/01-findings.md). See [what the review found and who handles it](../../review/2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md).
 
-- **State:** `active` (`work/active/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/`, branch `fix/margin-and-pnl-correctness`) — `S01` and `S02` done; not yet merged, so not archived
+- **State:** `archived` (`work/archived/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/`, merged to `main` via PR #24, `e4596d0`) — `S01` and `S02` done
 - **Program:** [`PROGRAM-triage-hardening-and-fixes.md`](../../specs/PROGRAM-triage-hardening-and-fixes.md) — **Initiative 1 of 3**
 - **Plan:** [`PLAN.md`](PLAN.md) · **Status:** [`STATUS.md`](STATUS.md) · **Audit:** [`audits/AUDIT-margin-and-pnl-correctness.md`](audits/AUDIT-margin-and-pnl-correctness.md)
 - **Depends on:** None (runs first because these findings can produce wrong results silently, and P&L semantics must be aligned before Initiative 8 exposes hedging in Python)

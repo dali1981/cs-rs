@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-29
 - **Origin:** `/session-execution triage` across `work/review/2026-12-26/01-cleanup/REVIEW-POINTS.md` and loose notes in `work/review/2026-12-27..29/`
-- **Sequencing:** Targeted as a small, high-leverage pass **before** Initiative 7 ([sizing-and-allocation-architecture](../../../input/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md)) and Initiative 8 ([python-research-backtest-api.md](../python-research-backtest-api.md)).
+- **Sequencing:** Targeted as a small, high-leverage pass **before** Initiative 7 ([sizing-and-allocation-architecture](../../../active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md)) and Initiative 8 ([python-research-backtest-api.md](../python-research-backtest-api.md)).
 
 Every item below was verified against the live codebase on 2026-12-29.
 

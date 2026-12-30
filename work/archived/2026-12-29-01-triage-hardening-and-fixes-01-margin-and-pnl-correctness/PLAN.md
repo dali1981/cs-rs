@@ -1,6 +1,6 @@
 # PLAN: margin and P&L correctness
 
-- **Initiative:** [`README.md`](README.md) (`work/active/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/`)
+- **Initiative:** [`README.md`](README.md) (`work/archived/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/`)
 - **Program:** [`PROGRAM-triage-hardening-and-fixes.md`](../../specs/PROGRAM-triage-hardening-and-fixes.md) (Initiative 1 of 3)
 - **Audit:** [`audits/AUDIT-margin-and-pnl-correctness.md`](audits/AUDIT-margin-and-pnl-correctness.md)
 - **Status:** [`STATUS.md`](STATUS.md)

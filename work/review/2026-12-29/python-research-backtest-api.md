@@ -1,6 +1,6 @@
 # Granular Python Research & Backtest API (`cs-python`)
 
-**State:** Planned — scheduled as **Initiative 8** (immediately after Initiative 7 [`07-sizing-and-allocation-architecture`](../../input/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md)) in [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md).
+**State:** Planned — scheduled as **Initiative 8** (immediately after Initiative 7 [`07-sizing-and-allocation-architecture`](../../active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md)) in [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md).
 
 ## Why & Principle (Owner Direction, 2026-12-29)
 

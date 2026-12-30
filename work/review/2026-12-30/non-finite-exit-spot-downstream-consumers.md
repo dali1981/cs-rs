@@ -2,7 +2,7 @@
 
 **State:** Open
 
-**Source:** Observed during `S01` of [`margin-and-pnl-correctness`](../../active/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/sessions/S01-plan.md) (2026-12-30).
+**Source:** Observed during `S01` of [`margin-and-pnl-correctness`](../../archived/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/sessions/S01-plan.md) (2026-12-30).
 
 In [`cs-backtest/src/engine/runner/mod.rs`](../../../cs-backtest/src/engine/runner/mod.rs#L172-L245), `S01` removed the silent entry-spot fallback in `build_bpr_contexts` when `Decimal::try_from(sim.exit_spot)` fails and marked `EnrichmentDegradation::BprTimelinePartial` / `BprTimelineFailed`.
 
