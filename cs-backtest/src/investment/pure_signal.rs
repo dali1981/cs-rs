@@ -32,6 +32,15 @@ impl PureSignalEvaluator {
     ///
     /// Invariant: independent of account equity, target risk, or other sleeves (aside from the
     /// explicitly injected `config.trial_count` and `config.sr_variance_across_trials` for DSR).
+    ///
+    /// Hygiene contract (ADR-0014, D3):
+    /// - This evaluator audits completed trades with `hygiene_flags_for_snapshot`, which reads
+    ///   ex-post fields (`NonFinitePnl`, the realized peak capital floor from
+    ///   `compute_min_capital_floor`, and exit-derived `has_static_arb_violation`).
+    /// - Causal sizing and the ledger call only `entry_hygiene_flags_for_snapshot` and
+    ///   `compute_entry_min_capital_floor`, so exit-side information never reaches entry decisions.
+    /// - Walk-forward strategy screening runs this evaluator only on closed trades
+    ///   (`exit_date < rebalance_date`).
     pub fn evaluate_snapshots(
         &self,
         snapshots: &[TradeUnitSnapshot],
@@ -1518,5 +1527,44 @@ mod tests {
             assert_eq!(a.win_rate, b.win_rate);
             assert_eq!(a.per_trade_sharpe, b.per_trade_sharpe);
         }
+    }
+
+    #[test]
+    fn exit_side_hygiene_flag_audits_in_stage1_without_leaking_into_causal_sizing() {
+        let snap = TradeUnitSnapshot {
+            has_static_arb_violation: true,
+            ..make_snap(
+                "t1",
+                "AAPL",
+                4,
+                8,
+                Decimal::from(200),
+                Decimal::from(2000),
+                true,
+                false,
+            )
+        };
+
+        let report = PureSignalEvaluator
+            .evaluate_snapshots(std::slice::from_ref(&snap), &PureSignalConfig::default())
+            .unwrap();
+        assert_eq!(report.hygiene_audit.static_arb_violation_n, 1);
+        assert_eq!(report.hygiene_audit.excluded_trades, 1);
+        assert_eq!(report.hygiene_audit.clean_trades, 0);
+
+        assert!(
+            cs_position::sizing::entry_hygiene_flags_for_snapshot(&snap, Decimal::from(50))
+                .is_empty()
+        );
+
+        let out = crate::investment::risk_target::RiskTargetSimulator::default()
+            .simulate(
+                &[snap],
+                Decimal::from(100_000),
+                &crate::investment::risk_target::RiskTargetConfig::default(),
+            )
+            .unwrap();
+        assert_eq!(out.decisions[0].skip_reason, None);
+        assert!(out.decisions[0].final_contracts > 0);
     }
 }

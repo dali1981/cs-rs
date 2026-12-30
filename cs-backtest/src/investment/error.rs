@@ -45,3 +45,32 @@ impl From<cs_investment_math::InvestmentMathError> for InvestmentError {
 pub(crate) fn money_f64(value: Decimal, context: &'static str) -> Result<f64, InvestmentError> {
     cs_domain::decimal_to_f64(value).ok_or(InvestmentError::NumericOverflow { context })
 }
+
+/// Checked float-to-Decimal conversion: a non-finite or out-of-range value is an error, not zero.
+pub(crate) fn decimal_from_f64(
+    value: f64,
+    context: &'static str,
+) -> Result<Decimal, InvestmentError> {
+    if !value.is_finite() {
+        return Err(InvestmentError::NumericOverflow { context });
+    }
+    Decimal::try_from(value).map_err(|_| InvestmentError::NumericOverflow { context })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decimal_from_f64_rejects_non_finite_and_overflow() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e30] {
+            assert_eq!(
+                decimal_from_f64(bad, "ctx"),
+                Err(InvestmentError::NumericOverflow { context: "ctx" })
+            );
+        }
+        assert_eq!(decimal_from_f64(0.0, "ctx"), Ok(Decimal::ZERO));
+        assert_eq!(decimal_from_f64(1.0, "ctx"), Ok(Decimal::ONE));
+        assert_eq!(decimal_from_f64(1234.5, "ctx"), Ok(Decimal::new(12345, 1)));
+    }
+}

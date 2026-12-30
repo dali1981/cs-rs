@@ -1,7 +1,7 @@
 //! Stage 2: strictly causal event-time target-risk simulator and 2D risk-response sweep.
 
-use super::error::money_f64;
 use super::error::InvestmentError;
+use super::error::{decimal_from_f64, money_f64};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -25,7 +25,7 @@ use rust_decimal::Decimal;
 
 const TRADING_DAYS_PER_YEAR: f64 = 252.0;
 const MIN_VIABLE_SKIP_LIMIT_PCT: f64 = 10.0;
-const MAX_BISECTION_EQUITY: f64 = 100_000_000.0;
+const MAX_BISECTION_EQUITY: Decimal = Decimal::from_parts(100_000_000, 0, 0, false, 0);
 
 /// Configuration for Stage 2 causal target-risk simulation.
 #[derive(Debug, Clone, PartialEq)]
@@ -307,8 +307,7 @@ impl RiskTargetSimulator {
                         &sorted_batch,
                         BatchSizingContext {
                             equity,
-                            total_avail_bpr: Decimal::try_from(total_avail_bpr)
-                                .unwrap_or(Decimal::ZERO),
+                            total_avail_bpr: decimal_from_f64(total_avail_bpr, "total_avail_bpr")?,
                             total_avail_risk,
                             open_count: open_positions.len(),
                             assumed_rho,
@@ -324,17 +323,21 @@ impl RiskTargetSimulator {
                         let q = decision.final_contracts;
                         // Compute causal unit return for ALL entry-eligible trades (q > 0 and q == 0).
                         let unit_history = if is_entry_clean {
-                            unit_min_cap.and_then(|c_min| {
-                                let unit_net = scale_unit_pnl_for_history(snap, config);
-                                let pnl_f = unit_net.to_f64()?;
-                                let cap_f = c_min.to_f64()?;
-                                (pnl_f.is_finite() && cap_f.is_finite() && cap_f > 0.0).then_some(
-                                    ClosedUnitReturn {
-                                        unit_return: pnl_f / cap_f,
-                                        hold_trading_days: snap.hold_trading_days,
-                                    },
-                                )
-                            })
+                            if let Some(c_min) = unit_min_cap {
+                                let unit_net = scale_unit_pnl_for_history(snap, config)?;
+                                unit_net
+                                    .to_f64()
+                                    .zip(c_min.to_f64())
+                                    .and_then(|(pnl_f, cap_f)| {
+                                        (pnl_f.is_finite() && cap_f.is_finite() && cap_f > 0.0)
+                                            .then_some(ClosedUnitReturn {
+                                                unit_return: pnl_f / cap_f,
+                                                hold_trading_days: snap.hold_trading_days,
+                                            })
+                                    })
+                            } else {
+                                None
+                            }
                         } else {
                             None
                         };
@@ -669,8 +672,7 @@ where
 {
     let mut lo = start_failing;
     let mut probe = lo * Decimal::from(2);
-    let max_eq = Decimal::try_from(MAX_BISECTION_EQUITY).unwrap_or(Decimal::from(100000000));
-    while probe <= max_eq {
+    while probe <= MAX_BISECTION_EQUITY {
         if passes_at(probe)? {
             return Ok(Some((lo, probe)));
         }
@@ -900,7 +902,10 @@ fn size_simultaneous_batch<'a>(
     }
 }
 
-fn scale_unit_pnl_for_history(snap: &TradeUnitSnapshot, config: &RiskTargetConfig) -> Decimal {
+fn scale_unit_pnl_for_history(
+    snap: &TradeUnitSnapshot,
+    config: &RiskTargetConfig,
+) -> Result<Decimal, InvestmentError> {
     let unit_net_realized = if config.include_hedge_pnl {
         snap.total_pnl_with_hedge.unwrap_or(snap.net_pnl)
     } else {
@@ -919,8 +924,9 @@ fn scale_unit_pnl_for_history(snap: &TradeUnitSnapshot, config: &RiskTargetConfi
             snap.gross_leg_premium_exit,
             1,
         )
-        .map_or(unit_net_realized, |unit_cost| unit_gross - unit_cost),
-        None => unit_net_realized,
+        .map(|unit_cost| unit_gross - unit_cost)
+        .map_err(InvestmentError::CostModel),
+        None => Ok(unit_net_realized),
     }
 }
 
@@ -1996,5 +2002,68 @@ mod tests {
             sim.simulate(&[], Decimal::from(50_000), &bad),
             Err(InvestmentError::InvalidConfig(_))
         ));
+    }
+
+    fn avail_bpr_config() -> RiskTargetConfig {
+        RiskTargetConfig {
+            policy: RiskTargetPolicy::TargetAnnualizedVol {
+                target_ann_vol: 0.15,
+                assumed_pairwise_corr: 0.35,
+                max_bpr_utilization: 1.0,
+                max_single_trade_bpr_pct: 1.0,
+                stress_to_sigma_divisor: 2.5,
+                max_contracts_per_trade: None,
+            },
+            ..base_config()
+        }
+    }
+
+    fn clean_trade() -> TradeUnitSnapshot {
+        make_trade(
+            "t1",
+            "AAPL",
+            4,
+            8,
+            Decimal::from(200),
+            Decimal::from(2500),
+            1500.0,
+        )
+    }
+
+    #[test]
+    fn simulate_returns_numeric_overflow_when_avail_bpr_exceeds_decimal_max() {
+        let res = RiskTargetSimulator::default().simulate(
+            &[clean_trade()],
+            Decimal::MAX,
+            &avail_bpr_config(),
+        );
+        assert!(
+            matches!(
+                res,
+                Err(InvestmentError::NumericOverflow {
+                    context: "total_avail_bpr"
+                })
+            ),
+            "{res:?}"
+        );
+    }
+
+    #[test]
+    fn simulate_propagates_cost_stress_error_in_causal_history_even_when_skipped() {
+        let snap = TradeUnitSnapshot {
+            gross_leg_premium_entry: None,
+            ..clean_trade()
+        };
+        let cfg = RiskTargetConfig {
+            cost_stress: Some(CostStressSpec::new("hs", Decimal::ZERO, 0.01).unwrap()),
+            ..base_config()
+        };
+        let res = RiskTargetSimulator::default().simulate(&[snap], Decimal::from(100), &cfg);
+        assert!(matches!(res, Err(InvestmentError::CostModel(_))), "{res:?}");
+    }
+
+    #[test]
+    fn max_bisection_equity_is_exact_decimal_constant() {
+        assert_eq!(MAX_BISECTION_EQUITY, Decimal::from(100_000_000));
     }
 }

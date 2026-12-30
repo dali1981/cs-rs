@@ -15,7 +15,7 @@ Every numbered finding has at least one initiative. These parts do not:
 |---|---|---|---|
 | This workspace and `earnings-rs` use different versions of the `polars` library | part of LAY-02 | None | Left out by the [believable-gates spec](../../../specs/SPEC-believable-gates.md) |
 | The delta methods have no factory, and how often hedging is checked cannot be configured | part of STR-08 | None | Left out by the [one-definition spec](../../../specs/SPEC-one-definition.md) |
-| The pure-signal evaluation uses quality flags that include exit information; the review asks to confirm that this is intended | none; [strategy and position](04-strategy-and-position.md#causality-and-look-ahead) | [sizing-and-allocation-architecture](../../../active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) | Planned in Initiative 7 (triaged 2026-12-29) |
+| The pure-signal evaluation uses quality flags that include exit information; the review asks to confirm that this is intended | none; [strategy and position](04-strategy-and-position.md#causality-and-look-ahead) | [sizing-and-allocation-architecture](../../../active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) | Done ([session S01](../../../active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S01-plan.md): intended, documented and tested) |
 
 ## Workspace layout and crates ([report](01-workspace-layout-and-crate-architecture.md))
 

@@ -101,7 +101,7 @@ Grouped by where they came from, in order.
 | [one-definition](archived/2026-12-26-01-cleanup-04-one-definition/README.md) | Same review | Done | Nothing |
 | [layers-hold](archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Same review | Done | Nothing of the initiative; three review points were done in part and stay open |
 | [nothing-stale](archived/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Same review | Done | Nothing of the initiative; some review points it shares stay open |
-| [sizing-and-allocation-architecture](active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) | Same review; split from one-execution-path | Active in `work/active/` (branch `refactor/sizing-and-allocation-architecture`; awaiting `to-sessions`) | Audit, spec, sessions |
+| [sizing-and-allocation-architecture](active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) | Same review; split from one-execution-path | Active in `work/active/` (branch `refactor/sizing-and-allocation-architecture`; `S01` done) | Sessions `S01`–`S05` |
 
 Placing vendor-boundary first is inferred: the program only says that the vendor report became it.
 
@@ -168,3 +168,4 @@ prerequisite, and the third names both.
 | [SPEC-one-definition.md](specs/SPEC-one-definition.md) | — | Implemented (`S01`–`S06`) | One structure table, one capital rule per structure, one pricing constant set, one surface builder and interpolation rule, one owner for entry rules |
 | [SPEC-layers-hold.md](specs/SPEC-layers-hold.md) | — | Implemented (`S01`–`S06`) | Programs only parse and print: clean domain ports, library artifact I/O (`schema_version`), typed investment errors, reporting summaries & policy in library, unified `cs-app` run facade, aligned Python bindings, 3 library examples |
 | [SPEC-nothing-stale.md](specs/SPEC-nothing-stale.md) | — | Implemented; initiative archived | Remove dead code, unused deps, stub commands & vestigial abstractions; enforce `StructuredTrade` validation & `PerShare`/`PerContract` newtypes; split domain & engine god files; real `parallel` & decoupled hedging ports; granular Python notebooks & synced machine-checked docs |
+| [SPEC-sizing-and-allocation-architecture.md](specs/SPEC-sizing-and-allocation-architecture.md) | — | Active in `work/active/` (`S01`–`S05`) | Unified trading engine (backtest = historical feed, live = live feed) with one step-driven causal `Portfolio` shared across engine execution and offline sweeps; workspace-wide rename (`cs-portfolio-math`, `cs-domain::portfolio`, `cs-backtest::{portfolio,evaluation}`); god-file split & checked numeric conversions |

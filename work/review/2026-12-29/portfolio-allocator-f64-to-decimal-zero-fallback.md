@@ -1,6 +1,6 @@
 # Portfolio allocator turns failed `f64` to `Decimal` conversions into zero
 
-**State:** Planned in [07-sizing-and-allocation-architecture](../../active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md).
+**State:** Done ([session S01](../../active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S01-plan.md)).
 
 **Source:** Observed during S02 of [nothing-stale](../../archived/2026-12-26-01-cleanup-06-nothing-stale/sessions/S02-plan.md) (2026-12-29).
 

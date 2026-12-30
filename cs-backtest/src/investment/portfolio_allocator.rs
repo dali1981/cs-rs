@@ -1,8 +1,8 @@
 //! Stage 3: sleeve screening, dependence estimation, walk-forward OOS allocation, and
 //! unified multi-sleeve integer-lot portfolio simulation.
 
-use super::error::money_f64;
 use super::error::InvestmentError;
+use super::error::{decimal_from_f64, money_f64};
 use cs_domain::investment::{
     PortfolioAllocationResult, PortfolioRealizedMetrics, RebalanceWeightRecord,
 };
@@ -1046,7 +1046,13 @@ fn estimate_window_weights(
     let mut by_id: BTreeMap<&str, SleeveWeight> = BTreeMap::new();
     for (idx, id) in aligned.sleeve_ids.iter().enumerate() {
         let w = sub_weights[idx];
-        let allocated_equity = initial_equity * Decimal::try_from(w).unwrap_or(Decimal::ZERO);
+        let weight_dec = decimal_from_f64(w, "allocated_equity_weight")?;
+        let allocated_equity =
+            initial_equity
+                .checked_mul(weight_dec)
+                .ok_or(InvestmentError::NumericOverflow {
+                    context: "allocated_equity",
+                })?;
         let standalone_ann_vol = Some(cov[idx][idx].max(0.0).sqrt() * TRADING_DAYS_PER_YEAR.sqrt());
         let risk_contribution_pct = rcs.as_ref().map(|r| r[idx] * 100.0);
         by_id.insert(
@@ -1220,8 +1226,13 @@ fn simulate_unified_ledger(
         if let Some(idx) = active_rebalance_index(rebalance_history, date) {
             if !stamped_rebals[idx] {
                 for sw in &mut rebalance_history[idx].weights {
+                    let weight_dec = decimal_from_f64(sw.weight, "rebalance_strategy_weight")?;
                     sw.allocated_equity =
-                        equity * Decimal::try_from(sw.weight).unwrap_or(Decimal::ZERO);
+                        equity
+                            .checked_mul(weight_dec)
+                            .ok_or(InvestmentError::NumericOverflow {
+                                context: "rebalance_allocated_equity",
+                            })?;
                 }
                 stamped_rebals[idx] = true;
             }
@@ -1311,11 +1322,17 @@ fn simulate_unified_ledger(
 
                     let sw_opt = weight_map.get(sleeve_id.as_str()).copied();
                     let w_s = sw_opt.map_or(0.0, |sw| sw.weight);
-                    let sleeve_equity = equity * Decimal::try_from(w_s).unwrap_or(Decimal::ZERO);
+                    let weight_dec = decimal_from_f64(w_s, "strategy_weight")?;
+                    let sleeve_equity =
+                        equity
+                            .checked_mul(weight_dec)
+                            .ok_or(InvestmentError::NumericOverflow {
+                                context: "strategy_equity",
+                            })?;
                     let sleeve_avail_bpr_f64 =
                         raw_sleeve_rem.get(sleeve_id).copied().unwrap_or(0.0) * pool_scale;
                     let sleeve_avail_bpr =
-                        Decimal::try_from(sleeve_avail_bpr_f64).unwrap_or(Decimal::ZERO);
+                        decimal_from_f64(sleeve_avail_bpr_f64, "strategy_avail_bpr")?;
 
                     // Portfolio Risk Overlay (C4):
                     //   sigma_s^target = (sum_j w_j) * sigma_port^* * (sigma_s / sigma_port)
@@ -2321,5 +2338,50 @@ mod tests {
             PortfolioAllocator.allocate(&[sleeve.clone(), sleeve], equity, &cfg),
             Err(InvestmentError::DuplicateSleeveId { .. })
         ));
+    }
+
+    #[test]
+    fn allocate_returns_numeric_overflow_when_avail_bpr_exceeds_decimal_max() {
+        let day = |d| NaiveDate::from_ymd_opt(2025, 1, d).unwrap();
+        let snap = |id, entry, exit, pnl: i64| {
+            make_snap(
+                id,
+                "straddle-short",
+                "AAPL",
+                day(entry),
+                day(exit),
+                Decimal::from(pnl),
+                Decimal::from(2500),
+                1500.0,
+            )
+        };
+        let strategy = SleeveInput {
+            spec: SleeveSpec::new("a", "pre_earn", "straddle-short").unwrap(),
+            snapshots: vec![snap("t1", 6, 8, 200), snap("t2", 9, 13, -100)],
+        };
+        let cfg = PortfolioAllocatorConfig {
+            policy: AllocationPolicy::EqualWeight,
+            rebalance_cadence: RebalanceCadence::StaticDiagnostic,
+            max_bpr_utilization: 1.0,
+            max_single_trade_bpr_pct: 1.0,
+            screening: SleeveScreeningConfig {
+                min_clean_trades: 1,
+                min_active_dates: 2,
+                require_positive_net_mean: false,
+                diagnostic_pass_all: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let res = PortfolioAllocator.allocate(&[strategy], Decimal::MAX, &cfg);
+        assert!(
+            matches!(
+                res,
+                Err(InvestmentError::NumericOverflow {
+                    context: "strategy_avail_bpr"
+                })
+            ),
+            "{res:?}"
+        );
     }
 }
