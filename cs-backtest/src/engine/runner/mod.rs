@@ -10,7 +10,6 @@ use cs_position::{
 };
 use cs_pricing::composite_pricer::{CompositePricer, CompositePricing};
 use cs_strategy::market_snapshot::PreparedData;
-use cs_strategy::rules::RuleEvaluator;
 use rust_decimal::Decimal;
 use std::sync::Arc;
 
@@ -249,88 +248,4 @@ where
     .await;
 
     Ok(TradeExecutionOutcome::Executed(result))
-}
-
-/// Price entry, validate entry, simulate with hedging, apply costs/BPR/attribution.
-pub async fn execute_priced_trade<T>(
-    trade: T,
-    pricer: &CompositePricer,
-    data: &PreparedData,
-    rule_evaluator: &RuleEvaluator,
-    options: OptionDataPorts,
-    equity_repo: Arc<dyn EquityDataRepository>,
-    exec_config: &ExecutionConfig,
-    event: &EarningsEvent,
-    entry_time: DateTime<Utc>,
-    exit_time: DateTime<Utc>,
-) -> Result<TradeExecutionOutcome<StructuredTradeResult>, ReadFailure>
-where
-    T: ExecutableTrade<Pricing = CompositePricing, Result = StructuredTradeResult>
-        + CompositeTrade
-        + Clone
-        + Send
-        + Sync,
-{
-    let density_window = match prepare_density_entry_window(
-        ExecutableTrade::symbol(&trade).unwrap_or(&event.symbol),
-        pricer.inner().fill_policy(),
-        options.chain.as_ref(),
-        equity_repo.as_ref(),
-        event,
-        entry_time,
-    )
-    .await
-    {
-        Ok(window) => window,
-        Err(StepError::Fatal(rf)) => return Err(rf),
-        Err(StepError::Drop(error)) => return Ok(TradeExecutionOutcome::Dropped(error)),
-    };
-
-    let (entry_pricing, entry_surface_time) = match price_entry_with_fill_policy(
-        &trade,
-        pricer,
-        data,
-        density_window.as_ref(),
-        options.chain.as_ref(),
-        equity_repo.as_ref(),
-        event,
-        entry_time,
-    )
-    .await
-    {
-        Ok(priced) => priced,
-        Err(StepError::Fatal(rf)) => return Err(rf),
-        Err(StepError::Drop(error)) => return Ok(TradeExecutionOutcome::Dropped(error)),
-    };
-
-    if let Err(err) = trade.validate_entry(&entry_pricing, exec_config) {
-        return Ok(TradeExecutionOutcome::Dropped(drop_error(
-            event,
-            "ENTRY_VALIDATION_FAILED",
-            err.to_string(),
-            "entry",
-        )));
-    }
-
-    let entry_price = entry_price_per_contract(&entry_pricing);
-    if let Err(error) = passes_trade_rules(rule_evaluator, event, entry_price) {
-        return Ok(TradeExecutionOutcome::Dropped(error));
-    }
-
-    let structure_kind = trade.structure_kind();
-    simulate_and_finalize_trade(
-        trade,
-        pricer,
-        entry_pricing,
-        entry_surface_time,
-        data,
-        options,
-        equity_repo,
-        exec_config,
-        event,
-        entry_time,
-        exit_time,
-        structure_kind,
-    )
-    .await
 }

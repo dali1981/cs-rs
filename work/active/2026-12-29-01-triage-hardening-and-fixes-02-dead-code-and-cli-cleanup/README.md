@@ -2,9 +2,10 @@
 
 **Where it came from:** The [triage review of 2026-12-29](../../review/2026-12-29/01-triage-hardening-and-fixes/01-findings.md). See [what the review found and who handles it](../../review/2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md).
 
-- **State:** `staged` (`work/input/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/`) — ready for `to-sessions`
+- **State:** `active` (`work/active/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/`, branch `refactor/dead-code-and-cli-cleanup`) — `S01` done; ready for `plan S02`
 - **Program:** [`PROGRAM-triage-hardening-and-fixes.md`](../../specs/PROGRAM-triage-hardening-and-fixes.md) — **Initiative 2 of 3**
-- **Depends on:** [margin-and-pnl-correctness](../../active/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/README.md) (shares `cs-backtest/src/engine/backtest_use_case/results.rs`; runs before [hardened-gates-and-clean-design-checks](../2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/README.md) so new falling caps and `cargo machete` measure only live code)
+- **Plan:** [`PLAN.md`](PLAN.md) · **Status:** [`STATUS.md`](STATUS.md) · **Audit:** [`audits/AUDIT-dead-code-and-cli-cleanup.md`](audits/AUDIT-dead-code-and-cli-cleanup.md)
+- **Depends on:** [margin-and-pnl-correctness](../2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/README.md) (done & merged; runs before [hardened-gates-and-clean-design-checks](../../input/2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/README.md) so new falling caps and `cargo machete` measure only live code)
 
 ## Goal
 
@@ -25,8 +26,6 @@ Remove unused hedging, runner, and `BacktestResult` helper paths, eliminate the 
 - Duplicate discarded `compute_atm_ivs` call in `GenerateIvTimeSeriesUseCase` ([triage report](../../review/2026-12-29/01-triage-hardening-and-fixes/01-findings.md#trg-12-duplicate-discarded-compute_atm_ivs-call-in-generateivtimeseriesusecase), originally noted in [data-adapter-and-study-followups.md](../../review/2026-12-27/data-adapter-and-study-followups.md)).
 - `cs --help` still describes the CLI as `"Calendar Spread Backtest CLI"` ([triage report](../../review/2026-12-29/01-triage-hardening-and-fixes/01-findings.md#trg-13-cs---help-still-describes-the-cli-as-calendar-spread-backtest-cli), originally noted in [cli-help-still-says-calendar-spread.md](../../review/2026-12-29/cli-help-still-says-calendar-spread.md)).
 
-## Open Decisions
+## Decisions
 
-1. **What should happen to `execute_priced_trade` (used only by `lifecycle_tests.rs` and `read_failures_stay_loud.rs`)?**
-   - **A (Recommended):** Move the integration tests in `read_failures_stay_loud.rs` onto the production runner entry point (or `BacktestUseCase`) and delete `execute_priced_trade` completely so tests exercise the real execution seam.
-   - **B:** Keep `execute_priced_trade` gated behind a test-only feature or `#[cfg(test)]` helper inside `cs-backtest`.
+1. **`D1` (`S01`) — Fate of `execute_priced_trade` (`TRG-10`):** **A (Settled)** — Delete `execute_priced_trade` and its re-export in `cs-backtest/src/lib.rs`, migrate `lifecycle_tests.rs:280` onto the production runner entry point, and remove the redundant direct `execute_priced_trade` blocks in `read_failures_stay_loud.rs`.

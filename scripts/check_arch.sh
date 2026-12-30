@@ -255,6 +255,9 @@ PY
 }
 
 prod_code_check "no BacktestResult::total_pnl_with_hedge alias" 'pub fn total_pnl_with_hedge\b' cs-backtest/src/engine/backtest_use_case/
+prod_code_check "no simulate_with_hedging wrapper" '\bsimulate_with_hedging\b' cs-position/src cs-backtest/src
+prod_code_check "no execute_priced_trade wrapper" '\bexecute_priced_trade\b' cs-backtest/src
+prod_code_check "no BacktestResult accounting helper duplicates" 'pub fn (capital_weighted_return|total_capital_deployed|return_on_capital|return_basis_coverage)\b' cs-backtest/src/engine/backtest_use_case/
 prod_code_check "no inline Avg P&L division in cs-cli" 'Decimal::from\(result\.successful_trades\(\)\)' cs-cli/src/output/
 prod_code_check "one DEFAULT_RISK_FREE_RATE"   'const\s+DEFAULT_RISK_FREE_RATE\b' '!cs-analytics/src/black_scholes.rs'
 prod_code_check "no literal risk-free rate"    'risk_free_rate\s*[:=]\s*0\.05\b'

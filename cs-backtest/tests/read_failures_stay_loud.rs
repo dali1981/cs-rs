@@ -1,6 +1,5 @@
 //! Integration tests for SPEC-trustworthy-results R6 across `BacktestUseCase::execute`,
-//! `BacktestUseCase::execute_vehicle_matrix`, `TradeSimulator::prepare`, and
-//! `execute_priced_trade`.
+//! `BacktestUseCase::execute_vehicle_matrix`, and `TradeSimulator::prepare`.
 //!
 //! Uses only `cs_domain::testing` doubles (`StubOptionsRepo`, `StubEquityRepo`,
 //! `FaultInjectingOptionsRepo`, `FaultInjectingEquityRepo`) so runner and matrix
@@ -12,8 +11,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use cs_analytics::{bs_price, PricingModel};
 use cs_backtest::{
-    execute_priced_trade, BacktestDependencies, BacktestError, BacktestUseCase, PrepareError,
-    TradeExecutionOutcome, TradeSimulator,
+    BacktestDependencies, BacktestError, BacktestUseCase, PrepareError, TradeSimulator,
 };
 use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::testing::{
@@ -29,11 +27,8 @@ use cs_domain::{
     DEFAULT_MAX_OPTION_BAR_AGE_MINUTES,
 };
 use cs_position::{settlement::MinEntryCost, ExecutionConfig};
-use cs_pricing::CompositePricer;
 use cs_strategy::selection::ATMStrategy;
-use cs_strategy::{
-    ComposedStrategy, RuleEvaluator, SignalSpec, StrategyContext, VehicleBuilder, VehicleSpec,
-};
+use cs_strategy::{ComposedStrategy, RuleEvaluator, SignalSpec, VehicleSpec};
 use rust_decimal::Decimal;
 
 struct EventsRepo(Vec<EarningsEvent>);
@@ -264,29 +259,6 @@ fn assert_runner_and_matrix_abort(
     assert_data_read_storage(matrix_err, "TEST", expected_time, cause);
 }
 
-fn prepare_healthy_trade(
-    event: &EarningsEvent,
-    entry: DateTime<Utc>,
-    exit: DateTime<Utc>,
-) -> (
-    cs_strategy::market_snapshot::PreparedData,
-    cs_domain::StructuredTrade,
-) {
-    let options = healthy_options();
-    let equity = healthy_equity();
-    let exec = base_exec();
-    let data = tokio_test::block_on(
-        TradeSimulator::new(&options, &equity, &event.symbol, entry, exit, &exec).prepare(),
-    )
-    .expect("healthy prepare must succeed");
-    let criteria = ExpirationCriteria::new(3, 45, 14, 90);
-    let ctx = StrategyContext::new(event, entry, exit, &data.spot, &data.surface, &criteria);
-    let trade =
-        VehicleBuilder::build_trade(test_strategy().vehicle(), &ctx, &ATMStrategy::default())
-            .expect("healthy trade selection must succeed");
-    (data, trade)
-}
-
 #[test]
 fn storage_error_on_entry_chain_aborts_runner_and_matrix() {
     let (event, entry, exit) = test_event("TEST");
@@ -330,7 +302,7 @@ fn storage_error_on_entry_chain_aborts_runner_and_matrix() {
 
 #[test]
 fn storage_error_on_entry_pricing_aborts_runner_and_matrix() {
-    let (event, entry, exit) = test_event("TEST");
+    let (event, entry, _) = test_event("TEST");
     let equity: Arc<dyn EquityDataRepository> = Arc::new(healthy_equity());
 
     // FillPolicy::Density entry long-window read fails
@@ -350,27 +322,6 @@ fn storage_error_on_entry_pricing_aborts_runner_and_matrix() {
         ExpectedTime::Exact(entry),
         "corrupt density entry",
     );
-
-    let (data, trade) = prepare_healthy_trade(&event, entry, exit);
-    let density_pricer =
-        CompositePricer::default().with_fill_policy(FillPolicy::Density(DensityFill::default()));
-    let err = match tokio_test::block_on(execute_priced_trade(
-        trade,
-        &density_pricer,
-        &data,
-        &RuleEvaluator::new(RulesConfig::default()),
-        OptionDataPorts::from_combined(density_opts),
-        Arc::clone(&equity),
-        &base_exec(),
-        &event,
-        entry,
-        exit,
-    )) {
-        Ok(_) => panic!("execute_priced_trade must abort on density entry Storage error"),
-        Err(rf) => rf,
-    };
-    assert_eq!((err.symbol.as_str(), err.time), ("TEST", entry));
-    assert!(matches!(err.source, RepositoryError::Storage(_)));
 
     // SameDaySameTypePrint fallback read fails after primary InvalidIV
     // (put-only bars stamped at entry_time keep puts on the surface while
@@ -404,7 +355,7 @@ fn storage_error_on_entry_pricing_aborts_runner_and_matrix() {
 
 #[test]
 fn storage_error_on_exit_pricing_aborts_runner_and_matrix() {
-    let (event, entry, exit) = test_event("TEST");
+    let (event, _, exit) = test_event("TEST");
     let equity: Arc<dyn EquityDataRepository> = Arc::new(healthy_equity());
     let options: Arc<dyn OptionsDataRepository> = Arc::new(healthy_options());
 
@@ -425,26 +376,6 @@ fn storage_error_on_exit_pricing_aborts_runner_and_matrix() {
         ExpectedTime::Exact(exit),
         "corrupt exit chain",
     );
-
-    let (data, trade) = prepare_healthy_trade(&event, entry, exit);
-    let pricer = CompositePricer::default();
-    let err = match tokio_test::block_on(execute_priced_trade(
-        trade,
-        &pricer,
-        &data,
-        &RuleEvaluator::new(RulesConfig::default()),
-        OptionDataPorts::from_combined(fw_opts),
-        Arc::clone(&equity),
-        &base_exec(),
-        &event,
-        entry,
-        exit,
-    )) {
-        Ok(_) => panic!("execute_priced_trade must abort on exit chain Storage error"),
-        Err(rf) => rf,
-    };
-    assert_eq!((err.symbol.as_str(), err.time), ("TEST", exit));
-    assert!(matches!(err.source, RepositoryError::Storage(_)));
 
     // Density exit within
     let d_opts: Arc<dyn OptionsDataRepository> = Arc::new(
@@ -723,64 +654,6 @@ fn not_found_drops_event_and_continues_runner_and_matrix() {
         details.contains("No options data") && !details.contains("read failed"),
         "normal exit NotFound must report 'No options data', not 'read failed': {details}"
     );
-
-    // Direct execute_priced_trade on exit NotFound returns Ok(Dropped)
-    let pricer = CompositePricer::default();
-    let (bad_data, bad_trade) = prepare_healthy_trade(&bad, entry, exit);
-    let bad_outcome = tokio_test::block_on(execute_priced_trade(
-        bad_trade,
-        &pricer,
-        &bad_data,
-        &RuleEvaluator::new(RulesConfig::default()),
-        OptionDataPorts::from_combined(exit_nf_opts),
-        Arc::clone(&equity),
-        &base_exec(),
-        &bad,
-        entry,
-        exit,
-    ))
-    .expect("exit NotFound must return Ok(Dropped) from execute_priced_trade");
-    match bad_outcome {
-        TradeExecutionOutcome::Dropped(e) => {
-            assert_eq!(e.reason, "PRICING_FAILED");
-            let msg = e
-                .details
-                .as_deref()
-                .expect("exit NotFound drop must include details");
-            assert!(
-                msg.contains("No options data") && !msg.contains("read failed"),
-                "direct exit NotFound must report 'No options data', not 'read failed': {msg}"
-            );
-        }
-        TradeExecutionOutcome::Executed(_) => {
-            panic!("expected Dropped on exit NotFound from execute_priced_trade")
-        }
-    }
-
-    // Direct execute_priced_trade happy path executes cleanly
-    let (good_data, good_trade) = prepare_healthy_trade(&good, entry, exit);
-    let good_outcome = tokio_test::block_on(execute_priced_trade(
-        good_trade,
-        &pricer,
-        &good_data,
-        &RuleEvaluator::new(RulesConfig::default()),
-        OptionDataPorts::from_combined(Arc::new(healthy_options())),
-        equity,
-        &base_exec(),
-        &good,
-        entry,
-        exit,
-    ))
-    .expect("healthy execute_priced_trade must succeed");
-    match good_outcome {
-        TradeExecutionOutcome::Executed(res) => {
-            assert_eq!(res.symbol, "GOOD");
-            assert!(res.success);
-        }
-        TradeExecutionOutcome::Dropped(e) => {
-            panic!("expected Executed on healthy repos, got Dropped: {e:?}")
-        }
-    }
 }
 
 #[test]

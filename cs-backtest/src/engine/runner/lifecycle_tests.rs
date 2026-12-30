@@ -4,9 +4,7 @@ use super::fixtures_tests::*;
 use super::*;
 use crate::config::{build_composed_strategy, BacktestConfig, SpreadType};
 use cs_domain::strike_selection::ExpirationCriteria;
-use cs_domain::OptionDataPorts;
 use cs_position::settlement::MinEntryCost;
-use cs_pricing::composite_pricer::CompositePricer;
 use cs_strategy::{
     ComposedStrategy, EntryMetrics, RuleEvaluator, SignalSpec, StrategyContext, VehicleBuilder,
     VehicleSpec,
@@ -241,57 +239,18 @@ fn min_entry_cost_comes_from_the_config() {
 #[test]
 fn pricing_failure_is_dropped() {
     let entry = ymd(2025, 1, 27).and_hms_opt(20, 55, 0).unwrap().and_utc();
-    let exit = ymd(2025, 1, 28).and_hms_opt(20, 45, 0).unwrap().and_utc();
-    let data = prepared_data(entry, &[]);
-    let leg = |expiration| {
-        OptionLeg::new(
-            "TEST".into(),
-            Strike::new(Decimal::new(100, 0)).unwrap(),
-            expiration,
-            cs_domain::CallPut::Call,
-        )
-    };
-    let trade = StructuredTrade::new(
-        "calendar-call",
-        StructureKind::Calendar,
-        TradeDirection::Long,
-        cs_domain::CallPut::Call,
-        vec![
-            (leg(ymd(2025, 1, 31)), LegPosition::Short),
-            (leg(ymd(2025, 2, 14)), LegPosition::Long),
-        ],
-        None,
-        false,
-    )
-    .unwrap();
-    let market = Arc::new(FixedMarket {
-        chain: Vec::new(),
+    // Puts alone let the calendar be selected; its call legs then cannot be priced.
+    let puts = chain(entry, &[(ymd(2025, 1, 31), 1.00), (ymd(2025, 2, 14), 2.00)])
+        .into_iter()
+        .filter(|bar| bar.option_type == CallPut::Put)
+        .collect();
+
+    match execute_calendar(FixedMarket {
+        chain: puts,
         spot: Some(Decimal::new(100, 0)),
         serves_exit: false,
         within_missing: false,
-    });
-    let event = EarningsEvent::new(
-        "TEST".into(),
-        ymd(2025, 1, 28),
-        EarningsTime::BeforeMarketOpen,
-    );
-
-    let outcome: TradeExecutionOutcome<StructuredTradeResult> =
-        tokio_test::block_on(execute_priced_trade(
-            trade,
-            &CompositePricer::default(),
-            &data,
-            &RuleEvaluator::new(RulesConfig::default()),
-            OptionDataPorts::from_combined(market.clone()),
-            market,
-            &ExecutionConfig::new(None),
-            &event,
-            entry,
-            exit,
-        ))
-        .unwrap();
-
-    match outcome {
+    }) {
         TradeExecutionOutcome::Dropped(error) => {
             assert_eq!(error.reason, "PRICING_FAILED");
             assert_eq!(error.phase, "entry");
