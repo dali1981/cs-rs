@@ -119,6 +119,7 @@ impl CommandHandler for MatrixCommand {
 
         let mut builder = BacktestConfigBuilder::from_common(&self.args.common)
             .with_global(&self.global)
+            .with_env_earnings_dir(BacktestConfigBuilder::env_earnings_dir())
             .with_default_min_exit_dte(cs_app::DEFAULT_MATRIX_MIN_EXIT_DTE)
             .with_config_files(&self.args.common.conf)?;
         if self.global.no_system_config {

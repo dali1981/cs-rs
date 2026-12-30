@@ -6,6 +6,16 @@ use crate::entities::EarningsEvent;
 use crate::timing::TradingCalendar;
 use crate::value_objects::EarningsTime;
 
+/// Default period times (ET); a bad literal fails the build.
+const DEFAULT_PERIOD_ENTRY_TIME: NaiveTime = match NaiveTime::from_hms_opt(9, 35, 0) {
+    Some(time) => time,
+    None => panic!("invalid default entry time"),
+};
+const DEFAULT_PERIOD_EXIT_TIME: NaiveTime = match NaiveTime::from_hms_opt(15, 55, 0) {
+    Some(time) => time,
+    None => panic!("invalid default exit time"),
+};
+
 /// Errors during trading period construction
 #[derive(Error, Debug)]
 pub enum TimingError {
@@ -90,8 +100,8 @@ impl TradingPeriodSpec {
         Self::PreEarnings {
             entry_days_before: 20,
             exit_days_before: 1,
-            entry_time: NaiveTime::from_hms_opt(9, 35, 0).unwrap(),
-            exit_time: NaiveTime::from_hms_opt(15, 55, 0).unwrap(),
+            entry_time: DEFAULT_PERIOD_ENTRY_TIME,
+            exit_time: DEFAULT_PERIOD_EXIT_TIME,
         }
     }
 
@@ -100,8 +110,8 @@ impl TradingPeriodSpec {
         Self::PostEarnings {
             entry_offset: 0,
             holding_days: 5,
-            entry_time: NaiveTime::from_hms_opt(9, 35, 0).unwrap(),
-            exit_time: NaiveTime::from_hms_opt(15, 55, 0).unwrap(),
+            entry_time: DEFAULT_PERIOD_ENTRY_TIME,
+            exit_time: DEFAULT_PERIOD_EXIT_TIME,
         }
     }
 
@@ -110,8 +120,9 @@ impl TradingPeriodSpec {
         Self::CrossEarnings {
             entry_days_before: 1,
             exit_days_after: 1,
-            entry_time: NaiveTime::from_hms_opt(9, 35, 0).unwrap(),
-            exit_time: NaiveTime::from_hms_opt(9, 35, 0).unwrap(),
+            entry_time: DEFAULT_PERIOD_ENTRY_TIME,
+            // cross-earnings exits at the open-side time, not the close
+            exit_time: DEFAULT_PERIOD_ENTRY_TIME,
         }
     }
 
@@ -454,8 +465,8 @@ mod tests {
         let spec = TradingPeriodSpec::CrossEarnings {
             entry_days_before: 1,
             exit_days_after: 1,
-            entry_time: NaiveTime::from_hms_opt(15, 55, 0).unwrap(),
-            exit_time: NaiveTime::from_hms_opt(15, 55, 0).unwrap(),
+            entry_time: DEFAULT_PERIOD_EXIT_TIME,
+            exit_time: DEFAULT_PERIOD_EXIT_TIME,
         };
         let event = EarningsEvent::new(
             "FRO".to_string(),
@@ -477,8 +488,8 @@ mod tests {
         let spec = TradingPeriodSpec::PreEarnings {
             entry_days_before: 10,
             exit_days_before: 1,
-            entry_time: NaiveTime::from_hms_opt(9, 35, 0).unwrap(),
-            exit_time: NaiveTime::from_hms_opt(15, 55, 0).unwrap(),
+            entry_time: DEFAULT_PERIOD_ENTRY_TIME,
+            exit_time: DEFAULT_PERIOD_EXIT_TIME,
         };
 
         let event = sample_event();
@@ -501,8 +512,8 @@ mod tests {
         let spec = TradingPeriodSpec::PostEarnings {
             entry_offset: 0,
             holding_days: 5,
-            entry_time: NaiveTime::from_hms_opt(9, 35, 0).unwrap(),
-            exit_time: NaiveTime::from_hms_opt(15, 55, 0).unwrap(),
+            entry_time: DEFAULT_PERIOD_ENTRY_TIME,
+            exit_time: DEFAULT_PERIOD_EXIT_TIME,
         };
 
         let event = sample_event(); // AMC on Oct 30
@@ -520,8 +531,8 @@ mod tests {
         let spec = TradingPeriodSpec::FixedDates {
             entry_date: NaiveDate::from_ymd_opt(2025, 10, 1).unwrap(),
             exit_date: NaiveDate::from_ymd_opt(2025, 10, 15).unwrap(),
-            entry_time: NaiveTime::from_hms_opt(9, 35, 0).unwrap(),
-            exit_time: NaiveTime::from_hms_opt(15, 55, 0).unwrap(),
+            entry_time: DEFAULT_PERIOD_ENTRY_TIME,
+            exit_time: DEFAULT_PERIOD_EXIT_TIME,
         };
 
         // Should work without an earnings event

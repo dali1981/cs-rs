@@ -1,6 +1,6 @@
 # Provisional: unused `simulate_with_hedging` and test-only `execute_priced_trade`
 
-**State:** Done in [session S01](../../active/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/sessions/S01-plan.md).
+**State:** Done in [session S01](../../archived/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/sessions/S01-plan.md).
 
 - **Date:** 2026-12-29
 - **Origin:** [`nothing-stale/sessions/S04-plan.md`](../../archived/2026-12-26-01-cleanup-06-nothing-stale/sessions/S04-plan.md) implementation & validation (pre-existing, out of scope for S04)

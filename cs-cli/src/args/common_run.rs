@@ -29,8 +29,9 @@ pub struct CommonRunArgs {
     #[arg(long)]
     pub earnings_source: Option<EarningsSourceArg>,
 
-    /// Earnings data directory (for earnings-rs adapter)
-    #[arg(long, env = "EARNINGS_DATA_DIR", conflicts_with = "earnings_file")]
+    /// Earnings data directory (for earnings-rs adapter). Falls back to
+    /// EARNINGS_DATA_DIR, except when demo mode uses its own earnings
+    #[arg(long, conflicts_with = "earnings_file")]
     pub earnings_dir: Option<PathBuf>,
 
     /// Custom earnings: a .parquet or .json file, or a directory of

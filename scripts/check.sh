@@ -2,7 +2,7 @@
 # The checks CONSTRAINTS.md names, by cost. Usage: scripts/check.sh fast|task|full|guard
 #   fast  seconds, in the edit loop: dependency direction, public API, cargo check of changed crates
 #   task  under 2 minutes, before handing work back: fast + check_arch.sh + tests of changed crates + guard
-#   full  CI equivalent: fmt, dep tests, api-purity tests, check_arch.sh, workspace tests + ignored ceiling,
+#   full  CI equivalent: fmt, cargo machete, dep tests, api-purity tests, check_arch.sh, workspace tests + ignored ceiling,
 #         experimental-cli tests, demo_smoke, library examples, cs-domain clippy, guard
 #   guard fail if the diff weakens the bar: new #[ignore]/#[allow], stubs, a raised warning baseline
 set -euo pipefail
@@ -99,6 +99,15 @@ changed_crates() {
 
 fmt_check() {
   cargo fmt --all -- --check
+}
+
+# R11: no unused dependency; a missing tool fails the gate
+machete_check() {
+  if ! command -v cargo-machete >/dev/null 2>&1; then
+    echo "check.sh: cargo-machete is not installed (cargo install --locked cargo-machete@0.9.1)" >&2
+    return 1
+  fi
+  cargo machete
 }
 
 experimental_cli_tests_unconditional() {
@@ -211,6 +220,7 @@ task() {
 
 full() {
   fmt_check
+  machete_check
   python3 scripts/test_check_dependencies.py
   cargo test "${LOCKED_ARGS[@]}" --manifest-path tools/api-purity/Cargo.toml
   bash scripts/check_arch.sh
@@ -223,7 +233,7 @@ full() {
 }
 
 guard() {
-  local pattern='#\[ignore|#\[allow\(|todo!\(|unimplemented!\('
+  local pattern='#\[ignore|#!?\[allow\(|todo!\(|unimplemented!\('
   local added bad untracked_bad="" f
 
   added=$({ git diff HEAD -- '*.rs'; git diff "$BASE"...HEAD -- '*.rs'; } | grep -E '^\+[^+]' || true)
@@ -268,8 +278,12 @@ def load_ref(ref: str) -> dict[str, int]:
 
 for ref in (base, "HEAD"):
     old_crates = load_ref(ref)
+    missing = sorted(set(old_crates) - set(cur_crates))
+    if missing:
+        print(f"guard: {rel} deleted baseline key(s) relative to {ref}: {', '.join(missing)}", file=sys.stderr)
+        raise SystemExit(1)
     for k, val in cur_crates.items():
-        if not isinstance(val, int):
+        if not isinstance(val, int) or isinstance(val, bool):
             print(f"guard: {rel} entry '{k}' is not an integer: {val!r}", file=sys.stderr)
             raise SystemExit(1)
         prev = old_crates.get(k, 0)

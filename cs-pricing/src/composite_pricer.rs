@@ -520,7 +520,7 @@ mod tests {
         let vol = 0.30;
         let r = 0.05;
         let ttm =
-            crate::iv_surface_builder::calculate_ttm(closed_time, exp, &MarketTime::new(16, 0));
+            crate::iv_surface_builder::calculate_ttm(closed_time, exp, &MarketTime::MARKET_CLOSE);
         let k_lo = 90.0;
         let k_mid = 100.0;
         let k_hi = 110.0;

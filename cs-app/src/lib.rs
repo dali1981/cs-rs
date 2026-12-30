@@ -12,8 +12,7 @@ pub mod run;
 pub mod run_contract;
 pub mod use_case_factory;
 
-pub use cs_data::demo_fixtures_dir;
-pub use data_source::{default_data_dir_path, DataSourceConfig};
+pub use data_source::{default_data_dir_path, demo_fixtures_dir, DataSourceConfig};
 pub use earnings_source::{default_earnings_dir_path, EarningsProvider, EarningsSourceConfig};
 pub use repository_factory::RepositoryFactory;
 pub use run::{

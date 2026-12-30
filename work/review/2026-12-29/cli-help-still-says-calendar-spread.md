@@ -1,6 +1,6 @@
 # `cs --help` still describes the CLI as "Calendar Spread Backtest CLI"
 
-**State:** Done in [session S02](../../active/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/sessions/S02-plan.md).
+**State:** Done in [session S02](../../archived/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/sessions/S02-plan.md).
 
 **Source:** Observed during S06 of [`layers-hold`](../../archived/2026-12-26-01-cleanup-05-layers-hold/sessions/S06-plan.md) (2026-12-29).
 

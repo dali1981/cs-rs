@@ -26,6 +26,14 @@ pub enum ValidationError {
     InvalidOptionType(String),
     #[error("StructuredTrade requires at least one leg")]
     NoLegs,
+    #[error("Invalid market time: {hour:02}:{minute:02}")]
+    InvalidMarketTime { hour: u32, minute: u32 },
+    #[error("{field} must be 0-{max} (got {value})")]
+    InvalidTimingField {
+        field: &'static str,
+        value: u32,
+        max: u32,
+    },
 }
 
 /// Option type: Call or Put

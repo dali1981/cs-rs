@@ -93,12 +93,6 @@ pub enum ConfigError {
 
 #[derive(Debug, Error)]
 pub enum TimingSpecError {
-    #[error("Invalid {field} time: {hour:02}:{minute:02}")]
-    InvalidTime {
-        field: &'static str,
-        hour: u32,
-        minute: u32,
-    },
     #[error("Unknown timing strategy: {0}")]
     UnknownStrategy(String),
     #[error("{field} does not apply to {spec} timing, which reads {reads}")]
@@ -306,12 +300,25 @@ pub enum SelectionType {
     DeltaScan,
 }
 
+const fn const_date(year: i32, month: u32, day: u32) -> NaiveDate {
+    match NaiveDate::from_ymd_opt(year, month, day) {
+        Some(date) => date,
+        None => panic!("invalid date constant"),
+    }
+}
+
+impl BacktestConfig {
+    /// Placeholder dates; every entry point overrides them.
+    pub const DEFAULT_START_DATE: NaiveDate = const_date(2020, 1, 1);
+    pub const DEFAULT_END_DATE: NaiveDate = const_date(2020, 12, 31);
+}
+
 impl Default for BacktestConfig {
     fn default() -> Self {
         Self {
             // Default to 2020-01-01 to 2020-12-31 (will be overridden by CLI)
-            start_date: NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
-            end_date: NaiveDate::from_ymd_opt(2020, 12, 31).unwrap(),
+            start_date: Self::DEFAULT_START_DATE,
+            end_date: Self::DEFAULT_END_DATE,
             timing: TimingConfig::default(),
             // Generic timing fields (None = use legacy spread-specific params)
             timing_strategy: None,
@@ -653,23 +660,8 @@ impl BacktestConfig {
     /// 1. NEW PATH: Use generic timing_strategy if provided
     /// 2. LEGACY PATH: Convert spread-specific params to timing spec
     pub fn timing_spec(&self) -> Result<TradingPeriodSpec, TimingSpecError> {
-        use chrono::NaiveTime;
-
-        // Helper to get entry/exit times from config
-        let entry_time =
-            NaiveTime::from_hms_opt(self.timing.entry_hour, self.timing.entry_minute, 0).ok_or(
-                TimingSpecError::InvalidTime {
-                    field: "entry_time",
-                    hour: self.timing.entry_hour,
-                    minute: self.timing.entry_minute,
-                },
-            )?;
-        let exit_time = NaiveTime::from_hms_opt(self.timing.exit_hour, self.timing.exit_minute, 0)
-            .ok_or(TimingSpecError::InvalidTime {
-                field: "exit_time",
-                hour: self.timing.exit_hour,
-                minute: self.timing.exit_minute,
-            })?;
+        let entry_time = self.timing.entry_time();
+        let exit_time = self.timing.exit_time();
 
         // The timing kind: named by timing_strategy, or implied by the spread.
         // The day fields apply with or without a named strategy; they used to

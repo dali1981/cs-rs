@@ -73,7 +73,7 @@ fn test_event(symbol: &str) -> (EarningsEvent, DateTime<Utc>, DateTime<Utc>) {
 }
 
 fn synthetic_chain(at_time: DateTime<Utc>, bar_ts: DateTime<Utc>) -> Vec<OptionBar> {
-    let close = MarketTime::new(16, 0);
+    let close = MarketTime::MARKET_CLOSE;
     let mut bars = Vec::new();
     for (exp, vol) in [(ymd(2025, 2, 25), 0.40), (ymd(2025, 3, 25), 0.30)] {
         let ttm = cs_pricing::iv_surface_builder::calculate_ttm(at_time, exp, &close).max(1e-4);

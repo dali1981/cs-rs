@@ -142,13 +142,12 @@ impl TryFrom<RawTimingConfig> for TimingConfig {
     type Error = String;
 
     fn try_from(raw: RawTimingConfig) -> Result<Self, Self::Error> {
-        cs_domain::TimingConfig {
-            entry_hour: raw.entry_hour,
-            entry_minute: raw.entry_minute,
-            exit_hour: raw.exit_hour,
-            exit_minute: raw.exit_minute,
-        }
-        .validate()
+        cs_domain::TimingConfig::new(
+            raw.entry_hour,
+            raw.entry_minute,
+            raw.exit_hour,
+            raw.exit_minute,
+        )
         .map_err(|reason| format!("[timing] {reason}"))?;
         Ok(Self {
             entry_hour: raw.entry_hour,
@@ -296,10 +295,10 @@ impl Default for TimingConfig {
     fn default() -> Self {
         use cs_domain::MarketTime;
         Self {
-            entry_hour: MarketTime::DEFAULT_ENTRY.hour,
-            entry_minute: MarketTime::DEFAULT_ENTRY.minute,
-            exit_hour: MarketTime::DEFAULT_HEDGE_CHECK.hour,
-            exit_minute: MarketTime::DEFAULT_HEDGE_CHECK.minute,
+            entry_hour: MarketTime::DEFAULT_ENTRY.hour(),
+            entry_minute: MarketTime::DEFAULT_ENTRY.minute(),
+            exit_hour: MarketTime::DEFAULT_HEDGE_CHECK.hour(),
+            exit_minute: MarketTime::DEFAULT_HEDGE_CHECK.minute(),
             timing_strategy: None,
             entry_days_before: None,
             exit_days_before: None,
@@ -625,8 +624,6 @@ fn expand_tilde(path: &PathBuf) -> PathBuf {
 impl AppConfig {
     /// Convert to BacktestConfig for use by backtest use case
     pub fn to_backtest_config(&self) -> Result<cs_backtest::BacktestConfig> {
-        use chrono::NaiveDate;
-
         for (key, value) in [
             ("max_entry_iv", self.max_entry_iv),
             ("max_leg_iv", self.max_leg_iv),
@@ -646,19 +643,17 @@ impl AppConfig {
         self.trading_costs
             .validate()
             .map_err(|reason| anyhow::anyhow!(reason))?;
-        let timing = cs_domain::TimingConfig {
-            entry_hour: self.timing.entry_hour,
-            entry_minute: self.timing.entry_minute,
-            exit_hour: self.timing.exit_hour,
-            exit_minute: self.timing.exit_minute,
-        };
-        timing
-            .validate()
-            .map_err(|reason| anyhow::anyhow!("[timing] {reason}"))?;
+        let timing = cs_domain::TimingConfig::new(
+            self.timing.entry_hour,
+            self.timing.entry_minute,
+            self.timing.exit_hour,
+            self.timing.exit_minute,
+        )
+        .map_err(|reason| anyhow::anyhow!("[timing] {reason}"))?;
 
         Ok(cs_backtest::BacktestConfig {
-            start_date: NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
-            end_date: NaiveDate::from_ymd_opt(2020, 12, 31).unwrap(),
+            start_date: cs_backtest::BacktestConfig::DEFAULT_START_DATE,
+            end_date: cs_backtest::BacktestConfig::DEFAULT_END_DATE,
             timing,
             // Generic timing fields
             timing_strategy: self.timing.timing_strategy.clone(),

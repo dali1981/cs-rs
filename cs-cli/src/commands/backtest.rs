@@ -34,6 +34,7 @@ impl BacktestCommand {
     fn build_config(&self) -> Result<(BacktestConfig, DataSourceConfig, EarningsSourceConfig)> {
         let mut builder = BacktestConfigBuilder::from_args(&self.args)
             .with_global(&self.global)
+            .with_env_earnings_dir(BacktestConfigBuilder::env_earnings_dir())
             .with_config_files(&self.args.common.conf)?;
         if self.global.no_system_config {
             builder = builder.without_system_config();

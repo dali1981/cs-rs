@@ -944,7 +944,7 @@ fn help_defaults_match_market_time() {
         .unwrap()
         .render_long_help()
         .to_string();
-    let hhmm = |t: cs_domain::MarketTime| format!("{:02}:{:02}", t.hour, t.minute);
+    let hhmm = |t: cs_domain::MarketTime| format!("{:02}:{:02}", t.hour(), t.minute());
 
     assert!(
         help.contains(&hhmm(cs_domain::MarketTime::DEFAULT_ENTRY)),
@@ -1103,5 +1103,58 @@ fn demo_data_source_auto_defaults_earnings_and_allows_explicit_overrides() {
     assert_eq!(
         earnings_yahoo.provider_source(),
         Some(EarningsProvider::Yahoo)
+    );
+}
+
+#[test]
+fn env_earnings_dir_applies_only_where_nothing_explicit_or_demo_wins() {
+    use cs_app::{EarningsProvider, EarningsSourceConfig};
+
+    let env = PathBuf::from("/env/earnings");
+    let explicit = PathBuf::from("/explicit");
+    let file = PathBuf::from("/explicit.json");
+    let resolve = |edit: &dyn Fn(&mut CommonRunArgs)| {
+        let mut args = minimal_backtest_args(vec![]);
+        edit(&mut args.common);
+        BacktestConfigBuilder::from_args(&args)
+            .without_system_config()
+            .with_global(&global())
+            .with_env_earnings_dir(Some(env.clone()))
+            .build_raw_config()
+            .unwrap()
+            .2
+    };
+    let nasdaq =
+        |dir: &PathBuf| EarningsSourceConfig::provider(EarningsProvider::Nasdaq, dir.clone());
+
+    assert_eq!(
+        resolve(&|a| a.data_source = DataSourceArg::Demo),
+        EarningsSourceConfig::Demo
+    );
+    assert_eq!(
+        resolve(&|a| {
+            a.data_source = DataSourceArg::Demo;
+            a.earnings_dir = Some(explicit.clone());
+        }),
+        nasdaq(&explicit)
+    );
+    assert_eq!(
+        resolve(&|a| {
+            a.data_source = DataSourceArg::Demo;
+            a.earnings_file = Some(file.clone());
+        }),
+        EarningsSourceConfig::file(file.clone())
+    );
+    assert_eq!(
+        resolve(&|a| {
+            a.data_source = DataSourceArg::Demo;
+            a.earnings_source = Some(crate::args::EarningsSourceArg::Yahoo);
+        }),
+        EarningsSourceConfig::provider(EarningsProvider::Yahoo, env.clone())
+    );
+    assert_eq!(resolve(&|_| {}), nasdaq(&env));
+    assert_eq!(
+        resolve(&|a| a.earnings_dir = Some(explicit.clone())),
+        nasdaq(&explicit)
     );
 }

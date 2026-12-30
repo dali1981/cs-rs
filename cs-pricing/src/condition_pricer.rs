@@ -4,17 +4,17 @@
 //! isolated here so `cs-pricing/src/iv_surface_builder.rs` remains untouched for standard contracts,
 //! and attach searchable [`PricingConditionTag`] metadata decoupled from P&L calculations.
 
-use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use cs_analytics::{
     bs_delta, bs_greeks, bs_price, Greeks, IVSurface, PricingIVProvider, YEAR_DAYS,
 };
 use cs_domain::trade::LegPosition;
-use cs_domain::PerShare;
 use cs_domain::{
     datetime::EASTERN, eastern_to_utc, CalendarArbPolicy, CallPut, DeepItmPolicy,
     EquityDataRepository, MissingQuotePolicy, OptionBar, OptionChainRepository, OptionLeg,
     PriceSource, PricingConditionTag, ReadFailure, RepositoryError, Strike,
 };
+use cs_domain::{MarketTime, PerShare};
 use rust_decimal::Decimal;
 use tracing::debug;
 
@@ -69,7 +69,7 @@ pub fn normalize_conditions(tags: &mut Vec<PricingConditionTag>) {
 /// on the same ET trading day, guaranteeing zero look-ahead and no prior-day bleed.
 pub fn same_day_session_lookback(target_time: DateTime<Utc>) -> Duration {
     let et_date = target_time.with_timezone(&EASTERN).date_naive();
-    let session_open = eastern_to_utc(et_date, NaiveTime::from_hms_opt(9, 30, 0).unwrap());
+    let session_open = eastern_to_utc(et_date, MarketTime::MARKET_OPEN.to_naive_time());
     (target_time - session_open).max(Duration::minutes(15))
 }
 

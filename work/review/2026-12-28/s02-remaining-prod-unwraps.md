@@ -1,6 +1,6 @@
 # Provisional Note: 27 pre-existing production `.unwrap()` calls
 
-**State:** Planned in [01-triage-hardening-and-fixes](../2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md).
+**State:** Done in [S02](../../active/2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/sessions/S02-plan.md) (all 27 lines removed, `PROD_MAX` is 0).
 
 - **Date:** 2026-12-28
 - **Origin:** `layers-hold` S02 addendum (added `PROD_MAX=27` production `.unwrap()` cap in `CONSTRAINTS.md` and `scripts/check_arch.sh`)

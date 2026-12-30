@@ -16,6 +16,13 @@ fn default_finq_data_dir() -> PathBuf {
         .unwrap_or_else(default_data_dir_path)
 }
 
+/// Demo fixtures directory: `DEMO_FIXTURES_DIR`, else `./fixtures`
+pub fn demo_fixtures_dir() -> PathBuf {
+    std::env::var("DEMO_FIXTURES_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("fixtures"))
+}
+
 /// Market data provider configuration (composition concern).
 ///
 /// Specifies which provider to use for options and equity market data.

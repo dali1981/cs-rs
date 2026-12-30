@@ -234,3 +234,31 @@ fn demo_backtest_is_hermetic_against_hostile_system_config() {
         "demo backtest with --no-system-config drifted from fixtures/demo_golden.txt"
     );
 }
+
+/// An ambient `EARNINGS_DATA_DIR` must not replace the demo earnings fixtures.
+#[test]
+fn demo_backtest_ignores_ambient_earnings_data_dir() {
+    let root = workspace_root();
+    let temp_home = TempHome::new("cs-demo-ambient-earnings");
+    let golden_path = root.join("fixtures/demo_golden.txt");
+    let expected_results = std::fs::read_to_string(&golden_path)
+        .unwrap_or_else(|e| panic!("failed to read {}: {e}", golden_path.display()));
+
+    let mut cmd = isolated_demo_command(&root, &temp_home);
+    cmd.env("EARNINGS_DATA_DIR", "/nonexistent/host/earnings")
+        .args([
+            "backtest",
+            "--data-source",
+            "demo",
+            "--no-system-config",
+            "--conf",
+            DEMO_CONF,
+            "--start",
+            DEMO_START,
+            "--end",
+            DEMO_END,
+        ]);
+    cmd.assert()
+        .success()
+        .stdout(predicate::str::ends_with(expected_results));
+}

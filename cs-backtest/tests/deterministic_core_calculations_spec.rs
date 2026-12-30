@@ -1,6 +1,7 @@
 use chrono::{NaiveDate, NaiveTime, TimeZone, Utc};
 use cs_backtest::BacktestConfig;
 use cs_domain::testing::EarningsEventBuilder;
+use cs_domain::TimingConfig;
 use cs_domain::{
     EventRule, LegContext, MarginCalculator, RulesConfig, StructureKind, TradeAccounting,
     TradeRule, TradingContext, TradingCostConfig, TradingPeriodSpec, TradingRange,
@@ -148,11 +149,9 @@ fn parameter_validation_logic_is_deterministic() {
         "unexpected error: {err}"
     );
 
-    let mut invalid_time = BacktestConfig::default();
-    invalid_time.timing.entry_hour = 99;
-    let err = invalid_time.timing_spec().unwrap_err().to_string();
+    let err = TimingConfig::new(99, 0, 15, 45).unwrap_err().to_string();
     assert!(
-        err.contains("Invalid entry_time time"),
+        err.contains("entry_hour must be 0-23"),
         "unexpected error: {err}"
     );
 }

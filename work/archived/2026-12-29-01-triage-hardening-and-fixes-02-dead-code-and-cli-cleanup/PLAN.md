@@ -1,6 +1,6 @@
 # PLAN: dead code and CLI cleanup
 
-- **Initiative:** [`README.md`](README.md) (`work/active/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/`)
+- **Initiative:** [`README.md`](README.md) (`work/archived/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/`)
 - **Program:** [`PROGRAM-triage-hardening-and-fixes.md`](../../specs/PROGRAM-triage-hardening-and-fixes.md) (Initiative 2 of 3)
 - **Audit:** [`audits/AUDIT-dead-code-and-cli-cleanup.md`](audits/AUDIT-dead-code-and-cli-cleanup.md)
 - **Status:** [`STATUS.md`](STATUS.md)

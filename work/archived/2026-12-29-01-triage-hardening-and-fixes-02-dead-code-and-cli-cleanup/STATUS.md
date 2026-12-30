@@ -3,7 +3,7 @@
 - **Initiative:** [`README.md`](README.md)
 - **Plan:** [`PLAN.md`](PLAN.md)
 - **Audit:** [`audits/AUDIT-dead-code-and-cli-cleanup.md`](audits/AUDIT-dead-code-and-cli-cleanup.md)
-- **State:** Active in `work/active/` (branch `refactor/dead-code-and-cli-cleanup`; `S01` and `S02` done; not yet merged, so not archived)
+- **State:** Archived in `work/archived/` (branch `refactor/dead-code-and-cli-cleanup`; `S01` and `S02` done and merged to `main` via PR #25)
 
 ## Sessions
 

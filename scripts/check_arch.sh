@@ -218,14 +218,15 @@ prod_code_check() {
 import os, pathlib, re, sys
 hits = []
 pat = re.compile(sys.argv[1])
-allowed = {a[1:] for a in sys.argv[2:] if a.startswith("!")}
+# "!path" excludes that file, or everything under that directory
+allowed = [a[1:].rstrip("/") for a in sys.argv[2:] if a.startswith("!")]
 targets = [a for a in sys.argv[2:] if not a.startswith("!")] or sorted(map(str, pathlib.Path(".").glob("cs-*/src")))
 literal = re.compile(r'"(?:\\.|[^"\\])*"' + r"|'(?:\\.|[^'\\])'")
 for target in map(pathlib.Path, targets):
     if not target.exists():
         sys.exit(f"missing guard target {target}")
     for f in [target] if target.is_file() else sorted(target.rglob("*.rs")):
-        if str(f) in allowed or f.name in ("tests.rs", "testing.rs") or f.name.endswith("_tests.rs") or "tests" in f.parts:
+        if any(str(f) == a or str(f).startswith(a + "/") for a in allowed) or f.name in ("tests.rs", "testing.rs", "test_fixtures.rs") or f.name.endswith("_tests.rs") or "tests" in f.parts:
             continue
         skipping, opened, depth = False, False, 0
         for lineno, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
@@ -259,7 +260,7 @@ prod_code_check "no simulate_with_hedging wrapper" '\bsimulate_with_hedging\b' c
 prod_code_check "no execute_priced_trade wrapper" '\bexecute_priced_trade\b' cs-backtest/src
 prod_code_check "no BacktestResult accounting helper duplicates" 'pub fn (capital_weighted_return|total_capital_deployed|return_on_capital|return_basis_coverage)\b' cs-backtest/src/engine/backtest_use_case/
 PROD_MAX=2 prod_code_check "no duplicate compute_atm_ivs call in GenerateIvTimeSeriesUseCase" 'compute_atm_ivs\(' cs-studies/src/atm_iv_use_case.rs
-prod_code_check "no inline Avg P&L division in cs-cli" 'Decimal::from\(result\.successful_trades\(\)\)' cs-cli/src/output/
+prod_code_check "no inline Avg P&L division in entry points" 'Decimal::from\(result\.successful_trades\(\)\)' cs-cli/src cs-python/src
 prod_code_check "one DEFAULT_RISK_FREE_RATE"   'const\s+DEFAULT_RISK_FREE_RATE\b' '!cs-analytics/src/black_scholes.rs'
 prod_code_check "no literal risk-free rate"    'risk_free_rate\s*[:=]\s*0\.05\b'
 prod_code_check "no positional rate literal"   ',\s*0\.05\b|^\s*0\.05\s*,?\s*$' cs-position/src/hedging/engine.rs cs-position/src/attribution/mod.rs
@@ -270,7 +271,15 @@ prod_code_check "no substituted surface/strike values" 'unwrap_or\(\s*(0\.0|0\.5
 prod_code_check "no infallible Strike to f64"  'impl\s+From<Strike>\s+for\s+f64' cs-domain/src
 prod_code_check "no Result<_, String> in cs-backtest investment" 'Result<.*,\s*String>' cs-backtest/src/investment
 # CONSTRAINTS.md: the count of production `.unwrap()` lines only goes down
-PROD_MAX=27 prod_code_check "no new unwrap() in production code" '\.unwrap\(\)'
+prod_code_check "no unwrap() in production code" '\.unwrap\(\)'
+# CONSTRAINTS.md: falling caps for silent-zero fallbacks and stringly errors (R6)
+PROD_MAX=6  prod_code_check "production unwrap_or(0.0) count <= 6"     'unwrap_or\(\s*0\.0\s*\)'
+PROD_MAX=72 prod_code_check "production Result<_, String> count <= 72" 'Result<.*,\s*String>'
+# R4: runtime env and home-dir reads belong only in cs-app and cs-cli
+# shortcut: a text match, so `use std::env::var; var(..)` slips through; use clippy disallowed-methods if it happens
+prod_code_check "no env::var or home_dir outside cs-app and cs-cli" \
+  '\b(env::var(_os)?|env::vars(_os)?|home_dir)\b' '!cs-app/src' '!cs-cli/src'
+prod_code_check "no demo_fixtures_dir in cs-data" '\bdemo_fixtures_dir\b' cs-data/src
 prod_code_check "no substituted values in the ATM IV writers" 'unwrap_or\(\s*0\.0\s*\)' cs-data/src/artifacts/atm_iv.rs
 # layers-hold S04: one run facade, thin CLI
 prod_code_check "no Default impl on Demo repositories" 'impl\s+Default\s+for\s+Demo(Options|Equity|Earnings)Repository' cs-data/src/demo_repos.rs
@@ -315,11 +324,19 @@ if grep -B1 '^pub mod testing;' cs-domain/src/lib.rs | grep -q 'feature = "test-
 else
   fail "cs-domain::testing is feature-gated"
 fi
+# prod_code_check skips test_fixtures.rs by name, so it must stay test-only
+if grep -B1 '^pub(crate) mod test_fixtures;' cs-domain/src/entities.rs | grep -q 'cfg(test)'; then
+  pass "cs-domain::entities::test_fixtures is test-only"
+else
+  fail "cs-domain::entities::test_fixtures is test-only"
+fi
 prod_code_check "no dropped malformed earnings events" 'normalize_earnings_event\(.*\)\.ok\(\)' cs-data-earnings/src
 
 # layers-hold S03: one contract multiplier, reporting maths lives below the CLI, typed maths errors
 prod_code_check "one CONTRACT_MULTIPLIER" 'const\s+CONTRACT_MULTIPLIER\b' '!cs-domain/src/lib.rs'
-prod_code_check "no inline BPR Sharpe/std in cs-cli" '(?<!\.)\b(per_trade_sharpe|sample_std)\b' cs-cli/src/output/
+prod_code_check "no inline statistical/financial maths in cs-cli and cs-python" \
+  '(?<!\.)\b(per_trade_sharpe|sample_std|sample_variance|annualized_sharpe|compute_win_rate|compute_sharpe|compute_avg_pnl)\s*\(|\.sqrt\(\)|\.pow[if]\(|/\s*\(?\s*\w+\.len\(\)\s+as\s+f64' \
+  cs-cli/src cs-python/src
 prod_code_check "no hard-coded ReturnBasis::CapitalRequired in matrix command" 'ReturnBasis::CapitalRequired' cs-cli/src/commands/matrix.rs
 prod_code_check "no Result<_, String> in cs-investment-math" 'Result<.*,\s*String>' cs-investment-math/src
 prod_code_check "no Result<_, String> in cs-analytics stress_loss" 'Result<.*,\s*String>' cs-analytics/src/stress_loss.rs

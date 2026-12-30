@@ -79,7 +79,7 @@ impl SyntheticMarket {
         let spot_f64 =
             rust_decimal::prelude::ToPrimitive::to_f64(&self.spot_at(at_time)).unwrap_or(100.0);
         let bar_ts = at_time - Duration::minutes(1);
-        let close = MarketTime::new(16, 0);
+        let close = MarketTime::MARKET_CLOSE;
         let mut bars = Vec::new();
         let mut exps = vec![
             (self.front_exp, self.front_vol),

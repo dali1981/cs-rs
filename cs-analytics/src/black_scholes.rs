@@ -1,4 +1,3 @@
-use statrs::distribution::{ContinuousCDF, Normal};
 use thiserror::Error;
 
 use crate::greeks::Greeks;
@@ -10,6 +9,12 @@ pub enum BSError {
     InvalidInput(String),
     #[error("IV solver failed to converge")]
     ConvergenceFailure,
+}
+
+/// CDF of N(0, 1), the formula `statrs::distribution::Normal::cdf` uses.
+#[inline]
+fn standard_normal_cdf(x: f64) -> f64 {
+    0.5 * statrs::function::erf::erfc(-x / std::f64::consts::SQRT_2)
 }
 
 /// Risk-free rate used wherever a run does not supply one
@@ -93,13 +98,12 @@ pub fn bs_price(
         / (volatility * sqrt_t);
     let d2 = d1 - volatility * sqrt_t;
 
-    let norm = Normal::new(0.0, 1.0).unwrap();
     let discount = (-risk_free_rate * time_to_expiry).exp();
 
     let price = if is_call {
-        spot * norm.cdf(d1) - strike * discount * norm.cdf(d2)
+        spot * standard_normal_cdf(d1) - strike * discount * standard_normal_cdf(d2)
     } else {
-        strike * discount * norm.cdf(-d2) - spot * norm.cdf(-d1)
+        strike * discount * standard_normal_cdf(-d2) - spot * standard_normal_cdf(-d1)
     };
     price.is_finite().then_some(price)
 }
@@ -205,12 +209,10 @@ pub fn bs_delta(
     let d1 = ((spot / strike).ln() + (risk_free_rate + 0.5 * volatility.powi(2)) * time_to_expiry)
         / (volatility * sqrt_t);
 
-    let norm = Normal::new(0.0, 1.0).unwrap();
-
     if is_call {
-        norm.cdf(d1)
+        standard_normal_cdf(d1)
     } else {
-        norm.cdf(d1) - 1.0
+        standard_normal_cdf(d1) - 1.0
     }
 }
 
@@ -239,9 +241,8 @@ pub fn bs_greeks(
         / (volatility * sqrt_t);
     let d2 = d1 - volatility * sqrt_t;
 
-    let norm = Normal::new(0.0, 1.0).unwrap();
-    let n_d1 = norm.cdf(d1);
-    let n_d2 = norm.cdf(d2);
+    let n_d1 = standard_normal_cdf(d1);
+    let n_d2 = standard_normal_cdf(d2);
     let n_prime_d1 = (-0.5 * d1.powi(2)).exp() / (2.0 * std::f64::consts::PI).sqrt();
     let discount = (-risk_free_rate * time_to_expiry).exp();
 
@@ -255,14 +256,14 @@ pub fn bs_greeks(
             / YEAR_DAYS
     } else {
         (-spot * n_prime_d1 * volatility / (2.0 * sqrt_t)
-            + risk_free_rate * strike * discount * norm.cdf(-d2))
+            + risk_free_rate * strike * discount * standard_normal_cdf(-d2))
             / YEAR_DAYS
     };
 
     let rho = if is_call {
         strike * time_to_expiry * discount * n_d2 * 0.01
     } else {
-        -strike * time_to_expiry * discount * norm.cdf(-d2) * 0.01
+        -strike * time_to_expiry * discount * standard_normal_cdf(-d2) * 0.01
     };
 
     let greeks = Greeks {
@@ -283,6 +284,15 @@ pub fn bs_greeks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standard_normal_cdf_matches_statrs() {
+        use statrs::distribution::{ContinuousCDF, Normal};
+        let normal = Normal::new(0.0, 1.0).unwrap();
+        for x in [-6.0, -2.0, -1.0, 0.0, 1.0, 2.0, 6.0] {
+            assert_eq!(standard_normal_cdf(x), normal.cdf(x), "x = {x}");
+        }
+    }
     use approx::assert_relative_eq;
 
     #[test]

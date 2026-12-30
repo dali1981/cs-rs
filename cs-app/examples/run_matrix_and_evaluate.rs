@@ -36,12 +36,7 @@ async fn main() -> Result<()> {
         spread: SpreadType::Straddle,
         straddle_entry_days: 6,
         straddle_exit_days: 2,
-        timing: TimingConfig {
-            entry_hour: 14,
-            entry_minute: 30,
-            exit_hour: 14,
-            exit_minute: 30,
-        },
+        timing: TimingConfig::new(14, 30, 14, 30)?,
         selection: TradeSelectionCriteria {
             min_short_dte: 5,
             max_short_dte: 45,

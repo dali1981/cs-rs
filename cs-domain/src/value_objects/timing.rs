@@ -4,18 +4,19 @@ use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 
 use serde::{Deserialize, Serialize};
 
+use super::ValidationError;
+use crate::MarketTime;
+
 /// Timing configuration for trade entry/exit
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(try_from = "RawTimingConfig")]
+#[serde(try_from = "RawTimingConfig", into = "RawTimingConfig")]
 pub struct TimingConfig {
-    pub entry_hour: u32,
-    pub entry_minute: u32,
-    pub exit_hour: u32,
-    pub exit_minute: u32,
+    entry: MarketTime,
+    exit: MarketTime,
 }
 
-/// Wire shape of [`TimingConfig`], so deserialization goes through `validate`.
-#[derive(Deserialize)]
+/// Wire shape of [`TimingConfig`], so deserialization goes through [`TimingConfig::new`].
+#[derive(Serialize, Deserialize)]
 struct RawTimingConfig {
     entry_hour: u32,
     entry_minute: u32,
@@ -24,56 +25,84 @@ struct RawTimingConfig {
 }
 
 impl TryFrom<RawTimingConfig> for TimingConfig {
-    type Error = String;
+    type Error = ValidationError;
 
     fn try_from(raw: RawTimingConfig) -> Result<Self, Self::Error> {
-        let config = Self {
-            entry_hour: raw.entry_hour,
-            entry_minute: raw.entry_minute,
-            exit_hour: raw.exit_hour,
-            exit_minute: raw.exit_minute,
-        };
-        config.validate()?;
-        Ok(config)
+        Self::new(
+            raw.entry_hour,
+            raw.entry_minute,
+            raw.exit_hour,
+            raw.exit_minute,
+        )
+    }
+}
+
+impl From<TimingConfig> for RawTimingConfig {
+    fn from(config: TimingConfig) -> Self {
+        Self {
+            entry_hour: config.entry_hour(),
+            entry_minute: config.entry_minute(),
+            exit_hour: config.exit_hour(),
+            exit_minute: config.exit_minute(),
+        }
     }
 }
 
 impl Default for TimingConfig {
     fn default() -> Self {
-        use crate::MarketTime;
         Self {
-            entry_hour: MarketTime::DEFAULT_ENTRY.hour,
-            entry_minute: MarketTime::DEFAULT_ENTRY.minute,
-            exit_hour: MarketTime::DEFAULT_HEDGE_CHECK.hour,
-            exit_minute: MarketTime::DEFAULT_HEDGE_CHECK.minute,
+            entry: MarketTime::DEFAULT_ENTRY,
+            exit: MarketTime::DEFAULT_HEDGE_CHECK,
         }
     }
 }
 
 impl TimingConfig {
-    /// Reject an hour or minute that is not a time of day. `entry_time` and `exit_time`
-    /// unwrap, so every boundary that builds a `TimingConfig` from user input calls this first.
-    pub fn validate(&self) -> Result<(), String> {
-        for (key, hour, minute) in [
-            ("entry", self.entry_hour, self.entry_minute),
-            ("exit", self.exit_hour, self.exit_minute),
+    /// Build from the four wire fields; an error names the bad one.
+    pub fn new(
+        entry_hour: u32,
+        entry_minute: u32,
+        exit_hour: u32,
+        exit_minute: u32,
+    ) -> Result<Self, ValidationError> {
+        for (field, value, max) in [
+            ("entry_hour", entry_hour, 23),
+            ("entry_minute", entry_minute, 59),
+            ("exit_hour", exit_hour, 23),
+            ("exit_minute", exit_minute, 59),
         ] {
-            if hour > 23 {
-                return Err(format!("{key}_hour must be 0-23 (got {hour})"));
-            }
-            if minute > 59 {
-                return Err(format!("{key}_minute must be 0-59 (got {minute})"));
+            if value > max {
+                return Err(ValidationError::InvalidTimingField { field, value, max });
             }
         }
-        Ok(())
+        Ok(Self {
+            entry: MarketTime::new(entry_hour, entry_minute)?,
+            exit: MarketTime::new(exit_hour, exit_minute)?,
+        })
+    }
+
+    pub fn entry_hour(&self) -> u32 {
+        self.entry.hour()
+    }
+
+    pub fn entry_minute(&self) -> u32 {
+        self.entry.minute()
+    }
+
+    pub fn exit_hour(&self) -> u32 {
+        self.exit.hour()
+    }
+
+    pub fn exit_minute(&self) -> u32 {
+        self.exit.minute()
     }
 
     pub fn entry_time(&self) -> NaiveTime {
-        NaiveTime::from_hms_opt(self.entry_hour, self.entry_minute, 0).unwrap()
+        self.entry.to_naive_time()
     }
 
     pub fn exit_time(&self) -> NaiveTime {
-        NaiveTime::from_hms_opt(self.exit_hour, self.exit_minute, 0).unwrap()
+        self.exit.to_naive_time()
     }
 
     /// The entry time on `date`, read as Eastern, in UTC. It used to label
@@ -116,16 +145,18 @@ impl EarningsTime {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::MarketTime;
     use chrono::Timelike;
 
     #[test]
     fn test_timing_config_default() {
         let config = TimingConfig::default();
-        assert_eq!(config.entry_hour, MarketTime::DEFAULT_ENTRY.hour);
-        assert_eq!(config.entry_minute, MarketTime::DEFAULT_ENTRY.minute);
-        assert_eq!(config.exit_hour, MarketTime::DEFAULT_HEDGE_CHECK.hour);
-        assert_eq!(config.exit_minute, MarketTime::DEFAULT_HEDGE_CHECK.minute);
+        assert_eq!(config.entry_hour(), MarketTime::DEFAULT_ENTRY.hour());
+        assert_eq!(config.entry_minute(), MarketTime::DEFAULT_ENTRY.minute());
+        assert_eq!(config.exit_hour(), MarketTime::DEFAULT_HEDGE_CHECK.hour());
+        assert_eq!(
+            config.exit_minute(),
+            MarketTime::DEFAULT_HEDGE_CHECK.minute()
+        );
     }
 
     #[test]
@@ -173,39 +204,14 @@ mod tests {
     }
 
     #[test]
-    fn timing_config_validate_names_the_bad_field() {
-        assert!(TimingConfig::default().validate().is_ok());
-        for (field, config) in [
-            (
-                "entry_hour",
-                TimingConfig {
-                    entry_hour: 25,
-                    ..TimingConfig::default()
-                },
-            ),
-            (
-                "entry_minute",
-                TimingConfig {
-                    entry_minute: 60,
-                    ..TimingConfig::default()
-                },
-            ),
-            (
-                "exit_hour",
-                TimingConfig {
-                    exit_hour: 24,
-                    ..TimingConfig::default()
-                },
-            ),
-            (
-                "exit_minute",
-                TimingConfig {
-                    exit_minute: 99,
-                    ..TimingConfig::default()
-                },
-            ),
+    fn timing_config_new_names_the_bad_field() {
+        for (field, [eh, em, xh, xm]) in [
+            ("entry_hour", [25, 0, 15, 45]),
+            ("entry_minute", [10, 60, 15, 45]),
+            ("exit_hour", [10, 0, 24, 0]),
+            ("exit_minute", [10, 0, 15, 99]),
         ] {
-            let err = config.validate().unwrap_err();
+            let err = TimingConfig::new(eh, em, xh, xm).unwrap_err().to_string();
             assert!(err.contains(field), "{err}");
         }
     }

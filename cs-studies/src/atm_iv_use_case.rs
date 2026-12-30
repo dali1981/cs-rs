@@ -406,7 +406,7 @@ mod tests {
     fn test_use_case_creation() {
         let use_case =
             GenerateIvTimeSeriesUseCase::new(mock_equity_repo(), StubOptionsRepo::empty());
-        assert_eq!(use_case.market_close.hour, 16);
+        assert_eq!(use_case.market_close.hour(), 16);
     }
 
     #[tokio::test]

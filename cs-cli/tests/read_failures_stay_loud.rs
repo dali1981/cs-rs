@@ -33,6 +33,20 @@ impl Drop for TempDir {
     }
 }
 
+/// `cs` cut off from the host: its own home, no data-folder variables and no
+/// system.toml.
+fn isolated_cs_command(home: &Path) -> Command {
+    let mut cmd = Command::cargo_bin("cs").expect("cs binary");
+    cmd.env("NO_COLOR", "1")
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env_remove("FINQ_DATA_DIR")
+        .env_remove("IB_DATA_DIR")
+        .env_remove("EARNINGS_DATA_DIR")
+        .arg("--no-system-config");
+    cmd
+}
+
 fn write_earnings_fixture(root: &Path, symbol: &str, date: &str) -> PathBuf {
     let path = root.join("earnings.json");
     let json = format!(
@@ -63,8 +77,8 @@ fn corrupt_entry_chain_stops_cs_backtest_with_context() {
     write_corrupt_option_minute_file(tmp.path(), "2025-02-10", "AAPL");
     write_corrupt_option_minute_file(tmp.path(), "2025-02-11", "AAPL");
 
-    let mut cmd = Command::cargo_bin("cs").expect("cs binary");
-    cmd.env("NO_COLOR", "1").args([
+    let mut cmd = isolated_cs_command(tmp.path());
+    cmd.args([
         "--data-dir",
         tmp.path().to_str().unwrap(),
         "backtest",
@@ -95,8 +109,8 @@ fn corrupt_entry_chain_stops_cs_matrix_with_context() {
     write_corrupt_option_minute_file(tmp.path(), "2025-02-10", "AAPL");
     write_corrupt_option_minute_file(tmp.path(), "2025-02-11", "AAPL");
 
-    let mut cmd = Command::cargo_bin("cs").expect("cs binary");
-    cmd.env("NO_COLOR", "1").args([
+    let mut cmd = isolated_cs_command(tmp.path());
+    cmd.args([
         "--data-dir",
         tmp.path().to_str().unwrap(),
         "matrix",
@@ -127,8 +141,8 @@ fn absent_entry_chain_exits_zero_for_cs_backtest_and_cs_matrix() {
     let tmp = TempDir::new("cs-r6-absent");
     let earnings = write_earnings_fixture(tmp.path(), "AAPL", "2025-02-11");
 
-    let mut bt = Command::cargo_bin("cs").expect("cs binary");
-    bt.env("NO_COLOR", "1").args([
+    let mut bt = isolated_cs_command(tmp.path());
+    bt.args([
         "--data-dir",
         tmp.path().to_str().unwrap(),
         "backtest",
@@ -147,8 +161,8 @@ fn absent_entry_chain_exits_zero_for_cs_backtest_and_cs_matrix() {
         .stdout(predicate::str::contains("Results:"))
         .stdout(predicate::str::contains("NO_MARKET_DATA"));
 
-    let mut mx = Command::cargo_bin("cs").expect("cs binary");
-    mx.env("NO_COLOR", "1").args([
+    let mut mx = isolated_cs_command(tmp.path());
+    mx.args([
         "--data-dir",
         tmp.path().to_str().unwrap(),
         "matrix",
@@ -186,9 +200,7 @@ fn unreadable_options_folder_stops_cs_backtest_and_says_why() {
     std::fs::set_permissions(&options, std::fs::Permissions::from_mode(0o000))
         .expect("lock folder");
 
-    let output = Command::cargo_bin("cs")
-        .expect("cs binary")
-        .env("NO_COLOR", "1")
+    let output = isolated_cs_command(tmp.path())
         .args([
             "--data-dir",
             tmp.path().to_str().unwrap(),
@@ -215,4 +227,32 @@ fn unreadable_options_folder_stops_cs_backtest_and_says_why() {
         .failure()
         .stderr(predicate::str::contains("cannot open"))
         .stderr(predicate::str::contains("Permission denied"));
+}
+
+#[test]
+fn read_failures_stay_loud_ignores_hostile_system_config() {
+    let tmp = TempDir::new("cs-r6-hostile-sys");
+    let earnings = write_earnings_fixture(tmp.path(), "AAPL", "2025-02-11");
+    let config = tmp.path().join(".config").join("cs");
+    std::fs::create_dir_all(&config).expect("create temp cs config dir");
+    std::fs::write(config.join("system.toml"), "invalid = [").expect("write hostile system.toml");
+
+    isolated_cs_command(tmp.path())
+        .args([
+            "--data-dir",
+            tmp.path().to_str().unwrap(),
+            "backtest",
+            "--earnings-file",
+            earnings.to_str().unwrap(),
+            "--start",
+            "2025-02-01",
+            "--end",
+            "2025-02-28",
+            "--symbols",
+            "AAPL",
+            "--no-parallel",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Results:"));
 }
