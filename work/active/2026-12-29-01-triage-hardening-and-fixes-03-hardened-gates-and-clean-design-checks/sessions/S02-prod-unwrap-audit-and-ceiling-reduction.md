@@ -5,7 +5,7 @@
 - **Audit:** [`AUDIT-hardened-gates-and-clean-design-checks.md`](../audits/AUDIT-hardened-gates-and-clean-design-checks.md)
 - **Findings:** `TRG-08` in [`01-findings.md`](../../../review/2026-12-29/01-triage-hardening-and-fixes/01-findings.md)
 - **Depends on:** `S01`
-- **State:** Not started
+- **State:** Done
 
 ## Goal
 

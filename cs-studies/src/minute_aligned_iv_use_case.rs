@@ -670,12 +670,12 @@ impl MinuteAlignedIvUseCase {
         observations: &mut [AtmIvObservation],
         hv_config: &HvConfig,
     ) -> Result<(), MinuteAlignedIvError> {
-        if observations.is_empty() {
+        let Some((first, rest)) = observations.split_first() else {
             return Ok(());
-        }
-
-        let first_date = observations.iter().map(|o| o.date).min().unwrap();
-        let last_date = observations.iter().map(|o| o.date).max().unwrap();
+        };
+        let (first_date, last_date) = rest.iter().fold((first.date, first.date), |(lo, hi), o| {
+            (lo.min(o.date), hi.max(o.date))
+        });
         let max_window = hv_config
             .windows
             .iter()

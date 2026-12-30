@@ -1,7 +1,9 @@
-use chrono::{DateTime, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
+use chrono::{DateTime, Duration, NaiveDate, NaiveTime, TimeZone, Timelike, Utc};
 use chrono_tz::America::New_York;
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
+
+use crate::value_objects::ValidationError;
 
 /// US Eastern timezone (handles EST/EDT automatically)
 pub const EASTERN: Tz = New_York;
@@ -44,9 +46,33 @@ pub struct TradingTimestamp(i64);
 
 /// Time of day for market operations (no date component)
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "RawMarketTime", into = "RawMarketTime")]
 pub struct MarketTime {
-    pub hour: u32,
-    pub minute: u32,
+    time: NaiveTime,
+}
+
+/// Wire shape of [`MarketTime`], so deserialization goes through [`MarketTime::new`].
+#[derive(Serialize, Deserialize)]
+struct RawMarketTime {
+    hour: u32,
+    minute: u32,
+}
+
+impl TryFrom<RawMarketTime> for MarketTime {
+    type Error = ValidationError;
+
+    fn try_from(raw: RawMarketTime) -> Result<Self, Self::Error> {
+        Self::new(raw.hour, raw.minute)
+    }
+}
+
+impl From<MarketTime> for RawMarketTime {
+    fn from(time: MarketTime) -> Self {
+        Self {
+            hour: time.hour(),
+            minute: time.minute(),
+        }
+    }
 }
 
 // Constants
@@ -59,7 +85,11 @@ const NANOS_PER_DAY: i64 = 86_400 * NANOS_PER_SECOND;
 impl TradingDate {
     /// Unix epoch reference date (1970-01-01)
     fn unix_epoch() -> NaiveDate {
-        NaiveDate::from_ymd_opt(1970, 1, 1).unwrap()
+        const UNIX_EPOCH: NaiveDate = match NaiveDate::from_ymd_opt(1970, 1, 1) {
+            Some(date) => date,
+            None => panic!("invalid Unix epoch"),
+        };
+        UNIX_EPOCH
     }
 
     /// Create from days since Unix epoch (Polars Date format)
@@ -106,9 +136,7 @@ impl TradingDate {
     /// Combine with time to create timestamp
     pub fn with_time(&self, time: &MarketTime) -> TradingTimestamp {
         // Convert MarketTime (Eastern) to UTC
-        let naive_time =
-            NaiveTime::from_hms_opt(time.hour, time.minute, 0).expect("Valid market time");
-        let utc_datetime = eastern_to_utc(self.to_naive_date(), naive_time);
+        let utc_datetime = eastern_to_utc(self.to_naive_date(), time.to_naive_time());
         TradingTimestamp::from_datetime_utc(utc_datetime)
     }
 
@@ -187,10 +215,7 @@ impl MarketTime {
     /// - Strike selection (queries spot at this time)
     /// - Trade entry (enters position at this time)
     /// - First hedge check (hedge immediately at entry)
-    pub const DEFAULT_ENTRY: MarketTime = MarketTime {
-        hour: 10,
-        minute: 0,
-    };
+    pub const DEFAULT_ENTRY: MarketTime = MarketTime::from_hm_const(10, 0);
 
     /// Default hedging check time: 3:45 PM ET
     ///
@@ -201,36 +226,42 @@ impl MarketTime {
     /// - Allows time to execute before close
     ///
     /// Note: First hedge happens at entry time, subsequent hedges at this time daily.
-    pub const DEFAULT_HEDGE_CHECK: MarketTime = MarketTime {
-        hour: 15,
-        minute: 45,
-    };
+    pub const DEFAULT_HEDGE_CHECK: MarketTime = MarketTime::from_hm_const(15, 45);
 
     /// Market open: 9:30 AM ET
-    pub const MARKET_OPEN: MarketTime = MarketTime {
-        hour: 9,
-        minute: 30,
-    };
+    pub const MARKET_OPEN: MarketTime = MarketTime::from_hm_const(9, 30);
 
     /// Market close: 4:00 PM ET
-    pub const MARKET_CLOSE: MarketTime = MarketTime {
-        hour: 16,
-        minute: 0,
-    };
+    pub const MARKET_CLOSE: MarketTime = MarketTime::from_hm_const(16, 0);
 
     /// Early close: 1:00 PM ET, the NYSE close on the day after Thanksgiving
     /// and on July 3 and December 24 when they trade
-    pub const EARLY_CLOSE: MarketTime = MarketTime {
-        hour: 13,
-        minute: 0,
-    };
+    pub const EARLY_CLOSE: MarketTime = MarketTime::from_hm_const(13, 0);
 
-    pub fn new(hour: u32, minute: u32) -> Self {
-        Self { hour, minute }
+    /// For the constants above: a bad literal fails the build.
+    const fn from_hm_const(hour: u32, minute: u32) -> Self {
+        match NaiveTime::from_hms_opt(hour, minute, 0) {
+            Some(time) => Self { time },
+            None => panic!("invalid market time constant"),
+        }
+    }
+
+    pub fn new(hour: u32, minute: u32) -> Result<Self, ValidationError> {
+        NaiveTime::from_hms_opt(hour, minute, 0)
+            .map(|time| Self { time })
+            .ok_or(ValidationError::InvalidMarketTime { hour, minute })
+    }
+
+    pub fn hour(&self) -> u32 {
+        self.time.hour()
+    }
+
+    pub fn minute(&self) -> u32 {
+        self.time.minute()
     }
 
     pub fn to_naive_time(&self) -> NaiveTime {
-        NaiveTime::from_hms_opt(self.hour, self.minute, 0).unwrap()
+        self.time
     }
 }
 
@@ -253,14 +284,13 @@ impl std::fmt::Display for TradingTimestamp {
 
 impl std::fmt::Display for MarketTime {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:02}:{:02}", self.hour, self.minute)
+        write!(f, "{:02}:{:02}", self.hour(), self.minute())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Timelike;
 
     /// 02:30 ET on 2025-03-09 does not exist (the clock jumps 02:00 -> 03:00); 01:30 ET on
     /// 2025-11-02 happens twice. Both used to panic.
@@ -282,6 +312,30 @@ mod tests {
             at(11, 2, 1, 30),
             Utc.with_ymd_and_hms(2025, 11, 2, 5, 30, 0).unwrap()
         );
+    }
+
+    #[test]
+    fn market_time_new_rejects_out_of_range() {
+        for (hour, minute) in [(24, 0), (10, 60)] {
+            assert!(matches!(
+                MarketTime::new(hour, minute),
+                Err(ValidationError::InvalidMarketTime { .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn market_time_deserialize_rejects_out_of_range() {
+        for json in [r#"{"hour":25,"minute":0}"#, r#"{"hour":10,"minute":60}"#] {
+            let err = serde_json::from_str::<MarketTime>(json)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("Invalid market time"), "{err}");
+        }
+        let json = r#"{"hour":9,"minute":30}"#;
+        let open: MarketTime = serde_json::from_str(json).unwrap();
+        assert_eq!(open, MarketTime::MARKET_OPEN);
+        assert_eq!(serde_json::to_string(&open).unwrap(), json);
     }
 
     #[test]
@@ -342,10 +396,7 @@ mod tests {
     #[test]
     fn test_with_time() {
         let date = TradingDate::from_ymd(2025, 11, 3).unwrap();
-        let time = MarketTime {
-            hour: 9,
-            minute: 35,
-        };
+        let time = MarketTime::new(9, 35).unwrap();
         let ts = date.with_time(&time);
         let dt = ts.to_datetime_utc();
         // Nov 3, 2025 is EST (UTC-5), so 9:35 EST = 14:35 UTC
@@ -382,8 +433,8 @@ mod tests {
     fn test_time_to_expiry() {
         let nov_3 = TradingDate::from_ymd(2025, 11, 3).unwrap();
         let nov_21 = TradingDate::from_ymd(2025, 11, 21).unwrap();
-        let entry_time = MarketTime::new(9, 35);
-        let exit_time = MarketTime::new(16, 0);
+        let entry_time = MarketTime::new(9, 35).unwrap();
+        let exit_time = MarketTime::new(16, 0).unwrap();
 
         let entry_ts = nov_3.with_time(&entry_time);
         let ttm = entry_ts.time_to_expiry(&nov_21, &exit_time);

@@ -26,7 +26,7 @@ fn test_spread_pricer_with_pricing_model() {
 #[test]
 fn test_spread_pricer_builder_chain() {
     let pricer = SpreadPricer::new()
-        .with_market_close(MarketTime::new(15, 45))
+        .with_market_close(MarketTime::DEFAULT_HEDGE_CHECK)
         .with_pricing_model(PricingModel::StickyDelta);
 
     assert_eq!(pricer.pricing_model(), PricingModel::StickyDelta);
@@ -166,7 +166,7 @@ fn pricing_time() -> DateTime<Utc> {
 fn call_bar(strike: f64, minutes_before_close: i64) -> OptionBar {
     let exp = NaiveDate::from_ymd_opt(2025, 4, 18).unwrap();
     let closed = pricing_time() - chrono::Duration::minutes(minutes_before_close);
-    let ttm = crate::iv_surface_builder::calculate_ttm(closed, exp, &MarketTime::new(16, 0));
+    let ttm = crate::iv_surface_builder::calculate_ttm(closed, exp, &MarketTime::MARKET_CLOSE);
     OptionBar {
         strike,
         expiration: exp,
@@ -330,7 +330,7 @@ fn density_policy_thin_chain_accepts_sixty_minutes() {
 fn density_policy_uses_parity_when_the_contract_never_printed() {
     let exp = NaiveDate::from_ymd_opt(2025, 4, 18).unwrap();
     let closed = pricing_time() - chrono::Duration::minutes(2);
-    let ttm = crate::iv_surface_builder::calculate_ttm(closed, exp, &MarketTime::new(16, 0));
+    let ttm = crate::iv_surface_builder::calculate_ttm(closed, exp, &MarketTime::MARKET_CLOSE);
     let mut chain = fresh_chain();
     chain.push(OptionBar {
         strike: 100.0,
@@ -467,7 +467,7 @@ fn print_with_unsolvable_iv_returns_no_greeks() {
 fn put_bar(strike: f64, minutes_before_close: i64, price_override: Option<f64>) -> OptionBar {
     let exp = NaiveDate::from_ymd_opt(2025, 4, 18).unwrap();
     let closed = pricing_time() - chrono::Duration::minutes(minutes_before_close);
-    let ttm = crate::iv_surface_builder::calculate_ttm(closed, exp, &MarketTime::new(16, 0));
+    let ttm = crate::iv_surface_builder::calculate_ttm(closed, exp, &MarketTime::MARKET_CLOSE);
     OptionBar {
         strike,
         expiration: exp,
@@ -620,7 +620,7 @@ fn parity_selects_latest_valid_opposite_type_bar() {
     assert_eq!(priced.source, PriceSource::Parity);
 
     let ttm =
-        crate::iv_surface_builder::calculate_ttm(pricing_time(), exp, &MarketTime::new(16, 0));
+        crate::iv_surface_builder::calculate_ttm(pricing_time(), exp, &MarketTime::MARKET_CLOSE);
     let expected = 6.0 + 100.0 - 100.0 * (-0.05 * ttm).exp();
     let actual: f64 = priced.price.value().try_into().unwrap();
     assert!((actual - expected).abs() < 1e-6, "{actual} vs {expected}");

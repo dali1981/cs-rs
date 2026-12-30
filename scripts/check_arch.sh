@@ -225,7 +225,7 @@ for target in map(pathlib.Path, targets):
     if not target.exists():
         sys.exit(f"missing guard target {target}")
     for f in [target] if target.is_file() else sorted(target.rglob("*.rs")):
-        if str(f) in allowed or f.name in ("tests.rs", "testing.rs") or f.name.endswith("_tests.rs") or "tests" in f.parts:
+        if str(f) in allowed or f.name in ("tests.rs", "testing.rs", "test_fixtures.rs") or f.name.endswith("_tests.rs") or "tests" in f.parts:
             continue
         skipping, opened, depth = False, False, 0
         for lineno, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
@@ -270,7 +270,7 @@ prod_code_check "no substituted surface/strike values" 'unwrap_or\(\s*(0\.0|0\.5
 prod_code_check "no infallible Strike to f64"  'impl\s+From<Strike>\s+for\s+f64' cs-domain/src
 prod_code_check "no Result<_, String> in cs-backtest investment" 'Result<.*,\s*String>' cs-backtest/src/investment
 # CONSTRAINTS.md: the count of production `.unwrap()` lines only goes down
-PROD_MAX=27 prod_code_check "no new unwrap() in production code" '\.unwrap\(\)'
+prod_code_check "no unwrap() in production code" '\.unwrap\(\)'
 prod_code_check "no substituted values in the ATM IV writers" 'unwrap_or\(\s*0\.0\s*\)' cs-data/src/artifacts/atm_iv.rs
 # layers-hold S04: one run facade, thin CLI
 prod_code_check "no Default impl on Demo repositories" 'impl\s+Default\s+for\s+Demo(Options|Equity|Earnings)Repository' cs-data/src/demo_repos.rs
@@ -314,6 +314,12 @@ if grep -B1 '^pub mod testing;' cs-domain/src/lib.rs | grep -q 'feature = "test-
   pass "cs-domain::testing is feature-gated"
 else
   fail "cs-domain::testing is feature-gated"
+fi
+# prod_code_check skips test_fixtures.rs by name, so it must stay test-only
+if grep -B1 '^pub(crate) mod test_fixtures;' cs-domain/src/entities.rs | grep -q 'cfg(test)'; then
+  pass "cs-domain::entities::test_fixtures is test-only"
+else
+  fail "cs-domain::entities::test_fixtures is test-only"
 fi
 prod_code_check "no dropped malformed earnings events" 'normalize_earnings_event\(.*\)\.ok\(\)' cs-data-earnings/src
 

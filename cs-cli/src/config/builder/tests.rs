@@ -944,7 +944,7 @@ fn help_defaults_match_market_time() {
         .unwrap()
         .render_long_help()
         .to_string();
-    let hhmm = |t: cs_domain::MarketTime| format!("{:02}:{:02}", t.hour, t.minute);
+    let hhmm = |t: cs_domain::MarketTime| format!("{:02}:{:02}", t.hour(), t.minute());
 
     assert!(
         help.contains(&hhmm(cs_domain::MarketTime::DEFAULT_ENTRY)),

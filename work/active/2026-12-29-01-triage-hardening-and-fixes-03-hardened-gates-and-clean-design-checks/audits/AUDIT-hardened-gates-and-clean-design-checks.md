@@ -49,6 +49,8 @@ Measured with `prod_code_check` from [`scripts/check_arch.sh:267`](../../../../s
   - `cs-domain/src/trading_period/spec.rs:93,94,103,104,113,114` (`NaiveTime::from_hms_opt(9, 35 / 15, 55, 0).unwrap()`)
   - `cs-pricing/src/condition_pricer.rs:72` (`NaiveTime::from_hms_opt(9, 30, 0).unwrap()`)
 
+**S02 status:** Done. All 27 sites are gone and `PROD_MAX` is 0.
+
 ## `TRG-09` — First four machine-enforced `clean-design` checks
 
 Live baselines measured at `e28b438` using `prod_code_check` semantics:

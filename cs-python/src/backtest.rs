@@ -82,10 +82,10 @@ impl PyBacktestConfig {
     #[new]
     #[pyo3(signature = (
         data_dir=None,
-        entry_hour=MarketTime::DEFAULT_ENTRY.hour,
-        entry_minute=MarketTime::DEFAULT_ENTRY.minute,
-        exit_hour=MarketTime::DEFAULT_HEDGE_CHECK.hour,
-        exit_minute=MarketTime::DEFAULT_HEDGE_CHECK.minute,
+        entry_hour=MarketTime::DEFAULT_ENTRY.hour(),
+        entry_minute=MarketTime::DEFAULT_ENTRY.minute(),
+        exit_hour=MarketTime::DEFAULT_HEDGE_CHECK.hour(),
+        exit_minute=MarketTime::DEFAULT_HEDGE_CHECK.minute(),
         min_short_dte=3,
         max_short_dte=45,
         min_long_dte=14,
@@ -268,13 +268,13 @@ impl PyBacktestUseCase {
             None if data_source == DataSourceConfig::Demo => EarningsSourceConfig::Demo,
             None => EarningsSourceConfig::provider_default_dir(earnings_provider),
         };
-        let timing = TimingConfig {
-            entry_hour: self.config.entry_hour,
-            entry_minute: self.config.entry_minute,
-            exit_hour: self.config.exit_hour,
-            exit_minute: self.config.exit_minute,
-        };
-        timing.validate().map_err(PyValueError::new_err)?;
+        let timing = TimingConfig::new(
+            self.config.entry_hour,
+            self.config.entry_minute,
+            self.config.exit_hour,
+            self.config.exit_minute,
+        )
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
         let rust_config = BacktestConfig {
             start_date: start,
             end_date: end,

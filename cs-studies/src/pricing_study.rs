@@ -502,7 +502,7 @@ mod tests {
     /// other strikes must price a left-out strike back at its own print
     fn flat_vol_bar(strike: f64, is_call: bool, start: DateTime<Utc>) -> OptionBar {
         let exp = ymd(2025, 4, 18);
-        let ttm = calculate_ttm(start + Duration::minutes(1), exp, &MarketTime::new(16, 0));
+        let ttm = calculate_ttm(start + Duration::minutes(1), exp, &MarketTime::MARKET_CLOSE);
         let r = BSConfig::default().risk_free_rate;
         OptionBar {
             strike,

@@ -142,12 +142,13 @@ impl DensityFill {
             ));
         }
         // the chain is read no further back than the surface window
-        let longest = positive[2..].iter().max_by_key(|(_, v)| *v).unwrap();
-        if longest.1 > self.surface_window_minutes {
-            return Err(format!(
-                "{} ({}) is longer than surface_window_minutes ({}): older prints are not in the chain",
-                longest.0, longest.1, self.surface_window_minutes
-            ));
+        if let Some(&(key, age)) = positive[2..].iter().max_by_key(|(_, v)| *v) {
+            if age > self.surface_window_minutes {
+                return Err(format!(
+                    "{key} ({age}) is longer than surface_window_minutes ({}): older prints are not in the chain",
+                    self.surface_window_minutes
+                ));
+            }
         }
         Ok(())
     }
