@@ -8,10 +8,10 @@ use crate::args::{
 #[cfg(feature = "experimental-cli")]
 use crate::args::{AtmIvArgs, PricingStudyArgs};
 
-/// Calendar Spread Backtest CLI
+/// Options volatility strategy backtest and research CLI
 #[derive(Parser)]
 #[command(name = "cs")]
-#[command(about = "Calendar Spread Backtest CLI")]
+#[command(about = "Options volatility strategy backtest and research CLI")]
 #[command(version)]
 pub struct Cli {
     #[command(subcommand)]

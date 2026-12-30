@@ -5,7 +5,7 @@
 - **Audit:** [`AUDIT-dead-code-and-cli-cleanup.md`](../audits/AUDIT-dead-code-and-cli-cleanup.md)
 - **Findings:** `TRG-12`, `TRG-13` in [`01-findings.md`](../../../review/2026-12-29/01-triage-hardening-and-fixes/01-findings.md)
 - **Depends on:** [`S01-remove-dead-hedging-runner-and-result-helpers.md`](S01-remove-dead-hedging-runner-and-result-helpers.md)
-- **State:** Not started
+- **State:** Done
 
 ## Goal
 

@@ -1,4 +1,4 @@
-// cs-cli: Command-line interface for calendar spread backtesting
+// cs-cli: Command-line interface for options volatility strategy backtesting and research
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

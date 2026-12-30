@@ -10,7 +10,7 @@ One initiative per property that must hold afterwards. Every finding in the tria
 | # | Initiative | True afterwards | Findings | Depends on | State |
 |---|---|---|---|---|---|
 | 1 | [margin-and-pnl-correctness](../active/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/README.md) | Multi-contract iron-butterfly margin, BPR exit-spot conversion, and summary P&L metrics cannot silently miscalculate or mix option-only and hedge-included semantics | `TRG-01`, `TRG-02`, `TRG-03` | None | Sessions done, not yet merged (`work/active/`) |
-| 2 | [dead-code-and-cli-cleanup](../active/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/README.md) | No unused hedging/runner/result helpers, duplicate discarded IV computation, or stale CLI help copy remain | `TRG-10`, `TRG-11`, `TRG-12`, `TRG-13` | #1 | Active (`work/active/`, branch `refactor/dead-code-and-cli-cleanup`) |
+| 2 | [dead-code-and-cli-cleanup](../active/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/README.md) | No unused hedging/runner/result helpers, duplicate discarded IV computation, or stale CLI help copy remain | `TRG-10`, `TRG-11`, `TRG-12`, `TRG-13` | #1 | Sessions done, not yet merged (`work/active/`) |
 | 3 | [hardened-gates-and-clean-design-checks](../input/2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/README.md) | Local and CI quality gates fail closed, isolate demo/test environments, anchor `.gitignore`, lower `PROD_MAX`, and machine-enforce the first four `clean-design` checks | `TRG-04`, `TRG-05`, `TRG-06`, `TRG-07`, `TRG-08`, `TRG-09` | #2 | Staged (`work/input/`) |
 
 ## Why in this order

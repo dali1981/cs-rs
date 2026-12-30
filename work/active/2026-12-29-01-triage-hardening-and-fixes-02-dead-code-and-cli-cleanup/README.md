@@ -2,7 +2,7 @@
 
 **Where it came from:** The [triage review of 2026-12-29](../../review/2026-12-29/01-triage-hardening-and-fixes/01-findings.md). See [what the review found and who handles it](../../review/2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md).
 
-- **State:** `active` (`work/active/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/`, branch `refactor/dead-code-and-cli-cleanup`) — `S01` done; ready for `plan S02`
+- **State:** `active` (`work/active/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/`, branch `refactor/dead-code-and-cli-cleanup`) — `S01` and `S02` done; not yet merged, so not archived
 - **Program:** [`PROGRAM-triage-hardening-and-fixes.md`](../../specs/PROGRAM-triage-hardening-and-fixes.md) — **Initiative 2 of 3**
 - **Plan:** [`PLAN.md`](PLAN.md) · **Status:** [`STATUS.md`](STATUS.md) · **Audit:** [`audits/AUDIT-dead-code-and-cli-cleanup.md`](audits/AUDIT-dead-code-and-cli-cleanup.md)
 - **Depends on:** [margin-and-pnl-correctness](../2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/README.md) (done & merged; runs before [hardened-gates-and-clean-design-checks](../../input/2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/README.md) so new falling caps and `cargo machete` measure only live code)

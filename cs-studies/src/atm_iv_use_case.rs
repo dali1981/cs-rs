@@ -184,21 +184,12 @@ impl GenerateIvTimeSeriesUseCase {
             return Ok(None);
         }
 
-        // Compute ATM IVs for all maturity targets
+        // Map domain ATM strike selection method
         let atm_method = match config.atm_strike_method {
             cs_domain::value_objects::AtmMethod::Closest => AtmMethod::Closest,
             cs_domain::value_objects::AtmMethod::BelowSpot => AtmMethod::BelowSpot,
             cs_domain::value_objects::AtmMethod::AboveSpot => AtmMethod::AboveSpot,
         };
-
-        let _results = self.atm_computer.compute_atm_ivs(
-            &options,
-            spot_f64,
-            pricing_time,
-            &config.maturity_targets,
-            config.maturity_tolerance,
-            atm_method,
-        );
 
         // Build observation
         let mut obs = AtmIvObservation::new(symbol.to_string(), date, spot_price.value);
@@ -470,5 +461,49 @@ mod tests {
                 .unwrap();
         assert_eq!(empty_opts.total_days, 2);
         assert_eq!(empty_opts.skip_counts.days_missing_options, 2);
+    }
+
+    #[tokio::test]
+    async fn compute_observation_populates_rolling_and_constant_maturity_ivs() {
+        let date = NaiveDate::from_ymd_opt(2025, 2, 25).unwrap();
+        let bars: Vec<OptionBar> = [(30, 2.50), (60, 3.50)]
+            .into_iter()
+            .flat_map(|(dte, close)| {
+                [CallPut::Call, CallPut::Put].map(|option_type| OptionBar {
+                    strike: 100.0,
+                    expiration: date + chrono::Duration::days(dte),
+                    option_type,
+                    close: Some(close),
+                    timestamp: None,
+                })
+            })
+            .collect();
+
+        for method in [
+            IvInterpolationMethod::Rolling,
+            IvInterpolationMethod::ConstantMaturity,
+        ] {
+            let cfg = AtmIvConfig {
+                interpolation_method: method,
+                ..AtmIvConfig::default()
+            };
+            let result = GenerateIvTimeSeriesUseCase::new(
+                mock_equity_repo(),
+                StubOptionsRepo::empty().with_static_bars(bars.clone()),
+            )
+            .execute("AAPL", date, date, &cfg)
+            .await
+            .unwrap();
+
+            assert_eq!(result.successful_days, 1, "{method:?}");
+            let obs = &result.observations[0];
+            assert!(
+                obs.atm_iv_30d.is_some() && obs.atm_iv_60d.is_some(),
+                "{method:?}"
+            );
+            if method == IvInterpolationMethod::ConstantMaturity {
+                assert!(obs.cm_iv_30d.is_some() && obs.cm_iv_60d.is_some());
+            }
+        }
     }
 }

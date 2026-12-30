@@ -32,7 +32,7 @@ All four findings were verified against the live codebase on `origin/main` (`e45
 
 ## 3. `TRG-12`: Duplicate discarded `compute_atm_ivs` call in `GenerateIvTimeSeriesUseCase`
 
-- **Status:** Open (`S02`).
+- **Status:** Done in `S02`. Locations below are from before the change.
 - **Location:** [`cs-studies/src/atm_iv_use_case.rs:194-201`](../../../../cs-studies/src/atm_iv_use_case.rs#L194-L201).
 - **Verified code:** `let _results = self.atm_computer.compute_atm_ivs(&options, spot_f64, pricing_time, &config.maturity_targets, config.maturity_tolerance, atm_method);` — return value is discarded immediately before `compute_rolling_ivs` / `compute_constant_maturity_ivs` compute the ATM IVs.
 
@@ -40,6 +40,6 @@ All four findings were verified against the live codebase on `origin/main` (`e45
 
 ## 4. `TRG-13`: `cs --help` still describes the CLI as `"Calendar Spread Backtest CLI"`
 
-- **Status:** Open (`S02`).
+- **Status:** Done in `S02`. Locations below are from before the change.
 - **Location:** [`cs-cli/src/cli.rs:11,14`](../../../../cs-cli/src/cli.rs#L11-L14).
 - **Verified code:** Doc comment `/// Calendar Spread Backtest CLI` and clap attribute `#[command(about = "Calendar Spread Backtest CLI")]`. Existing guard in `scripts/check_arch.sh:274` only bans `"Calendar Spread Backtest - Rust Edition"`.
