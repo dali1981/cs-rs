@@ -25,9 +25,9 @@ cs-data-earnings = { workspace = true, optional = true }
 anyhow = { workspace = true }
 chrono = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }
 polars = { workspace = true }
-serde_json = { workspace = true }
 rust_decimal = { workspace = true }

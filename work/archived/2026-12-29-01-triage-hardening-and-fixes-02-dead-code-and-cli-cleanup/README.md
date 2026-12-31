@@ -5,7 +5,7 @@
 - **State:** `archived` (`work/archived/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/`, branch `refactor/dead-code-and-cli-cleanup`, merged to `main` via PR #25)
 - **Program:** [`PROGRAM-triage-hardening-and-fixes.md`](../../specs/PROGRAM-triage-hardening-and-fixes.md) — **Initiative 2 of 3**
 - **Plan:** [`PLAN.md`](PLAN.md) · **Status:** [`STATUS.md`](STATUS.md) · **Audit:** [`audits/AUDIT-dead-code-and-cli-cleanup.md`](audits/AUDIT-dead-code-and-cli-cleanup.md)
-- **Depends on:** [margin-and-pnl-correctness](../../active/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/README.md) (done & merged; runs before [hardened-gates-and-clean-design-checks](../../active/2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/README.md) so new falling caps and `cargo machete` measure only live code)
+- **Depends on:** [margin-and-pnl-correctness](../../archived/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/README.md) (done & merged; runs before [hardened-gates-and-clean-design-checks](../../archived/2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/README.md) so new falling caps and `cargo machete` measure only live code)
 
 ## Goal
 

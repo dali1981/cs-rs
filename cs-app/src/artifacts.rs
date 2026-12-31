@@ -4,7 +4,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use cs_backtest::artifacts::{matrix_daily_marks_to_rows, matrix_drops_to_rows, matrix_to_rows};
-use cs_backtest::{MatrixBacktestResult, TradeGenerationError};
+use cs_backtest::{MatrixBacktestResult, PortfolioBacktestResult, TradeGenerationError};
 
 pub use cs_data::artifacts::{
     read_matrix_drop_counts, read_matrix_snapshots, validate_output_extension,
@@ -12,7 +12,36 @@ pub use cs_data::artifacts::{
     write_portfolio_allocation_result, write_pure_signal_reports, write_risk_response_curves,
     ArtifactError,
 };
-use cs_data::artifacts::{write_daily_mark_rows, write_matrix_drop_rows, write_matrix_rows};
+use cs_data::artifacts::{
+    write_daily_mark_rows, write_matrix_drop_rows, write_matrix_rows,
+    write_portfolio_backtest_result, PortfolioBacktestArtifact,
+};
+
+/// Write a portfolio run to `.json`, or `.parquet` plus sidecars.
+pub fn save_portfolio_backtest_result(
+    result: &PortfolioBacktestResult,
+    run_config: &serde_json::Value,
+    output_path: &Path,
+) -> Result<()> {
+    let dropped_events = matrix_drops_to_rows(&result.dropped_events);
+    let artifact = PortfolioBacktestArtifact {
+        run_config,
+        initial_equity: result.initial_equity,
+        final_equity: result.final_equity,
+        series_mode: result.series_mode,
+        total_opportunities: result.total_opportunities,
+        realized_metrics: &result.realized_metrics,
+        summary: result.summary.as_ref(),
+        attributions: &result.attributions,
+        equity_curve: &result.equity_curve,
+        sized_trades: &result.sized_trades,
+        decisions: &result.decisions,
+        unresolved_exits: &result.unresolved_exits,
+        rebalance_history: &result.rebalance_history,
+        dropped_events: &dropped_events,
+    };
+    Ok(write_portfolio_backtest_result(&artifact, output_path)?)
+}
 
 /// Write tidy matrix results to `.parquet` or `.json`.
 pub fn save_matrix_result(result: &MatrixBacktestResult, output_path: &Path) -> Result<()> {
@@ -534,8 +563,12 @@ mod tests {
     /// Parquet column and value contract of the Stage 1 and Stage 2 report writers.
     #[test]
     fn evaluate_and_sweep_parquet_reports_keep_their_columns_and_values() {
-        use cs_backtest::investment::{PureSignalEvaluator, RiskTargetConfig, RiskTargetSimulator};
-        use cs_domain::investment::PureSignalConfig;
+        use cs_backtest::evaluation::SignalEvaluator;
+        use cs_backtest::portfolio::{
+            PortfolioAllocator, PortfolioAllocatorConfig, RiskTargetConfig, RiskTargetSimulator,
+            StrategyInput,
+        };
+        use cs_domain::portfolio::{PureSignalConfig, StrategySpec};
 
         let temp = |name: &str| {
             std::env::temp_dir().join(format!("cs_app_art_{}_{name}", std::process::id()))
@@ -575,7 +608,7 @@ mod tests {
         write_matrix_rows(&rows, &matrix).unwrap();
         let snaps = read_matrix_snapshots(&matrix, None, None).unwrap();
 
-        let report = PureSignalEvaluator
+        let report = SignalEvaluator
             .evaluate_snapshots(&snaps, &PureSignalConfig::default())
             .unwrap();
         let eval_out = temp("eval.parquet");
@@ -635,7 +668,7 @@ mod tests {
                 s
             })
             .collect();
-        let other_report = PureSignalEvaluator
+        let other_report = SignalEvaluator
             .evaluate_snapshots(&other, &PureSignalConfig::default())
             .unwrap();
         write_pure_signal_reports(&[report, other_report], &eval_out, Some(&drops)).unwrap();
@@ -667,12 +700,162 @@ mod tests {
             .finish()
             .unwrap();
         assert_eq!(sweep.height(), 2);
+        let unresolved = sweep.column("trades_unresolved_exit").unwrap();
+        assert_eq!(unresolved.u64().unwrap().get(0), Some(0));
+
+        let strategies = [StrategyInput {
+            spec: StrategySpec::new("straddle-short", "organic", "straddle-short").unwrap(),
+            snapshots: snaps,
+        }];
+        let alloc = PortfolioAllocator
+            .allocate(
+                &strategies,
+                Decimal::from(100_000),
+                &PortfolioAllocatorConfig::default(),
+            )
+            .unwrap();
+        let alloc_out = temp("alloc.parquet");
+        write_portfolio_allocation_result(&alloc, &alloc_out).unwrap();
+        let side =
+            ParquetReader::new(std::fs::File::open(temp("alloc_strategies.parquet")).unwrap())
+                .finish()
+                .unwrap();
+        assert!(side.column("trades_unresolved_exit").is_ok());
+        for side in ["strategies", "correlations", "weights", "equity_curve"] {
+            let _ = std::fs::remove_file(temp(&format!("alloc_{side}.parquet")));
+        }
+        let _ = std::fs::remove_file(alloc_out);
 
         for p in [matrix, eval_out, sweep_out] {
             let _ = std::fs::remove_file(p);
         }
         for side in ["eval_cost_ladder.parquet", "eval_calendar_series.parquet"] {
             let _ = std::fs::remove_file(temp(side));
+        }
+    }
+
+    #[test]
+    fn portfolio_result_round_trips_unresolved_exits_to_json_and_parquet() {
+        use cs_backtest::PortfolioBacktestResult;
+        use cs_domain::portfolio::{
+            CalendarSeriesMode, PortfolioRealizedMetrics, SizingDecision, UnresolvedExitRecord,
+        };
+
+        let entry = chrono::Utc::now();
+        let result = PortfolioBacktestResult {
+            initial_equity: Decimal::from(100_000),
+            final_equity: Decimal::from(100_000),
+            equity_curve: Vec::new(),
+            sized_trades: Vec::new(),
+            decisions: Vec::new(),
+            unresolved_exits: vec![UnresolvedExitRecord {
+                strategy_id: "s".into(),
+                trade_id: "t1".into(),
+                symbol: "NVDA".into(),
+                vehicle_id: "straddle-long".into(),
+                entry_time: entry,
+                scheduled_exit_time: entry,
+                decision: SizingDecision {
+                    trade_id: "t1".into(),
+                    entry_time: entry,
+                    equity_at_entry: Decimal::from(100_000),
+                    unit_min_capital: None,
+                    unit_risk_estimate: None,
+                    risk_estimate_source: None,
+                    continuous_contracts: None,
+                    risk_limited_contracts: 2,
+                    bpr_limited_contracts: 2,
+                    final_contracts: 2,
+                    skip_reason: None,
+                },
+                capital_committed: Decimal::from(3072),
+                reason: "PRICING_ERROR".into(),
+                details: Some("no exit print".into()),
+                phase: "exit".into(),
+            }],
+            attributions: Vec::new(),
+            realized_metrics: PortfolioRealizedMetrics {
+                total_return_pct: 0.0,
+                cagr: None,
+                ann_vol: None,
+                ann_sharpe: None,
+                sortino: None,
+                calmar: None,
+                max_drawdown_pct: 0.0,
+                worst_day_pct: None,
+                mean_bpr_util_pct: 0.0,
+                peak_bpr_util_pct: 0.0,
+            },
+            series_mode: CalendarSeriesMode::CohortRealized,
+            summary: None,
+            rebalance_history: Vec::new(),
+            executed_results: Vec::new(),
+            dropped_events: Vec::new(),
+            total_opportunities: 1,
+        };
+        let run_config = serde_json::json!({"k": 1});
+
+        let json_out = temp_path("pf.json");
+        save_portfolio_backtest_result(&result, &run_config, &json_out).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&json_out).unwrap()).unwrap();
+        assert_eq!(json["run_config"]["k"], 1);
+        assert_eq!(json["unresolved_exits"][0]["trade_id"], "t1");
+
+        let out = temp_path("pf.parquet");
+        save_portfolio_backtest_result(&result, &run_config, &out).unwrap();
+        let read = |p: std::path::PathBuf| {
+            ParquetReader::new(std::fs::File::open(&p).unwrap())
+                .finish()
+                .unwrap()
+        };
+        let summary = read(out.clone());
+        assert_eq!(
+            summary
+                .column("trades_unresolved_exit")
+                .unwrap()
+                .u64()
+                .unwrap()
+                .get(0),
+            Some(1)
+        );
+        let exits = read(temp_path("pf_unresolved_exits.parquet"));
+        assert_eq!(exits.column("q").unwrap().u32().unwrap().get(0), Some(2));
+        assert_eq!(
+            exits
+                .column("capital_committed")
+                .unwrap()
+                .f64()
+                .unwrap()
+                .get(0),
+            Some(3072.0)
+        );
+        for side in [
+            "equity_curve",
+            "sized_trades",
+            "decisions",
+            "attributions",
+            "dropped_events",
+        ] {
+            assert_eq!(read(temp_path(&format!("pf_{side}.parquet"))).height(), 0);
+        }
+        let attributions = read(temp_path("pf_attributions.parquet"));
+        for column in [
+            "trades_executed",
+            "trades_skipped_min_lot",
+            "trades_skipped_bpr",
+            "trades_unresolved_exit",
+        ] {
+            assert!(
+                attributions.column(column).unwrap().u64().is_ok(),
+                "{column}"
+            );
+        }
+        for f in std::fs::read_dir(std::env::temp_dir()).unwrap().flatten() {
+            let name = f.file_name().to_string_lossy().into_owned();
+            if name.starts_with(&format!("cs_matrix_{}_pf", std::process::id())) {
+                let _ = std::fs::remove_file(f.path());
+            }
         }
     }
 }

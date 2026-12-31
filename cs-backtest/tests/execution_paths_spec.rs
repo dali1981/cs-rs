@@ -45,12 +45,13 @@ fn execution_paths_doc_exists_and_has_required_sections() {
     );
 }
 
-const PATH_CHECKED_DOCS: [&str; 5] = [
+const PATH_CHECKED_DOCS: [&str; 6] = [
     "docs/execution_paths.md",
     "docs/ARCHITECTURE_AND_RUN_SPEC.md",
     "docs/run_contract.md",
     "README.md",
     "configs/README.md",
+    "docs/architecture/bounded-context-map.md",
 ];
 
 /// Repo paths a markdown file points at: backticked spans in prose, and

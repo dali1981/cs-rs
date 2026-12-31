@@ -22,7 +22,7 @@ doctest = false
 
 [dependencies]
 cs-analytics = { workspace = true }
-cs-investment-math = { workspace = true }
+cs-portfolio-math = { workspace = true }
 cs-domain = { workspace = true }
 cs-backtest = { workspace = true }
 cs-app = { workspace = true, default-features = false }

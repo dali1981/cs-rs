@@ -21,6 +21,13 @@ const NOT_CONFIG: &[&str] = &[
     "body_delta",
     "body_width",
     "signal_name",
+    // portfolio sizing: covered by the tests in args/backtest.rs
+    "account_equity",
+    "sizing_policy",
+    "target_risk",
+    "risk_measure",
+    "daily_marks",
+    "option_only",
 ];
 
 /// (arg id, flags both runs need, flags under test)

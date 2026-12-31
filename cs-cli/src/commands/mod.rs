@@ -12,8 +12,8 @@
 pub mod atm_iv;
 pub mod backtest;
 pub mod handler;
-pub mod investment;
 pub mod matrix;
+pub mod portfolio;
 #[cfg(feature = "experimental-cli")]
 pub mod pricing_study;
 

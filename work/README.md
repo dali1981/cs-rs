@@ -101,7 +101,7 @@ Grouped by where they came from, in order.
 | [one-definition](archived/2026-12-26-01-cleanup-04-one-definition/README.md) | Same review | Done | Nothing |
 | [layers-hold](archived/2026-12-26-01-cleanup-05-layers-hold/README.md) | Same review | Done | Nothing of the initiative; three review points were done in part and stay open |
 | [nothing-stale](archived/2026-12-26-01-cleanup-06-nothing-stale/README.md) | Same review | Done | Nothing of the initiative; some review points it shares stay open |
-| [sizing-and-allocation-architecture](input/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) | Same review; split from one-execution-path | Ready to be approved and started | Everything |
+| [sizing-and-allocation-architecture](archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) | Same review; split from one-execution-path | Done, in `work/archived/` | Nothing |
 
 Placing vendor-boundary first is inferred: the program only says that the vendor report became it.
 
@@ -112,9 +112,9 @@ Placing vendor-boundary first is inferred: the program only says that the vendor
 
 | Initiative | Where it came from | State | What is left |
 |---|---|---|---|
-| [margin-and-pnl-correctness](active/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/README.md) | The [triage review of 2026-12-29](review/2026-12-29/01-triage-hardening-and-fixes/01-findings.md) | Done, not archived | Merge of its branch |
+| [margin-and-pnl-correctness](archived/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/README.md) | The [triage review of 2026-12-29](review/2026-12-29/01-triage-hardening-and-fixes/01-findings.md) | Done (merged via PR #24, archived) | Nothing |
 | [dead-code-and-cli-cleanup](archived/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/README.md) | Same review | Done | Nothing |
-| [hardened-gates-and-clean-design-checks](active/2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/README.md) | Same review | Active in `work/active/` (`S01` done; `S02` and `S03` not started) | `S02`, `S03` |
+| [hardened-gates-and-clean-design-checks](archived/2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/README.md) | Same review | Done (merged via PR #26, archived) | Nothing |
 
 ### Signals, feature work started on 2026-12-23
 
@@ -168,3 +168,4 @@ prerequisite, and the third names both.
 | [SPEC-one-definition.md](specs/SPEC-one-definition.md) | — | Implemented (`S01`–`S06`) | One structure table, one capital rule per structure, one pricing constant set, one surface builder and interpolation rule, one owner for entry rules |
 | [SPEC-layers-hold.md](specs/SPEC-layers-hold.md) | — | Implemented (`S01`–`S06`) | Programs only parse and print: clean domain ports, library artifact I/O (`schema_version`), typed investment errors, reporting summaries & policy in library, unified `cs-app` run facade, aligned Python bindings, 3 library examples |
 | [SPEC-nothing-stale.md](specs/SPEC-nothing-stale.md) | — | Implemented; initiative archived | Remove dead code, unused deps, stub commands & vestigial abstractions; enforce `StructuredTrade` validation & `PerShare`/`PerContract` newtypes; split domain & engine god files; real `parallel` & decoupled hedging ports; granular Python notebooks & synced machine-checked docs |
+| [SPEC-sizing-and-allocation-architecture.md](specs/SPEC-sizing-and-allocation-architecture.md) | — | Done (`S01`–`S05`), in `work/archived/` | Unified trading engine (backtest = historical feed, live = live feed) with one step-driven causal `Portfolio` shared across engine execution and offline sweeps; workspace-wide rename (`cs-portfolio-math`, `cs-domain::portfolio`, `cs-backtest::{portfolio,evaluation}`); god-file split & checked numeric conversions |

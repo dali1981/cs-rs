@@ -16,7 +16,8 @@ pub use data_source::{default_data_dir_path, demo_fixtures_dir, DataSourceConfig
 pub use earnings_source::{default_earnings_dir_path, EarningsProvider, EarningsSourceConfig};
 pub use repository_factory::RepositoryFactory;
 pub use run::{
-    resolve_matrix_signal, run_backtest, run_matrix, run_pricing_study, DEFAULT_MATRIX_MIN_EXIT_DTE,
+    resolve_matrix_signal, run_backtest, run_matrix, run_portfolio_backtest, run_pricing_study,
+    DEFAULT_MATRIX_MIN_EXIT_DTE,
 };
 pub use run_contract::RecordedRunConfig;
 pub use use_case_factory::UseCaseFactory;

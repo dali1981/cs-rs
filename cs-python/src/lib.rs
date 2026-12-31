@@ -7,12 +7,12 @@ use pyo3::prelude::*;
 mod analytics;
 mod backtest;
 mod domain;
-mod investment;
+mod portfolio;
 
 use analytics::*;
 use backtest::*;
 use domain::*;
-use investment::*;
+use portfolio::*;
 
 /// Python bindings for the cs-rs options research engine.
 ///
@@ -39,7 +39,7 @@ fn cs_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyLegResult>()?;
     m.add_class::<PyTradeResult>()?;
 
-    // Investment evaluation & hypothesis kernels
+    // Portfolio evaluation & hypothesis kernels
     m.add_class::<PyQuantileSummary>()?;
     m.add_class::<PyReturnDistribution>()?;
     m.add_class::<PyMechanismDistribution>()?;

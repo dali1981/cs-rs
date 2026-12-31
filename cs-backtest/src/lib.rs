@@ -3,7 +3,8 @@
 pub mod artifacts;
 pub mod config;
 pub mod engine;
-pub mod investment;
+pub mod evaluation;
+pub mod portfolio;
 pub mod reporting;
 
 // Preserve flat module paths for internal and external callers
@@ -18,6 +19,10 @@ pub use config::{
 // Use cases
 pub use backtest_use_case::{
     BacktestError, BacktestResult, BacktestUseCase, TradeGenerationError, TradeResultMethods,
+};
+pub use engine::{
+    PortfolioAllocationMode, PortfolioBacktestResult, PortfolioExecutionConfig,
+    PortfolioStrategyStream,
 };
 pub use matrix::MatrixBacktestResult;
 pub use reporting::{BprMetricsSummary, MatrixSummary, VehicleMatrixSummary};

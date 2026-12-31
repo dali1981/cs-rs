@@ -43,8 +43,8 @@ pub enum Commands {
     )]
     RiskSweep(RiskSweepArgs),
 
-    /// Stage 3: sleeve screening, dependence estimation, and walk-forward capital allocation
-    #[command(about = "Allocate capital across sleeves with a unified integer-lot ledger")]
+    /// Stage 3: strategy screening, dependence estimation, and walk-forward capital allocation
+    #[command(about = "Allocate capital across strategies with a unified integer-lot ledger")]
     Allocate(AllocateArgs),
 
     /// [experimental] Test how well each way of pricing a leg predicts its next print

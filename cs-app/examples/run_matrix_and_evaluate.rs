@@ -10,9 +10,9 @@ use anyhow::{Context, Result};
 use chrono::NaiveDate;
 use cs_app::artifacts::{read_matrix_snapshots, save_matrix_result};
 use cs_app::{run_matrix, DataSourceConfig, EarningsSourceConfig, DEFAULT_MATRIX_MIN_EXIT_DTE};
-use cs_backtest::investment::PureSignalEvaluator;
+use cs_backtest::evaluation::SignalEvaluator;
 use cs_backtest::{BacktestConfig, SpreadType};
-use cs_domain::investment::PureSignalConfig;
+use cs_domain::portfolio::PureSignalConfig;
 use cs_domain::{TimingConfig, TradeSelectionCriteria, WingWidthSpec};
 use cs_strategy::VehicleSpec;
 
@@ -89,8 +89,7 @@ async fn main() -> Result<()> {
             .push(snapshot);
     }
     for stream in by_vehicle.values() {
-        let report =
-            PureSignalEvaluator.evaluate_snapshots(stream, &PureSignalConfig::default())?;
+        let report = SignalEvaluator.evaluate_snapshots(stream, &PureSignalConfig::default())?;
         let mean = report
             .min_capital_dist
             .as_ref()

@@ -150,7 +150,7 @@ class CheckExternalDependenciesTests(unittest.TestCase):
         forbidden = [
             "cs-domain",
             "cs-analytics",
-            "cs-investment-math",
+            "cs-portfolio-math",
             "cs-pricing",
             "cs-strategy",
             "cs-position",

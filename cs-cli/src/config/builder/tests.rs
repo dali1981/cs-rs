@@ -18,6 +18,7 @@ fn unique_test_path(name: &str) -> PathBuf {
 
 fn minimal_backtest_args(conf: Vec<PathBuf>) -> BacktestArgs {
     BacktestArgs {
+        portfolio: Default::default(),
         output: None,
         common: CommonRunArgs {
             conf,

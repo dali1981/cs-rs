@@ -65,8 +65,8 @@ vocab_check "TradingStrategy trait not reintroduced"    "pub trait TradingStrate
 vocab_check "StraddleStrategy alias not reintroduced"   "pub type StraddleStrategy"   cs-backtest/src/
 vocab_check "no clap:: in cs-analytics"                 "clap::\|use clap"            cs-analytics/src/
 vocab_check "no polars:: in cs-analytics"               "polars::\|use polars"        cs-analytics/src/
-vocab_check "no clap:: in cs-investment-math"            "clap::\|use clap"            cs-investment-math/src/
-vocab_check "no polars:: in cs-investment-math"          "polars::\|use polars"        cs-investment-math/src/
+vocab_check "no clap:: in cs-portfolio-math"            "clap::\|use clap"            cs-portfolio-math/src/
+vocab_check "no polars:: in cs-portfolio-math"          "polars::\|use polars"        cs-portfolio-math/src/
 vocab_check "no clap:: in cs-domain"                    "clap::\|use clap"            cs-domain/src/
 vocab_check "no polars:: in cs-domain"                  "polars::\|use polars"        cs-domain/src/
 vocab_check "no clap:: in cs-data"                      "clap::\|use clap"            cs-data/src/
@@ -86,8 +86,8 @@ vocab_check "no clap:: in cs-backtest"                  "clap::\|use clap"      
 vocab_check "no polars:: in cs-backtest"                "polars::\|use polars"        cs-backtest/src/
 vocab_check "no cs_pricing re-export in cs-backtest"    "pub use cs_pricing"          cs-backtest/src/
 vocab_check "no pricing/hedge/config leakage in cs-strategy" "PricingModel\|FillPolicy\|HedgeConfig\|MarginConfig\|BacktestConfig" cs-strategy/src/
-vocab_check "no investment:: in cs-strategy"               "investment::"                cs-strategy/src/
-vocab_check "no root pub use investment in cs-domain"       "pub use.*investment"         cs-domain/src/lib.rs
+vocab_check "no portfolio:: in cs-strategy"               "investment::\|portfolio::"         cs-strategy/src/
+vocab_check "no root pub use portfolio in cs-domain"    "pub use.*investment\|pub use.*portfolio" cs-domain/src/lib.rs
 
 strip_comments_check() {
   local label=$1 pattern=$2 path=$3
@@ -122,15 +122,15 @@ strip_comments_check "no polars:: in cs-cli" 'polars::|use polars' cs-cli/src/
 
 for entry in cs-domain/src/*; do
   base="$(basename "$entry")"
-  if [ "$base" = "investment" ] || [ "$base" = "lib.rs" ]; then
+  if [ "$base" = "portfolio" ] || [ "$base" = "lib.rs" ]; then
     continue
   fi
-  strip_comments_check "no investment import in $entry" '(use\b.*\binvestment\b|\binvestment::)' "$entry"
+  strip_comments_check "no portfolio import in $entry" '(use\b.*\b(investment|portfolio)\b|\b(investment|portfolio)::)' "$entry"
 done
 
-strip_comments_check "no investment module in cs-analytics" '(use\b.*\binvestment\b|\binvestment::|\bmod\s+investment\b)' cs-analytics/src
+strip_comments_check "no portfolio module in cs-analytics" '(use\b.*\b(investment|portfolio)\b|\b(investment|portfolio)::|\bmod\s+(investment|portfolio)\b)' cs-analytics/src
 
-investment_layer_check() {
+layer_check() {
   local label=$1 pattern=$2 file=$3
   if grep -n "$pattern" "$file" >/dev/null 2>&1; then
     echo "  FAIL [$label]: pattern '$pattern' found in $file"
@@ -142,9 +142,9 @@ investment_layer_check() {
   fi
 }
 
-investment_layer_check "investment::common acyclic"      "pure_signal\|risk_target\|allocation" cs-domain/src/investment/common.rs
-investment_layer_check "investment::pure_signal acyclic" "risk_target\|allocation"              cs-domain/src/investment/pure_signal.rs
-investment_layer_check "investment::risk_target acyclic" "allocation"                           cs-domain/src/investment/risk_target.rs
+layer_check "portfolio::common acyclic"      "pure_signal\|risk_target\|allocation" cs-domain/src/portfolio/common.rs
+layer_check "portfolio::pure_signal acyclic" "risk_target\|allocation"              cs-domain/src/portfolio/pure_signal.rs
+layer_check "portfolio::risk_target acyclic" "allocation"                           cs-domain/src/portfolio/risk_target.rs
 
 strip_comments_check "no DataSourceConfig in cs-domain"       '\bDataSourceConfig\b' cs-domain/src/
 strip_comments_check "no DataSourceConfig in cs-backtest"     '\bDataSourceConfig\b' cs-backtest/src/
@@ -192,9 +192,10 @@ strip_comments_check "no SymmetricMultiLegSelector in cs-strategy" '\bSymmetricM
 strip_comments_check "no HasBprTimeline or HasDailyMarks in cs-position" '\b(HasBprTimeline|HasDailyMarks)\b' cs-position/src/
 strip_comments_check "no HasBprTimeline or HasDailyMarks in cs-cli"      '\b(HasBprTimeline|HasDailyMarks)\b' cs-cli/src/
 
-strip_comments_check "no retired run-contract types in cs-backtest" '\b(RunInput|RunOutput|RunSummary|StrategyFamily|RunBacktestCommand|BacktestPeriod|StrategySpec|ExecutionSpec|FilterSet|RiskConfig)\b' cs-backtest/src/
-strip_comments_check "no retired run-contract types in cs-app" '\b(RunInput|RunOutput|RunSummary|StrategyFamily|RunBacktestCommand|BacktestPeriod|StrategySpec|ExecutionSpec|FilterSet|RiskConfig|command_to_config|create_backtest_from_config)\b' cs-app/src/
-strip_comments_check "no retired run-contract types or command mapper in cs-cli" '\b(RunInput|RunOutput|RunSummary|StrategyFamily|RunBacktestCommand|BacktestPeriod|StrategySpec|ExecutionSpec|FilterSet|RiskConfig|command_to_config|map_config_to_command|create_backtest_from_config)\b' cs-cli/src/
+# StrategySpec is not listed: cs_domain::portfolio::StrategySpec reclaimed the name.
+strip_comments_check "no retired run-contract types in cs-backtest" '\b(RunInput|RunOutput|RunSummary|StrategyFamily|RunBacktestCommand|BacktestPeriod|ExecutionSpec|FilterSet|RiskConfig)\b' cs-backtest/src/
+strip_comments_check "no retired run-contract types in cs-app" '\b(RunInput|RunOutput|RunSummary|StrategyFamily|RunBacktestCommand|BacktestPeriod|ExecutionSpec|FilterSet|RiskConfig|command_to_config|create_backtest_from_config)\b' cs-app/src/
+strip_comments_check "no retired run-contract types or command mapper in cs-cli" '\b(RunInput|RunOutput|RunSummary|StrategyFamily|RunBacktestCommand|BacktestPeriod|ExecutionSpec|FilterSet|RiskConfig|command_to_config|map_config_to_command|create_backtest_from_config)\b' cs-cli/src/
 strip_comments_check "no retired run-contract types in cs-python" '\b(RunInput|RunOutput|RunSummary|StrategyFamily|RunBacktestCommand|command_to_config|create_backtest_from_config)\b' cs-python/src/
 strip_comments_check "no data_dir field on BacktestConfig" '\bpub\s+data_dir\b' cs-backtest/src/config/mod.rs
 
@@ -269,7 +270,7 @@ prod_code_check "one solver IV bounds"         'min_iv\s*:\s*0\.0001\b' '!cs-ana
 prod_code_check "one surface IV bounds"        'min_iv\s*:\s*0\.01\b|0\.01\s*\.\.=?\s*5\.0' '!cs-pricing/src/iv_validation.rs'
 prod_code_check "no substituted surface/strike values" 'unwrap_or\(\s*(0\.0|0\.5|1\.0)\s*\)' cs-analytics/src/iv_surface.rs cs-analytics/src/delta_surface.rs cs-analytics/src/iv_model.rs cs-pricing/src/spread_pricer.rs cs-position/src/hedging/delta_providers/common.rs cs-data-ib/src/ib_options_repo.rs
 prod_code_check "no infallible Strike to f64"  'impl\s+From<Strike>\s+for\s+f64' cs-domain/src
-prod_code_check "no Result<_, String> in cs-backtest investment" 'Result<.*,\s*String>' cs-backtest/src/investment
+prod_code_check "no Result<_, String> in cs-backtest portfolio and evaluation" 'Result<.*,\s*String>' cs-backtest/src/portfolio cs-backtest/src/evaluation
 # CONSTRAINTS.md: the count of production `.unwrap()` lines only goes down
 prod_code_check "no unwrap() in production code" '\.unwrap\(\)'
 # CONSTRAINTS.md: falling caps for silent-zero fallbacks and stringly errors (R6)
@@ -338,7 +339,7 @@ prod_code_check "no inline statistical/financial maths in cs-cli and cs-python" 
   '(?<!\.)\b(per_trade_sharpe|sample_std|sample_variance|annualized_sharpe|compute_win_rate|compute_sharpe|compute_avg_pnl)\s*\(|\.sqrt\(\)|\.pow[if]\(|/\s*\(?\s*\w+\.len\(\)\s+as\s+f64' \
   cs-cli/src cs-python/src
 prod_code_check "no hard-coded ReturnBasis::CapitalRequired in matrix command" 'ReturnBasis::CapitalRequired' cs-cli/src/commands/matrix.rs
-prod_code_check "no Result<_, String> in cs-investment-math" 'Result<.*,\s*String>' cs-investment-math/src
+prod_code_check "no Result<_, String> in cs-portfolio-math" 'Result<.*,\s*String>' cs-portfolio-math/src
 prod_code_check "no Result<_, String> in cs-analytics stress_loss" 'Result<.*,\s*String>' cs-analytics/src/stress_loss.rs
 
 # layers-hold S05: no serde placeholders or glob facade, two pinned YEAR_DAYS, thin cs-python
@@ -388,11 +389,22 @@ else
   overall_fail=1
 fi
 
-for crate in cs-domain cs-analytics cs-investment-math cs-pricing cs-strategy cs-position cs-backtest cs-studies; do
+for crate in cs-domain cs-analytics cs-portfolio-math cs-pricing cs-strategy cs-position cs-backtest cs-studies; do
   if grep -q "polars" "$crate/Cargo.toml" 2>/dev/null; then
     fail "no polars in $crate/Cargo.toml"
   else
     pass "no polars in $crate/Cargo.toml"
+  fi
+done
+
+# sizing-and-allocation S05: one checked Decimal conversion, one ledger helper each.
+prod_code_check "no Decimal::try_from unwrap_or in cs-backtest portfolio and evaluation" 'Decimal::try_from\(.*\)\.unwrap_or' cs-backtest/src/portfolio cs-backtest/src/evaluation
+prod_code_check "one decimal_from_f64 conversion owner in cs-backtest portfolio and evaluation" 'Decimal::try_from\(' '!cs-backtest/src/portfolio/error.rs' cs-backtest/src/portfolio cs-backtest/src/evaluation
+PROD_MAX=1 prod_code_check "one can_use_marks definition in cs-backtest" '\b(fn|let)\s+can_use_marks\b' cs-backtest/src
+PROD_MAX=1 prod_code_check "one scale_trade_pnl definition in cs-backtest" '\b(fn|let)\s+scale_trade_pnl\b' cs-backtest/src
+for retired in cs-backtest/src/investment cs-domain/src/investment cs-investment-math; do
+  if [ -e "$retired" ]; then
+    fail "retired path $retired has returned"
   fi
 done
 
@@ -463,7 +475,7 @@ absent "no OptionsDataRepository in the hedging or backtest engine" 'OptionsData
   cs-position/src/hedging/engine.rs cs-backtest/src/engine
 
 god_fail=0
-for module in backtest_use_case runner matrix; do
+for module in backtest_use_case runner matrix portfolio_execution; do
   dir="cs-backtest/src/engine/$module"
   if [ -e "$dir.rs" ]; then echo "    $dir.rs is back"; god_fail=1; fi
   if [ ! -f "$dir/mod.rs" ]; then echo "    $dir/mod.rs is missing"; god_fail=1; continue; fi

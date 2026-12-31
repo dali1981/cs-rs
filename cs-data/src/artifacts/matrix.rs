@@ -8,7 +8,7 @@ use cs_domain::artifacts::{
     DailyMarkRow, MatrixDropRow, StructuredMatrixRow, MATRIX_SCHEMA_VERSION,
 };
 use cs_domain::datetime::EASTERN;
-use cs_domain::investment::TradeUnitSnapshot;
+use cs_domain::portfolio::TradeUnitSnapshot;
 use cs_domain::position::DailyMarkSnapshot;
 use cs_domain::{StructureKind, TradeDirection, TradingCalendar};
 use polars::prelude::*;

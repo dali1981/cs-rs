@@ -1,17 +1,23 @@
 //! Strictly causal ex-ante 1-contract unit risk estimation and snapshot conversion.
 
+use chrono::{DateTime, NaiveDate, Utc};
 use cs_analytics::stress_loss::{compute_bs_stress_loss, StressLegInput};
 use cs_domain::datetime::EASTERN;
-use cs_domain::investment::{
-    RiskEstimateSource, TradeUnitSnapshot, UnitHygieneFlag, UnitRiskMeasure,
+use cs_domain::portfolio::{
+    EntryUnitSnapshot, RiskEstimateSource, TradeUnitSnapshot, UnitHygieneFlag, UnitRiskMeasure,
 };
+use cs_domain::trade::CompositeTrade;
 use cs_domain::{
     has_entry_static_arb_violation, sample_std, CallPut, HedgeCapitalBasis, LegPosition, OptionLeg,
-    StructuredTradeResult, TradingCalendar, CONTRACT_MULTIPLIER,
+    Strike, StructuredTrade, StructuredTradeResult, SurfaceFeatureSnapshot, TradingCalendar,
+    CONTRACT_MULTIPLIER,
 };
 use cs_domain::{LegExecutionRecord, PerContract, PerShare};
+use cs_pricing::composite_pricer::CompositePricing;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
+
+use crate::settlement::structured_trade_impl::capital_required_per_contract;
 
 const TRADING_DAYS_PER_YEAR: f64 = 252.0;
 
@@ -61,7 +67,7 @@ impl UnitRiskEstimator {
     /// rescaled to the candidate trade's holding period via `sqrt(H_new)`.
     pub fn estimate_from_snapshot(
         &self,
-        snapshot: &TradeUnitSnapshot,
+        snapshot: &EntryUnitSnapshot,
         measure: UnitRiskMeasure,
         min_capital: Option<Decimal>,
         prior_closed_unit_returns: &[ClosedUnitReturn],
@@ -146,8 +152,9 @@ impl UnitRiskEstimator {
             hedge_margin_rate,
             self.risk_free_rate,
         )?;
-        let min_capital = compute_entry_min_capital_floor(&snapshot);
-        Ok(self.estimate_from_snapshot(&snapshot, measure, min_capital, prior_closed_unit_returns))
+        let entry = snapshot.to_entry_snapshot();
+        let min_capital = compute_entry_min_capital_floor(&entry);
+        Ok(self.estimate_from_snapshot(&entry, measure, min_capital, prior_closed_unit_returns))
     }
 }
 
@@ -227,7 +234,7 @@ pub fn compute_min_capital_floor(
 ///
 /// Uses `snapshot.entry_initial_margin` directly (never falls back to ex-post `capital_required_val`,
 /// post-entry `bpr_timeline` peaks, or post-entry `hedge_capital`).
-pub fn compute_entry_min_capital_floor(snapshot: &TradeUnitSnapshot) -> Option<Decimal> {
+pub fn compute_entry_min_capital_floor(snapshot: &EntryUnitSnapshot) -> Option<Decimal> {
     snapshot.entry_initial_margin.filter(|m| *m > Decimal::ZERO)
 }
 
@@ -300,7 +307,7 @@ pub fn hygiene_flags_for_snapshot(
 /// Never inspects exit-time P&L (`net_pnl`, `total_pnl_with_hedge`), post-entry `bpr_timeline` peaks,
 /// post-entry `hedge_capital`, or exit-derived `has_static_arb_violation`.
 pub fn entry_hygiene_flags_for_snapshot(
-    snapshot: &TradeUnitSnapshot,
+    snapshot: &EntryUnitSnapshot,
     min_capital_floor_threshold: Decimal,
 ) -> Vec<UnitHygieneFlag> {
     let mut flags = Vec::new();
@@ -361,61 +368,219 @@ fn is_pure_print_result(result: &StructuredTradeResult) -> bool {
     pure(&result.entry_leg_sources) && pure(&result.exit_leg_sources)
 }
 
-fn compute_bs_stress_from_result(
-    result: &StructuredTradeResult,
-    atm_iv_front: Option<f64>,
-    hold_trading_days: u32,
-    risk_free_rate: f64,
-) -> Option<f64> {
-    let atm_iv = atm_iv_front.filter(|v| v.is_finite() && *v > 0.0)?;
-    if result.legs.is_empty() || !result.spot_at_entry.is_finite() || result.spot_at_entry <= 0.0 {
+fn format_trade_id(
+    signal_name: &str,
+    vehicle_id: &str,
+    symbol: &str,
+    entry_time: DateTime<Utc>,
+    exit_time: DateTime<Utc>,
+) -> String {
+    format!(
+        "{signal_name}|{vehicle_id}|{symbol}|{}|{}",
+        entry_time.timestamp(),
+        exit_time.timestamp()
+    )
+}
+
+/// ET entry and exit dates and the holding period in trading days (at least 1).
+fn holding_period(
+    entry_time: DateTime<Utc>,
+    exit_time: DateTime<Utc>,
+) -> (NaiveDate, NaiveDate, u32) {
+    let entry_date = entry_time.with_timezone(&EASTERN).date_naive();
+    let exit_date = exit_time.with_timezone(&EASTERN).date_naive();
+    let days = TradingCalendar::trading_days_count(entry_date, exit_date).max(1) as u32;
+    (entry_date, exit_date, days)
+}
+
+/// Option margin of one contract in dollars, from entry-time inputs only.
+fn compute_entry_option_margin(
+    entry_net_cost: Decimal,
+    theoretical_max_loss: Option<Decimal>,
+    engine_capital: Option<Decimal>,
+) -> Option<Decimal> {
+    match theoretical_max_loss {
+        Some(ml) if entry_net_cost >= Decimal::ZERO => Some(entry_net_cost.max(ml)),
+        Some(ml) => Some(ml),
+        None if entry_net_cost >= Decimal::ZERO => Some(entry_net_cost),
+        None => engine_capital,
+    }
+}
+
+/// One leg's stress input; `None` when the leg lacks a usable IV or price.
+fn stress_leg(
+    strike: Strike,
+    expiration: NaiveDate,
+    option_type: CallPut,
+    position: LegPosition,
+    entry_iv: Option<f64>,
+    entry_price: PerShare,
+    entry_date: NaiveDate,
+) -> Option<StressLegInput> {
+    let strike = strike.value().to_f64()?;
+    let entry_iv = entry_iv.filter(|v| v.is_finite() && *v > 0.0)?;
+    let entry_price = entry_price.checked_to_f64()?;
+    if !entry_price.is_finite() || entry_price < 0.0 {
         return None;
     }
-
-    let entry_date = result.entry_time.with_timezone(&EASTERN).date_naive();
-    let hold_calendar_days =
-        (result.exit_time - result.entry_time).num_seconds().max(0) as f64 / 86_400.0;
-
-    let mut stress_legs = Vec::with_capacity(result.legs.len());
-    for leg in &result.legs {
-        let strike = leg.strike.value().to_f64()?;
-        let entry_iv = leg.entry_iv.filter(|v| v.is_finite() && *v > 0.0)?;
-        let entry_price = leg.entry_price.checked_to_f64()?;
-        if !entry_price.is_finite() || entry_price < 0.0 {
-            return None;
-        }
-        let dte_days = (leg.expiration - entry_date).num_days().max(0) as f64;
-        let signed_qty = match leg.position {
+    Some(StressLegInput {
+        is_call: option_type == CallPut::Call,
+        strike,
+        dte_days_at_entry: (expiration - entry_date).num_days().max(0) as f64,
+        entry_iv,
+        signed_qty: match position {
             LegPosition::Long => 1,
             LegPosition::Short => -1,
-        };
-        stress_legs.push(StressLegInput {
-            is_call: leg.option_type == CallPut::Call,
-            strike,
-            dte_days_at_entry: dte_days,
-            entry_iv,
-            signed_qty,
-            entry_price,
-        });
-    }
+        },
+        entry_price,
+    })
+}
 
-    let max_loss_f64 = result
+struct StressContext {
+    spot_at_entry: f64,
+    atm_iv_front: Option<f64>,
+    entry_time: DateTime<Utc>,
+    exit_time: DateTime<Utc>,
+    hold_trading_days: u32,
+    risk_free_rate: f64,
+    theoretical_max_loss: Option<PerContract>,
+}
+
+/// Black-Scholes scenario stress loss; `legs` is `None` when any leg was unusable.
+fn compute_bs_stress_from_leg_inputs(
+    ctx: StressContext,
+    legs: Option<Vec<StressLegInput>>,
+) -> Option<f64> {
+    let atm_iv = ctx.atm_iv_front.filter(|v| v.is_finite() && *v > 0.0)?;
+    let legs = legs.filter(|l| !l.is_empty())?;
+    if !ctx.spot_at_entry.is_finite() || ctx.spot_at_entry <= 0.0 {
+        return None;
+    }
+    let hold_calendar_days =
+        (ctx.exit_time - ctx.entry_time).num_seconds().max(0) as f64 / 86_400.0;
+    let max_loss = ctx
         .theoretical_max_loss
         .filter(|v| *v > PerContract::ZERO)
         .and_then(PerContract::checked_to_f64)
         .filter(|v| v.is_finite() && *v > 0.0);
-
     compute_bs_stress_loss(
-        result.spot_at_entry,
+        ctx.spot_at_entry,
         atm_iv,
-        hold_trading_days,
+        ctx.hold_trading_days,
         hold_calendar_days,
-        risk_free_rate,
+        ctx.risk_free_rate,
         f64::from(CONTRACT_MULTIPLIER),
-        &stress_legs,
-        max_loss_f64,
+        &legs,
+        max_loss,
     )
     .ok()
+}
+
+/// Everything known at entry about a priced but not yet simulated trade.
+pub struct PreparedEntrySnapshotInput<'a> {
+    pub signal_name: &'a str,
+    pub trade: &'a StructuredTrade,
+    pub entry_pricing: &'a CompositePricing,
+    /// Used when the trade's legs carry no symbol.
+    pub event_symbol: &'a str,
+    pub entry_time: DateTime<Utc>,
+    pub exit_time: DateTime<Utc>,
+    pub entry_spot: f64,
+    pub surface_features: &'a SurfaceFeatureSnapshot,
+    pub risk_free_rate: f64,
+}
+
+/// The entry snapshot of a priced trade, equal to the one its finished result would give.
+/// The margin is option margin only: no hedge capital exists before the lifecycle runs.
+pub fn entry_snapshot_from_prepared(input: PreparedEntrySnapshotInput<'_>) -> EntryUnitSnapshot {
+    let PreparedEntrySnapshotInput {
+        signal_name,
+        trade,
+        entry_pricing,
+        event_symbol,
+        entry_time,
+        exit_time,
+        entry_spot,
+        surface_features,
+        risk_free_rate,
+    } = input;
+    let (entry_date, exit_date, hold_trading_days) = holding_period(entry_time, exit_time);
+    let symbol = CompositeTrade::symbol(trade).unwrap_or(event_symbol);
+    let entry_net_cost = entry_pricing.net_cost.to_per_contract();
+    let max_loss = trade
+        .theoretical_max_loss_per_share(entry_pricing.net_cost)
+        .map(PerShare::to_per_contract);
+    let engine_capital =
+        capital_required_per_contract(trade, entry_pricing, entry_net_cost, max_loss, entry_spot);
+    let legs: Vec<(&OptionLeg, LegPosition)> = trade
+        .legs_slice()
+        .iter()
+        .map(|(leg, position)| (leg, *position))
+        .collect();
+    let stress_legs = legs
+        .iter()
+        .zip(&entry_pricing.legs)
+        .map(|(&(leg, position), (priced, _))| {
+            stress_leg(
+                leg.strike,
+                leg.expiration,
+                leg.option_type,
+                position,
+                priced.iv,
+                priced.price,
+                entry_date,
+            )
+        })
+        .collect();
+    let ex_ante_stress_loss = compute_bs_stress_from_leg_inputs(
+        StressContext {
+            spot_at_entry: entry_spot,
+            atm_iv_front: surface_features.atm_iv_front.or(entry_pricing.avg_iv),
+            entry_time,
+            exit_time,
+            hold_trading_days,
+            risk_free_rate,
+            theoretical_max_loss: max_loss,
+        },
+        stress_legs,
+    );
+
+    EntryUnitSnapshot {
+        trade_id: format_trade_id(
+            signal_name,
+            trade.vehicle_id(),
+            symbol,
+            entry_time,
+            exit_time,
+        ),
+        symbol: symbol.to_string(),
+        entry_time,
+        exit_time,
+        entry_date,
+        exit_date,
+        hold_trading_days,
+        n_legs: trade.legs_slice().len(),
+        spot_at_entry: entry_spot,
+        entry_initial_margin: compute_entry_option_margin(
+            entry_net_cost.value(),
+            max_loss.map(PerContract::value),
+            engine_capital.map(PerContract::value),
+        )
+        .filter(|m| *m > Decimal::ZERO),
+        theoretical_max_loss: max_loss.map(PerContract::value),
+        entry_static_arb_violation: has_entry_static_arb_violation(
+            trade.structure_kind(),
+            trade.direction(),
+            trade.option_type(),
+            &legs,
+            entry_pricing.net_cost,
+        ),
+        is_0dte_exit: trade
+            .front_expiry()
+            .is_some_and(|exp| exp == exit_time.date_naive()),
+        ex_ante_stress_loss,
+        entry_score: surface_features.iv_term_ratio,
+    }
 }
 
 /// Convert a `StructuredTradeResult` into a validated self-contained `TradeUnitSnapshot`.
@@ -425,10 +590,8 @@ pub fn unit_snapshot_from_structured_result(
     hedge_margin_rate: f64,
     risk_free_rate: f64,
 ) -> Result<TradeUnitSnapshot, String> {
-    let entry_date = result.entry_time.with_timezone(&EASTERN).date_naive();
-    let exit_date = result.exit_time.with_timezone(&EASTERN).date_naive();
-    let hold_trading_days =
-        TradingCalendar::trading_days_count(entry_date, exit_date).max(1) as u32;
+    let (entry_date, exit_date, hold_trading_days) =
+        holding_period(result.entry_time, result.exit_time);
     let atm_iv_front = result
         .surface_features
         .atm_iv_front
@@ -484,16 +647,7 @@ pub fn unit_snapshot_from_structured_result(
     };
 
     // Stage 2 strictly entry-observable initial margin (NEVER post-entry BPR peaks or hedge rebalances).
-    let entry_opt_margin = if entry_cost >= Decimal::ZERO {
-        match max_loss {
-            Some(ml) => Some(entry_cost.max(ml)),
-            None => Some(entry_cost),
-        }
-    } else if let Some(ml) = max_loss {
-        Some(ml)
-    } else {
-        engine_capital
-    };
+    let entry_opt_margin = compute_entry_option_margin(entry_cost, max_loss, engine_capital);
     let entry_hedge_cap = match result.hedge_position.as_ref() {
         None => Some(Decimal::ZERO),
         Some(hp) => {
@@ -533,16 +687,39 @@ pub fn unit_snapshot_from_structured_result(
         _ => None,
     };
 
-    let ex_ante_stress_loss =
-        compute_bs_stress_from_result(result, atm_iv_front, hold_trading_days, risk_free_rate);
+    let ex_ante_stress_loss = compute_bs_stress_from_leg_inputs(
+        StressContext {
+            spot_at_entry: result.spot_at_entry,
+            atm_iv_front,
+            entry_time: result.entry_time,
+            exit_time: result.exit_time,
+            hold_trading_days,
+            risk_free_rate,
+            theoretical_max_loss: result.theoretical_max_loss,
+        },
+        result
+            .legs
+            .iter()
+            .map(|leg| {
+                stress_leg(
+                    leg.strike,
+                    leg.expiration,
+                    leg.option_type,
+                    leg.position,
+                    leg.entry_iv,
+                    leg.entry_price,
+                    entry_date,
+                )
+            })
+            .collect(),
+    );
 
-    let trade_id = format!(
-        "{}|{}|{}|{}|{}",
-        result.signal_name,
-        result.vehicle_id,
-        result.symbol,
-        result.entry_time.timestamp(),
-        result.exit_time.timestamp()
+    let trade_id = format_trade_id(
+        &result.signal_name,
+        &result.vehicle_id,
+        &result.symbol,
+        result.entry_time,
+        result.exit_time,
     );
     let signal_name = if result.signal_name.trim().is_empty() {
         "unnamed_signal".to_string()
@@ -702,9 +879,15 @@ mod tests {
         );
         no_entry_margin.entry_initial_margin = None;
         no_entry_margin.hedge_capital = Some(Decimal::from(8000));
-        assert_eq!(compute_entry_min_capital_floor(&no_entry_margin), None);
         assert_eq!(
-            entry_hygiene_flags_for_snapshot(&no_entry_margin, Decimal::from(50)),
+            compute_entry_min_capital_floor(&no_entry_margin.to_entry_snapshot()),
+            None
+        );
+        assert_eq!(
+            entry_hygiene_flags_for_snapshot(
+                &no_entry_margin.to_entry_snapshot(),
+                Decimal::from(50)
+            ),
             vec![UnitHygieneFlag::MissingMinCapital]
         );
 
@@ -762,7 +945,7 @@ mod tests {
             })
             .collect();
         let warm = est
-            .estimate_from_snapshot(&snap, measure, c_min, &few)
+            .estimate_from_snapshot(&snap.to_entry_snapshot(), measure, c_min, &few)
             .unwrap();
         assert_eq!(warm.source, RiskEstimateSource::WarmupStress);
         assert_eq!(warm.amount, 1200.0);
@@ -775,7 +958,7 @@ mod tests {
             })
             .collect();
         let rolling = est
-            .estimate_from_snapshot(&snap, measure, c_min, &enough_1d)
+            .estimate_from_snapshot(&snap.to_entry_snapshot(), measure, c_min, &enough_1d)
             .unwrap();
         assert_eq!(rolling.source, RiskEstimateSource::CausalRollingVol);
 
@@ -787,7 +970,7 @@ mod tests {
             })
             .collect();
         let rolling_4d = est
-            .estimate_from_snapshot(&snap, measure, c_min, &enough_4d)
+            .estimate_from_snapshot(&snap.to_entry_snapshot(), measure, c_min, &enough_4d)
             .unwrap();
         assert!(
             (rolling.amount - rolling_4d.amount).abs() < 1e-10,
@@ -986,7 +1169,7 @@ mod tests {
         // Stage 2 entry floor strictly uses entry Reg-T initial (2500), ZERO post-entry leak
         assert_eq!(snap.entry_initial_margin, Some(Decimal::from(2500)));
         assert_eq!(
-            compute_entry_min_capital_floor(&snap),
+            compute_entry_min_capital_floor(&snap.to_entry_snapshot()),
             Some(Decimal::from(2500))
         );
         // Pure print & BS stress loss computed
@@ -995,8 +1178,128 @@ mod tests {
         // Entry hygiene ignores exit-only has_static_arb_violation
         assert!(snap.has_static_arb_violation);
         assert!(!snap.entry_static_arb_violation);
-        assert!(entry_hygiene_flags_for_snapshot(&snap, Decimal::from(50)).is_empty());
+        assert!(
+            entry_hygiene_flags_for_snapshot(&snap.to_entry_snapshot(), Decimal::from(50))
+                .is_empty()
+        );
         assert!(hygiene_flags_for_snapshot(&snap, Decimal::from(50), true)
             .contains(&UnitHygieneFlag::StaticArbViolation));
+    }
+
+    #[test]
+    fn prepared_entry_snapshot_equals_the_one_from_the_finished_result() {
+        use crate::{ExecutableTrade, SimulationOutput};
+        use cs_domain::{OptionLeg, PriceSource, Strike, StructuredTrade, SurfaceFeatureSnapshot};
+        use cs_pricing::composite_pricer::CompositePricing;
+        use cs_pricing::LegPricing;
+
+        let entry = chrono::Utc
+            .with_ymd_and_hms(2025, 2, 10, 20, 55, 0)
+            .unwrap();
+        let next_day = chrono::Utc
+            .with_ymd_and_hms(2025, 2, 11, 14, 35, 0)
+            .unwrap();
+        let expiry = chrono::NaiveDate::from_ymd_opt(2025, 2, 21).unwrap();
+        let zero_dte = chrono::NaiveDate::from_ymd_opt(2025, 2, 11).unwrap();
+        use CallPut::{Call, Put};
+        use LegPosition::{Long, Short};
+        use StructureKind::{IronButterfly, Straddle};
+        // (kind, direction, expiry, [(strike, right, position, price)])
+        let cases = [
+            (
+                Straddle,
+                TradeDirection::Long,
+                expiry,
+                vec![(100, Call, Long, 5), (100, Put, Long, 5)],
+            ),
+            (
+                IronButterfly,
+                TradeDirection::Short,
+                expiry,
+                vec![
+                    (100, Call, Short, 5),
+                    (100, Put, Short, 5),
+                    (110, Call, Long, 1),
+                    (90, Put, Long, 1),
+                ],
+            ),
+            (
+                Straddle,
+                TradeDirection::Short,
+                expiry,
+                vec![(100, Call, Short, 5), (100, Put, Short, 5)],
+            ),
+            (
+                Straddle,
+                TradeDirection::Short,
+                zero_dte,
+                vec![(100, Call, Short, 2), (100, Put, Short, 2)],
+            ),
+        ];
+        for (kind, direction, exp, legs) in cases {
+            let trade = StructuredTrade::new(
+                "case",
+                kind,
+                direction,
+                Call,
+                legs.iter()
+                    .map(|&(k, right, pos, _)| {
+                        let strike = Strike::new(Decimal::from(k)).unwrap();
+                        (OptionLeg::new("TEST".to_string(), strike, exp, right), pos)
+                    })
+                    .collect(),
+                None,
+                false,
+            )
+            .unwrap();
+            let pricing = CompositePricing::from_legs(
+                legs.iter()
+                    .map(|&(_, _, pos, px)| {
+                        let leg = LegPricing {
+                            price: PerShare::new(Decimal::from(px)),
+                            iv: Some(0.40),
+                            greeks: None,
+                            expiration: exp,
+                            source: PriceSource::Print,
+                            conditions: Vec::new(),
+                        };
+                        (leg, pos)
+                    })
+                    .collect(),
+            );
+            let surface = SurfaceFeatureSnapshot {
+                iv_term_ratio: Some(1.2),
+                ..SurfaceFeatureSnapshot::default()
+            };
+            let out = SimulationOutput::new(entry, next_day, 100.0, 101.0, None, next_day);
+            let mut result = trade.to_result(pricing.clone(), pricing.clone(), &out, None);
+            result.signal_name = "sig".to_string();
+            result.surface_features = surface;
+
+            let from_result = unit_snapshot_from_structured_result(
+                &result,
+                HedgeCapitalBasis::default(),
+                0.5,
+                0.05,
+            )
+            .unwrap()
+            .to_entry_snapshot();
+            let prepared = entry_snapshot_from_prepared(PreparedEntrySnapshotInput {
+                signal_name: "sig",
+                trade: &trade,
+                entry_pricing: &pricing,
+                event_symbol: "TEST",
+                entry_time: entry,
+                exit_time: next_day,
+                entry_spot: 100.0,
+                surface_features: &surface,
+                risk_free_rate: 0.05,
+            });
+            assert_eq!(prepared, from_result, "{kind} {direction:?}");
+            assert_eq!(prepared.validate(), Ok(()));
+            assert!(prepared.entry_initial_margin.is_some());
+            assert!(prepared.ex_ante_stress_loss.is_some());
+            assert_eq!(prepared.is_0dte_exit, exp == zero_dte);
+        }
     }
 }

@@ -39,6 +39,7 @@ The demo uses real NVDA options data around the August 2024 earnings event
 - Realistic execution with transaction costs and slippage (commission, half-spread, IV-based, percentage models)
 - Delta hedging with pluggable providers (entry IV, market IV, historical HV, gamma approximation, historical average IV)
 - Portfolio-level aggregation across underlyings (per-symbol breakdown not yet implemented)
+- Sized chronological portfolio: `cs backtest --account-equity 100000` (optionally `--sizing-policy target-vol --target-risk 0.15`); without the flag every trade is one contract
 
 ### Configuration & Data
 - Configurable strategy rules via TOML configs or CLI flags (layered: multiple TOML files + CLI overrides)
@@ -69,7 +70,7 @@ cargo run --release -p cs-cli --bin cs -- backtest \
 ```
 cs-rs/
 ├── cs-analytics/        # Black-Scholes, Greeks, IV surface interpolation
-├── cs-investment-math/  # Return distributions, portfolio allocation
+├── cs-portfolio-math/  # Return distributions, portfolio allocation
 ├── cs-domain/           # Domain models, strategy traits, repository interfaces
 ├── cs-data/             # Demo fixture and file-based repositories
 ├── cs-data-finq/        # finq-sdk adapter
@@ -79,7 +80,7 @@ cs-rs/
 ├── cs-strategy/         # Entry rules and trade construction
 ├── cs-position/         # Positions and delta hedging
 ├── cs-studies/          # Research studies (ATM IV, pricing study)
-├── cs-backtest/         # Execution engine and use cases
+├── cs-backtest/         # Execution engine, causal portfolio, evaluation
 ├── cs-app/              # Composition root: wires adapters to use cases
 ├── cs-cli/              # Command-line interface
 └── cs-python/           # PyO3 bindings

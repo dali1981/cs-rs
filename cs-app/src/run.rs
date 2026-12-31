@@ -1,7 +1,10 @@
 //! High-level runs: one call from a resolved configuration to a result.
 
 use anyhow::{Context, Result};
-use cs_backtest::{BacktestConfig, BacktestResult, MatrixBacktestResult};
+use cs_backtest::{
+    BacktestConfig, BacktestResult, MatrixBacktestResult, PortfolioBacktestResult,
+    PortfolioExecutionConfig, PortfolioStrategyStream,
+};
 use cs_domain::{StructuredTradeResult, TradingPeriodSpec};
 use cs_strategy::{RuleEvaluator, SignalSpec, VehicleSpec};
 use cs_studies::pricing_study::{self, Row, StudyConfig, StudyCounts};
@@ -74,6 +77,22 @@ pub async fn run_backtest(
         .context("Backtest execution failed")
 }
 
+/// Wire the repositories and run the backtest chronologically through one sized portfolio
+pub async fn run_portfolio_backtest(
+    config: BacktestConfig,
+    portfolio_config: &PortfolioExecutionConfig,
+    data_source: &DataSourceConfig,
+    earnings_source: &EarningsSourceConfig,
+) -> Result<PortfolioBacktestResult> {
+    let use_case = UseCaseFactory::create_backtest(config, data_source, earnings_source)?;
+    let strategy = use_case.strategy();
+    let stream = PortfolioStrategyStream::from_composed(strategy.vehicle().id.as_str(), strategy);
+    use_case
+        .execute_portfolio(&[stream], portfolio_config)
+        .await
+        .context("Portfolio backtest execution failed")
+}
+
 /// Validate, wire and run one signal across several payoff vehicles
 pub async fn run_matrix(
     config: BacktestConfig,
@@ -104,8 +123,10 @@ pub async fn run_pricing_study(
 mod tests {
     use super::*;
     use chrono::{NaiveDate, NaiveTime};
+    use cs_backtest::portfolio::RiskTargetConfig;
     use cs_backtest::{SelectionType, SpreadType};
     use cs_domain::WingWidthSpec;
+    use rust_decimal::Decimal;
 
     #[test]
     fn signal_names_cover_every_timing_spec() {
@@ -199,5 +220,44 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(result.total_opportunities, 1);
+    }
+
+    #[tokio::test]
+    async fn run_portfolio_backtest_sizes_the_demo_straddle() {
+        std::env::set_var(
+            "DEMO_FIXTURES_DIR",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../fixtures"),
+        );
+        // the parameters of configs/demo.toml
+        let mut config = BacktestConfig {
+            start_date: NaiveDate::from_ymd_opt(2024, 8, 14).unwrap(),
+            end_date: NaiveDate::from_ymd_opt(2024, 8, 28).unwrap(),
+            spread: SpreadType::Straddle,
+            symbols: Some(vec!["NVDA".to_string()]),
+            straddle_entry_days: 6,
+            straddle_exit_days: 2,
+            timing: cs_domain::TimingConfig::new(14, 30, 14, 30).unwrap(),
+            ..BacktestConfig::default()
+        };
+        config.selection.min_short_dte = 5;
+        config.selection.max_short_dte = 45;
+        config.selection.min_long_dte = 15;
+        config.selection.max_long_dte = 60;
+        let portfolio = PortfolioExecutionConfig::from_risk_target(
+            Decimal::from(100_000),
+            &RiskTargetConfig::default(),
+        );
+        let result = run_portfolio_backtest(
+            config,
+            &portfolio,
+            &DataSourceConfig::Demo,
+            &EarningsSourceConfig::Demo,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.sized_trades.len(), 1);
+        assert_ne!(result.final_equity, result.initial_equity);
+        assert!(result.unresolved_exits.is_empty());
+        assert!(!result.equity_curve.is_empty());
     }
 }

@@ -7,7 +7,8 @@ use console::style;
 use super::CommandHandler;
 use crate::args::{BacktestArgs, GlobalArgs};
 use crate::config::{BacktestConfigBuilder, PathsConfig};
-use crate::output::BacktestOutputHandler;
+use crate::output::{self, BacktestOutputHandler, PortfolioBacktestOutputHandler};
+use cs_app::artifacts::{save_portfolio_backtest_result, validate_output_extension};
 use cs_app::{DataSourceConfig, EarningsSourceConfig, RecordedRunConfig};
 use cs_backtest::BacktestConfig;
 
@@ -52,10 +53,24 @@ impl CommandHandler for BacktestCommand {
 
         // 1. Parse CLI args + TOML → validated config + infra config. A bad
         // --output stops here, not after the run (RS-6.7)
-        if let Some(ref output) = self.args.output {
-            BacktestOutputHandler::check_output_path(output)?;
+        if let Some(ref out) = self.args.output {
+            if self.args.portfolio.account_equity.is_some() {
+                output::check_parent_dir(out, "--output")?;
+                validate_output_extension(out, "--output")?;
+            } else {
+                BacktestOutputHandler::check_output_path(out)?;
+            }
         }
-        let (config, data_source, earnings_source) = self.build_config()?;
+        let (mut config, data_source, earnings_source) = self.build_config()?;
+        let portfolio = self
+            .args
+            .portfolio
+            .to_execution_config(&config, self.args.common.metrics.return_basis.is_some())?;
+        if portfolio.is_some() {
+            config.capture_daily_marks |= self.args.portfolio.daily_marks;
+            // the chronological clock is serial; the record must say so
+            config.parallel = false;
+        }
         let run_config = serde_json::to_value(RecordedRunConfig {
             data_source: data_source.clone(),
             earnings_source: earnings_source.clone(),
@@ -89,7 +104,27 @@ impl CommandHandler for BacktestCommand {
         println!("  Strategy: {:?}", config.spread);
         println!("  Selection: {:?}", config.selection_strategy);
         println!("  Period: {} to {}", config.start_date, config.end_date);
+        if let Some(ref portfolio) = portfolio {
+            println!("  Execution: chronological portfolio (serial)");
+            println!("  Account equity: ${}", portfolio.initial_equity);
+            println!("  Sizing: {:?}", portfolio.mode);
+        }
         println!();
+
+        if let Some(portfolio) = portfolio {
+            let result =
+                cs_app::run_portfolio_backtest(config, &portfolio, &data_source, &earnings_source)
+                    .await?;
+            PortfolioBacktestOutputHandler::display(&result);
+            if let Some(ref out) = self.args.output {
+                save_portfolio_backtest_result(&result, &run_config, out)?;
+                println!(
+                    "  Saved portfolio results to {}",
+                    style(out.display()).cyan()
+                );
+            }
+            return Ok(());
+        }
 
         // 2-3. Wire repositories and execute via cs-app
         let result = cs_app::run_backtest(config, &data_source, &earnings_source).await?;

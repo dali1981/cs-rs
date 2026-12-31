@@ -45,6 +45,11 @@ impl BacktestUseCase {
         }
     }
 
+    /// The injected strategy.
+    pub fn strategy(&self) -> &cs_strategy::ComposedStrategy {
+        &self.deps.strategy
+    }
+
     pub(crate) fn base_pricer(&self) -> cs_pricing::composite_pricer::CompositePricer {
         cs_pricing::composite_pricer::CompositePricer::with_pricing_model(self.deps.pricing_model)
             .with_fill_policy(self.deps.fill_policy)
@@ -278,4 +283,6 @@ pub enum BacktestError {
     Strategy(String),
     #[error("Pricing error: {0}")]
     Pricing(String),
+    #[error(transparent)]
+    Portfolio(#[from] crate::portfolio::PortfolioError),
 }
