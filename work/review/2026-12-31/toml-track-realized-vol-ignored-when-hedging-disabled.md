@@ -2,7 +2,7 @@
 
 **State:** Open
 
-**Source:** Observed during S05 Fix Pass 1 of [`07-sizing-and-allocation-architecture`](../../active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S05-plan.md) (2026-12-31).
+**Source:** Observed during S05 Fix Pass 1 of [`07-sizing-and-allocation-architecture`](../../archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S05-plan.md) (2026-12-31).
 
 ## Observation
 

@@ -2,7 +2,7 @@
 
 **State:** Open
 
-**Source:** Observed during `S02` of [`sizing-and-allocation-architecture`](../../active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S02-plan.md) (2026-12-30); also the root cause recorded in [`2026-12-30-bpr-capped-leftover-buying-power-unused.md`](../../significant-results/2026-12-30-bpr-capped-leftover-buying-power-unused.md).
+**Source:** Observed during `S02` of [`sizing-and-allocation-architecture`](../../archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S02-plan.md) (2026-12-30); also the root cause recorded in [`2026-12-30-bpr-capped-leftover-buying-power-unused.md`](../../significant-results/2026-12-30-bpr-capped-leftover-buying-power-unused.md).
 
 In [`cs-position/src/sizing/position_sizer.rs`](../../../cs-position/src/sizing/position_sizer.rs#L190-L202), `PositionSizer::decide` sets `q_risk = q_bpr` for `RiskTargetPolicy::BprCapped` (line 190) and checks `if q_risk == 0` before `else if q_bpr == 0` (lines 196–198). As a result:
 

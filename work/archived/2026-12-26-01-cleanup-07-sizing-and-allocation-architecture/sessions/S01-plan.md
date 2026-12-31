@@ -6,7 +6,7 @@
 - **Target Branch:** `refactor/sizing-and-allocation-architecture`
 - **Base Commit:** `c82de323b48e42378017952b6482aadf7f8573c3`
 - **Numbers Move:** None expected (zero changes to default 1-contract engine, `fixtures/demo_golden.txt`, or the 4 reference runs in [`CONSTRAINTS.md`](../../../../CONSTRAINTS.md); checked numeric conversions only alter error behavior on non-finite/overflowing `f64` or missing gross premiums under non-zero half-spread cost stress)
-- **Pre-existing Uncommitted Planning Edits (Locked per `D-S01-1 = A`):** On `refactor/sizing-and-allocation-architecture` at `c82de323b48e42378017952b6482aadf7f8573c3`, the `to-sessions` and `plan S01` planning files are uncommitted (`work/README.md`, `work/specs/SPEC-sizing-and-allocation-architecture.md`, `work/active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/{README.md,STATUS.md,PLAN.md,audits/*,sessions/*}`). They are intentionally folded into the single S01 commit at `commit S01` and are **not** Implementer scope creep.
+- **Pre-existing Uncommitted Planning Edits (Locked per `D-S01-1 = A`):** On `refactor/sizing-and-allocation-architecture` at `c82de323b48e42378017952b6482aadf7f8573c3`, the `to-sessions` and `plan S01` planning files are uncommitted (`work/README.md`, `work/specs/SPEC-sizing-and-allocation-architecture.md`, `work/archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/{README.md,STATUS.md,PLAN.md,audits/*,sessions/*}`). They are intentionally folded into the single S01 commit at `commit S01` and are **not** Implementer scope creep.
 - **Role Tracker:**
   - **Planner:** Gemini Neon (High) — 2026-12-30
   - **Implementer:** Claude Sonnet 5.6 — 2026-12-30
@@ -232,9 +232,9 @@ Write the failing tests **first** (before modifying production code), run `cargo
 
 ### Step 5 — Update Initiative Docs (Uncommitted) & Fill `## Implementation Report`
 - Update status to `Implemented (uncommitted, awaiting validation)` in:
-  - `work/active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S01-adr-parity-pin-and-checked-conversions.md`
-  - `work/active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/STATUS.md`
-  - `work/active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S01-plan.md` (`## Implementation Report` + `- **State:** Implemented (uncommitted, awaiting validation)`).
+  - `work/archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S01-adr-parity-pin-and-checked-conversions.md`
+  - `work/archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/STATUS.md`
+  - `work/archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S01-plan.md` (`## Implementation Report` + `- **State:** Implemented (uncommitted, awaiting validation)`).
 - Do **not** run `git add` or `git commit`.
 
 ---

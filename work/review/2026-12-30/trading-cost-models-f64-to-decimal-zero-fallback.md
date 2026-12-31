@@ -2,7 +2,7 @@
 
 **State:** Open
 
-**Source:** Observed during `S01` of [`sizing-and-allocation-architecture`](../../active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S01-plan.md) (2026-12-30).
+**Source:** Observed during `S01` of [`sizing-and-allocation-architecture`](../../archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S01-plan.md) (2026-12-30).
 
 Two `Decimal::try_from(...).unwrap_or(Decimal::ZERO)` fallbacks remain in `cs-domain` outside Initiative 07's scope:
 

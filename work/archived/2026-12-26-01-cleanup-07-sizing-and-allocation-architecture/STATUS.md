@@ -3,7 +3,7 @@
 - **Implements Spec:** [`SPEC-sizing-and-allocation-architecture.md`](../../specs/SPEC-sizing-and-allocation-architecture.md)
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md) — **Initiative 7 of 7**
 - **Home:** [`README.md`](README.md) · **Plan:** [`PLAN.md`](PLAN.md) · **Audit:** [`audits/AUDIT-sizing-and-allocation-architecture.md`](audits/AUDIT-sizing-and-allocation-architecture.md)
-- **State:** Active in `work/active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/` (branch `refactor/sizing-and-allocation-architecture`; `S01` Done; `S02` Done; `S03` Done; `S04` Done; `S05` Done)
+- **State:** Done, in `work/archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/` (`S01` Done; `S02` Done; `S03` Done; `S04` Done; `S05` Done)
 - **Numbers moved (S02):** the 4 reference runs are unchanged; `risk-sweep --policy bpr-capped` moved by owner decision. See the [significant result](../../significant-results/2026-12-30-bpr-capped-leftover-buying-power-unused.md).
 
 | Session | Scope | Plan | Status | Commit |

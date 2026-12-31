@@ -3,7 +3,7 @@
 - **Status:** Done (all 3 initiatives merged to `main` via PRs #24, #25, #26 and archived in `work/archived/`)
 - **Source:** [`work/review/2026-12-29/01-triage-hardening-and-fixes/`](../review/2026-12-29/01-triage-hardening-and-fixes/01-findings.md) ([`REVIEW-POINTS.md`](../review/2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md))
 - **Date:** 2026-12-29
-- **Sequencing:** Runs as a focused pass **before** Initiative 7 ([sizing-and-allocation-architecture](../active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md)) and Initiative 8 ([python-research-backtest-api.md](../review/2026-12-29/python-research-backtest-api.md)).
+- **Sequencing:** Runs as a focused pass **before** Initiative 7 ([sizing-and-allocation-architecture](../archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md)) and Initiative 8 ([python-research-backtest-api.md](../review/2026-12-29/python-research-backtest-api.md)).
 
 One initiative per property that must hold afterwards. Every finding in the triage review (`TRG-01`–`TRG-13`) is assigned to one initiative.
 

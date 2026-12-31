@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-30
 - **Kind:** intended change (owner decision during S02 implementation)
-- **Where:** `work/active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture`, S02, step 3 (shared batch sizer)
+- **Where:** `work/archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture`, S02, step 3 (shared batch sizer)
 - **Expected by the plan:** no. The plan said the shared rule was identical for both callers.
 - **Numbers from:** `cs risk-sweep` built from `f5fbc8d` (before) and from the S02 working tree (after), on one matrix of 20 symbols, 2025-07-14 to 2025-08-08.
 

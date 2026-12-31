@@ -2,7 +2,7 @@
 
 **Where it came from:** The [codebase review of 2026-12-26](../../review/2026-12-26/01-cleanup/00-INDEX.md). It was split on 2026-12-27 from the initiative on [one execution path](../../archived/2026-12-26-01-cleanup-03-one-execution-path/README.md). See [what the review found and who handles it](../../review/2026-12-26/01-cleanup/REVIEW-POINTS.md).
 
-- **State:** `active` (`work/active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/`, branch `refactor/sizing-and-allocation-architecture`) — `S01` Done; `S02` Done; `S03` Done; `S04` Done; `S05` Done
+- **State:** `archived` (`work/archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/`) — `S01` Done; `S02` Done; `S03` Done; `S04` Done; `S05` Done
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md) — **Initiative 7 of 7** (2026-12-26 codebase review remediation; split from Initiative 3 on 2026-12-27)
 - **Starts after:** [`06-nothing-stale`](../../archived/2026-12-26-01-cleanup-06-nothing-stale/README.md) (archived)
 - **Spec:** [`SPEC-sizing-and-allocation-architecture.md`](../../specs/SPEC-sizing-and-allocation-architecture.md)

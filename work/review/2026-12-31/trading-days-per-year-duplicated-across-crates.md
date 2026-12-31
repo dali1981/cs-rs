@@ -2,7 +2,7 @@
 
 **State:** Open
 
-**Source:** Observed during `S03` validation of [`sizing-and-allocation-architecture`](../../active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S03-plan.md) (2026-12-31).
+**Source:** Observed during `S03` validation of [`sizing-and-allocation-architecture`](../../archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S03-plan.md) (2026-12-31).
 
 `S03` consolidated three copies of `TRADING_DAYS_PER_YEAR` inside `cs-backtest` into [`cs-backtest/src/portfolio/pnl.rs`](../../../cs-backtest/src/portfolio/pnl.rs#L15), leaving four separate definitions of `252.0` across the workspace:
 

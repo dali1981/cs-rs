@@ -2,7 +2,7 @@
 
 **State:** Open
 
-**Source:** [the S03 validation report](../../active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S03-plan.md) (2026-12-31).
+**Source:** [the S03 validation report](../../archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S03-plan.md) (2026-12-31).
 
 `notebooks/signal_risk_allocation/12_signal_risk_allocation_explorer.py` ran on single-week pre-earnings outputs only, so:
 

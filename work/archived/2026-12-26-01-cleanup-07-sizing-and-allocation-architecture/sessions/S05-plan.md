@@ -250,7 +250,7 @@ Owner reply verbatim: *"approved"* (accepting all three recommended options `D-S
   - `work/README.md`
   - `work/specs/PROGRAM-review-remediation.md`
   - `work/specs/SPEC-sizing-and-allocation-architecture.md`
-  - `work/active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/{README.md,STATUS.md,audits/AUDIT-sizing-and-allocation-architecture.md,sessions/S05-cli-wiring-guards-and-doc-closeout.md}`
+  - `work/archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/{README.md,STATUS.md,audits/AUDIT-sizing-and-allocation-architecture.md,sessions/S05-cli-wiring-guards-and-doc-closeout.md}`
 - **Changes:**
   - `README.md`: document opt-in chronological portfolio sizing on `cs backtest --account-equity ...`, update `cs-backtest` description (`engine`, `portfolio`, `evaluation`).
   - `docs/architecture/bounded-context-map.md`: fix stale crate descriptions & dependency rows (`cs-cli` delegates Parquet/JSON I/O via `cs-app`, `cs-analytics` is a leaf crate, `cs-strategy` lists `SignalSpec` / `VehicleSpec` / `ComposedStrategy` / `rules/` / `selection/`, `cs-position` includes `sizing/`, `cs-backtest` includes `cs-portfolio-math` and `engine/portfolio_execution/`, `portfolio/`, `evaluation/`, `cs-app` includes `cs-strategy`, `cs-domain` notes `portfolio/`, Automated Enforcement matches the 15-crate allow-list in `scripts/check_dependencies.py`, reference ADR-0014).
@@ -269,7 +269,7 @@ Owner reply verbatim: *"approved"* (accepting all three recommended options `D-S
 - **Do NOT** refactor `cs-cli/src/commands/portfolio.rs` (`EvaluateCommand` / `RiskSweepCommand` / `AllocateCommand`) to move their existing simulator orchestration into `cs-app` — only add the `Unres` column / warning banner for `trades_unresolved_exit` (`D-S04-4`).
 - **Do NOT** refactor `cs-backtest/src/portfolio/state.rs` (857 LOC) or `risk_sweep_tests.rs` (899 LOC) for line-count caps.
 - **Do NOT** alter default 1-contract `cs backtest` stdout/JSON output, `fixtures/demo_golden.txt`, or any of the 4 reference runs in [`CONSTRAINTS.md`](../../../../CONSTRAINTS.md).
-- **Do NOT** archive/move `work/active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/` into `work/archived/` (archiving happens only after S05 is committed and merged).
+- **Do NOT** archive/move `work/archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/` into `work/archived/` (archiving happens only after S05 is committed and merged).
 - **Do NOT** weaken `CONSTRAINTS.md`, `scripts/check.sh`, `scripts/warning_baseline.json`, or add any `#[ignore]`, `#[allow(..)]`, `.unwrap()`, `Result<_, String>`, `todo!()`, or `unimplemented!()` in production code.
 
 ---
