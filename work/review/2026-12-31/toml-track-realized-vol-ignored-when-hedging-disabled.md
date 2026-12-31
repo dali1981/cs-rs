@@ -1,6 +1,6 @@
 # TOML `[hedging] track_realized_vol = true` silently ignored when hedging is disabled
 
-**State:** Open
+**State:** Planned in [01-triage-silent-bugs-and-hygiene](01-triage-silent-bugs-and-hygiene/REVIEW-POINTS.md) (`TRG2-04`)
 
 **Source:** Observed during S05 Fix Pass 1 of [`07-sizing-and-allocation-architecture`](../../archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S05-plan.md) (2026-12-31).
 

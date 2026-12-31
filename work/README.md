@@ -147,6 +147,7 @@ prerequisite, and the third names both.
 
 - [Codebase review of 2026-12-26](review/2026-12-26/01-cleanup/00-INDEX.md): full codebase review (reports `01`–`08`, commit `3486ffb`).
 - [Triage hardening and fixes review of 2026-12-29](review/2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md): triaged silent bugs, gate/CI hardening, and dead-code cleanup queued before Initiatives 7 and 8.
+- [Triage silent bugs and hygiene review of 2026-12-31](review/2026-12-31/01-triage-silent-bugs-and-hygiene/REVIEW-POINTS.md): triaged silent sizing/slippage/spot/config bugs, summary formatting, `TRADING_DAYS_PER_YEAR` deduplication, and stale demo-repo test dates (`TRG2-01`–`TRG2-07`).
 - [`2026-12-27/pricing-data-calibration-decoupling.md`](review/2026-12-27/pricing-data-calibration-decoupling.md): **Provisional** findings & recommendations on decoupling quote/fill resolution, calibration/IV state, and model pricing (deferred until after `trustworthy-results`).
 - [Closing review of trustworthy-results](review/2026-12-27/trustworthy-results-closing-review.md), 2026-12-27.
 

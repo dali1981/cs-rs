@@ -1,6 +1,6 @@
 # S05 pre-commit architecture review
 
-**State:** Open. Deferred items 2 (legacy result types) and 4 (`TradeSimulator::prepare` / `campaign`) are done in [one-execution-path](../../archived/2026-12-26-01-cleanup-03-one-execution-path/README.md) and [read-failures-stay-loud](../../archived/2026-12-26-01-cleanup-01b-read-failures-stay-loud/README.md). Left: deferred item 1 (pre-existing test mocks) and item 3 (`StructuredTradeResult` decomposition).
+**State:** Open. Deferred items 1 (pre-existing test mocks — 0 matches left), 2 (legacy result types), and 4 (`TradeSimulator::prepare` / `campaign`) are done. Left: item 3 (`StructuredTradeResult` decomposition).
 
 - **Date:** 2026-12-27
 - **Context:** S05 Phase 3 Owner Check Gate under [`SPEC-trustworthy-results.md`](../../specs/SPEC-trustworthy-results.md) (R5, R6), reviewing [`S05-data-reads-and-time-rules.md`](../../archived/2026-12-26-01-cleanup-01-trustworthy-results/sessions/S05-data-reads-and-time-rules.md) alongside provisional follow-ups in [`data-adapter-and-study-followups.md`](data-adapter-and-study-followups.md).

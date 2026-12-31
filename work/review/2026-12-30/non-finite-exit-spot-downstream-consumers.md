@@ -1,6 +1,6 @@
 # Non-finite `sim.exit_spot` passed as raw `f64` to downstream post-simulation consumers
 
-**State:** Open
+**State:** Planned in [01-triage-silent-bugs-and-hygiene](../2026-12-31/01-triage-silent-bugs-and-hygiene/REVIEW-POINTS.md) (`TRG2-03`)
 
 **Source:** Observed during `S01` of [`margin-and-pnl-correctness`](../../archived/2026-12-29-01-triage-hardening-and-fixes-01-margin-and-pnl-correctness/sessions/S01-plan.md) (2026-12-30).
 

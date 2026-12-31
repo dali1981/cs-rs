@@ -1,6 +1,6 @@
 # Most legacy audit notebooks have not been run since they moved
 
-**State:** Open
+**State:** Dropped — legacy archive notebooks; low value unless reopened.
 
 - **Date:** 2026-12-29
 - **Origin:** [S05](../../archived/2026-12-26-01-cleanup-06-nothing-stale/sessions/S05-plan.md) validation; the check was still not run when the owner approved the commit.

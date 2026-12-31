@@ -1,6 +1,6 @@
 # Silent `f64 -> Decimal` zero fallbacks in `cs-domain` trading-cost slippage models
 
-**State:** Open
+**State:** Planned in [01-triage-silent-bugs-and-hygiene](../2026-12-31/01-triage-silent-bugs-and-hygiene/REVIEW-POINTS.md) (`TRG2-02`)
 
 **Source:** Observed during `S01` of [`sizing-and-allocation-architecture`](../../archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S01-plan.md) (2026-12-30).
 

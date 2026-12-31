@@ -1,5 +1,7 @@
 # Pricing, calibration, and data decoupling
 
+**State:** Open
+
 - **Date:** 2026-12-27
 - **Status:** Provisional — findings and recommendations only (not a normative spec; deferred until after [`trustworthy-results`](../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md)).
 - **Context:** Surfaced during [`S02`](../../archived/2026-12-26-01-cleanup-01-trustworthy-results/sessions/S02-no-substitute-values.md) (`PRC-03`, `PRC-04`, `PRC-06`), [`S03`](../../archived/2026-12-26-01-cleanup-01-trustworthy-results/sessions/S03-selection-and-numerics.md) (`PRC-01`, `PRC-02`, `PRC-07`), and [`S04`](../../archived/2026-12-26-01-cleanup-01-trustworthy-results/sessions/S04-hedging-and-attribution.md) (`STR-01`, `STR-04`, `STR-10`) in [`STATUS.md`](../../archived/2026-12-26-01-cleanup-01-trustworthy-results/STATUS.md).
@@ -148,4 +150,29 @@ The workspace dependency graph keeps `cs-domain` and `cs-analytics` as parallel 
 |---|---|---|
 | **`cs-analytics`** (pure math, no `cs-domain`) | Separate **raw observed vol surface** (immutable `IVPoint` observations + print-time reference metadata, zero embedded interpolation) from **volatility models** (dynamics: sticky strike/moneyness/delta; smile shape: linear/SVI; term-structure rule) and **analytics queries** taking `(model, surface, query_state)`. | 1. Extract interpolation off `IVSurface` into model/interpolator types so `IVSurface` is pure observed data.<br>2. Unify `PricingIVProvider` (`Sticky*`) with `DeltaVolSurface` / `VolSlice` / `SVIFitter` under one model+surface contract.<br>3. Decide whether floating-smile queries (`StickyMoneyness`, `StickyDelta`) take explicit evaluation `(query_spot, pricing_time)` so they float from print-time `IVPoint.underlying_price` to the evaluation snapshot spot, and measure any resulting shift on the `Reference config` and `Matrix` reference runs as a recorded significant result. |
 | **`cs-pricing`** (bridges `cs-domain` + `cs-analytics`) | Coherent validated **`PricingMarketData`** construct pairing `(symbol, pricing_time, validated spot > 0, chain, optional calibrated surface(s))` so spot, chain, time, and surface cannot silently disagree (e.g., symbol mismatch or `NaN`/non-positive spot rejected at construction per `clean-design` R5). | 1. Make `PricingMarketData` validated at construction (private fields or checked constructors) rather than an unvalidated `pub`-field bag.<br>2. Unify `CompositePricer::price` + `price_with_same_day` and `LegPriceRequest` onto `PricingMarketData`.<br>3. Decide how minute-aligned surface construction (`build_iv_surface_minute_aligned` / `build_iv_surface_with_spots`) attaches to `PricingMarketData` without hiding the distinction between latest-print `(as_of_time, spot_price)` and evaluation `(pricing_time, spot)`. |
+
+## Addendum 2026-12-31: verified state and open spec gaps
+
+Verified against the current tree during triage on 2026-12-31. No `work/specs/SPEC-*.md` exists yet for this redesign (it was explicitly excluded from [`SPEC-one-definition.md`](../../specs/SPEC-one-definition.md) and [`SPEC-nothing-stale.md`](../../specs/SPEC-nothing-stale.md)).
+
+### Already resolved since earlier addenda
+
+- Legacy `cs-position/src/settlement/iron_butterfly_impl.rs` (`LongIronButterfly::to_result` breakeven bug) was deleted in [`one-execution-path`](../../archived/2026-12-26-01-cleanup-03-one-execution-path/README.md).
+- `SnapshotValuator::CurrentMarketIV` (`cs-position/src/attribution/valuation.rs:22-27,50,124-145`) no longer hardcodes `PricingModel::StickyMoneyness`; it now receives the configured `PricingModel`.
+
+### Still open — small numeric, bounds, and config-propagation fixes
+
+- `DeltaVolSurface::get_iv` (`cs-analytics/src/delta_surface.rs:169-178`) still returns `None` immediately when an expiry slice exists but returns no IV, instead of falling through to `interpolate_term_total_variance`.
+- `interpolate_term_total_variance` (`cs-analytics/src/math_utils.rs:53-64`) only checks `w >= 0.0` and does not reject or report negative forward variance (`w2 < w1`).
+- `bs_delta` (`cs-analytics/src/black_scholes.rs:183-217`) and `SVIParams::iv` (`cs-analytics/src/svi.rs:62-69`) still return raw unchecked `f64` (no non-finite or non-positive domain guards).
+- CLI `target_delta` validation (`cs-cli/src/config/validation.rs:105-111`) still checks closed `[0.0, 1.0]` instead of open `(0.0, 1.0)`.
+- `SnapshotValuator::CurrentMarketIV` (`cs-position/src/attribution/valuation.rs:138`) calls `pricing_model.to_provider()` (hardcoded `DEFAULT_RISK_FREE_RATE = 0.05` in `cs-analytics/src/iv_model.rs:215,445-447`) instead of `to_provider_with_rate(risk_free_rate)`, and `cs-position/src/attribution/mod.rs:88` + `cs-position/src/hedging/engine.rs:40,123,149,168,178,194` still hardcode `DEFAULT_RISK_FREE_RATE`.
+- Hedging delta providers (`cs-position/src/hedging/delta_providers/current_market_iv.rs:100`, `historical_average_iv.rs:146`) and entry IV rules (`cs-strategy/src/rules/evaluator.rs:264-305`) still read `IVSurface` directly (sticky-strike) rather than through the configured `PricingIVProvider`.
+
+### Still open — architectural decoupling (requires a dedicated spec)
+
+- `SpreadPricer::price_leg` (`cs-pricing/src/spread_pricer.rs:195-355`) still couples quote fill resolution, IV inversion (`bs_implied_volatility` at `:522, :610`), and Black-Scholes pricing/Greeks (`:491, :497, :546, :620`).
+- `IVSurface` (`cs-analytics/src/iv_surface.rs:37-191`) still mixes raw `IVPoint` observations with strike/expiry interpolation, and `PricingIVProvider::get_iv` (`cs-analytics/src/iv_model.rs:24-30`) still takes no evaluation `query_spot` (`StickyMoneynessPricing::get_iv` at `:83` and `StickyDeltaPricing::get_iv` at `:274` read `surface.spot_price()`).
+- `IVSurface`, `DeltaVolSurface` / `VolSlice`, and `StickyDeltaPricing::DeltaSmile` remain three separate surface/smile representations without a single calibration owner or validated `PricingMarketData` boundary in `cs-pricing`.
+- Related open notes to consider alongside this spec: [`non-finite-exit-spot-downstream-consumers.md`](../2026-12-30/non-finite-exit-spot-downstream-consumers.md) (validated spot boundary) and `part of STR-08` in [`REVIEW-POINTS.md`](../2026-12-26/01-cleanup/REVIEW-POINTS.md#L16) (hedging delta-method factory and configurable rehedge check frequency).
 

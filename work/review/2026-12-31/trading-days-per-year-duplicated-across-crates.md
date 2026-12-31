@@ -1,6 +1,6 @@
 # `TRADING_DAYS_PER_YEAR` (`252.0`) is defined in four crates
 
-**State:** Open
+**State:** Planned in [01-triage-silent-bugs-and-hygiene](01-triage-silent-bugs-and-hygiene/REVIEW-POINTS.md) (`TRG2-06`)
 
 **Source:** Observed during `S03` validation of [`sizing-and-allocation-architecture`](../../archived/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/sessions/S03-plan.md) (2026-12-31).
 
