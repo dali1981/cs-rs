@@ -1,6 +1,6 @@
 # ADR-0014: One Trading Engine and One Causal Portfolio
 
-Status: Accepted; R1 implemented in S01, R2–R5 planned in `SPEC-sizing-and-allocation-architecture.md` (S02–S05)
+Status: Accepted; R1–R5 implemented (S01–S05)
 Date: 2026-12-30
 
 ## Context
@@ -16,7 +16,7 @@ The engine in `cs-backtest/src/engine/` is stateless and trades one contract. Ca
 
 ## Consequences
 
-- S04 adds a parity check: the engine and an offline replay of the same trades give the same portfolio result.
+- A parity check holds (S04): the engine and an offline replay of the same trades give the same portfolio result.
 - Historical runs, live trading and sweeps share one `Portfolio`.
-- S05 adds architecture guards in `scripts/check_arch.sh`.
-- Until S02 and S03, the two ledgers and the old names remain.
+- Architecture guards in `scripts/check_arch.sh` keep one `Decimal` conversion owner, one definition of each ledger helper and the retired names out (S05).
+- `cs backtest --account-equity` is the command-line entry to the chronological portfolio.

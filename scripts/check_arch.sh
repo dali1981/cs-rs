@@ -397,6 +397,17 @@ for crate in cs-domain cs-analytics cs-portfolio-math cs-pricing cs-strategy cs-
   fi
 done
 
+# sizing-and-allocation S05: one checked Decimal conversion, one ledger helper each.
+prod_code_check "no Decimal::try_from unwrap_or in cs-backtest portfolio and evaluation" 'Decimal::try_from\(.*\)\.unwrap_or' cs-backtest/src/portfolio cs-backtest/src/evaluation
+prod_code_check "one decimal_from_f64 conversion owner in cs-backtest portfolio and evaluation" 'Decimal::try_from\(' '!cs-backtest/src/portfolio/error.rs' cs-backtest/src/portfolio cs-backtest/src/evaluation
+PROD_MAX=1 prod_code_check "one can_use_marks definition in cs-backtest" '\b(fn|let)\s+can_use_marks\b' cs-backtest/src
+PROD_MAX=1 prod_code_check "one scale_trade_pnl definition in cs-backtest" '\b(fn|let)\s+scale_trade_pnl\b' cs-backtest/src
+for retired in cs-backtest/src/investment cs-domain/src/investment cs-investment-math; do
+  if [ -e "$retired" ]; then
+    fail "retired path $retired has returned"
+  fi
+done
+
 # ─────────────────────────────────────────────────────────────────────────────
 # 4. Warning budget — fail if any crate fails to build or exceeds its baseline
 # ─────────────────────────────────────────────────────────────────────────────
@@ -464,7 +475,7 @@ absent "no OptionsDataRepository in the hedging or backtest engine" 'OptionsData
   cs-position/src/hedging/engine.rs cs-backtest/src/engine
 
 god_fail=0
-for module in backtest_use_case runner matrix; do
+for module in backtest_use_case runner matrix portfolio_execution; do
   dir="cs-backtest/src/engine/$module"
   if [ -e "$dir.rs" ]; then echo "    $dir.rs is back"; god_fail=1; fi
   if [ ! -f "$dir/mod.rs" ]; then echo "    $dir/mod.rs is missing"; god_fail=1; continue; fi

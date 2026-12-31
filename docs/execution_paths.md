@@ -27,6 +27,15 @@ CLI -> config -> use_case -> services -> domain -> adapters
 
 No other command path is part of canonical production execution for `cs backtest`.
 
+## Chronological portfolio mode (`cs backtest --account-equity`)
+
+Opt-in. It replaces steps 4 and 6 above; without the flag nothing changes.
+
+1. `cs-cli/src/args/backtest.rs::PortfolioBacktestArgs::to_execution_config` validates the sizing flags and rejects `--return-basis`, attribution and realized-vol tracking, which the portfolio report cannot carry.
+2. `cs-app/src/run.rs::run_portfolio_backtest` calls `cs-backtest/src/engine/portfolio_execution/mod.rs::BacktestUseCase::execute_portfolio`.
+3. The clock (`cs-backtest/src/engine/portfolio_execution/clock.rs`) runs serially in time order and drives `cs-backtest/src/portfolio/state.rs::Portfolio`.
+4. `cs-cli/src/output/portfolio_backtest.rs` prints the report; `cs-app/src/artifacts.rs::save_portfolio_backtest_result` writes `--output` (`.json` or `.parquet` with sidecars).
+
 ## Classification legend
 
 - `production`: used by canonical `cs backtest` execution path.
@@ -60,6 +69,7 @@ The table below classifies all audited executable surfaces (entrypoints, orchest
 | `cs-cli/src/commands/portfolio.rs` + `cs-backtest/src/{portfolio,evaluation}/*` | `production` | `cs evaluate`, `cs risk-sweep`, `cs allocate`. |
 | `cs-app/src/run_contract.rs::RecordedRunConfig` | `production` | Serialized run-config metadata payload combining top-level infrastructure fields + flattened `BacktestConfig`. |
 | `cs-cli/src/output/backtest.rs::{display_with_accounting,save}` | `production` | Canonical output path. |
+| `cs-backtest/src/engine/portfolio_execution/*` + `cs-cli/src/output/portfolio_backtest.rs` | `production` | `cs backtest --account-equity`: chronological sized portfolio. |
 | `cs-domain/src/repositories.rs` + `cs-data/src/{custom_file_earnings.rs,earnings_repo.rs,demo_repos.rs}` + `cs-data-finq/src/*` + `cs-data-ib/src/*` + `cs-data-earnings/src/*` | `production` | Domain ports and per-vendor adapter crates wired by `cs-app`. |
 | `cs-cli/src/config/boundary_tests.rs` | `test-support` | Verifies single `BacktestConfig` boundary invariants only in tests. |
 | `cs-cli/tests/demo_smoke.rs` | `test-support` | Demo smoke contract test, not runtime production code. |

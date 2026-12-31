@@ -1,9 +1,9 @@
 # SPEC: Sizing, Portfolio, and Allocation Architecture
 
-- **Status:** Normative Target (Owner-approved 2026-12-30)
+- **Status:** Normative Target (Owner-approved 2026-12-30); R1–R5 done (S01–S05)
 - **Initiative:** [`work/active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/`](../active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/README.md) (Initiative 7 of 7 in [`PROGRAM-review-remediation.md`](PROGRAM-review-remediation.md))
 - **Audit:** [`AUDIT-sizing-and-allocation-architecture.md`](../active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/audits/AUDIT-sizing-and-allocation-architecture.md)
-- **Related ADRs:** ADR-0001 (bounded contexts), ADR-0003 (CLI DTOs), ADR-0008 (capital basis), ADR-0010 (fill policy), ADR-0012 (pure strategy & position axes), ADR-0014 (unified engine and portfolio boundary — to be written in S01)
+- **Related ADRs:** ADR-0001 (bounded contexts), ADR-0003 (CLI DTOs), ADR-0008 (capital basis), ADR-0010 (fill policy), ADR-0012 (pure strategy & position axes), ADR-0014 (unified engine and portfolio boundary)
 
 ---
 

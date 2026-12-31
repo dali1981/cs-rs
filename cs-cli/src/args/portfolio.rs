@@ -42,6 +42,35 @@ impl From<RiskMeasureArg> for UnitRiskMeasure {
     }
 }
 
+impl RiskSweepPolicyArg {
+    /// The library preset at `val`; `flag` names the option in errors.
+    pub fn preset(self, val: f64, flag: &str) -> Result<RiskTargetPolicy> {
+        ensure!(
+            val.is_finite() && val > 0.0,
+            "{flag} values must be finite and > 0, got {val}"
+        );
+        let policy = match self {
+            Self::TargetVol => RiskTargetPolicy::preset_target_vol(val),
+            Self::FixedFractional => {
+                ensure!(
+                    val <= 1.0,
+                    "fixed-fractional {flag} values must be in (0, 1], got {val}"
+                );
+                RiskTargetPolicy::preset_fixed_fractional(val)
+            }
+            Self::BprCapped => {
+                ensure!(
+                    val <= 1.0,
+                    "bpr-capped {flag} values must be in (0, 1], got {val}"
+                );
+                RiskTargetPolicy::preset_bpr_capped(val)
+            }
+        };
+        policy.validate().map_err(anyhow::Error::msg)?;
+        Ok(policy)
+    }
+}
+
 /// Stage 3 portfolio allocation policy selector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum AllocationPolicyArg {
@@ -177,28 +206,7 @@ impl RiskSweepArgs {
             let val: f64 = tok
                 .parse()
                 .with_context(|| format!("invalid target value '{tok}' in --target-grid"))?;
-            ensure!(
-                val.is_finite() && val > 0.0,
-                "--target-grid values must be finite and > 0, got {val}"
-            );
-            let policy = match self.policy {
-                RiskSweepPolicyArg::TargetVol => RiskTargetPolicy::preset_target_vol(val),
-                RiskSweepPolicyArg::FixedFractional => {
-                    ensure!(
-                        val <= 1.0,
-                        "fixed-fractional --target-grid values must be in (0, 1], got {val}"
-                    );
-                    RiskTargetPolicy::preset_fixed_fractional(val)
-                }
-                RiskSweepPolicyArg::BprCapped => {
-                    ensure!(
-                        val <= 1.0,
-                        "bpr-capped --target-grid values must be in (0, 1], got {val}"
-                    );
-                    RiskTargetPolicy::preset_bpr_capped(val)
-                }
-            };
-            policy.validate().map_err(anyhow::Error::msg)?;
+            let policy = self.policy.preset(val, "--target-grid")?;
             out.push(policy);
         }
         ensure!(

@@ -4,7 +4,7 @@
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-sizing-and-allocation-architecture.md`](../audits/AUDIT-sizing-and-allocation-architecture.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings / Follow-ups:** Closes `APP-17`, `APP-18`, [`portfolio-allocator-f64-to-decimal-zero-fallback.md`](../../../review/2026-12-29/portfolio-allocator-f64-to-decimal-zero-fallback.md), and [`pure_signal.rs` hygiene review point](../../../review/2026-12-26/01-cleanup/REVIEW-POINTS.md#points-with-no-initiative)
 - **Depends on:** [`S04`](S04-wire-portfolio-into-engine.md)
-- **Status:** Not started
+- **Status:** Done
 
 ## Goal
 

@@ -227,6 +227,13 @@ impl CommandHandler for EvaluateCommand {
     }
 }
 
+/// Printed under a table when any of its rows left a sized trade unsettled.
+fn unresolved_warning(counts: impl IntoIterator<Item = usize>) -> Option<&'static str> {
+    counts.into_iter().any(|n| n > 0).then_some(
+        "WARNING: some sized trades have unresolved exits (Unres); their P&L is not in these figures",
+    )
+}
+
 /// Handler for `cs risk-sweep`.
 pub struct RiskSweepCommand {
     args: RiskSweepArgs,
@@ -260,6 +267,8 @@ struct RiskSweepRow {
     max_dd: String,
     #[tabled(rename = "SkipLot%")]
     skip_lot: String,
+    #[tabled(rename = "Unres")]
+    unresolved_exits: usize,
     #[tabled(rename = "MVE90")]
     mve90: String,
 }
@@ -313,6 +322,7 @@ impl CommandHandler for RiskSweepCommand {
                     sharpe: output::or_na(p.ann_sharpe, 2, ""),
                     max_dd: format!("{:.2}%", p.max_drawdown_pct),
                     skip_lot: format!("{:.1}%", p.skip_rate_min_lot_pct),
+                    unresolved_exits: p.trades_unresolved_exit,
                     mve90: output::or_na(mve, 0, ""),
                 });
             }
@@ -320,7 +330,11 @@ impl CommandHandler for RiskSweepCommand {
         }
 
         println!("{}", style("Stage 2 Risk-Response Sweep:").bold().green());
+        let warning = unresolved_warning(rows.iter().map(|r| r.unresolved_exits));
         println!("{}", Table::new(rows));
+        if let Some(warning) = warning {
+            println!("{}", style(warning).yellow());
+        }
 
         if let Some(ref out) = self.args.output {
             write_risk_response_curves(&curves, out)?;
@@ -363,6 +377,8 @@ struct StrategyAllocationRow {
     skip_lot: usize,
     #[tabled(rename = "SkipBPR")]
     skip_bpr: usize,
+    #[tabled(rename = "Unres")]
+    unresolved_exits: usize,
 }
 
 #[async_trait]
@@ -492,10 +508,18 @@ impl CommandHandler for AllocateCommand {
                     executed: a.map_or(0, |x| x.trades_executed),
                     skip_lot: a.map_or(0, |x| x.trades_skipped_min_lot),
                     skip_bpr: a.map_or(0, |x| x.trades_skipped_bpr),
+                    unresolved_exits: a.map_or(0, |x| x.trades_unresolved_exit),
                 }
             })
             .collect();
+        let warning = unresolved_warning(
+            rows.iter()
+                .map(|r: &StrategyAllocationRow| r.unresolved_exits),
+        );
         println!("{}", Table::new(rows));
+        if let Some(warning) = warning {
+            println!("{}", style(warning).yellow());
+        }
 
         if let Some(ref out) = self.args.output {
             write_portfolio_allocation_result(&result, out)?;
@@ -1129,5 +1153,13 @@ mod tests {
         assert!(empty_res.is_err());
 
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn unresolved_exits_raise_a_warning_only_when_present() {
+        assert!(unresolved_warning([0, 0]).is_none());
+        assert!(unresolved_warning([0, 1])
+            .unwrap()
+            .contains("unresolved exits"));
     }
 }

@@ -3,7 +3,10 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use cs_domain::portfolio::{PortfolioAllocationResult, PureSignalReport, RiskResponseCurve};
+use cs_domain::portfolio::{
+    EquityCurvePoint, PortfolioAllocationResult, PortfolioRealizedMetrics, PureSignalReport,
+    RebalanceWeightRecord, RiskResponseCurve,
+};
 use polars::prelude::*;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
@@ -11,7 +14,7 @@ use serde::Serialize;
 
 use super::{validate_output_extension, write_atomic, write_parquet_atomic, ArtifactError, Result};
 
-fn dec_to_f64(d: Decimal, field: &str) -> Result<f64> {
+pub(super) fn dec_to_f64(d: Decimal, field: &str) -> Result<f64> {
     let val = d
         .to_f64()
         .ok_or_else(|| parse_err!("non-representable Decimal for {field}: {d}"))?;
@@ -26,7 +29,7 @@ fn opt_dec_to_f64(d: Option<Decimal>, field: &str) -> Result<Option<f64>> {
     }
 }
 
-fn derived_sibling_path(base: &Path, suffix: &str) -> Result<PathBuf> {
+pub(super) fn derived_sibling_path(base: &Path, suffix: &str) -> Result<PathBuf> {
     let stem = base
         .file_stem()
         .and_then(|s| s.to_str())
@@ -603,6 +606,7 @@ pub fn write_risk_response_curves(curves: &[RiskResponseCurve], output_path: &Pa
     let mut worst_day_pct = Vec::new();
     let mut trades_evaluated = Vec::new();
     let mut trades_executed = Vec::new();
+    let mut trades_unresolved_exit = Vec::new();
     let mut skip_rate_min_lot_pct = Vec::new();
     let mut skip_rate_bpr_pct = Vec::new();
     let mut mean_contracts = Vec::new();
@@ -638,6 +642,7 @@ pub fn write_risk_response_curves(curves: &[RiskResponseCurve], output_path: &Pa
             worst_day_pct.push(p.worst_day_pct);
             trades_evaluated.push(p.trades_evaluated as u64);
             trades_executed.push(p.trades_executed as u64);
+            trades_unresolved_exit.push(p.trades_unresolved_exit as u64);
             skip_rate_min_lot_pct.push(p.skip_rate_min_lot_pct);
             skip_rate_bpr_pct.push(p.skip_rate_bpr_pct);
             mean_contracts.push(p.mean_contracts);
@@ -667,6 +672,7 @@ pub fn write_risk_response_curves(curves: &[RiskResponseCurve], output_path: &Pa
         Series::new("worst_day_pct", worst_day_pct),
         Series::new("trades_evaluated", trades_evaluated),
         Series::new("trades_executed", trades_executed),
+        Series::new("trades_unresolved_exit", trades_unresolved_exit),
         Series::new("skip_rate_min_lot_pct", skip_rate_min_lot_pct),
         Series::new("skip_rate_bpr_pct", skip_rate_bpr_pct),
         Series::new("mean_contracts", mean_contracts),
@@ -680,7 +686,7 @@ pub fn write_risk_response_curves(curves: &[RiskResponseCurve], output_path: &Pa
 }
 
 #[derive(Serialize)]
-struct RebalanceWeightJsonRow {
+pub(super) struct RebalanceWeightJsonRow {
     rebalance_date: String,
     window_end_exclusive: Option<String>,
     n_observations: usize,
@@ -690,7 +696,7 @@ struct RebalanceWeightJsonRow {
 }
 
 #[derive(Serialize)]
-struct RealizedMetricsJson {
+pub(super) struct RealizedMetricsJson {
     total_return_pct: f64,
     cagr: Option<f64>,
     ann_vol: Option<f64>,
@@ -701,6 +707,38 @@ struct RealizedMetricsJson {
     worst_day_pct: Option<f64>,
     mean_bpr_util_pct: f64,
     peak_bpr_util_pct: f64,
+}
+
+impl From<&RebalanceWeightRecord> for RebalanceWeightJsonRow {
+    fn from(r: &RebalanceWeightRecord) -> Self {
+        Self {
+            rebalance_date: r.rebalance_date.format("%Y-%m-%d").to_string(),
+            window_end_exclusive: r
+                .window_end_exclusive
+                .map(|d| d.format("%Y-%m-%d").to_string()),
+            n_observations: r.n_observations,
+            diversification_ratio: r.diversification_ratio,
+            cash_weight: r.cash_weight,
+            weights: r.weights.clone(),
+        }
+    }
+}
+
+impl From<&PortfolioRealizedMetrics> for RealizedMetricsJson {
+    fn from(rm: &PortfolioRealizedMetrics) -> Self {
+        Self {
+            total_return_pct: rm.total_return_pct,
+            cagr: rm.cagr,
+            ann_vol: rm.ann_vol,
+            ann_sharpe: rm.ann_sharpe,
+            sortino: rm.sortino,
+            calmar: rm.calmar,
+            max_drawdown_pct: rm.max_drawdown_pct,
+            worst_day_pct: rm.worst_day_pct,
+            mean_bpr_util_pct: rm.mean_bpr_util_pct,
+            peak_bpr_util_pct: rm.peak_bpr_util_pct,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -723,32 +761,8 @@ pub fn write_portfolio_allocation_result(
     if !is_parquet {
         let payload = PortfolioAllocationJson {
             report: rep,
-            rebalance_history: result
-                .rebalance_history
-                .iter()
-                .map(|r| RebalanceWeightJsonRow {
-                    rebalance_date: r.rebalance_date.format("%Y-%m-%d").to_string(),
-                    window_end_exclusive: r
-                        .window_end_exclusive
-                        .map(|d| d.format("%Y-%m-%d").to_string()),
-                    n_observations: r.n_observations,
-                    diversification_ratio: r.diversification_ratio,
-                    cash_weight: r.cash_weight,
-                    weights: r.weights.clone(),
-                })
-                .collect(),
-            realized_metrics: RealizedMetricsJson {
-                total_return_pct: rm.total_return_pct,
-                cagr: rm.cagr,
-                ann_vol: rm.ann_vol,
-                ann_sharpe: rm.ann_sharpe,
-                sortino: rm.sortino,
-                calmar: rm.calmar,
-                max_drawdown_pct: rm.max_drawdown_pct,
-                worst_day_pct: rm.worst_day_pct,
-                mean_bpr_util_pct: rm.mean_bpr_util_pct,
-                peak_bpr_util_pct: rm.peak_bpr_util_pct,
-            },
+            rebalance_history: result.rebalance_history.iter().map(Into::into).collect(),
+            realized_metrics: rm.into(),
         };
         let json = serde_json::to_vec_pretty(&payload)?;
         write_atomic(output_path, json)?;
@@ -816,6 +830,7 @@ pub fn write_portfolio_allocation_result(
     let mut sl_exec = Vec::new();
     let mut sl_skip_lot = Vec::new();
     let mut sl_skip_bpr = Vec::new();
+    let mut sl_unresolved = Vec::new();
     for s in &rep.screening_outcomes {
         let w = rep
             .weights
@@ -846,6 +861,7 @@ pub fn write_portfolio_allocation_result(
         sl_exec.push(a.map_or(0, |x| x.trades_executed as u64));
         sl_skip_lot.push(a.map_or(0, |x| x.trades_skipped_min_lot as u64));
         sl_skip_bpr.push(a.map_or(0, |x| x.trades_skipped_bpr as u64));
+        sl_unresolved.push(a.map_or(0, |x| x.trades_unresolved_exit as u64));
     }
     let mut strategies_df = DataFrame::new(vec![
         Series::new("strategy_id", sl_id),
@@ -863,6 +879,7 @@ pub fn write_portfolio_allocation_result(
         Series::new("trades_executed", sl_exec),
         Series::new("trades_skipped_min_lot", sl_skip_lot),
         Series::new("trades_skipped_bpr", sl_skip_bpr),
+        Series::new("trades_unresolved_exit", sl_unresolved),
     ])?;
     write_parquet_atomic(
         &mut strategies_df,
@@ -948,6 +965,18 @@ pub fn write_portfolio_allocation_result(
     )?;
 
     // Sidecar 4: daily equity & BPR curve
+    write_equity_curve_parquet(
+        &rep.equity_curve,
+        &derived_sibling_path(output_path, "equity_curve")?,
+    )?;
+
+    Ok(())
+}
+
+pub(super) fn write_equity_curve_parquet(
+    equity_curve: &[EquityCurvePoint],
+    output_path: &Path,
+) -> Result<()> {
     let mut eq_date = Vec::new();
     let mut eq_val = Vec::new();
     let mut eq_ret = Vec::new();
@@ -955,7 +984,7 @@ pub fn write_portfolio_allocation_result(
     let mut eq_open = Vec::new();
     let mut eq_bpr = Vec::new();
     let mut eq_bpr_pct = Vec::new();
-    for pt in &rep.equity_curve {
+    for pt in equity_curve {
         eq_date.push(pt.date.format("%Y-%m-%d").to_string());
         eq_val.push(dec_to_f64(pt.equity, "equity")?);
         eq_ret.push(pt.daily_return);
@@ -973,10 +1002,5 @@ pub fn write_portfolio_allocation_result(
         Series::new("bpr_used", eq_bpr),
         Series::new("bpr_utilization_pct", eq_bpr_pct),
     ])?;
-    write_parquet_atomic(
-        &mut eq_df,
-        &derived_sibling_path(output_path, "equity_curve")?,
-    )?;
-
-    Ok(())
+    write_parquet_atomic(&mut eq_df, output_path)
 }

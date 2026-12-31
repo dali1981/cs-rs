@@ -53,6 +53,8 @@
   - `unit_net_pnl` / `unit_pnl` duplicated at `pure_signal.rs:345`, `portfolio_allocator.rs:1106`, and `risk_target.rs:904,935`.
 
 ### F3 — Silent `f64 -> Decimal` & Cost-Stress Fallbacks (Confirmed Live + 2 Additional Sites Found)
+
+**Resolved by S01** (see [`S01-plan.md`](../sessions/S01-plan.md)) and guarded in S05; the lines below describe the code before it.
 1. `cs-backtest/src/investment/portfolio_allocator.rs:1049` — `Decimal::try_from(w).unwrap_or(Decimal::ZERO)`
 2. `cs-backtest/src/investment/portfolio_allocator.rs:1224` — `Decimal::try_from(sw.weight).unwrap_or(Decimal::ZERO)`
 3. `cs-backtest/src/investment/portfolio_allocator.rs:1314` — `Decimal::try_from(w_s).unwrap_or(Decimal::ZERO)`
@@ -62,6 +64,8 @@
 7. `cs-backtest/src/investment/risk_target.rs:914-922` *(new live finding)* — `scale_unit_pnl_for_history` swallows `stress_round_trip_cost_for_contracts` errors via `.map_or(unit_net_realized, ...)`.
 
 ### F4 — Ex-Post vs. Entry-Only Hygiene Flags in `pure_signal.rs` (Confirmed Live)
+
+**Resolved by S01** (see [`S01-plan.md`](../sessions/S01-plan.md)); the lines below describe the code before it.
 - `cs-backtest/src/investment/pure_signal.rs:62` calls `cs_position::sizing::hygiene_flags_for_snapshot` (`cs-position/src/sizing/unit_risk.rs:252`), which inspects exit-derived fields (`NonFinitePnl`, `compute_min_capital_floor` using peak BPR & realized hedge capital, `has_static_arb_violation`).
 - `risk_target.rs:730` and `portfolio_allocator.rs:1363` call `entry_hygiene_flags_for_snapshot` (`cs-position/src/sizing/unit_risk.rs:302`), which is strictly entry-observable.
 - `portfolio_allocator.rs` calls `PureSignalEvaluator` only on strictly closed trades (`exit_date < rebalance_date`), so no look-ahead occurs. Owner confirmed (D3) that this separation is intentional and must be explicitly documented and tested.
@@ -76,5 +80,7 @@
   - Docs (2+): `README.md`, `docs/architecture/bounded-context-map.md`, `docs/execution_paths.md`.
 
 ### F6 — Engine Architecture Gap (Path 2 Target)
+
+**Resolved by S04** (engine) **and S05** (command line); the lines below describe the code before them.
 - `cs-backtest/src/engine/matrix/mod.rs:141-145` executes all filtered events in parallel via `BatchRunner::try_run`, calling `EventExecutionContext::execute_event_across_vehicles` (`event_execution.rs:42-336`), which couples entry preparation/pricing (`prepare` → `passes_market_rules` → `build_trade` → `price_entry_with_fill_policy` → `validate_structured_entry`) directly to full position lifecycle (`simulate_and_finalize_trade`).
 - Separating entry preparation/pricing at `entry_time` from position lifecycle simulation enables a chronological timestamp loop in `cs-backtest/src/engine/` that drives `Portfolio` step-by-step on historical data (and exposes the exact seam needed for live/paper feeds).

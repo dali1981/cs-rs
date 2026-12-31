@@ -59,6 +59,21 @@ impl Default for RiskTargetConfig {
 }
 
 impl RiskTargetConfig {
+    /// The defaults for `policy`, with the unit risk measure that policy sizes on.
+    pub fn default_for_policy(policy: RiskTargetPolicy) -> Self {
+        let unit_risk_measure = match policy {
+            RiskTargetPolicy::TargetAnnualizedVol { .. } => UnitRiskMeasure::BsStressLoss,
+            RiskTargetPolicy::FixedFractionalRisk { .. } | RiskTargetPolicy::BprCapped { .. } => {
+                UnitRiskMeasure::MaxLossOrMargin
+            }
+        };
+        Self {
+            policy,
+            unit_risk_measure,
+            ..Self::default()
+        }
+    }
+
     pub fn validate(&self) -> Result<(), PortfolioError> {
         self.policy
             .validate()

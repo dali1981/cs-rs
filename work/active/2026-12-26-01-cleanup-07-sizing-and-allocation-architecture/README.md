@@ -2,7 +2,7 @@
 
 **Where it came from:** The [codebase review of 2026-12-26](../../review/2026-12-26/01-cleanup/00-INDEX.md). It was split on 2026-12-27 from the initiative on [one execution path](../../archived/2026-12-26-01-cleanup-03-one-execution-path/README.md). See [what the review found and who handles it](../../review/2026-12-26/01-cleanup/REVIEW-POINTS.md).
 
-- **State:** `active` (`work/active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/`, branch `refactor/sizing-and-allocation-architecture`) — `S01` Done; `S02` Done; `S03` Done; `S04` Done; `S05` ready for `plan`
+- **State:** `active` (`work/active/2026-12-26-01-cleanup-07-sizing-and-allocation-architecture/`, branch `refactor/sizing-and-allocation-architecture`) — `S01` Done; `S02` Done; `S03` Done; `S04` Done; `S05` Done
 - **Program:** [`PROGRAM-review-remediation.md`](../../specs/PROGRAM-review-remediation.md) — **Initiative 7 of 7** (2026-12-26 codebase review remediation; split from Initiative 3 on 2026-12-27)
 - **Starts after:** [`06-nothing-stale`](../../archived/2026-12-26-01-cleanup-06-nothing-stale/README.md) (archived)
 - **Spec:** [`SPEC-sizing-and-allocation-architecture.md`](../../specs/SPEC-sizing-and-allocation-architecture.md)
@@ -27,9 +27,9 @@ Align the architecture around one trading engine (backtest = historical feed; li
 
 | ID / Source | Severity | Title | Live Status | Report |
 |---|---|---|---|---|
-| `APP-17` | High | Two capital ledgers (`RiskTargetSimulator::simulate` vs. `simulate_unified_ledger`), duplicate batch sizing, `scale_trade_pnl`, and `can_use_marks` | Confirmed live ([audit](audits/AUDIT-sizing-and-allocation-architecture.md)) | [05-application](../../review/2026-12-26/01-cleanup/05-application-layer-usecases-and-data-adapters.md#L359) |
+| `APP-17` | High | Two capital ledgers (`RiskTargetSimulator::simulate` vs. `simulate_unified_ledger`), duplicate batch sizing, `scale_trade_pnl`, and `can_use_marks` | Done in [S02](sessions/S02-plan.md) ([audit](audits/AUDIT-sizing-and-allocation-architecture.md)) | [05-application](../../review/2026-12-26/01-cleanup/05-application-layer-usecases-and-data-adapters.md#L359) |
 | `APP-18` (remainder) | Medium | God files in `cs-backtest/src/investment/` (`portfolio_allocator.rs` 2,325 LOC, `risk_target.rs` 2,000 LOC, `pure_signal.rs` 1,522 LOC) | Done in [S03](sessions/S03-plan.md) ([audit](audits/AUDIT-sizing-and-allocation-architecture.md)) | [05-application](../../review/2026-12-26/01-cleanup/05-application-layer-usecases-and-data-adapters.md#L365) |
-| Triaged 2026-12-29 | Medium | Silent `f64 -> Decimal` zero/fallback conversions (6 sites + 1 cost-stress `.map_or`) | Confirmed live ([audit](audits/AUDIT-sizing-and-allocation-architecture.md)) | [portfolio-allocator-f64-to-decimal-zero-fallback.md](../../review/2026-12-29/portfolio-allocator-f64-to-decimal-zero-fallback.md) |
+| Triaged 2026-12-29 | Medium | Silent `f64 -> Decimal` zero/fallback conversions (6 sites + 1 cost-stress `.map_or`) | Done in [S01](sessions/S01-plan.md) ([audit](audits/AUDIT-sizing-and-allocation-architecture.md)) | [portfolio-allocator-f64-to-decimal-zero-fallback.md](../../review/2026-12-29/portfolio-allocator-f64-to-decimal-zero-fallback.md) |
 | Triaged 2026-12-29 | Low | Confirm/separate ex-post exit-info hygiene flags in `pure_signal.rs` vs. causal entry-only flags | Confirmed live & settled (`D3`) | [04-strategy-and-position.md](../../review/2026-12-26/01-cleanup/04-strategy-and-position.md#causality-and-look-ahead) |
 
 ## Sessions

@@ -60,6 +60,7 @@ macro_rules! ensure {
 mod atm_iv;
 mod matrix;
 mod portfolio;
+mod portfolio_backtest;
 
 pub use atm_iv::{write_atm_iv_parquet, write_minute_aligned_iv_parquet};
 pub use matrix::{
@@ -69,6 +70,7 @@ pub use matrix::{
 pub use portfolio::{
     write_portfolio_allocation_result, write_pure_signal_reports, write_risk_response_curves,
 };
+pub use portfolio_backtest::{write_portfolio_backtest_result, PortfolioBacktestArtifact};
 
 /// Write `contents` to `path` through a temporary file in the same directory and a rename, so a
 /// failed write never leaves a half-written file where the previous results were.

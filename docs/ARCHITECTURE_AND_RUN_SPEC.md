@@ -76,6 +76,10 @@ The run lifecycle is intentionally split into four phases.
 - Terminal summary and metrics are emitted via `BacktestOutputHandler::display_with_accounting` (`cs-cli/src/output/backtest.rs`).
 - Optional persisted output is emitted with `BacktestOutputHandler::save` (`--output`), embedding `RecordedRunConfig` (`cs-app/src/run_contract.rs`) as `run_config`.
 
+### Chronological portfolio mode
+
+`cs backtest --account-equity <DOLLARS>` sizes trades through one causal `Portfolio` (ADR-0014) instead of running each at one contract. Optional: `--sizing-policy` with `--target-risk`, `--risk-measure`, `--daily-marks`, `--option-only`; each fails without `--account-equity`. With it, `--return-basis` (or a non-default `[metrics] return_basis`), attribution and realized-vol tracking are rejected. The run is serial across timestamps, records `parallel: false`, goes through `run_portfolio_backtest` (`cs-app/src/run.rs`), prints `cs-cli/src/output/portfolio_backtest.rs` and saves `.json` or `.parquet` (`cs-app/src/artifacts.rs`). Unresolved exits are reported, never counted as zero P&L.
+
 ## Config Contract
 
 The runtime contract is a layered config that materializes into:

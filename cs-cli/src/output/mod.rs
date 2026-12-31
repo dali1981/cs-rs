@@ -1,9 +1,11 @@
 //! Output handling for displaying and saving results
 
 pub mod backtest;
+pub mod portfolio_backtest;
 
 pub use backtest::BacktestOutputHandler;
 pub use cs_app::artifacts::write_atomic;
+pub use portfolio_backtest::PortfolioBacktestOutputHandler;
 
 use std::path::Path;
 
