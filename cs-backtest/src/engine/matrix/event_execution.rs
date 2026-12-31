@@ -3,21 +3,23 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use cs_domain::strike_selection::ExpirationCriteria;
 use cs_domain::{
-    EquityDataRepository, ExpirySchedule, OptionDataPorts, ReadFailure, StructuredTrade,
-    StructuredTradeResult, SurfaceFeatureSnapshot, TradableEvent,
+    EarningsEvent, EquityDataRepository, ExpirySchedule, OptionDataPorts, ReadFailure,
+    StructuredTrade, StructuredTradeResult, SurfaceFeatureSnapshot, TradableEvent,
 };
 use cs_position::{validate_structured_entry, ExecutionConfig};
 use cs_pricing::composite_pricer::CompositePricer;
 use cs_pricing::composite_pricer::CompositePricing;
+use cs_strategy::market_snapshot::PreparedData;
 use cs_strategy::selection::StrikeSelector;
 use cs_strategy::{
     extract_surface_features, ComposedStrategy, EntryMetrics, SignalSpec, StrategyContext,
     VehicleBuilder, VehicleSpec,
 };
 
+use crate::backtest_use_case::TradeGenerationError;
 use crate::runner::{
     drop_error, entry_price_per_contract, passes_market_rules, passes_trade_rules,
     prepare_density_entry_window, price_entry_with_fill_policy, simulate_and_finalize_trade,
@@ -25,9 +27,27 @@ use crate::runner::{
 };
 use crate::trade_simulator::{PrepareError, TradeSimulator};
 
+/// One vehicle's priced entry, ready to size or simulate.
+pub(crate) struct PreparedEntryCandidate {
+    pub(crate) vehicle_id: String,
+    pub(crate) event: EarningsEvent,
+    pub(crate) entry_time: DateTime<Utc>,
+    pub(crate) exit_time: DateTime<Utc>,
+    pub(crate) data: Arc<PreparedData>,
+    pub(crate) trade: StructuredTrade,
+    pub(crate) entry_pricing: CompositePricing,
+    pub(crate) entry_surface_time: Option<DateTime<Utc>>,
+    pub(crate) surface_features: SurfaceFeatureSnapshot,
+}
+
+pub(crate) struct PreparedEventEntries {
+    pub(crate) candidates: Vec<PreparedEntryCandidate>,
+    pub(crate) dropped: Vec<(String, TradeGenerationError)>,
+}
+
 /// What every event's execution reads, shared across worker threads.
-pub(super) struct EventExecutionContext {
-    pub(super) signal: SignalSpec,
+pub(crate) struct EventExecutionContext {
+    pub(crate) signal: SignalSpec,
     pub(super) vehicles: Vec<VehicleSpec>,
     pub(super) entry_metrics_strategy: Option<ComposedStrategy>,
     pub(super) pricer: CompositePricer,
@@ -40,10 +60,12 @@ pub(super) struct EventExecutionContext {
 }
 
 impl EventExecutionContext {
-    pub(super) async fn execute_event_across_vehicles(
+    /// Entry preparation for one event, reading nothing after `entry_time`: market snapshot,
+    /// market rules, strikes, entry pricing and entry checks.
+    pub(crate) async fn prepare_event_entries(
         &self,
         tradable: TradableEvent,
-    ) -> Result<Vec<(String, TradeExecutionOutcome<StructuredTradeResult>)>, ReadFailure> {
+    ) -> Result<PreparedEventEntries, ReadFailure> {
         let EventExecutionContext {
             signal,
             vehicles,
@@ -71,33 +93,21 @@ impl EventExecutionContext {
 
         // 1. Prepare market snapshot ONCE per event.
         let data = match simulator.prepare().await {
-            Ok(data) => data,
+            Ok(data) => Arc::new(data),
             Err(PrepareError::Repository(rf)) => return Err(rf),
             Err(err) => {
-                let details = err.to_string();
-                return Ok(vehicles
-                    .iter()
-                    .map(|v| {
-                        (
-                            v.id.clone(),
-                            TradeExecutionOutcome::Dropped(drop_error(
-                                event,
-                                "NO_MARKET_DATA",
-                                details.clone(),
-                                "data",
-                            )),
-                        )
-                    })
-                    .collect::<Vec<_>>());
+                return Ok(self.drop_all(drop_error(
+                    event,
+                    "NO_MARKET_DATA",
+                    err.to_string(),
+                    "data",
+                )));
             }
         };
 
         // 2. Evaluate signal market rules ONCE per event.
         if let Err(error) = passes_market_rules(&signal.rules, event, &data) {
-            return Ok(vehicles
-                .iter()
-                .map(|v| (v.id.clone(), TradeExecutionOutcome::Dropped(error.clone())))
-                .collect::<Vec<_>>());
+            return Ok(self.drop_all(error));
         }
 
         // 3. Precompute optional FillPolicy::Density long-window snapshot ONCE per event.
@@ -113,12 +123,7 @@ impl EventExecutionContext {
         {
             Ok(window) => window,
             Err(StepError::Fatal(rf)) => return Err(rf),
-            Err(StepError::Drop(error)) => {
-                return Ok(vehicles
-                    .iter()
-                    .map(|v| (v.id.clone(), TradeExecutionOutcome::Dropped(error.clone())))
-                    .collect::<Vec<_>>());
-            }
+            Err(StepError::Drop(error)) => return Ok(self.drop_all(error)),
         };
         let active_surface = match &density_window {
             None => Some(&data.surface),
@@ -138,21 +143,12 @@ impl EventExecutionContext {
         let resolved_expiries = match VehicleBuilder::resolve_expiries(&strat_ctx, expiries) {
             Ok(resolved) => resolved,
             Err(err) => {
-                let details = err.to_string();
-                return Ok(vehicles
-                    .iter()
-                    .map(|v| {
-                        (
-                            v.id.clone(),
-                            TradeExecutionOutcome::Dropped(drop_error(
-                                event,
-                                "SELECTION_FAILED",
-                                details.clone(),
-                                "selection",
-                            )),
-                        )
-                    })
-                    .collect::<Vec<_>>());
+                return Ok(self.drop_all(drop_error(
+                    event,
+                    "SELECTION_FAILED",
+                    err.to_string(),
+                    "selection",
+                )));
             }
         };
 
@@ -160,7 +156,8 @@ impl EventExecutionContext {
             (Option<NaiveDate>, Option<NaiveDate>),
             SurfaceFeatureSnapshot,
         > = HashMap::new();
-        let mut outcomes = Vec::with_capacity(vehicles.len());
+        let mut candidates = Vec::with_capacity(vehicles.len());
+        let mut dropped = Vec::new();
 
         for vehicle in vehicles {
             let trade = match VehicleBuilder::build_trade_with_expiries(
@@ -171,14 +168,9 @@ impl EventExecutionContext {
             ) {
                 Ok(trade) => trade,
                 Err(err) => {
-                    outcomes.push((
+                    dropped.push((
                         vehicle.id.clone(),
-                        TradeExecutionOutcome::Dropped(drop_error(
-                            event,
-                            "SELECTION_FAILED",
-                            err.to_string(),
-                            "selection",
-                        )),
+                        drop_error(event, "SELECTION_FAILED", err.to_string(), "selection"),
                     ));
                     continue;
                 }
@@ -229,27 +221,22 @@ impl EventExecutionContext {
                 Ok(priced) => priced,
                 Err(StepError::Fatal(rf)) => return Err(rf),
                 Err(StepError::Drop(error)) => {
-                    outcomes.push((vehicle.id.clone(), TradeExecutionOutcome::Dropped(error)));
+                    dropped.push((vehicle.id.clone(), error));
                     continue;
                 }
             };
 
             if let Err(err) = validate_structured_entry(&trade, &entry_pricing, exec_config) {
-                outcomes.push((
+                dropped.push((
                     vehicle.id.clone(),
-                    TradeExecutionOutcome::Dropped(drop_error(
-                        event,
-                        "ENTRY_VALIDATION_FAILED",
-                        err.to_string(),
-                        "entry",
-                    )),
+                    drop_error(event, "ENTRY_VALIDATION_FAILED", err.to_string(), "entry"),
                 ));
                 continue;
             }
 
             let entry_price = entry_price_per_contract(&entry_pricing);
             if let Err(error) = passes_trade_rules(&signal.rules, event, entry_price) {
-                outcomes.push((vehicle.id.clone(), TradeExecutionOutcome::Dropped(error)));
+                dropped.push((vehicle.id.clone(), error));
                 continue;
             }
 
@@ -259,49 +246,107 @@ impl EventExecutionContext {
                     iv_ratio_entry: entry_iv_ratio_from_pricing(&trade, &entry_pricing),
                 };
                 if let Err(rej) = strategy.check_entry_metrics(&metrics) {
-                    outcomes.push((
+                    dropped.push((
                         vehicle.id.clone(),
-                        TradeExecutionOutcome::Dropped(drop_error(
-                            event,
-                            rej.reason,
-                            rej.details,
-                            rej.phase,
-                        )),
+                        drop_error(event, rej.reason, rej.details, rej.phase),
                     ));
                     continue;
                 }
             }
 
-            let structure_kind = trade.structure_kind();
-            let outcome = simulate_and_finalize_trade(
-                trade.clone(),
-                pricer,
-                entry_pricing,
-                entry_surface_time,
-                &data,
-                options.clone(),
-                Arc::clone(equity_repo),
-                exec_config,
-                event,
+            candidates.push(PreparedEntryCandidate {
+                vehicle_id: vehicle.id.clone(),
+                event: tradable.event.clone(),
                 entry_time,
                 exit_time,
-                structure_kind,
-            )
-            .await?;
-
-            let outcome = match outcome {
-                TradeExecutionOutcome::Executed(mut result) => {
-                    result.signal_name = signal.name.clone();
-                    result.surface_features = surface_features;
-                    TradeExecutionOutcome::Executed(result)
-                }
-                other => other,
-            };
-
-            outcomes.push((vehicle.id.clone(), outcome));
+                data: Arc::clone(&data),
+                trade,
+                entry_pricing,
+                entry_surface_time,
+                surface_features,
+            });
         }
 
-        Ok::<_, ReadFailure>(outcomes)
+        Ok(PreparedEventEntries {
+            candidates,
+            dropped,
+        })
+    }
+
+    /// Run one prepared entry through hedging, exit pricing and finalization.
+    pub(crate) async fn simulate_prepared_entry(
+        &self,
+        candidate: PreparedEntryCandidate,
+    ) -> Result<TradeExecutionOutcome<StructuredTradeResult>, ReadFailure> {
+        let PreparedEntryCandidate {
+            vehicle_id: _,
+            event,
+            entry_time,
+            exit_time,
+            data,
+            trade,
+            entry_pricing,
+            entry_surface_time,
+            surface_features,
+        } = candidate;
+        let structure_kind = trade.structure_kind();
+        let outcome = simulate_and_finalize_trade(
+            trade,
+            &self.pricer,
+            entry_pricing,
+            entry_surface_time,
+            &data,
+            self.options.clone(),
+            Arc::clone(&self.equity_repo),
+            &self.exec_config,
+            &event,
+            entry_time,
+            exit_time,
+            structure_kind,
+        )
+        .await?;
+
+        Ok(match outcome {
+            TradeExecutionOutcome::Executed(mut result) => {
+                result.signal_name = self.signal.name.clone();
+                result.surface_features = surface_features;
+                TradeExecutionOutcome::Executed(result)
+            }
+            dropped @ TradeExecutionOutcome::Dropped(_) => dropped,
+        })
+    }
+
+    pub(super) async fn execute_event_across_vehicles(
+        &self,
+        tradable: TradableEvent,
+    ) -> Result<Vec<(String, TradeExecutionOutcome<StructuredTradeResult>)>, ReadFailure> {
+        let PreparedEventEntries {
+            candidates,
+            dropped,
+        } = self.prepare_event_entries(tradable).await?;
+        let mut outcomes: Vec<_> = dropped
+            .into_iter()
+            .map(|(id, error)| (id, TradeExecutionOutcome::Dropped(error)))
+            .collect();
+        for candidate in candidates {
+            let vehicle_id = candidate.vehicle_id.clone();
+            let outcome = self.simulate_prepared_entry(candidate).await?;
+            outcomes.push((vehicle_id, outcome));
+        }
+        // Report in vehicle order, whichever phase decided each one.
+        outcomes.sort_by_key(|(id, _)| self.vehicles.iter().position(|v| v.id == *id));
+        Ok(outcomes)
+    }
+
+    fn drop_all(&self, error: TradeGenerationError) -> PreparedEventEntries {
+        PreparedEventEntries {
+            candidates: Vec::new(),
+            dropped: self
+                .vehicles
+                .iter()
+                .map(|v| (v.id.clone(), error.clone()))
+                .collect(),
+        }
     }
 }
 

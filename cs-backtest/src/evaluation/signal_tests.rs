@@ -544,9 +544,11 @@ fn exit_side_hygiene_flag_audits_in_stage1_without_leaking_into_causal_sizing() 
     assert_eq!(report.hygiene_audit.excluded_trades, 1);
     assert_eq!(report.hygiene_audit.clean_trades, 0);
 
-    assert!(
-        cs_position::sizing::entry_hygiene_flags_for_snapshot(&snap, Decimal::from(50)).is_empty()
-    );
+    assert!(cs_position::sizing::entry_hygiene_flags_for_snapshot(
+        &snap.to_entry_snapshot(),
+        Decimal::from(50)
+    )
+    .is_empty());
 
     let out = crate::portfolio::RiskTargetSimulator::default()
         .simulate(

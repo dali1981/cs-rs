@@ -20,6 +20,10 @@ pub use config::{
 pub use backtest_use_case::{
     BacktestError, BacktestResult, BacktestUseCase, TradeGenerationError, TradeResultMethods,
 };
+pub use engine::{
+    PortfolioAllocationMode, PortfolioBacktestResult, PortfolioExecutionConfig,
+    PortfolioStrategyStream,
+};
 pub use matrix::MatrixBacktestResult;
 pub use reporting::{BprMetricsSummary, MatrixSummary, VehicleMatrixSummary};
 pub use trade_view::{LegExecutionView, TradeResultView};

@@ -8,9 +8,9 @@ use super::pnl::{can_use_marks, scale_trade_pnl, unit_daily_mtm, TradeCostOverri
 use super::schedule::SnapshotSchedule;
 use chrono::{DateTime, NaiveDate, Utc};
 use cs_domain::portfolio::{
-    CostStressSpec, EntryOrdering, EquityCurvePoint, RebalanceWeightRecord, RiskTargetPolicy,
-    SizedTradeRecord, SizingDecision, SkipReason, StrategyWeight, TradeUnitSnapshot,
-    UnitRiskMeasure,
+    CostStressSpec, EntryOrdering, EntryUnitSnapshot, EquityCurvePoint, RebalanceWeightRecord,
+    RiskTargetPolicy, SizedTradeRecord, SizingDecision, SkipReason, StrategyWeight,
+    TradeUnitSnapshot, UnitRiskMeasure, UnresolvedExitRecord,
 };
 use cs_domain::{DailyMarkSnapshot, TradingCalendar};
 use cs_position::sizing::{
@@ -18,7 +18,7 @@ use cs_position::sizing::{
 };
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) struct PortfolioConfig {
     pub unit_risk_measure: UnitRiskMeasure,
@@ -65,9 +65,19 @@ pub(crate) enum EntryBudgetPolicy<'a> {
     },
 }
 
-pub(crate) struct PlannedStrategyEntry<'a> {
+pub(crate) struct PlannedStrategyEntry {
     pub strategy_id: String,
-    pub sized: SizedEntry<'a>,
+    pub sized: SizedEntry,
+}
+
+/// Why a sized position's lifecycle failed, as reported by the engine.
+pub(crate) struct UnresolvedExitInput {
+    pub symbol: String,
+    pub vehicle_id: String,
+    pub scheduled_exit_time: DateTime<Utc>,
+    pub reason: String,
+    pub details: Option<String>,
+    pub phase: String,
 }
 
 #[derive(Default)]
@@ -76,6 +86,7 @@ pub(crate) struct StrategyLedgerStats {
     pub trades_executed: usize,
     pub trades_skipped_min_lot: usize,
     pub trades_skipped_bpr: usize,
+    pub trades_unresolved_exit: usize,
 }
 
 pub(crate) struct PortfolioRunOutput {
@@ -84,6 +95,7 @@ pub(crate) struct PortfolioRunOutput {
     pub sized_trades: Vec<SizedTradeRecord>,
     pub decisions: Vec<SizingDecision>,
     pub strategy_stats: BTreeMap<String, StrategyLedgerStats>,
+    pub unresolved_exits: Vec<UnresolvedExitRecord>,
 }
 
 struct OpenPosition {
@@ -92,11 +104,19 @@ struct OpenPosition {
     contracts: u32,
     capital_committed: Decimal,
     risk_committed: Option<f64>,
-    scaled_net_pnl: Decimal,
-    cum_mtm_booked: Decimal,
-    /// `Some` only when the marks are usable under the hedge setting.
-    daily_marks: Option<Vec<DailyMarkSnapshot>>,
-    mark_cursor: usize,
+    settlement: PositionSettlement,
+}
+
+enum PositionSettlement {
+    Resolved {
+        scaled_net_pnl: Decimal,
+        cum_mtm_booked: Decimal,
+        /// `Some` only when the marks are usable under the hedge setting.
+        daily_marks: Option<Vec<DailyMarkSnapshot>>,
+        mark_cursor: usize,
+    },
+    /// The lifecycle failed: capital stays reserved until the scheduled exit, with no P&L.
+    UnresolvedExit,
 }
 
 /// One capital pool shared by one or more strategies, advanced one event at a time.
@@ -110,11 +130,12 @@ pub(crate) struct Portfolio {
     open_positions: BTreeMap<String, OpenPosition>,
     /// Causal history covers ALL entry-eligible trades, executed or not, so small-equity skips
     /// neither starve the rolling-vol warm-up nor make volatility path-dependent.
-    pending_history: BTreeMap<String, (String, ClosedUnitReturn)>,
+    pending_history: BTreeMap<String, (String, DateTime<Utc>, ClosedUnitReturn)>,
     closed_by_strategy: BTreeMap<String, Vec<ClosedUnitReturn>>,
     strategy_stats: BTreeMap<String, StrategyLedgerStats>,
     sized_trades: Vec<SizedTradeRecord>,
     decisions: Vec<SizingDecision>,
+    unresolved_exits: Vec<UnresolvedExitRecord>,
     equity_curve: Vec<EquityCurvePoint>,
     last_event_ts: Option<DateTime<Utc>>,
 }
@@ -155,6 +176,7 @@ impl Portfolio {
             strategy_stats,
             sized_trades: Vec::new(),
             decisions: Vec::new(),
+            unresolved_exits: Vec::new(),
             equity_curve: Vec::new(),
             last_event_ts: None,
         })
@@ -187,13 +209,14 @@ impl Portfolio {
     ) -> Result<(), PortfolioError> {
         self.check_clock(ts)?;
         for id in exiting_ids {
-            if let Some(pos) = self.open_positions.get(id) {
-                if pos.exit_time > ts {
-                    return Err(PortfolioError::InvalidInput(format!(
-                        "trade '{id}' exits at {}, after {ts}",
-                        pos.exit_time
-                    )));
-                }
+            let exits = [
+                self.open_positions.get(id).map(|p| p.exit_time),
+                self.pending_history.get(id).map(|(_, exit, _)| *exit),
+            ];
+            if let Some(exit_time) = exits.into_iter().flatten().find(|exit| *exit > ts) {
+                return Err(PortfolioError::InvalidInput(format!(
+                    "trade '{id}' exits at {exit_time}, after {ts}"
+                )));
             }
         }
         self.last_event_ts = Some(ts);
@@ -201,11 +224,20 @@ impl Portfolio {
         sorted.sort();
         for id in sorted {
             if let Some(pos) = self.open_positions.remove(id) {
-                let delta = pos.scaled_net_pnl - pos.cum_mtm_booked;
-                self.equity += delta;
-                self.stats_mut(&pos.strategy_id)?.realized_pnl += delta;
+                match pos.settlement {
+                    PositionSettlement::Resolved {
+                        scaled_net_pnl,
+                        cum_mtm_booked,
+                        ..
+                    } => {
+                        let delta = scaled_net_pnl - cum_mtm_booked;
+                        self.equity += delta;
+                        self.stats_mut(&pos.strategy_id)?.realized_pnl += delta;
+                    }
+                    PositionSettlement::UnresolvedExit => {}
+                }
             }
-            if let Some((strategy_id, history)) = self.pending_history.remove(id) {
+            if let Some((strategy_id, _, history)) = self.pending_history.remove(id) {
                 self.closed_by_strategy
                     .entry(strategy_id)
                     .or_default()
@@ -215,13 +247,36 @@ impl Portfolio {
         Ok(())
     }
 
+    /// The earliest scheduled exit among open positions and unreleased history.
+    pub(crate) fn next_exit_time(&self) -> Option<DateTime<Utc>> {
+        let open = self.open_positions.values().map(|p| p.exit_time);
+        let pending = self.pending_history.values().map(|(_, exit, _)| *exit);
+        open.chain(pending).min()
+    }
+
+    /// Settle everything scheduled to exit at or before `ts`.
+    pub(crate) fn settle_due_exits(&mut self, ts: DateTime<Utc>) -> Result<(), PortfolioError> {
+        let open = self
+            .open_positions
+            .iter()
+            .filter(|(_, p)| p.exit_time <= ts)
+            .map(|(id, _)| id.clone());
+        let pending = self
+            .pending_history
+            .iter()
+            .filter(|(_, (_, exit, _))| *exit <= ts)
+            .map(|(id, _)| id.clone());
+        let due: BTreeSet<String> = open.chain(pending).collect();
+        self.settle_exits(ts, &due.into_iter().collect::<Vec<_>>())
+    }
+
     /// Size every strategy's entries at `ts` against the same pre-entry state.
-    pub(crate) fn size_entries<'a>(
+    pub(crate) fn size_entries(
         &self,
         ts: DateTime<Utc>,
-        strategy_batches: &BTreeMap<String, Vec<&'a TradeUnitSnapshot>>,
+        strategy_batches: &BTreeMap<String, Vec<&EntryUnitSnapshot>>,
         budget_policy: &EntryBudgetPolicy<'_>,
-    ) -> Result<Vec<PlannedStrategyEntry<'a>>, PortfolioError> {
+    ) -> Result<Vec<PlannedStrategyEntry>, PortfolioError> {
         self.check_clock(ts)?;
         if let Some(id) = strategy_batches
             .keys()
@@ -356,11 +411,11 @@ impl Portfolio {
             .map_err(PortfolioError::InvalidConfig)
     }
 
-    fn size_single<'a>(
+    fn size_single(
         &self,
-        strategy_batches: &BTreeMap<String, Vec<&'a TradeUnitSnapshot>>,
+        strategy_batches: &BTreeMap<String, Vec<&EntryUnitSnapshot>>,
         policy: &RiskTargetPolicy,
-    ) -> Result<Vec<PlannedStrategyEntry<'a>>, PortfolioError> {
+    ) -> Result<Vec<PlannedStrategyEntry>, PortfolioError> {
         if strategy_batches.len() > 1 {
             return Err(PortfolioError::InvalidInput(format!(
                 "single-strategy budget given {} strategy batches",
@@ -393,13 +448,13 @@ impl Portfolio {
         Ok(self.size_batch(id, batch, budget, self.open_positions.len()))
     }
 
-    fn size_batch<'a>(
+    fn size_batch(
         &self,
         strategy_id: &str,
-        batch: &[&'a TradeUnitSnapshot],
+        batch: &[&EntryUnitSnapshot],
         budget: StrategyBudget<'_>,
         open_count: usize,
-    ) -> Vec<PlannedStrategyEntry<'a>> {
+    ) -> Vec<PlannedStrategyEntry> {
         let params = BatchSizingParams {
             budget,
             open_count,
@@ -433,7 +488,8 @@ impl Portfolio {
     pub(crate) fn open_or_settle_position(
         &mut self,
         ts: DateTime<Utc>,
-        planned: PlannedStrategyEntry<'_>,
+        planned: PlannedStrategyEntry,
+        snap: &TradeUnitSnapshot,
         cost_override: &TradeCostOverride<'_>,
     ) -> Result<(), PortfolioError> {
         if let Some(spec) = cost_override.cost_stress {
@@ -447,7 +503,7 @@ impl Portfolio {
         self.check_clock(ts)?;
         let PlannedStrategyEntry { strategy_id, sized } = planned;
         let SizedEntry {
-            snapshot: snap,
+            trade_id,
             decision,
             risk_estimate,
             unit_min_capital,
@@ -455,6 +511,12 @@ impl Portfolio {
         } = sized;
         if !self.strategy_stats.contains_key(&strategy_id) {
             return Err(unknown_strategy(&strategy_id));
+        }
+        if snap.trade_id != trade_id {
+            return Err(PortfolioError::InvalidInput(format!(
+                "snapshot '{}' does not match the sized entry '{trade_id}'",
+                snap.trade_id
+            )));
         }
         let q = decision.final_contracts;
         if q > 0 && self.open_positions.contains_key(&snap.trade_id) {
@@ -521,31 +583,22 @@ impl Portfolio {
                         contracts: q,
                         capital_committed,
                         risk_committed: risk_estimate.map(|e| e.amount * f64::from(q)),
-                        scaled_net_pnl: pnl.net,
-                        cum_mtm_booked: Decimal::ZERO,
-                        daily_marks: snap
-                            .daily_marks
-                            .as_ref()
-                            .filter(|_| can_use_marks(snap, include_hedge))
-                            .cloned(),
-                        mark_cursor: 0,
+                        settlement: PositionSettlement::Resolved {
+                            scaled_net_pnl: pnl.net,
+                            cum_mtm_booked: Decimal::ZERO,
+                            daily_marks: snap
+                                .daily_marks
+                                .as_ref()
+                                .filter(|_| can_use_marks(snap, include_hedge))
+                                .cloned(),
+                            mark_cursor: 0,
+                        },
                     },
                 );
             }
         }
 
-        let skip_reason = decision.skip_reason;
-        let stats = self.stats_mut(&strategy_id)?;
-        match skip_reason {
-            None if q > 0 => stats.trades_executed += 1,
-            Some(SkipReason::MinLotExceedsRiskBudget) => stats.trades_skipped_min_lot += 1,
-            Some(SkipReason::InsufficientBpr) => stats.trades_skipped_bpr += 1,
-            None
-            | Some(SkipReason::HygieneExcluded)
-            | Some(SkipReason::MissingRiskEstimate)
-            | Some(SkipReason::MaxContractsZero)
-            | Some(SkipReason::ZeroAllocationWeight) => {}
-        }
+        self.count_decision(&strategy_id, &decision)?;
 
         if let Some(history) = history {
             if zero_duration {
@@ -554,10 +607,121 @@ impl Portfolio {
                     .or_default()
                     .push(history);
             } else {
-                self.pending_history
-                    .insert(snap.trade_id.clone(), (strategy_id, history));
+                self.pending_history.insert(
+                    snap.trade_id.clone(),
+                    (strategy_id, snap.exit_time, history),
+                );
             }
         }
+        self.decisions.push(decision);
+        self.last_event_ts = Some(ts);
+        Ok(())
+    }
+
+    fn count_decision(
+        &mut self,
+        strategy_id: &str,
+        decision: &SizingDecision,
+    ) -> Result<(), PortfolioError> {
+        let stats = self.stats_mut(strategy_id)?;
+        match decision.skip_reason {
+            None if decision.final_contracts > 0 => stats.trades_executed += 1,
+            Some(SkipReason::MinLotExceedsRiskBudget) => stats.trades_skipped_min_lot += 1,
+            Some(SkipReason::InsufficientBpr) => stats.trades_skipped_bpr += 1,
+            None
+            | Some(SkipReason::HygieneExcluded)
+            | Some(SkipReason::MissingRiskEstimate)
+            | Some(SkipReason::MaxContractsZero)
+            | Some(SkipReason::ZeroAllocationWeight) => {}
+        }
+        Ok(())
+    }
+
+    /// Record a `q == 0` decision whose lifecycle was never simulated.
+    pub(crate) fn record_skipped_entry(
+        &mut self,
+        ts: DateTime<Utc>,
+        planned: PlannedStrategyEntry,
+    ) -> Result<(), PortfolioError> {
+        self.check_clock(ts)?;
+        let decision = planned.sized.decision;
+        if decision.final_contracts > 0 {
+            return Err(PortfolioError::InvalidInput(format!(
+                "trade '{}' has {} contracts and cannot be recorded as skipped",
+                decision.trade_id, decision.final_contracts
+            )));
+        }
+        self.count_decision(&planned.strategy_id, &decision)?;
+        self.decisions.push(decision);
+        self.last_event_ts = Some(ts);
+        Ok(())
+    }
+
+    /// Record a sized position whose lifecycle failed: its capital stays reserved until the
+    /// scheduled exit, and no P&L, trade record or return history is ever booked for it.
+    pub(crate) fn record_unresolved_exit(
+        &mut self,
+        ts: DateTime<Utc>,
+        planned: PlannedStrategyEntry,
+        failure: UnresolvedExitInput,
+    ) -> Result<(), PortfolioError> {
+        self.check_clock(ts)?;
+        let PlannedStrategyEntry { strategy_id, sized } = planned;
+        let SizedEntry {
+            trade_id,
+            decision,
+            risk_estimate,
+            unit_min_capital,
+            is_entry_clean: _,
+        } = sized;
+        if !self.strategy_stats.contains_key(&strategy_id) {
+            return Err(unknown_strategy(&strategy_id));
+        }
+        let q = decision.final_contracts;
+        if q == 0 || failure.scheduled_exit_time < ts {
+            return Err(PortfolioError::InvalidInput(format!(
+                "trade '{trade_id}' cannot be unresolved with {q} contracts and scheduled exit {}",
+                failure.scheduled_exit_time
+            )));
+        }
+        if self.open_positions.contains_key(&trade_id) {
+            return Err(PortfolioError::DuplicateTradeId {
+                trade_id,
+                context: "Portfolio open positions",
+            });
+        }
+        let c_min = unit_min_capital.ok_or_else(|| PortfolioError::MissingRequiredField {
+            field: "unit_min_capital",
+            trade_id: trade_id.clone(),
+        })?;
+        let capital_committed = c_min * Decimal::from(q);
+        if failure.scheduled_exit_time > ts {
+            self.open_positions.insert(
+                trade_id.clone(),
+                OpenPosition {
+                    strategy_id: strategy_id.clone(),
+                    exit_time: failure.scheduled_exit_time,
+                    contracts: q,
+                    capital_committed,
+                    risk_committed: risk_estimate.map(|e| e.amount * f64::from(q)),
+                    settlement: PositionSettlement::UnresolvedExit,
+                },
+            );
+        }
+        self.stats_mut(&strategy_id)?.trades_unresolved_exit += 1;
+        self.unresolved_exits.push(UnresolvedExitRecord {
+            strategy_id,
+            trade_id,
+            symbol: failure.symbol,
+            vehicle_id: failure.vehicle_id,
+            entry_time: decision.entry_time,
+            scheduled_exit_time: failure.scheduled_exit_time,
+            decision: decision.clone(),
+            capital_committed,
+            reason: failure.reason,
+            details: failure.details,
+            phase: failure.phase,
+        });
         self.decisions.push(decision);
         self.last_event_ts = Some(ts);
         Ok(())
@@ -566,18 +730,28 @@ impl Portfolio {
     /// Book each open position's marks dated on or before `date`.
     pub(crate) fn book_daily_marks(&mut self, date: NaiveDate) {
         for pos in self.open_positions.values_mut() {
-            let Some(marks) = pos.daily_marks.as_ref() else {
-                continue;
-            };
-            while let Some(mark) = marks.get(pos.mark_cursor).filter(|m| m.date <= date) {
-                let mtm = unit_daily_mtm(mark, self.config.include_hedge_pnl)
-                    * Decimal::from(pos.contracts);
-                self.equity += mtm;
-                pos.cum_mtm_booked += mtm;
-                if let Some(stats) = self.strategy_stats.get_mut(&pos.strategy_id) {
-                    stats.realized_pnl += mtm;
+            match &mut pos.settlement {
+                PositionSettlement::Resolved {
+                    cum_mtm_booked,
+                    daily_marks: Some(marks),
+                    mark_cursor,
+                    ..
+                } => {
+                    while let Some(mark) = marks.get(*mark_cursor).filter(|m| m.date <= date) {
+                        let mtm = unit_daily_mtm(mark, self.config.include_hedge_pnl)
+                            * Decimal::from(pos.contracts);
+                        self.equity += mtm;
+                        *cum_mtm_booked += mtm;
+                        if let Some(stats) = self.strategy_stats.get_mut(&pos.strategy_id) {
+                            stats.realized_pnl += mtm;
+                        }
+                        *mark_cursor += 1;
+                    }
                 }
-                pos.mark_cursor += 1;
+                PositionSettlement::Resolved {
+                    daily_marks: None, ..
+                }
+                | PositionSettlement::UnresolvedExit => {}
             }
         }
     }
@@ -631,8 +805,14 @@ impl Portfolio {
         for ts in schedule.timestamps_on(date) {
             self.settle_exits(ts, schedule.exits_at(ts))?;
             if let Some(batches) = schedule.entries_at(ts) {
-                for planned in self.size_entries(ts, batches, budget_policy)? {
-                    self.open_or_settle_position(ts, planned, cost_override)?;
+                for planned in self.size_entries(ts, &batches, budget_policy)? {
+                    let snap = schedule.snapshot(&planned.sized.trade_id).ok_or_else(|| {
+                        PortfolioError::InvalidInput(format!(
+                            "no snapshot scheduled for trade '{}'",
+                            planned.sized.trade_id
+                        ))
+                    })?;
+                    self.open_or_settle_position(ts, planned, snap, cost_override)?;
                 }
             }
         }
@@ -643,6 +823,11 @@ impl Portfolio {
     /// Finish the run with trades and decisions in canonical `(entry_time, trade_id)` order.
     pub(crate) fn into_output(mut self) -> PortfolioRunOutput {
         self.decisions.sort_by(|a, b| {
+            a.entry_time
+                .cmp(&b.entry_time)
+                .then_with(|| a.trade_id.cmp(&b.trade_id))
+        });
+        self.unresolved_exits.sort_by(|a, b| {
             a.entry_time
                 .cmp(&b.entry_time)
                 .then_with(|| a.trade_id.cmp(&b.trade_id))
@@ -658,6 +843,7 @@ impl Portfolio {
             sized_trades: self.sized_trades,
             decisions: self.decisions,
             strategy_stats: self.strategy_stats,
+            unresolved_exits: self.unresolved_exits,
         }
     }
 }

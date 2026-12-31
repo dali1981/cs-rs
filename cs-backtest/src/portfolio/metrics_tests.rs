@@ -35,6 +35,7 @@ fn sweep_point_reports_the_same_values_as_the_realized_metrics() {
         &curve,
         &[],
         CalendarSeriesMode::DailyMtm,
+        0,
     )
     .unwrap();
     assert_eq!(m.total_return_pct, 3.0);

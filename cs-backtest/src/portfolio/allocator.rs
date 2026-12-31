@@ -4,8 +4,7 @@ use super::dependence::{
     align_calendar_series, compute_dependence_matrix, filter_nonzero_variance_series,
 };
 use super::error::PortfolioError;
-use super::error::{decimal_from_f64, money_f64};
-use super::metrics::compute_realized_metrics;
+use super::metrics::{build_strategy_attributions, compute_realized_metrics};
 use super::pnl::TradeCostOverride;
 use super::schedule::SnapshotSchedule;
 use super::screening::StrategyInput;
@@ -14,8 +13,8 @@ use super::screening::{
 };
 use super::state::{EntryBudgetPolicy, Portfolio, PortfolioConfig};
 use super::weights::{
-    active_rebalance_index, estimate_window_weights, rebalance_boundaries, zero_strategy_weights,
-    WindowWeightContext,
+    active_rebalance_index, estimate_window_weights, rebalance_boundaries, stamp_rebalance_equity,
+    zero_strategy_weights, WindowWeightContext,
 };
 use crate::evaluation::SignalEvaluator;
 use chrono::NaiveDate;
@@ -552,14 +551,7 @@ fn run_portfolio_ledger(
         // Stamp live rebalance equity when reaching each rebalance boundary for the first time.
         if let Some(idx) = active {
             if !stamped_rebals[idx] {
-                for sw in &mut rebalance_history[idx].weights {
-                    let weight_dec = decimal_from_f64(sw.weight, "rebalance_strategy_weight")?;
-                    sw.allocated_equity = portfolio.equity().checked_mul(weight_dec).ok_or(
-                        PortfolioError::NumericOverflow {
-                            context: "rebalance_allocated_equity",
-                        },
-                    )?;
-                }
+                stamp_rebalance_equity(&mut rebalance_history[idx], portfolio.equity())?;
                 stamped_rebals[idx] = true;
             }
         }
@@ -576,25 +568,8 @@ fn run_portfolio_ledger(
     }
     let out = portfolio.into_output();
 
-    let init_f = money_f64(initial_equity, "initial_equity")?.max(1e-12);
-    let attributions: Vec<StrategyAttribution> = all_strategies
-        .iter()
-        .map(|s| {
-            let id = &s.spec.strategy_id;
-            let st = out.strategy_stats.get(id).ok_or_else(|| {
-                PortfolioError::InvalidInput(format!("no ledger statistics for strategy '{id}'"))
-            })?;
-            let contrib_pct = money_f64(st.realized_pnl, "realized_pnl")? / init_f * 100.0;
-            Ok(StrategyAttribution {
-                strategy_id: id.clone(),
-                realized_pnl: st.realized_pnl,
-                contribution_to_return_pct: contrib_pct,
-                trades_executed: st.trades_executed,
-                trades_skipped_min_lot: st.trades_skipped_min_lot,
-                trades_skipped_bpr: st.trades_skipped_bpr,
-            })
-        })
-        .collect::<Result<_, PortfolioError>>()?;
+    let attributions =
+        build_strategy_attributions(&strategy_ids, &out.strategy_stats, initial_equity)?;
 
     Ok((
         out.equity_curve,

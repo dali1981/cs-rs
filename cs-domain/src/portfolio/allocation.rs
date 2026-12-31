@@ -200,6 +200,9 @@ pub struct StrategyAttribution {
     pub trades_executed: usize,
     pub trades_skipped_min_lot: usize,
     pub trades_skipped_bpr: usize,
+    /// Sized trades whose exit could not be settled.
+    #[serde(default)]
+    pub trades_unresolved_exit: usize,
 }
 
 /// Complete Stage 3 multi-strategy capital allocation and ledger report.

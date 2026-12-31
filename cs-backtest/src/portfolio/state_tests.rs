@@ -33,8 +33,8 @@ fn date(day: u32) -> NaiveDate {
 }
 
 fn batches<'a>(
-    entries: &[(&str, &'a TradeUnitSnapshot)],
-) -> BTreeMap<String, Vec<&'a TradeUnitSnapshot>> {
+    entries: &[(&str, &'a EntryUnitSnapshot)],
+) -> BTreeMap<String, Vec<&'a EntryUnitSnapshot>> {
     let mut out: BTreeMap<String, Vec<_>> = BTreeMap::new();
     for &(id, s) in entries {
         out.entry(id.to_string()).or_default().push(s);
@@ -50,8 +50,17 @@ fn enter(
 ) -> Result<(), PortfolioError> {
     let p = policy();
     let budget = EntryBudgetPolicy::SingleStrategy { policy: &p };
-    for planned in pf.size_entries(at(day), &batches(entries), &budget)? {
-        pf.open_or_settle_position(at(day), planned, &TradeCostOverride::NONE)?;
+    let owned: Vec<(&str, EntryUnitSnapshot)> = entries
+        .iter()
+        .map(|&(id, s)| (id, s.to_entry_snapshot()))
+        .collect();
+    let refs: Vec<(&str, &EntryUnitSnapshot)> = owned.iter().map(|(id, s)| (*id, s)).collect();
+    for planned in pf.size_entries(at(day), &batches(&refs), &budget)? {
+        let &(_, snapshot) = entries
+            .iter()
+            .find(|(_, s)| s.trade_id == planned.sized.trade_id)
+            .unwrap();
+        pf.open_or_settle_position(at(day), planned, snapshot, &TradeCostOverride::NONE)?;
     }
     Ok(())
 }
@@ -107,10 +116,11 @@ fn same_instant_strategies_size_before_any_zero_duration_pnl() {
             ..config()
         };
         let mut pf = Portfolio::new(Decimal::from(100_000), &["x", "y"], stress).unwrap();
+        let (flash_entry, other_entry) = (flash.to_entry_snapshot(), other.to_entry_snapshot());
         let planned = pf
             .size_entries(
                 at(4),
-                &batches(&[(flash_id, &flash), (other_id, &other)]),
+                &batches(&[(flash_id, &flash_entry), (other_id, &other_entry)]),
                 &budget,
             )
             .unwrap();
@@ -118,7 +128,12 @@ fn same_instant_strategies_size_before_any_zero_duration_pnl() {
             assert_eq!(p.sized.decision.equity_at_entry, Decimal::from(50_000));
         }
         for p in planned {
-            pf.open_or_settle_position(at(4), p, &TradeCostOverride::NONE)
+            let snapshot = if p.sized.trade_id == flash.trade_id {
+                &flash
+            } else {
+                &other
+            };
+            pf.open_or_settle_position(at(4), p, snapshot, &TradeCostOverride::NONE)
                 .unwrap();
         }
         assert!(pf.equity() > Decimal::from(100_000));
@@ -161,10 +176,11 @@ fn skipped_trades_still_enter_causal_history_on_exit() {
     let spec = CostStressSpec::new("s".to_string(), Decimal::ONE, 0.05).unwrap();
     let p = policy();
     let mut pf = book(100, &["s"]);
+    let no_premium_entry = no_premium.to_entry_snapshot();
     let planned = pf
         .size_entries(
             at(4),
-            &batches(&[("s", &no_premium)]),
+            &batches(&[("s", &no_premium_entry)]),
             &EntryBudgetPolicy::SingleStrategy { policy: &p },
         )
         .unwrap();
@@ -174,7 +190,7 @@ fn skipped_trades_still_enter_causal_history_on_exit() {
     };
     for entry in planned {
         assert!(matches!(
-            pf.open_or_settle_position(at(4), entry, &stressed),
+            pf.open_or_settle_position(at(4), entry, &no_premium, &stressed),
             Err(PortfolioError::CostModel(_))
         ));
     }
@@ -238,12 +254,13 @@ fn invalid_portfolios_and_out_of_order_events_fail() {
     let mut pf = book(10_000, &["s"]);
     let p = policy();
     let budget = EntryBudgetPolicy::SingleStrategy { policy: &p };
+    let entry_only = entry.to_entry_snapshot();
     for planned in pf
-        .size_entries(at(4), &batches(&[("s", &entry)]), &budget)
+        .size_entries(at(4), &batches(&[("s", &entry_only)]), &budget)
         .unwrap()
     {
         assert!(matches!(
-            pf.open_or_settle_position(at(4), planned, &malformed),
+            pf.open_or_settle_position(at(4), planned, &entry, &malformed),
             Err(PortfolioError::InvalidConfig(_))
         ));
     }
@@ -261,4 +278,84 @@ fn invalid_portfolios_and_out_of_order_events_fail() {
     assert!(pf.settle_exits(at(5), &["a".to_string()]).is_err()); // exits on day 6
     assert!(pf.settle_exits(at(3), &[]).is_err());
     assert!(enter(&mut pf, 3, &[("s", &u)]).is_err());
+}
+
+fn size_one(pf: &Portfolio, day: u32, s: &TradeUnitSnapshot) -> PlannedStrategyEntry {
+    let p = policy();
+    let budget = EntryBudgetPolicy::SingleStrategy { policy: &p };
+    let entry = s.to_entry_snapshot();
+    let by_id = BTreeMap::from([("s".to_string(), vec![&entry])]);
+    pf.size_entries(at(day), &by_id, &budget).unwrap().remove(0)
+}
+
+fn exit_failure(exit_day: u32) -> UnresolvedExitInput {
+    UnresolvedExitInput {
+        symbol: "A".to_string(),
+        vehicle_id: "straddle-short".to_string(),
+        scheduled_exit_time: at(exit_day),
+        reason: "PRICING_FAILED".to_string(),
+        details: None,
+        phase: "exit".to_string(),
+    }
+}
+
+#[test]
+fn unresolved_exit_reserves_capital_until_scheduled_exit_and_books_no_pnl() {
+    let first = snap("a", 4, 6, Decimal::from(500), Decimal::from(900));
+    let mut pf = book(2000, &["s"]);
+    let planned = size_one(&pf, 4, &first);
+    assert_eq!(planned.sized.decision.final_contracts, 1);
+    pf.record_unresolved_exit(at(4), planned, exit_failure(6))
+        .unwrap();
+    assert_eq!(pf.next_exit_time(), Some(at(6)));
+    assert_eq!(pf.bpr_used(), Decimal::from(900));
+    pf.settle_due_exits(at(5)).unwrap();
+    assert_eq!(pf.bpr_used(), Decimal::from(900));
+    pf.settle_due_exits(at(6)).unwrap();
+    assert_eq!(pf.bpr_used(), Decimal::ZERO);
+    assert_eq!(pf.next_exit_time(), None);
+    let out = pf.into_output();
+    assert_eq!(out.final_equity, Decimal::from(2000));
+    assert!(out.sized_trades.is_empty());
+    assert_eq!(out.decisions.len(), 1);
+    assert_eq!(out.unresolved_exits[0].trade_id, "a");
+    assert_eq!(
+        out.unresolved_exits[0].capital_committed,
+        Decimal::from(900)
+    );
+    assert_eq!(out.strategy_stats["s"].trades_unresolved_exit, 1);
+    assert_eq!(out.strategy_stats["s"].trades_executed, 0);
+}
+
+#[test]
+fn skipped_and_unresolved_records_reject_the_wrong_contract_count() {
+    let big = snap("a", 4, 6, Decimal::from(500), Decimal::from(900));
+    let mut rich = book(2000, &["s"]);
+    let sized = size_one(&rich, 4, &big);
+    assert!(rich.record_skipped_entry(at(4), sized).is_err());
+
+    let mut poor = book(100, &["s"]);
+    let skipped = size_one(&poor, 4, &big);
+    assert_eq!(skipped.sized.decision.final_contracts, 0);
+    assert!(poor
+        .record_unresolved_exit(at(4), skipped, exit_failure(6))
+        .is_err());
+    let skipped = size_one(&poor, 4, &big);
+    poor.record_skipped_entry(at(4), skipped).unwrap();
+    let out = poor.into_output();
+    assert_eq!(out.decisions.len(), 1);
+    assert_eq!(out.strategy_stats["s"].trades_skipped_min_lot, 1);
+}
+
+#[test]
+fn pending_history_is_not_released_before_its_exit() {
+    let s = snap("a", 4, 6, Decimal::from(10), Decimal::from(900));
+    let mut pf = book(100, &["s"]);
+    let planned = size_one(&pf, 4, &s);
+    pf.open_or_settle_position(at(4), planned, &s, &TradeCostOverride::NONE)
+        .unwrap();
+    assert!(pf.settle_exits(at(5), &["a".to_string()]).is_err());
+    assert_eq!(pf.next_exit_time(), Some(at(6)));
+    pf.settle_due_exits(at(6)).unwrap();
+    assert_eq!(pf.next_exit_time(), None);
 }

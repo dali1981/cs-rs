@@ -4,13 +4,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use cs_domain::datetime::EASTERN;
-use cs_domain::portfolio::TradeUnitSnapshot;
+use cs_domain::portfolio::{EntryUnitSnapshot, TradeUnitSnapshot};
 use cs_domain::TradingCalendar;
 
 /// Exits, entries and calendar days of a known set of trades, in chronological order.
 pub(crate) struct SnapshotSchedule<'a> {
     exits: BTreeMap<DateTime<Utc>, Vec<String>>,
-    entries: BTreeMap<DateTime<Utc>, BTreeMap<String, Vec<&'a TradeUnitSnapshot>>>,
+    entries: BTreeMap<DateTime<Utc>, BTreeMap<String, Vec<EntryUnitSnapshot>>>,
+    /// Full snapshots by trade id (ids are unique across a replay; callers check it).
+    snapshots: BTreeMap<&'a str, &'a TradeUnitSnapshot>,
     timestamps: BTreeMap<NaiveDate, BTreeSet<DateTime<Utc>>>,
     dates: BTreeSet<NaiveDate>,
 }
@@ -29,6 +31,7 @@ impl<'a> SnapshotSchedule<'a> {
         let mut schedule = Self {
             exits: BTreeMap::new(),
             entries: BTreeMap::new(),
+            snapshots: BTreeMap::new(),
             timestamps: BTreeMap::new(),
             dates: BTreeSet::new(),
         };
@@ -41,7 +44,8 @@ impl<'a> SnapshotSchedule<'a> {
                     .or_default()
                     .entry(strategy_id.to_string())
                     .or_default()
-                    .push(snap);
+                    .push(snap.to_entry_snapshot());
+                schedule.snapshots.insert(snap.trade_id.as_str(), snap);
                 schedule
                     .exits
                     .entry(snap.exit_time)
@@ -85,11 +89,21 @@ impl<'a> SnapshotSchedule<'a> {
         self.exits.get(&ts).map_or(&[], Vec::as_slice)
     }
 
+    /// The entry-only batches firing at `ts`, per strategy.
     pub(crate) fn entries_at(
         &self,
         ts: DateTime<Utc>,
-    ) -> Option<&BTreeMap<String, Vec<&'a TradeUnitSnapshot>>> {
-        self.entries.get(&ts)
+    ) -> Option<BTreeMap<String, Vec<&EntryUnitSnapshot>>> {
+        self.entries.get(&ts).map(|by_strategy| {
+            by_strategy
+                .iter()
+                .map(|(id, batch)| (id.clone(), batch.iter().collect()))
+                .collect()
+        })
+    }
+
+    pub(crate) fn snapshot(&self, trade_id: &str) -> Option<&'a TradeUnitSnapshot> {
+        self.snapshots.get(trade_id).copied()
     }
 
     pub(crate) fn is_single_day(&self) -> bool {

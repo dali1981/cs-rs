@@ -2,8 +2,8 @@
 
 use cs_domain::decimal_to_f64;
 use cs_domain::portfolio::{
-    CostStressSpec, RiskEstimateSource, RiskTargetPolicy, SizingDecision, SkipReason,
-    TradeUnitSnapshot, UnitRiskMeasure,
+    CostStressSpec, EntryUnitSnapshot, RiskEstimateSource, RiskTargetPolicy, SizingDecision,
+    SkipReason, UnitRiskMeasure,
 };
 use cs_domain::{TradingContext, TradingCostCalculator};
 use rust_decimal::prelude::ToPrimitive;
@@ -58,7 +58,7 @@ impl PositionSizer {
     pub fn decide(
         &self,
         policy: &RiskTargetPolicy,
-        snapshot: &TradeUnitSnapshot,
+        snapshot: &EntryUnitSnapshot,
         is_hygiene_clean: bool,
         min_capital: Option<Decimal>,
         risk_estimate: Option<UnitRiskEstimate>,
@@ -306,6 +306,7 @@ pub fn stress_round_trip_cost_for_contracts(
 mod tests {
     use super::*;
     use chrono::TimeZone;
+    use cs_domain::portfolio::TradeUnitSnapshot;
     use cs_domain::PerShare;
     use cs_domain::{StructureKind, TradeDirection};
 
@@ -359,7 +360,7 @@ mod tests {
             max_single_trade_bpr_pct: 0.20,
             max_contracts_per_trade: None,
         };
-        let s = snap(3);
+        let s = snap(3).to_entry_snapshot();
         let est = Some(UnitRiskEstimate {
             amount: 2000.0,
             source: RiskEstimateSource::BsStressLoss,

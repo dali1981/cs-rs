@@ -238,7 +238,24 @@ pub(super) fn estimate_window_weights(
     })
 }
 
-pub(super) fn active_rebalance_index(
+/// Stamp each strategy's dollar allocation from the live equity at the rebalance.
+pub(crate) fn stamp_rebalance_equity(
+    record: &mut RebalanceWeightRecord,
+    equity: Decimal,
+) -> Result<(), PortfolioError> {
+    for sw in &mut record.weights {
+        let weight_dec = decimal_from_f64(sw.weight, "rebalance_strategy_weight")?;
+        sw.allocated_equity =
+            equity
+                .checked_mul(weight_dec)
+                .ok_or(PortfolioError::NumericOverflow {
+                    context: "rebalance_allocated_equity",
+                })?;
+    }
+    Ok(())
+}
+
+pub(crate) fn active_rebalance_index(
     history: &[RebalanceWeightRecord],
     date: NaiveDate,
 ) -> Option<usize> {

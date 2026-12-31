@@ -62,7 +62,7 @@ pub fn validate_structured_entry(
     }
 }
 
-fn capital_required_per_contract(
+pub(crate) fn capital_required_per_contract(
     trade: &StructuredTrade,
     entry_pricing: &CompositePricing,
     entry_net_cost: PerContract,

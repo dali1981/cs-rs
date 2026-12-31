@@ -187,7 +187,7 @@ pub fn structured_matrix_row_from_result(
     let min_capital_floor = compute_min_capital_floor(&snap, true)
         .map(|d| dec_f64(d, "min_capital_floor"))
         .transpose()?;
-    let entry_initial_margin = compute_entry_min_capital_floor(&snap)
+    let entry_initial_margin = compute_entry_min_capital_floor(&snap.to_entry_snapshot())
         .map(|d| dec_f64(d, "entry_initial_margin"))
         .transpose()?;
     let notional_100x = snap.spot_at_entry * f64::from(CONTRACT_MULTIPLIER);

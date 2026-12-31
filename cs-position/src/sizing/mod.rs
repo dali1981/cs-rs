@@ -9,6 +9,7 @@ pub use position_sizer::{
 };
 pub use unit_risk::{
     compute_entry_min_capital_floor, compute_expected_move_100x, compute_min_capital_floor,
-    entry_hygiene_flags_for_snapshot, hygiene_flags_for_snapshot,
-    unit_snapshot_from_structured_result, ClosedUnitReturn, UnitRiskEstimate, UnitRiskEstimator,
+    entry_hygiene_flags_for_snapshot, entry_snapshot_from_prepared, hygiene_flags_for_snapshot,
+    unit_snapshot_from_structured_result, ClosedUnitReturn, PreparedEntrySnapshotInput,
+    UnitRiskEstimate, UnitRiskEstimator,
 };

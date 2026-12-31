@@ -11,7 +11,10 @@ pub use allocation::{
     StrategyScreeningConfig, StrategyScreeningOutcome, StrategySpec, StrategyWeight,
     DEFAULT_CVAR_ALPHA, DEFAULT_CVAR_MAX_LOSS, DEFAULT_MV_RISK_AVERSION,
 };
-pub use common::{CalendarSeriesMode, CostStressSpec, TradeUnitSnapshot, UnitHygieneFlag, UnitLot};
+pub use common::{
+    CalendarSeriesMode, CostStressSpec, EntrySnapshotError, EntryUnitSnapshot, TradeUnitSnapshot,
+    UnitHygieneFlag, UnitLot,
+};
 pub use pure_signal::{
     CalendarBookSummary, CalendarReturnPoint, CostStressOutcome, HygieneAudit,
     HypothesisEvaluation, InferenceSummary, MechanismDistribution, PureSignalConfig,
@@ -21,8 +24,9 @@ pub use pure_signal::{
 pub use risk_target::{
     BindingRegime, EntryOrdering, EquityCurvePoint, RiskEstimateSource, RiskResponseCurve,
     RiskResponsePoint, RiskTargetPolicy, SizedTradeRecord, SizingDecision, SkipReason,
-    UnitRiskMeasure, DEFAULT_ASSUMED_PAIRWISE_CORR, DEFAULT_BPR_SINGLE_TRADE_MIN_PCT,
-    DEFAULT_BPR_SINGLE_TRADE_RATIO, DEFAULT_MAX_BPR_UTILIZATION, DEFAULT_MAX_SINGLE_TRADE_BPR_PCT,
-    DEFAULT_OPEN_RISK_MULTIPLIER, DEFAULT_ROLLING_VOL_MIN_CLOSED_TRADES,
-    DEFAULT_ROLLING_VOL_WINDOW, DEFAULT_STRESS_TO_SIGMA_DIVISOR,
+    UnitRiskMeasure, UnresolvedExitRecord, DEFAULT_ASSUMED_PAIRWISE_CORR,
+    DEFAULT_BPR_SINGLE_TRADE_MIN_PCT, DEFAULT_BPR_SINGLE_TRADE_RATIO, DEFAULT_MAX_BPR_UTILIZATION,
+    DEFAULT_MAX_SINGLE_TRADE_BPR_PCT, DEFAULT_OPEN_RISK_MULTIPLIER,
+    DEFAULT_ROLLING_VOL_MIN_CLOSED_TRADES, DEFAULT_ROLLING_VOL_WINDOW,
+    DEFAULT_STRESS_TO_SIGMA_DIVISOR,
 };

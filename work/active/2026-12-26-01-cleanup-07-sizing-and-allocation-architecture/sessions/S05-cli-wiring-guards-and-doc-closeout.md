@@ -13,7 +13,8 @@ Expose the engine's portfolio execution mode cleanly through `cs-app` and `cs-cl
 ## Scope
 
 - **`cs-app` & `cs-cli` portfolio backtest wiring:**
-  - Wire optional portfolio-sized execution (`BacktestUseCase::execute_portfolio`) through the `cs-app` run facade and thin `cs-cli` DTOs (e.g. opt-in `--account-equity` / portfolio sizing config on `cs backtest`, keeping default 1-contract behavior unchanged when omitted).
+  - Wire optional portfolio-sized execution (`BacktestUseCase::execute_portfolio` / `execute_signal_portfolio`) through the `cs-app` run facade and thin `cs-cli` DTOs (e.g. opt-in `--account-equity` / portfolio sizing config on `cs backtest`, keeping default 1-contract behavior unchanged when omitted).
+  - Surface `PortfolioBacktestResult::unresolved_exits` and `trades_unresolved_exit` (on `StrategyAttribution` / `RiskResponsePoint`) explicitly in `cs-app` / `cs-cli` reporting and Parquet/JSON artifacts (per `D-S04-4` — never silently omit unresolved exits in downstream workflows).
   - Add an end-to-end CLI test running `cs backtest` in portfolio mode on hermetic/demo data and verifying sized trades, skip counts, and equity-curve output.
 - **Regression guards (`scripts/check_arch.sh`):**
   - Ban `Decimal::try_from(.*)\.unwrap_or` in production code under `cs-backtest/src/portfolio/` and `cs-backtest/src/evaluation/`.

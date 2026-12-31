@@ -5,13 +5,13 @@ mod batch_sizing;
 mod bisection;
 mod dependence;
 pub(crate) mod error;
-mod metrics;
+pub(crate) mod metrics;
 pub(crate) mod pnl;
 mod risk_sweep;
-mod schedule;
+pub(crate) mod schedule;
 mod screening;
-mod state;
-mod weights;
+pub(crate) mod state;
+pub(crate) mod weights;
 
 pub use allocator::{PortfolioAllocator, PortfolioAllocatorConfig};
 pub use cs_domain::portfolio::{

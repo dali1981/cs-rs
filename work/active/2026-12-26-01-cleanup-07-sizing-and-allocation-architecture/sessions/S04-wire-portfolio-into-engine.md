@@ -4,7 +4,7 @@
 - **Plan:** [`../PLAN.md`](../PLAN.md) · **Audit:** [`../audits/AUDIT-sizing-and-allocation-architecture.md`](../audits/AUDIT-sizing-and-allocation-architecture.md) · **Status:** [`../STATUS.md`](../STATUS.md)
 - **Findings / Follow-ups:** Owner Decision `D1` (Path 2 — unified engine; backtest = historical feed, live = live feed)
 - **Depends on:** [`S03`](S03-rename-and-split-portfolio-and-evaluation.md)
-- **Status:** Not started
+- **Status:** Done
 
 ## Goal
 

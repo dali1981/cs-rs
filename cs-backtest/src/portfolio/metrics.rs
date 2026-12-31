@@ -4,16 +4,18 @@ use super::batch_sizing::policy_limits;
 use super::error::money_f64;
 use super::error::PortfolioError;
 use super::pnl::TRADING_DAYS_PER_YEAR;
-use cs_domain::portfolio::PortfolioRealizedMetrics;
+use super::state::StrategyLedgerStats;
 use cs_domain::portfolio::{
     BindingRegime, CalendarSeriesMode, EquityCurvePoint, RiskResponsePoint, RiskTargetPolicy,
     SizingDecision, SkipReason,
 };
+use cs_domain::portfolio::{PortfolioRealizedMetrics, StrategyAttribution};
 use cs_portfolio_math::{downside_deviation, mean, sample_std};
 use rust_decimal::Decimal;
+use std::collections::BTreeMap;
 
 /// Realized metrics of a daily equity curve.
-pub(super) fn compute_realized_metrics(
+pub(crate) fn compute_realized_metrics(
     initial_equity: Decimal,
     final_equity: Decimal,
     equity_curve: &[EquityCurvePoint],
@@ -110,13 +112,14 @@ pub(super) fn target_risk_scalar(policy: &RiskTargetPolicy) -> f64 {
     }
 }
 
-pub(super) fn summarize_response_point(
+pub(crate) fn summarize_response_point(
     policy: &RiskTargetPolicy,
     initial_equity: Decimal,
     final_equity: Decimal,
     equity_curve: &[EquityCurvePoint],
     decisions: &[SizingDecision],
     series_mode: CalendarSeriesMode,
+    unresolved_exits: usize,
 ) -> Result<RiskResponsePoint, PortfolioError> {
     let target_risk = target_risk_scalar(policy);
     let m = compute_realized_metrics(initial_equity, final_equity, equity_curve)?;
@@ -136,7 +139,9 @@ pub(super) fn summarize_response_point(
         .iter()
         .filter(|d| d.final_contracts > 0)
         .collect();
-    let trades_executed = executed_decisions.len();
+    // Contract statistics cover every sized decision; only settled trades count as executed.
+    let sized = executed_decisions.len();
+    let trades_executed = sized.saturating_sub(unresolved_exits);
     let min_lot_skips = clean_decisions
         .iter()
         .filter(|d| d.skip_reason == Some(SkipReason::MinLotExceedsRiskBudget))
@@ -149,14 +154,14 @@ pub(super) fn summarize_response_point(
     let skip_rate_min_lot_pct = min_lot_skips as f64 / denom * 100.0;
     let skip_rate_bpr_pct = bpr_skips as f64 / denom * 100.0;
 
-    let mean_contracts = if trades_executed == 0 {
+    let mean_contracts = if sized == 0 {
         0.0
     } else {
         executed_decisions
             .iter()
             .map(|d| f64::from(d.final_contracts))
             .sum::<f64>()
-            / trades_executed as f64
+            / sized as f64
     };
     let binding_regime = if skip_rate_min_lot_pct >= 25.0 {
         BindingRegime::MinLotQuantized
@@ -192,7 +197,35 @@ pub(super) fn summarize_response_point(
         peak_bpr_util_pct: m.peak_bpr_util_pct,
         binding_regime,
         series_mode,
+        trades_unresolved_exit: unresolved_exits,
     })
+}
+
+/// Per-strategy attribution rows from the ledger statistics, in `strategy_ids` order.
+pub(crate) fn build_strategy_attributions(
+    strategy_ids: &[&str],
+    stats: &BTreeMap<String, StrategyLedgerStats>,
+    initial_equity: Decimal,
+) -> Result<Vec<StrategyAttribution>, PortfolioError> {
+    let init_f = money_f64(initial_equity, "initial_equity")?.max(1e-12);
+    strategy_ids
+        .iter()
+        .map(|&id| {
+            let st = stats.get(id).ok_or_else(|| {
+                PortfolioError::InvalidInput(format!("no ledger statistics for strategy '{id}'"))
+            })?;
+            let contrib_pct = money_f64(st.realized_pnl, "realized_pnl")? / init_f * 100.0;
+            Ok(StrategyAttribution {
+                strategy_id: id.to_string(),
+                realized_pnl: st.realized_pnl,
+                contribution_to_return_pct: contrib_pct,
+                trades_executed: st.trades_executed,
+                trades_skipped_min_lot: st.trades_skipped_min_lot,
+                trades_skipped_bpr: st.trades_skipped_bpr,
+                trades_unresolved_exit: st.trades_unresolved_exit,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]

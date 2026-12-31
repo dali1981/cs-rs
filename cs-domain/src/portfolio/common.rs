@@ -176,6 +176,104 @@ impl CalendarSeriesMode {
     }
 }
 
+/// An entry-time snapshot failed its structural invariants.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct EntrySnapshotError(pub String);
+
+/// The strictly entry-observable view of one 1-contract trade: everything causal sizing may
+/// read. It has no exit prices, P&L or post-entry capital, so look-ahead does not compile.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EntryUnitSnapshot {
+    pub trade_id: String,
+    pub symbol: String,
+    pub entry_time: DateTime<Utc>,
+    /// Scheduled exit, known at entry.
+    pub exit_time: DateTime<Utc>,
+    pub entry_date: NaiveDate,
+    pub exit_date: NaiveDate,
+    pub hold_trading_days: u32,
+    pub n_legs: usize,
+    pub spot_at_entry: f64,
+    /// Dollars per contract.
+    pub entry_initial_margin: Option<Decimal>,
+    /// Dollars per contract.
+    pub theoretical_max_loss: Option<Decimal>,
+    pub entry_static_arb_violation: bool,
+    pub is_0dte_exit: bool,
+    /// Dollars per contract.
+    pub ex_ante_stress_loss: Option<f64>,
+    pub entry_score: Option<f64>,
+}
+
+impl EntryUnitSnapshot {
+    /// Validate identity, ordering and finite spot, margin, stress and score values.
+    pub fn validate(&self) -> Result<(), EntrySnapshotError> {
+        let id = &self.trade_id;
+        let fail = |msg: String| Err(EntrySnapshotError(msg));
+        if id.trim().is_empty() {
+            return fail("trade_id must be non-empty".to_string());
+        }
+        if self.symbol.trim().is_empty() {
+            return fail(format!("symbol must be non-empty for trade {id}"));
+        }
+        if self.exit_time < self.entry_time {
+            return fail(format!("exit_time < entry_time for trade {id}"));
+        }
+        if self.exit_date < self.entry_date {
+            return fail(format!("exit_date < entry_date for trade {id}"));
+        }
+        let expected_entry_date = self.entry_time.with_timezone(&EASTERN).date_naive();
+        if self.entry_date != expected_entry_date {
+            return fail(format!(
+                "entry_date ({}) != entry_time ET date ({expected_entry_date}) for trade {id}",
+                self.entry_date
+            ));
+        }
+        let expected_exit_date = self.exit_time.with_timezone(&EASTERN).date_naive();
+        if self.exit_date != expected_exit_date {
+            return fail(format!(
+                "exit_date ({}) != exit_time ET date ({expected_exit_date}) for trade {id}",
+                self.exit_date
+            ));
+        }
+        if let Some(m) = self.entry_initial_margin {
+            if m < Decimal::ZERO {
+                return fail(format!(
+                    "entry_initial_margin must be >= 0 for trade {id}, got {m}"
+                ));
+            }
+        }
+        if self.hold_trading_days == 0 {
+            return fail(format!("hold_trading_days must be >= 1 for trade {id}"));
+        }
+        if self.n_legs == 0 {
+            return fail(format!("n_legs must be >= 1 for trade {id}"));
+        }
+        if !self.spot_at_entry.is_finite() || self.spot_at_entry <= 0.0 {
+            return fail(format!(
+                "spot_at_entry must be finite and > 0 for trade {id}, got {}",
+                self.spot_at_entry
+            ));
+        }
+        if let Some(stress) = self.ex_ante_stress_loss {
+            if !stress.is_finite() || stress < 0.0 {
+                return fail(format!(
+                    "ex_ante_stress_loss must be finite and >= 0 for trade {id}, got {stress}"
+                ));
+            }
+        }
+        if let Some(score) = self.entry_score {
+            if !score.is_finite() {
+                return fail(format!(
+                    "entry_score must be finite for trade {id}, got {score}"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Self-contained 1-contract trade snapshot used as the input contract for portfolio stages.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TradeUnitSnapshot {
@@ -221,11 +319,30 @@ pub struct TradeUnitSnapshot {
 }
 
 impl TradeUnitSnapshot {
+    /// The strictly entry-observable part of this snapshot.
+    pub fn to_entry_snapshot(&self) -> EntryUnitSnapshot {
+        EntryUnitSnapshot {
+            trade_id: self.trade_id.clone(),
+            symbol: self.symbol.clone(),
+            entry_time: self.entry_time,
+            exit_time: self.exit_time,
+            entry_date: self.entry_date,
+            exit_date: self.exit_date,
+            hold_trading_days: self.hold_trading_days,
+            n_legs: self.n_legs,
+            spot_at_entry: self.spot_at_entry,
+            entry_initial_margin: self.entry_initial_margin,
+            theoretical_max_loss: self.theoretical_max_loss,
+            entry_static_arb_violation: self.entry_static_arb_violation,
+            is_0dte_exit: self.is_0dte_exit,
+            ex_ante_stress_loss: self.ex_ante_stress_loss,
+            entry_score: self.entry_score,
+        }
+    }
+
     /// Validate structural invariants (identity, ordering, finite spot/IV/stress values).
     pub fn validate(&self) -> Result<(), String> {
-        if self.trade_id.trim().is_empty() {
-            return Err("trade_id must be non-empty".to_string());
-        }
+        self.to_entry_snapshot().validate().map_err(|e| e.0)?;
         if self.signal_name.trim().is_empty() {
             return Err(format!(
                 "signal_name must be non-empty for trade {}",
@@ -238,81 +355,10 @@ impl TradeUnitSnapshot {
                 self.trade_id
             ));
         }
-        if self.symbol.trim().is_empty() {
-            return Err(format!(
-                "symbol must be non-empty for trade {}",
-                self.trade_id
-            ));
-        }
-        if self.exit_time < self.entry_time {
-            return Err(format!(
-                "exit_time < entry_time for trade {}",
-                self.trade_id
-            ));
-        }
-        if self.exit_date < self.entry_date {
-            return Err(format!(
-                "exit_date < entry_date for trade {}",
-                self.trade_id
-            ));
-        }
-        let expected_entry_date = self.entry_time.with_timezone(&EASTERN).date_naive();
-        if self.entry_date != expected_entry_date {
-            return Err(format!(
-                "entry_date ({}) != entry_time ET date ({}) for trade {}",
-                self.entry_date, expected_entry_date, self.trade_id
-            ));
-        }
-        let expected_exit_date = self.exit_time.with_timezone(&EASTERN).date_naive();
-        if self.exit_date != expected_exit_date {
-            return Err(format!(
-                "exit_date ({}) != exit_time ET date ({}) for trade {}",
-                self.exit_date, expected_exit_date, self.trade_id
-            ));
-        }
-        if let Some(m) = self.entry_initial_margin {
-            if m < Decimal::ZERO {
-                return Err(format!(
-                    "entry_initial_margin must be >= 0 for trade {}, got {m}",
-                    self.trade_id
-                ));
-            }
-        }
-        if self.hold_trading_days == 0 {
-            return Err(format!(
-                "hold_trading_days must be >= 1 for trade {}",
-                self.trade_id
-            ));
-        }
-        if self.n_legs == 0 {
-            return Err(format!("n_legs must be >= 1 for trade {}", self.trade_id));
-        }
-        if !self.spot_at_entry.is_finite() || self.spot_at_entry <= 0.0 {
-            return Err(format!(
-                "spot_at_entry must be finite and > 0 for trade {}, got {}",
-                self.trade_id, self.spot_at_entry
-            ));
-        }
         if let Some(iv) = self.atm_iv_front {
             if !iv.is_finite() || iv <= 0.0 {
                 return Err(format!(
                     "atm_iv_front must be finite and > 0 for trade {}, got {iv}",
-                    self.trade_id
-                ));
-            }
-        }
-        if let Some(stress) = self.ex_ante_stress_loss {
-            if !stress.is_finite() || stress < 0.0 {
-                return Err(format!(
-                    "ex_ante_stress_loss must be finite and >= 0 for trade {}, got {stress}",
-                    self.trade_id
-                ));
-            }
-        }
-        if let Some(score) = self.entry_score {
-            if !score.is_finite() {
-                return Err(format!(
-                    "entry_score must be finite for trade {}, got {score}",
                     self.trade_id
                 ));
             }
@@ -340,6 +386,7 @@ impl TradeUnitSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::{Duration, TimeZone};
 
     #[test]
     fn ladder_matches_the_default_and_labels_rungs() {
@@ -502,6 +549,46 @@ mod tests {
             let json = serde_json::to_string(&mode).unwrap();
             let parsed: CalendarSeriesMode = serde_json::from_str(&json).unwrap();
             assert_eq!(parsed, mode);
+        }
+    }
+
+    #[test]
+    fn entry_snapshot_validates_and_rejects_each_malformed_field() {
+        let at = Utc.with_ymd_and_hms(2025, 8, 4, 19, 55, 0).unwrap();
+        let good = EntryUnitSnapshot {
+            trade_id: "a".to_string(),
+            symbol: "A".to_string(),
+            entry_time: at,
+            exit_time: at + Duration::days(1),
+            entry_date: at.date_naive(),
+            exit_date: at.date_naive().succ_opt().unwrap(),
+            hold_trading_days: 1,
+            n_legs: 2,
+            spot_at_entry: 100.0,
+            entry_initial_margin: Some(dec!(500)),
+            theoretical_max_loss: None,
+            entry_static_arb_violation: false,
+            is_0dte_exit: false,
+            ex_ante_stress_loss: Some(1.0),
+            entry_score: Some(1.0),
+        };
+        assert_eq!(good.validate(), Ok(()));
+        let breaks: [fn(&mut EntryUnitSnapshot); 10] = [
+            |s| s.trade_id.clear(),
+            |s| s.symbol.clear(),
+            |s| s.exit_time = s.entry_time - Duration::days(1),
+            |s| s.entry_date = s.entry_date.pred_opt().unwrap(),
+            |s| s.hold_trading_days = 0,
+            |s| s.n_legs = 0,
+            |s| s.spot_at_entry = f64::NAN,
+            |s| s.entry_initial_margin = Some(dec!(-1)),
+            |s| s.ex_ante_stress_loss = Some(-1.0),
+            |s| s.entry_score = Some(f64::INFINITY),
+        ];
+        for (i, brk) in breaks.iter().enumerate() {
+            let mut bad = good.clone();
+            brk(&mut bad);
+            assert!(bad.validate().is_err(), "case {i}");
         }
     }
 }

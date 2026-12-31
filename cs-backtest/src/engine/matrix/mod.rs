@@ -13,14 +13,14 @@ use tracing::info;
 use crate::backtest_use_case::{BacktestError, BacktestUseCase, TradeGenerationError};
 use crate::runner::TradeExecutionOutcome;
 
-mod event_execution;
+pub(crate) mod event_execution;
 
 #[cfg(test)]
 mod attribution_and_strike_tests;
 #[cfg(test)]
 mod core_tests;
 #[cfg(test)]
-mod fixtures_tests;
+pub(crate) mod fixtures_tests;
 #[cfg(test)]
 mod lifecycle_and_expiry_tests;
 
@@ -64,12 +64,11 @@ impl BacktestUseCase {
             .await
     }
 
-    pub(crate) async fn execute_structured_vehicles(
+    /// Reject vehicles this data source or selector cannot execute, before any data is read.
+    pub(crate) fn validate_vehicle_execution(
         &self,
-        signal: &SignalSpec,
         vehicles: &[VehicleSpec],
-        entry_metrics_strategy: Option<&ComposedStrategy>,
-    ) -> Result<MatrixBacktestResult, BacktestError> {
+    ) -> Result<(), BacktestError> {
         let needs_bars = self
             .deps
             .exec_config
@@ -88,10 +87,6 @@ impl BacktestUseCase {
                     .to_string(),
             ));
         }
-
-        let filtered_events = self
-            .load_and_filter_events(&signal.rules, &signal.name)
-            .await?;
 
         self.deps
             .expiries
@@ -121,21 +116,44 @@ impl BacktestUseCase {
             }
         }
 
-        let exec_config = &self.deps.exec_config;
-        let total_opportunities = filtered_events.len() * vehicles.len();
-        let context = Arc::new(EventExecutionContext {
+        Ok(())
+    }
+
+    pub(crate) fn event_context(
+        &self,
+        signal: &SignalSpec,
+        vehicles: &[VehicleSpec],
+        entry_metrics_strategy: Option<&ComposedStrategy>,
+    ) -> EventExecutionContext {
+        EventExecutionContext {
             signal: signal.clone(),
             vehicles: vehicles.to_vec(),
             entry_metrics_strategy: entry_metrics_strategy.cloned(),
             pricer: self.base_pricer(),
-            exec_config: exec_config.clone(),
+            exec_config: self.deps.exec_config.clone(),
             selector: Arc::clone(&self.deps.selector),
             criteria: self.deps.criteria,
             expiries: self.deps.expiries.clone(),
             options: self.options.clone(),
             equity_repo: Arc::clone(&self.equity_repo),
-        });
+        }
+    }
 
+    pub(crate) async fn execute_structured_vehicles(
+        &self,
+        signal: &SignalSpec,
+        vehicles: &[VehicleSpec],
+        entry_metrics_strategy: Option<&ComposedStrategy>,
+    ) -> Result<MatrixBacktestResult, BacktestError> {
+        self.validate_vehicle_execution(vehicles)?;
+
+        let filtered_events = self
+            .load_and_filter_events(&signal.rules, &signal.name)
+            .await?;
+
+        let total_opportunities = filtered_events.len() * vehicles.len();
+        let context = Arc::new(self.event_context(signal, vehicles, entry_metrics_strategy));
+        let exec_config = &self.deps.exec_config;
         let per_event_outcomes =
             crate::batch::BatchRunner::try_run(filtered_events, self.deps.parallel, |tradable| {
                 let context = Arc::clone(&context);

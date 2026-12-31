@@ -19,11 +19,11 @@ use cs_strategy::{selection::ATMStrategy, RuleEvaluator};
 use rust_decimal::Decimal;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-pub(super) fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
+pub(crate) fn ymd(y: i32, m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, d).unwrap()
 }
 
-pub(super) struct SingleEventEarnings(pub(super) Vec<EarningsEvent>);
+pub(crate) struct SingleEventEarnings(pub(crate) Vec<EarningsEvent>);
 
 #[async_trait]
 impl EarningsRepository for SingleEventEarnings {
@@ -38,22 +38,22 @@ impl EarningsRepository for SingleEventEarnings {
 }
 
 #[derive(Clone)]
-pub(super) struct SyntheticMarket {
-    pub(super) spot: Decimal,
-    pub(super) exit_spot: Decimal,
-    pub(super) front_exp: NaiveDate,
-    pub(super) back_exp: NaiveDate,
-    pub(super) front_vol: f64,
-    pub(super) back_vol: f64,
-    pub(super) extra_expiry: Option<(NaiveDate, f64)>,
-    pub(super) entry_time: DateTime<Utc>,
-    pub(super) entry_chain_fetches: Arc<AtomicUsize>,
-    pub(super) entry_within_fetches: Arc<AtomicUsize>,
-    pub(super) entry_spot_fetches: Arc<AtomicUsize>,
+pub(crate) struct SyntheticMarket {
+    pub(crate) spot: Decimal,
+    pub(crate) exit_spot: Decimal,
+    pub(crate) front_exp: NaiveDate,
+    pub(crate) back_exp: NaiveDate,
+    pub(crate) front_vol: f64,
+    pub(crate) back_vol: f64,
+    pub(crate) extra_expiry: Option<(NaiveDate, f64)>,
+    pub(crate) entry_time: DateTime<Utc>,
+    pub(crate) entry_chain_fetches: Arc<AtomicUsize>,
+    pub(crate) entry_within_fetches: Arc<AtomicUsize>,
+    pub(crate) entry_spot_fetches: Arc<AtomicUsize>,
 }
 
 impl SyntheticMarket {
-    pub(super) fn spot_at(&self, at_time: DateTime<Utc>) -> Decimal {
+    pub(crate) fn spot_at(&self, at_time: DateTime<Utc>) -> Decimal {
         if self.spot == self.exit_spot || at_time <= self.entry_time {
             return self.spot;
         }
@@ -67,11 +67,11 @@ impl SyntheticMarket {
         }
     }
 
-    pub(super) fn build_chain(&self, at_time: DateTime<Utc>) -> Vec<OptionBar> {
+    pub(crate) fn build_chain(&self, at_time: DateTime<Utc>) -> Vec<OptionBar> {
         self.build_chain_for_strikes(at_time, &[85.0, 90.0, 95.0, 100.0, 105.0, 110.0, 115.0])
     }
 
-    pub(super) fn build_chain_for_strikes(
+    pub(crate) fn build_chain_for_strikes(
         &self,
         at_time: DateTime<Utc>,
         strikes: &[f64],
@@ -178,7 +178,7 @@ impl EquityDataRepository for SyntheticMarket {
     }
 }
 
-pub(super) fn test_timing_spec(timing: TimingConfig) -> TradingPeriodSpec {
+pub(crate) fn test_timing_spec(timing: TimingConfig) -> TradingPeriodSpec {
     TradingPeriodSpec::CrossEarnings {
         entry_days_before: 1,
         exit_days_after: 1,
@@ -187,14 +187,32 @@ pub(super) fn test_timing_spec(timing: TimingConfig) -> TradingPeriodSpec {
     }
 }
 
-pub(super) fn make_use_case_with_fill(
+pub(crate) fn make_use_case_with_fill(
     market: SyntheticMarket,
     event: EarningsEvent,
     exec_config: ExecutionConfig,
     fill_policy: FillPolicy,
 ) -> BacktestUseCase {
-    let timing = TimingConfig::default();
-    let timing_spec = test_timing_spec(timing);
+    make_use_case_over(
+        vec![event],
+        Arc::new(market),
+        exec_config,
+        fill_policy,
+        test_timing_spec(TimingConfig::default()),
+    )
+}
+
+/// A use case over any market that serves both option chains and spots.
+pub(crate) fn make_use_case_over<M>(
+    events: Vec<EarningsEvent>,
+    market: Arc<M>,
+    exec_config: ExecutionConfig,
+    fill_policy: FillPolicy,
+    timing_spec: TradingPeriodSpec,
+) -> BacktestUseCase
+where
+    M: OptionChainRepository + OptionBarRepository + EquityDataRepository + 'static,
+{
     let dummy_strat = ComposedStrategy::new(
         SignalSpec::new("long_straddle", RuleEvaluator::new(RulesConfig::default())),
         VehicleSpec::parse("straddle-long", WingWidthSpec::Absolute(Decimal::ONE), None).unwrap(),
@@ -220,14 +238,14 @@ pub(super) fn make_use_case_with_fill(
         earnings_source_label: "synthetic".to_string(),
     };
     BacktestUseCase::new(
-        Box::new(SingleEventEarnings(vec![event])),
-        OptionDataPorts::from_combined(Arc::new(market.clone())),
-        Arc::new(market),
+        Box::new(SingleEventEarnings(events)),
+        OptionDataPorts::from_combined(market.clone()),
+        market,
         deps,
     )
 }
 
-pub(super) fn make_use_case(
+pub(crate) fn make_use_case(
     market: SyntheticMarket,
     event: EarningsEvent,
     exec_config: ExecutionConfig,

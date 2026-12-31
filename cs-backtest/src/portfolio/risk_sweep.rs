@@ -186,6 +186,7 @@ impl RiskTargetSimulator {
             sized_trades,
             decisions,
             strategy_stats: _,
+            unresolved_exits,
         } = portfolio.into_output();
 
         let summary = summarize_response_point(
@@ -195,6 +196,7 @@ impl RiskTargetSimulator {
             &equity_curve,
             &decisions,
             series_mode,
+            unresolved_exits.len(),
         )?;
 
         Ok(RiskSimulationOutput {

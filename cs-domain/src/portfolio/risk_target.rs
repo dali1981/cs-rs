@@ -284,6 +284,24 @@ pub struct SizingDecision {
     pub skip_reason: Option<SkipReason>,
 }
 
+/// A sized (`q > 0`) position whose lifecycle failed after entry. Its capital stays reserved
+/// until the scheduled exit and no P&L is booked, so it is never a `SizedTradeRecord`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UnresolvedExitRecord {
+    pub strategy_id: String,
+    pub trade_id: String,
+    pub symbol: String,
+    pub vehicle_id: String,
+    pub entry_time: DateTime<Utc>,
+    pub scheduled_exit_time: DateTime<Utc>,
+    pub decision: SizingDecision,
+    /// Dollars.
+    pub capital_committed: Decimal,
+    pub reason: String,
+    pub details: Option<String>,
+    pub phase: String,
+}
+
 /// Realized trade record scaled to integer contracts `decision.final_contracts`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SizedTradeRecord {
@@ -345,6 +363,9 @@ pub struct RiskResponsePoint {
     pub peak_bpr_util_pct: f64,
     pub binding_regime: BindingRegime,
     pub series_mode: CalendarSeriesMode,
+    /// Sized trades whose exit could not be settled.
+    #[serde(default)]
+    pub trades_unresolved_exit: usize,
 }
 
 /// Full 2D target-risk vs. equity response surface and minimum viable equity threshold.

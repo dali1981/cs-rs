@@ -1,7 +1,7 @@
 //! Single owner of sizing one strategy's simultaneous entries from entry-observable data.
 
 use cs_domain::portfolio::{
-    EntryOrdering, RiskTargetPolicy, SizingDecision, SkipReason, TradeUnitSnapshot, UnitRiskMeasure,
+    EntryOrdering, EntryUnitSnapshot, RiskTargetPolicy, SizingDecision, SkipReason, UnitRiskMeasure,
 };
 use cs_position::sizing::{
     compute_entry_min_capital_floor, entry_hygiene_flags_for_snapshot, ClosedUnitReturn,
@@ -69,8 +69,8 @@ pub(crate) struct BatchSizingParams<'a> {
     pub closed_unit_returns: &'a [ClosedUnitReturn],
 }
 
-pub(crate) struct SizedEntry<'a> {
-    pub snapshot: &'a TradeUnitSnapshot,
+pub(crate) struct SizedEntry {
+    pub trade_id: String,
     pub decision: SizingDecision,
     pub risk_estimate: Option<UnitRiskEstimate>,
     pub unit_min_capital: Option<Decimal>,
@@ -78,16 +78,16 @@ pub(crate) struct SizedEntry<'a> {
 }
 
 struct Prepared<'a> {
-    snap: &'a TradeUnitSnapshot,
+    snap: &'a EntryUnitSnapshot,
     is_clean: bool,
     min_capital: Option<Decimal>,
     risk_est: Option<UnitRiskEstimate>,
 }
 
 impl<'a> Prepared<'a> {
-    fn sized(&self, decision: SizingDecision) -> SizedEntry<'a> {
+    fn sized(&self, decision: SizingDecision) -> SizedEntry {
         SizedEntry {
-            snapshot: self.snap,
+            trade_id: self.snap.trade_id.clone(),
             decision,
             risk_estimate: self.risk_est,
             unit_min_capital: self.min_capital,
@@ -123,9 +123,9 @@ impl Remaining {
 
 /// Size `batch` in canonical `(symbol, trade_id)` order, so input row order never matters.
 pub(crate) fn size_simultaneous_batch<'a>(
-    batch: &[&'a TradeUnitSnapshot],
+    batch: &[&'a EntryUnitSnapshot],
     params: BatchSizingParams<'_>,
-) -> Vec<SizedEntry<'a>> {
+) -> Vec<SizedEntry> {
     let mut sorted = batch.to_vec();
     sorted.sort_by(|a, b| {
         a.symbol
@@ -318,6 +318,7 @@ pub(crate) fn size_simultaneous_batch<'a>(
 mod tests {
     use super::*;
     use crate::portfolio::pnl::tests::snap;
+    use cs_domain::portfolio::TradeUnitSnapshot;
 
     fn policy(max_single_trade_bpr_pct: f64) -> RiskTargetPolicy {
         RiskTargetPolicy::BprCapped {
@@ -327,14 +328,16 @@ mod tests {
         }
     }
 
-    fn size<'a>(
-        batch: &[&'a TradeUnitSnapshot],
+    fn size(
+        batch: &[&TradeUnitSnapshot],
         ordering: EntryOrdering,
         budget: StrategyBudget<'_>,
-    ) -> Vec<SizedEntry<'a>> {
+    ) -> Vec<SizedEntry> {
+        let owned: Vec<EntryUnitSnapshot> = batch.iter().map(|s| s.to_entry_snapshot()).collect();
+        let batch: Vec<&EntryUnitSnapshot> = owned.iter().collect();
         let estimator = UnitRiskEstimator::new(0.05).unwrap();
         size_simultaneous_batch(
-            batch,
+            &batch,
             BatchSizingParams {
                 budget,
                 open_count: 0,
@@ -362,9 +365,9 @@ mod tests {
         }
     }
 
-    fn contracts(out: &[SizedEntry<'_>]) -> Vec<(String, u32)> {
+    fn contracts(out: &[SizedEntry]) -> Vec<(String, u32)> {
         out.iter()
-            .map(|e| (e.snapshot.trade_id.clone(), e.decision.final_contracts))
+            .map(|e| (e.trade_id.clone(), e.decision.final_contracts))
             .collect()
     }
 
