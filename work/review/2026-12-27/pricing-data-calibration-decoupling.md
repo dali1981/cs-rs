@@ -1,6 +1,6 @@
 # Pricing, calibration, and data decoupling
 
-**State:** Open
+**State:** Planned — broken down into three initiatives in [PROGRAM-pricing-decoupling.md](../../specs/PROGRAM-pricing-decoupling.md): [unified-vol-surface-and-models](../../input/2026-12-31-02-pricing-decoupling-01-unified-vol-surface-and-models/README.md), [pricing-market-data-and-service-decoupling](../../input/2026-12-31-02-pricing-decoupling-02-pricing-market-data-and-service-decoupling/README.md), and [vol-math-and-config-correctness](../../input/2026-12-31-02-pricing-decoupling-03-vol-math-and-config-correctness/README.md) (in `work/input/`, awaiting owner review).
 
 - **Date:** 2026-12-27
 - **Status:** Provisional — findings and recommendations only (not a normative spec; deferred until after [`trustworthy-results`](../../archived/2026-12-26-01-cleanup-01-trustworthy-results/README.md)).

@@ -116,6 +116,17 @@ Placing vendor-boundary first is inferred: the program only says that the vendor
 | [dead-code-and-cli-cleanup](archived/2026-12-29-01-triage-hardening-and-fixes-02-dead-code-and-cli-cleanup/README.md) | Same review | Done | Nothing |
 | [hardened-gates-and-clean-design-checks](archived/2026-12-29-01-triage-hardening-and-fixes-03-hardened-gates-and-clean-design-checks/README.md) | Same review | Done (merged via PR #26, archived) | Nothing |
 
+### Pricing, calibration, and data decoupling, from the note of 2026-12-27
+
+[Source note](review/2026-12-27/pricing-data-calibration-decoupling.md) ·
+[why they are in this order](specs/PROGRAM-pricing-decoupling.md)
+
+| Initiative | Where it came from | State | What is left |
+|---|---|---|---|
+| [unified-vol-surface-and-models](input/2026-12-31-02-pricing-decoupling-01-unified-vol-surface-and-models/README.md) | The [pricing, calibration, and data decoupling note of 2026-12-27](review/2026-12-27/pricing-data-calibration-decoupling.md) | Input (awaiting review) | Owner review, normative spec, `to-sessions`, and execution |
+| [pricing-market-data-and-service-decoupling](input/2026-12-31-02-pricing-decoupling-02-pricing-market-data-and-service-decoupling/README.md) | Same note | Input (awaiting review) | Depends on `unified-vol-surface-and-models`; normative spec, `to-sessions`, and execution |
+| [vol-math-and-config-correctness](input/2026-12-31-02-pricing-decoupling-03-vol-math-and-config-correctness/README.md) | Same note | Input (awaiting review) | Depends on `pricing-market-data-and-service-decoupling`; `to-sessions` and execution |
+
 ### Signals, feature work started on 2026-12-23
 
 This grouping is inferred: no document calls it a program. The second initiative names the first as its
@@ -142,13 +153,14 @@ prerequisite, and the third names both.
 
 - [PROGRAM-review-remediation.md](specs/PROGRAM-review-remediation.md): the **2026-12-26 Review Remediation Program** (Report 08 + Initiatives `#1`–`#7` covering all findings of [`review/2026-12-26/01-cleanup/`](review/2026-12-26/01-cleanup/00-INDEX.md)). Initiatives belonging to this program are tagged **`Review Program #N`** in the tables below.
 - [PROGRAM-triage-hardening-and-fixes.md](specs/PROGRAM-triage-hardening-and-fixes.md): the **2026-12-29 Triage Hardening & Fixes Program** (Initiatives `#1`–`#3` covering `TRG-01`–`TRG-13` in [`review/2026-12-29/01-triage-hardening-and-fixes/`](review/2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md), queued before Initiatives 7 and 8).
+- [PROGRAM-pricing-decoupling.md](specs/PROGRAM-pricing-decoupling.md): the **2026-12-31 Pricing, Calibration, and Data Decoupling Program** (Initiatives `#1`–`#3` in `work/input/`, covering [`review/2026-12-27/pricing-data-calibration-decoupling.md`](review/2026-12-27/pricing-data-calibration-decoupling.md) in order: unified `cs-analytics` vol surface/models → `cs-pricing` market-data/service decoupling → vol math bounds and config-propagation correctness).
 
 ### Reviews (`work/review/`)
 
 - [Codebase review of 2026-12-26](review/2026-12-26/01-cleanup/00-INDEX.md): full codebase review (reports `01`–`08`, commit `3486ffb`).
 - [Triage hardening and fixes review of 2026-12-29](review/2026-12-29/01-triage-hardening-and-fixes/REVIEW-POINTS.md): triaged silent bugs, gate/CI hardening, and dead-code cleanup queued before Initiatives 7 and 8.
 - [Triage silent bugs and hygiene review of 2026-12-31](review/2026-12-31/01-triage-silent-bugs-and-hygiene/REVIEW-POINTS.md): triaged silent sizing/slippage/spot/config bugs, summary formatting, `TRADING_DAYS_PER_YEAR` deduplication, and stale demo-repo test dates (`TRG2-01`–`TRG2-07`).
-- [`2026-12-27/pricing-data-calibration-decoupling.md`](review/2026-12-27/pricing-data-calibration-decoupling.md): **Provisional** findings & recommendations on decoupling quote/fill resolution, calibration/IV state, and model pricing (deferred until after `trustworthy-results`).
+- [`2026-12-27/pricing-data-calibration-decoupling.md`](review/2026-12-27/pricing-data-calibration-decoupling.md): **Planned** in [`PROGRAM-pricing-decoupling.md`](specs/PROGRAM-pricing-decoupling.md) (3 initiatives in `work/input/`, awaiting owner review) — findings & recommendations on decoupling quote/fill resolution, calibration/IV state, and model pricing.
 - [Closing review of trustworthy-results](review/2026-12-27/trustworthy-results-closing-review.md), 2026-12-27.
 
 ### Unimplemented Specs (`work/specs/`)
