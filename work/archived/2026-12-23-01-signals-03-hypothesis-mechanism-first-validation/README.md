@@ -2,11 +2,11 @@
 
 **Where it came from:** Feature work started on 2026-12-23: [testing each market idea before its trade](../../specs/SPEC-hypothesis-mechanism-first-validation.md). It builds on the initiatives on [separating signals from structures](../2026-12-23-01-signals-01-signal-structure-decoupling/README.md) and [signal evaluation and allocation](../2026-12-23-01-signals-02-pure-signal-risk-allocation/README.md).
 
-- **State:** `active` (promoted to `work/active/`; executed via Rust `cs_rust` PyO3 FFI + `# %%` Python explorer)
+- **State:** `archived` (2027-01-01); both sessions done. Executed via Rust `cs_rust` PyO3 FFI + `# %%` Python explorer.
 - **Implements Spec:** [`SPEC-hypothesis-mechanism-first-validation.md`](../../specs/SPEC-hypothesis-mechanism-first-validation.md)
 - **Prerequisite Initiatives:**
-  - [`work/active/2026-12-23-01-signals-01-signal-structure-decoupling/`](../2026-12-23-01-signals-01-signal-structure-decoupling/README.md) (`Done`)
-  - [`work/active/2026-12-23-01-signals-02-pure-signal-risk-allocation/`](../2026-12-23-01-signals-02-pure-signal-risk-allocation/README.md) (`S01`–`S04 Done`, `S05 Planned`)
+  - [`work/archived/2026-12-23-01-signals-01-signal-structure-decoupling/`](../2026-12-23-01-signals-01-signal-structure-decoupling/README.md) (`Done`)
+  - [`work/archived/2026-12-23-01-signals-02-pure-signal-risk-allocation/`](../2026-12-23-01-signals-02-pure-signal-risk-allocation/README.md) (`S01`–`S04 Done`, `S05 Planned`)
 - **Actionable Mini-Plan:** [`PLAN.md`](PLAN.md)
 - **Status Tracker:** [`STATUS.md`](STATUS.md)
 

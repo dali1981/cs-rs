@@ -4,7 +4,7 @@
 - **Kind:** bug
 - **Where:** Initiative 01 (margin and P&L correctness), session S02, steps 3 and 4
 - **Expected by the plan:** yes for the `Hedge P&L` row; the plan expected the two hedged reference runs to move, and they did not
-- **Numbers from:** quoted from `work/active/2026-12-23-01-signals-01-signal-structure-decoupling/audits/AUDIT-2026-12-23-strategy-recap-and-organic-hypothesis-diagnostics.md`, section 1; reference runs from this session
+- **Numbers from:** quoted from `work/archived/2026-12-23-01-signals-01-signal-structure-decoupling/audits/AUDIT-2026-12-23-strategy-recap-and-organic-hypothesis-diagnostics.md`, section 1; reference runs from this session
 
 ## Before and after
 

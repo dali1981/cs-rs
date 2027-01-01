@@ -3,7 +3,7 @@
 - **Implements Spec:** [`SPEC-pure-signal-risk-targeting-and-capital-allocation.md`](../../../specs/SPEC-pure-signal-risk-targeting-and-capital-allocation.md) (§3, §4, §5, §6)
 - **Audit Evidence:** [`../audits/AUDIT-pure-signal-risk-allocation.md`](../audits/AUDIT-pure-signal-risk-allocation.md) (§5)
 - **Status Tracker:** [`../STATUS.md`](../STATUS.md)
-- **Status:** Planned
+- **Status:** Superseded on 2027-01-01 by [2027-01-01-01-short-volatility-result-check](../../../input/2027-01-01-01-short-volatility-result-check/README.md)
 
 ## Why This Follow-Up Exists
 Rounds S01–S04 completed and verified the 3-stage pipeline and ran Q3 2025 + full-year 2025 empirical audits on the unfiltered earnings universe. Four concrete gaps remain untested before drawing deployment or signal-selection conclusions (and item 1 directly feeds the upcoming [`hypothesis-mechanism-first-validation`](../../2026-12-23-01-signals-03-hypothesis-mechanism-first-validation/README.md) mini-plan).

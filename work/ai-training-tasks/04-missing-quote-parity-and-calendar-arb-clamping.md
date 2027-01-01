@@ -5,7 +5,7 @@
 - **Git Provenance (survives branch deletion):**
   - **Branch:** `fix/trustworthy-results`
   - **Fix commit (`PRC-03`, S02):** `bcf23f1` (`bcf23f1ebc2ca5c5e3353b2a82a21d143cea9c9f`, *"fix(analytics,pricing,position): remove substitute IV, Greek and parity values (PRC-03,PRC-04,PRC-06,STR-11)"*; before: `bcf23f1~1`)
-  - **A/B impact study audit:** [`work/active/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/audits/AUDIT-2026-11-30-s04-ab-impact-study.md`](../active/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/audits/AUDIT-2026-11-30-s04-ab-impact-study.md)
+  - **A/B impact study audit:** [`work/archived/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/audits/AUDIT-2026-11-30-s04-ab-impact-study.md`](../archived/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/audits/AUDIT-2026-11-30-s04-ab-impact-study.md)
 - **Primary Sources:**
   - [`work/review/2026-12-26/01-cleanup/03-analytics-and-pricing.md`](../review/2026-12-26/01-cleanup/03-analytics-and-pricing.md) (`PRC-03`, `PRC-04`)
   - [`work/archived/2026-12-26-01-cleanup-01-trustworthy-results/STATUS.md`](../archived/2026-12-26-01-cleanup-01-trustworthy-results/STATUS.md) (S02)
@@ -33,7 +33,7 @@ When an option leg has no print in the pricing window, or when a noisy deep-ITM 
    ```
    Inspect `git show bcf23f1 -- cs-analytics/src/iv_surface.rs cs-pricing/src/` to see the silent opposite-type borrow and `0.30` substitute IV removals.
 2. **A/B policy comparison (requires Q3 2025 market data):**
-   Run pre-earnings calendars with `--missing-quote-policy error` vs. `--missing-quote-policy opposite-type-parity` and `--calendar-arb-policy allow` vs. `--calendar-arb-policy clamp` (see exact commands and per-trade tables in [`AUDIT-2026-11-30-s04-ab-impact-study.md`](../active/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/audits/AUDIT-2026-11-30-s04-ab-impact-study.md)).
+   Run pre-earnings calendars with `--missing-quote-policy error` vs. `--missing-quote-policy opposite-type-parity` and `--calendar-arb-policy allow` vs. `--calendar-arb-policy clamp` (see exact commands and per-trade tables in [`AUDIT-2026-11-30-s04-ab-impact-study.md`](../archived/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/audits/AUDIT-2026-11-30-s04-ab-impact-study.md)).
 
 ## Why It Makes a Good AI Training Task
 

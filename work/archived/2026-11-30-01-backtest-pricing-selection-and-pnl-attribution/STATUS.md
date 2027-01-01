@@ -1,7 +1,7 @@
 # Status: Backtest Pricing Provenance, Selection Horizon & Mechanical P&L Attribution (Groups A–D)
 
-- **Current Lifecycle Folder:** `work/active/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/`
-- **Target Branch:** `refactor/cs-backtest` (nothing committed yet)
+- **Current Lifecycle Folder:** `work/archived/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/`
+- **Closed 2027-01-01:** code is on `main` (`f6eb85a`) and the full check passed. The open items below were not individually worked; no code review is recorded.
 - **Normative Spec:** [`SPEC-backtest-pricing-selection-and-attribution.md`](../../specs/SPEC-backtest-pricing-selection-and-attribution.md)
 - **Last Updated:** 2026-11-30
 

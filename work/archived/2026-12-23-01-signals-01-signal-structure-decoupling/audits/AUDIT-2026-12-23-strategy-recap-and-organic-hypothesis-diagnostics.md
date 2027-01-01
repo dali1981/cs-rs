@@ -57,7 +57,7 @@ An independent read-only `pro` audit concluded **DO NOT merge `refactor/glm-flas
 7. Legacy `cs-position/src/settlement/iron_butterfly_impl.rs` Group E defects (short upper-wing-only `max_loss`, wrong long breakevens `center ± (W - debit)` instead of `center ± debit`, inconsistent `exit_cost` signs).
 8. `notebooks/audit_lib.py:222` `LongIronButterfly` `recon_pnl` sign error (`exit_cost - entry_credit` computes `exit_credit + entry_debit`).
 
-Plus major doc/code issues: corrupted markdown & 7 broken links in `notebooks/README.md` / `work/README.md` / `work/active/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/README.md`, `halves_agree is True` (`np.bool_` bug), dead `is_numeric_dtype` check, missing `cs-cli/src/output/atm_iv.rs` feature-gating/tests/`.unwrap_or(0.0)`, and untracked `err.txt`.
+Plus major doc/code issues: corrupted markdown & 7 broken links in `notebooks/README.md` / `work/README.md` / `work/archived/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/README.md`, `halves_agree is True` (`np.bool_` bug), dead `is_numeric_dtype` check, missing `cs-cli/src/output/atm_iv.rs` feature-gating/tests/`.unwrap_or(0.0)`, and untracked `err.txt`.
 
 ---
 

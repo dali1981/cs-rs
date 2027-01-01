@@ -2,7 +2,7 @@
 
 **Where it came from:** Feature work started on 2026-12-23: [separating signals from option structures](../../specs/SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md).
 
-- **State:** `active` (in `work/active/`)
+- **State:** `archived` (2027-01-01); all sessions done
 - **Implements Spec:** [`SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md`](../../specs/SPEC-signal-structure-decoupling-and-hypothesis-diagnostics.md)
 - **Diagnostic Audit:** [`audits/AUDIT-current-strategy-vehicle-coupling.md`](audits/AUDIT-current-strategy-vehicle-coupling.md) · [`audits/AUDIT-2026-12-23-strategy-recap-and-organic-hypothesis-diagnostics.md`](audits/AUDIT-2026-12-23-strategy-recap-and-organic-hypothesis-diagnostics.md)
 - **Actionable Plan:** [`PLAN.md`](PLAN.md)

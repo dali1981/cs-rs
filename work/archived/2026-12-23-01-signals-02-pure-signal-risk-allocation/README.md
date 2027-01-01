@@ -2,9 +2,9 @@
 
 **Where it came from:** Feature work started on 2026-12-23: [signal evaluation, sizing and allocation](../../specs/SPEC-pure-signal-risk-targeting-and-capital-allocation.md). It builds on the initiative on [separating signals from structures](../2026-12-23-01-signals-01-signal-structure-decoupling/README.md).
 
-- **State:** `active` (in `work/active/` on branch `feat/pure-signal-risk-allocation`)
+- **State:** `archived` (2027-01-01). Sessions S01–S04 done. What remained of S05 moved to [2027-01-01-01-short-volatility-result-check](../../input/2027-01-01-01-short-volatility-result-check/README.md).
 - **Implements Spec:** [`SPEC-pure-signal-risk-targeting-and-capital-allocation.md`](../../specs/SPEC-pure-signal-risk-targeting-and-capital-allocation.md)
-- **Prerequisite Milestone:** [`work/active/2026-12-23-01-signals-01-signal-structure-decoupling/`](../2026-12-23-01-signals-01-signal-structure-decoupling/README.md) (`refactor/signal-structure-decoupling` @ `b48e653`)
+- **Prerequisite Milestone:** [`work/archived/2026-12-23-01-signals-01-signal-structure-decoupling/`](../2026-12-23-01-signals-01-signal-structure-decoupling/README.md) (`refactor/signal-structure-decoupling` @ `b48e653`)
 - **Actionable Plan:** [`PLAN.md`](PLAN.md)
 - **Status Tracker:** [`STATUS.md`](STATUS.md)
 - **Empirical Audit Report:** [`audits/AUDIT-pure-signal-risk-allocation.md`](audits/AUDIT-pure-signal-risk-allocation.md)
@@ -28,4 +28,4 @@ Implement a strictly acyclic 3-stage institutional investment pipeline on top of
 | [S02](sessions/S02-daily-mtm-unit-risk-and-discrete-sizer.md) | 2 | `cs-position` daily MTM capture, ex-ante `UnitRiskEstimator`, discrete 100× `PositionSizer` + `cs-backtest` Stage-1 `PureSignalEvaluator` & Stage-2 `RiskTargetSimulator` | Done |
 | [S03](sessions/S03-portfolio-allocator-and-cli-commands.md) | 3 | `cs-backtest` Stage-3 `PortfolioAllocator` walk-forward ledger + `cs-cli` extended `cs matrix` Parquet & `cs evaluate` / `cs risk-sweep` / `cs allocate` subcommands | Done |
 | [S04](sessions/S04-interactive-explorer-and-empirical-validation.md) | 4 | `notebooks/signal_risk_allocation/portfolio_lib.py` & `notebooks/signal_risk_allocation/12_signal_risk_allocation_explorer.py` (`# %%`), empirical Q3 2025 + multi-quarter walk-forward validation, and audit report | Done |
-| [S05](sessions/S05-followup-largecap-net-costs-and-win-loss-metrics.md) | 5 | Follow-up: explicit win/loss (`mean_win`, `mean_loss`, `payoff_ratio`), net-of-spread Stage 2/3 CLI flags, `$10B+` large-cap FY2025 run, and feature-conditioned OOS check | Planned |
+| [S05](sessions/S05-followup-largecap-net-costs-and-win-loss-metrics.md) | 5 | Follow-up: explicit win/loss (`mean_win`, `mean_loss`, `payoff_ratio`), net-of-spread Stage 2/3 CLI flags, `$10B+` large-cap FY2025 run, and feature-conditioned OOS check | Moved to the new initiative |

@@ -13,7 +13,7 @@
      - **Payoff Return Distribution** (wins vs. losses, `win_rate_%`, `mean_win_%`, `mean_loss_%`, `payoff_ratio`, return histogram/quantiles on $C_{\min}$, `breakeven_half_spread_%`, `pure_print_mean_%`).
      - **Conditional Mechanism → Payoff Table & Greek Attribution:** strategy return when the mechanism actually fired vs. failed, paired with mean `vega_pnl`, `theta_pnl`, `gamma_pnl`, `delta_pnl` to diagnose whether an edge fails because the idea is false or because theta/spread eats it.
 2. Re-run `cs evaluate` on existing FY2025 unfiltered matrices AND run FY2025 `--min-market-cap 10B` large-cap matrices (`~/cs-rs-defects/results/hypothesis-mechanism-fy2025/`) to compare unfiltered vs. large-cap liquid behavior side-by-side.
-3. Write `work/active/2026-12-23-01-signals-03-hypothesis-mechanism-first-validation/audits/AUDIT-hypothesis-mechanism-scorecard.md` summarizing all 6 hypotheses with clear verdicts: **Mechanism False** / **Mechanism True, Payoff Eaten** / **Mechanism True & Capturable**.
+3. Write `work/archived/2026-12-23-01-signals-03-hypothesis-mechanism-first-validation/audits/AUDIT-hypothesis-mechanism-scorecard.md` summarizing all 6 hypotheses with clear verdicts: **Mechanism False** / **Mechanism True, Payoff Eaten** / **Mechanism True & Capturable**.
 
 ## Verification
 - `for s in notebooks/hypothesis_mechanism/0[1-6]_h*.py; do MPLBACKEND=Agg ~/.local/share/venvs/cs-rs/bin/ipython "$s" || exit 1; done` (exit 0)

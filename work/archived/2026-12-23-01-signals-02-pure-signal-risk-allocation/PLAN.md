@@ -6,7 +6,7 @@
 ## Branch & Promotion Checklist (Before Round 1)
 1. Approve [`SPEC-pure-signal-risk-targeting-and-capital-allocation.md`](../../specs/SPEC-pure-signal-risk-targeting-and-capital-allocation.md) and confirm preferred default risk-target modes (`TargetAnnualizedVol` + `FixedFractionalRisk`) and multi-quarter data range.
 2. Cut new branch `feat/pure-signal-risk-allocation` from `refactor/signal-structure-decoupling` (`b48e653`) — keeping `refactor/signal-structure-decoupling` clean as the completed decoupling milestone.
-3. Move `work/input/pure-signal-risk-allocation/` → `work/active/2026-12-23-01-signals-02-pure-signal-risk-allocation/` and update `work/README.md`.
+3. Move `work/input/pure-signal-risk-allocation/` → `work/archived/2026-12-23-01-signals-02-pure-signal-risk-allocation/` and update `work/README.md`.
 
 ## Execution Sequence (Pro Dev → Pro Review → Improvement per Round)
 

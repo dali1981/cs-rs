@@ -3,7 +3,7 @@
 - **Implements Spec:** [`SPEC-hypothesis-mechanism-first-validation.md`](../../specs/SPEC-hypothesis-mechanism-first-validation.md)
 - **Initiative Home:** [`README.md`](README.md)
 - **Mini-Plan:** [`PLAN.md`](PLAN.md)
-- **State:** Active (`work/active/2026-12-23-01-signals-03-hypothesis-mechanism-first-validation/`)
+- **State:** Archived (2027-01-01)
 
 ## Round Tracker
 

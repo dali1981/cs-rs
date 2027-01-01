@@ -40,7 +40,7 @@
    - Convert `./interactive_iv_viewer.ipynb` → `notebooks/interactive_iv_viewer.py` and `notebooks/01`–`05*.ipynb` → matching `.py` `# %%` interactive scripts (stripping all embedded PNG/output blobs, preserving code & markdown cells as `# %%` / `# %% [markdown]`).
    - `git rm` all 7 `.ipynb` files.
    - Verify syntax with `python3 -m py_compile` on every converted script.
-   - Update references in `notebooks/README.md`, `notebooks/06`–`09_*.py`, and `work/active/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/README.md`.
+   - Update references in `notebooks/README.md`, `notebooks/06`–`09_*.py`, and `work/archived/2026-11-30-01-backtest-pricing-selection-and-pnl-attribution/README.md`.
 
 6. **Truthful workspace metadata & directory `.gitignore` (`LAY-17`, `LAY-14`):**
    - Add MIT `LICENSE` and `rust-toolchain.toml` (`channel = "stable"`, `components = ["rustfmt", "clippy"]`).
@@ -48,7 +48,7 @@
    - Remove false `rust-version = "1.75"` from root `Cargo.toml`.
    - Rewrite `.gitignore` to directory/artifact ignores only: `.env`, `target/`, `output/` (global — catches all 347 MB under `notebooks/**/output/`), `results/`, `data/`, `mlruns/`, `__pycache__/`, `*.py[cod]`, `.venv/`, `venv/`, `.claude/`, `.vscode/`, `.idea/`, `.ipynb_checkpoints/`, `*.swp`, `*.swo`, `*~`, `.DS_Store`, `Thumbs.db`, `*-E`, `skills/`, `campaign_results*/`, `*_test/`, `*_test_*/`, `*_output/`, `test_*/`, plus `Cargo.lock` temporarily until S03 commits the git-pinned lockfiles (`.env.example` stays tracked).
    - Delete stale local `err.txt`.
-   - Run secret scan on newly exposed files, then stage `.agents/`, `plans/`, `research/`, `scripts/install_cs_rust.sh`, `work/active/2026-12-23-01-signals-03-hypothesis-mechanism-first-validation/*`, `work/review/2026-12-27/trustworthy-results-closing-review.md`, `work/research/`, and `notebooks/hypothesis_mechanism/Pre-Earnings IV Ramp Strategy.md`.
+   - Run secret scan on newly exposed files, then stage `.agents/`, `plans/`, `research/`, `scripts/install_cs_rust.sh`, `work/archived/2026-12-23-01-signals-03-hypothesis-mechanism-first-validation/*`, `work/review/2026-12-27/trustworthy-results-closing-review.md`, `work/research/`, and `notebooks/hypothesis_mechanism/Pre-Earnings IV Ramp Strategy.md`.
 
 ## Acceptance & Pro Validator Gate
 
